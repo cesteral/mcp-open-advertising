@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, dev]
+    branches: [main]
   push:
-    branches: [main, dev]
+    branches: [main]
 
 # Read-only by default: no job here writes to the repository, so the token must
 # not depend on a repository setting for that to hold.
@@ -15,27 +15,36 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Job layout. `build` produces every package's dist/ once and publishes it as
-# the `build-output` artifact; the jobs that need built packages download it
-# instead of rebuilding, and run in parallel.
+# Job layout. Few jobs on purpose: GitHub bills each job's runtime rounded up
+# to a whole minute, and every job pays its own checkout and `pnpm install`.
+# In November 2026 a dozen parallel jobs per run (checks, build, lint,
+# typecheck, test-packages, test-scripts, attestation, conformance,
+# terraform-validate, secret-scan, contract-version-guard, plus the scaffold
+# legs) spent ~7,700 hosted minutes; the work itself is a fraction of that.
 #
-#   checks          source-only checks, no build needed; runs beside `build`
-#   build           pnpm run build, then upload packages/*/dist
-#   lint            type-aware, so it reads the built declarations
-#   typecheck       turbo's `typecheck` and `test` depend on `^build`; `--only`
-#   test-packages   skips those, because the artifact already holds the builds
-#   test-scripts    the root scripts suite (vitest.config.scripts.ts)
-#   attestation     manifests + the registry/runtime check boot every server
-#   conformance     the MCP conformance harness against each server
+#   checks          source-only checks, Terraform, the secret scan and the
+#                   contract version guard. No build. The other jobs need it,
+#                   so a cheap failure stops the expensive ones from starting.
+#   build-and-test  one build, then lint, typecheck, the package tests, the
+#                   scripts suite, attestation and conformance in sequence.
+#   scaffold-smoke  pull requests only (see the job).
+#
+# Every check step after the first runs `if: !cancelled()` (and, where it needs
+# them, only when install or build succeeded), so one failing check does not
+# hide the others: the run reports every failure, as separate jobs did.
 #
 # `pnpm ci:local` runs these same steps one job after another (scripts/ci-local.mjs).
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
+      # Full history: gitleaks scans every commit, and the contract version
+      # guard finds the merge base with main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -44,25 +53,44 @@ jobs:
           node-version: 26
           cache: pnpm
 
+      # Issues #165/#171: a contract library's source must not change without a
+      # version bump. npm versions are immutable, so an unbumped edit leaves the
+      # published package the governance repo exact-pins unable to ever contain
+      # the change. This has happened at least four times. Plain node + git, so
+      # it runs before the install.
+      - name: Check contract libraries bump their version when src changes
+        run: node scripts/check/check-contract-version-bump.mjs
+
+      - uses: gacts/gitleaks@4fd785dcdaf557fda64e05b0ae033b8f7d82fb81 # v1.3.3
+        if: ${{ !cancelled() }}
+
       - name: Install dependencies
+        id: install
+        if: ${{ !cancelled() }}
         run: pnpm install --frozen-lockfile
 
       - name: Check formatting
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run format:check
 
       - name: Check registry → server.json (per-package manifest matches registry.json)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run check:registry
 
       - name: Check registry → tools list (registry tools match source definitions)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run check:registry-tools
 
       - name: Check client configs (generated Claude Code and Codex configs match registry.json)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run check:client-configs
 
       - name: Check registry → docs (README + CLAUDE.md tool counts match registry.json)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run check:doc-tool-counts
 
       - name: Check account-scope coverage (session-bound tools assert caller-supplied scope)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run check:account-scope
 
       # HERMETIC half of #202 only: ledger shape, plus every codeRef still
@@ -70,11 +98,66 @@ jobs:
       # freshness half runs on a schedule (platform-facts.yml) so the calendar
       # cannot turn `main` red on a commit that changed nothing.
       - name: Check platform-facts ledger matches the code it describes
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run check:platform-facts
 
-  build:
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        id: setup-terraform
+        if: ${{ !cancelled() }}
+        with:
+          terraform_version: "1.9"
+
+      # -lockfile=readonly so CI cannot silently repair an incomplete lock file
+      # in its ephemeral checkout and still report green. That is exactly what
+      # happened with the lock committed in #187: it carried a single darwin_arm64
+      # `h1:` hash, this job quietly added the linux_amd64 one and passed, and the
+      # gap only surfaced when the scheduled drift workflow — which already used
+      # the stricter flag — failed on the runner.
+      #
+      # Note where the failure actually lands. `init` still SUCCEEDS with an
+      # incomplete lock: it verifies the downloaded zip against the platform-
+      # agnostic `zh:` hashes and merely declines to record the new `h1:`. The
+      # next command to load the extracted plugin — `terraform validate` below —
+      # is what fails, with:
+      #
+      #   the cached package for registry.terraform.io/hashicorp/google <ver>
+      #   (in .terraform/providers) does not match any of the checksums recorded
+      #   in the dependency lock file
+      #
+      # If you see that, the lock is missing checksums for a platform rather than
+      # anything being wrong with this runner. Fix it at the source; do not drop
+      # the flag:
+      #   terraform providers lock \
+      #     -platform=linux_amd64 -platform=linux_arm64 \
+      #     -platform=darwin_amd64 -platform=darwin_arm64
+      - name: Terraform init
+        id: terraform-init
+        if: ${{ !cancelled() && steps.setup-terraform.outcome == 'success' }}
+        working-directory: terraform
+        run: terraform init -backend=false -lockfile=readonly -input=false
+
+      - name: Terraform validate
+        if: ${{ !cancelled() && steps.terraform-init.outcome == 'success' }}
+        working-directory: terraform
+        run: terraform validate
+
+      - name: Terraform format check
+        if: ${{ !cancelled() && steps.setup-terraform.outcome == 'success' }}
+        working-directory: terraform
+        run: terraform fmt -check -recursive
+
+  # One build, then every check that needs built packages, in sequence. These
+  # were six parallel jobs sharing a `build-output` artifact; each paid its own
+  # setup, install and artifact download plus the minute rounding, which cost
+  # about as much again as the work. In sequence this job takes about as long
+  # as the slowest scaffold-smoke leg, so a pull request waits no longer.
+  #
+  # Typecheck and test use `turbo --only`: turbo's `typecheck` and `test`
+  # depend on `^build`, which the Build step has already done.
+  build-and-test:
+    needs: checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -90,177 +173,38 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build
+        id: build
         run: pnpm run build
 
-      # Everything `pnpm run build` produces is under packages/*/dist (see
-      # turbo.json `outputs`). Downloaded into packages/, it puts each dist/
-      # back where the workspace links resolve it.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: build-output
-          path: packages/*/dist
-          if-no-files-found: error
-          retention-days: 1
-
-  lint:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build-output
-          path: packages
-
       # Type-aware: the config sets parserOptions.project, so workspace imports
-      # must resolve to the built declarations restored above.
+      # must resolve to the built declarations.
       - name: Lint
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm run lint
 
-  typecheck:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build-output
-          path: packages
-
       - name: Typecheck
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm exec turbo run typecheck --only
 
-  test-packages:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build-output
-          path: packages
-
       - name: Test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm exec turbo run test --only
 
-  test-scripts:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build-output
-          path: packages
-
       - name: Test repo scripts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm run test:scripts
 
-  attestation:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build-output
-          path: packages
-
       - name: Generate + validate attestation manifests
+        id: manifests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm run generate:manifests
 
       - name: Check registry → live MCP advertisement (tools/list + prompts/list match registry)
+        if: ${{ !cancelled() && steps.manifests.outcome == 'success' }}
         run: pnpm run check:registry-runtime
 
-  conformance:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: build-output
-          path: packages
-
       - name: Run conformance tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm run test:conformance:ci
 
   # Generates a throwaway server with `pnpm new:server` in a git worktree and
@@ -268,8 +212,14 @@ jobs:
   # at all, and the promotion journey with only its write stubs' wire-request
   # coverage failing (scripts/scaffold/expected-todo.mjs). A change to the
   # template or to any fleet check that a new server would trip fails here.
+  #
+  # Pull requests only. It was half of all hosted minutes, and a third of that
+  # was the push to main re-proving what the pull request had just proved.
+  # `build-and-test` still runs on push, so a skew between two pull requests
+  # merged one after the other still shows up on main.
   scaffold-smoke:
-    needs: build
+    needs: checks
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -300,87 +250,3 @@ jobs:
 
       - name: Scaffold a server and run the fleet checks on it
         run: node scripts/scaffold/smoke.mjs --type ${{ matrix.type }} --variant ${{ matrix.variant }}
-
-  terraform-validate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: "1.9"
-
-      # -lockfile=readonly so CI cannot silently repair an incomplete lock file
-      # in its ephemeral checkout and still report green. That is exactly what
-      # happened with the lock committed in #187: it carried a single darwin_arm64
-      # `h1:` hash, this job quietly added the linux_amd64 one and passed, and the
-      # gap only surfaced when the scheduled drift workflow — which already used
-      # the stricter flag — failed on the runner.
-      #
-      # Note where the failure actually lands. `init` still SUCCEEDS with an
-      # incomplete lock: it verifies the downloaded zip against the platform-
-      # agnostic `zh:` hashes and merely declines to record the new `h1:`. The
-      # next command to load the extracted plugin — `terraform validate` below —
-      # is what fails, with:
-      #
-      #   the cached package for registry.terraform.io/hashicorp/google <ver>
-      #   (in .terraform/providers) does not match any of the checksums recorded
-      #   in the dependency lock file
-      #
-      # If you see that, the lock is missing checksums for a platform rather than
-      # anything being wrong with this runner. Fix it at the source; do not drop
-      # the flag:
-      #   terraform providers lock \
-      #     -platform=linux_amd64 -platform=linux_arm64 \
-      #     -platform=darwin_amd64 -platform=darwin_arm64
-      - name: Terraform init
-        working-directory: terraform
-        run: terraform init -backend=false -lockfile=readonly -input=false
-
-      - name: Terraform validate
-        working-directory: terraform
-        run: terraform validate
-
-      - name: Terraform format check
-        working-directory: terraform
-        run: terraform fmt -check -recursive
-
-  secret-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - uses: gacts/gitleaks@4fd785dcdaf557fda64e05b0ae033b8f7d82fb81 # v1.3.3
-
-  # Issues #165/#171: a contract library's source must not change without a
-  # version bump. npm versions are immutable, so an unbumped edit leaves the
-  # published package the governance repo exact-pins unable to ever contain the
-  # change. This has happened at least four times.
-  #
-  # Its own job, not a build-and-test step, for two reasons: it needs history
-  # (`fetch-depth: 0`) to find the merge base, and it needs neither a pnpm
-  # install nor a build, so it reports in seconds instead of waiting behind the
-  # full suite.
-  contract-version-guard:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-
-      # Invoked directly rather than via `pnpm run` so this job needs no pnpm
-      # setup and no dependency install — the script is plain node + git.
-      - name: Check contract libraries bump their version when src changes
-        run: node scripts/check/check-contract-version-bump.mjs

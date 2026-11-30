@@ -39,13 +39,13 @@ Before starting significant work, open an issue first to discuss the approach. T
    ```bash
    pnpm ci:local
    ```
-   This runs `.github/workflows/ci.yml`'s jobs in order: formatting, the registry and inventory checks, build, lint, the repo-script ratchets (`test:scripts`), manifests, typecheck, tests, conformance, and — when `terraform` and `gitleaks` are installed — Terraform validation and the secret scan. Jobs it cannot run are reported as NOT RUN. `pnpm run build`/`typecheck`/`test` alone skip most of what CI checks.
+   This runs `.github/workflows/ci.yml`'s jobs in order: formatting, the registry and inventory checks, the contract version guard, and — when `terraform` and `gitleaks` are installed — Terraform validation and the secret scan; then build, lint, typecheck, tests, the repo-script ratchets (`test:scripts`), manifests and conformance; then the scaffold smoke. A job with a step it cannot run (a tool not installed) is reported as PARTIAL. `pnpm run build`/`typecheck`/`test` alone skip most of what CI checks.
 5. Commit with a clear message (see [Commit Messages](#commit-messages))
 6. Push your branch and open a PR against `main`
 
 **PR requirements:**
 
-- `pnpm ci:local` passes (or each NOT RUN job is explained)
+- `pnpm ci:local` passes (or each PARTIAL job is explained)
 - New functionality includes tests
 - TypeScript compiles without errors
 - Description explains **what** changed and **why**

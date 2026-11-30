@@ -53,7 +53,7 @@ pnpm sync:tool-definition-hashes
 pnpm run test
 ```
 
-At this point CI passes in full. If something fails, the template has drifted from the fleet, and `scaffold-smoke` on `main` would be red too. The generated `packages/reddit-mcp/README.md` ends with **Before this server can merge** (the read stage) and **Before it can be promoted**.
+At this point CI passes in full. If something fails, the template has drifted from the fleet, and `scaffold-smoke` on a pull request from `main` would be red too. The generated `packages/reddit-mcp/README.md` ends with **Before this server can merge** (the read stage) and **Before it can be promoted**.
 
 `--with-writes` generates the governed write stubs from the start instead; the server is still experimental, and CI then fails only `wire-request-coverage` for the type's stubs until each has a wire test.
 
