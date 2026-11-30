@@ -156,12 +156,23 @@ carry free text supplied by end users, and redaction covers secrets only. Treat
 the records as personal data and bound how long you keep them.
 
 - **`gcs` mode (this repository's Terraform).** The persistence bucket deletes
-  objects after 28 days, which keeps passive expiry inside the one-month limit of
-  GDPR Art. 12(3) even with about a day of lifecycle lag. Spilled report CSVs
-  live in a separate bucket and expire after 1 day. If you create a native
-  BigQuery copy of the records (a load job or a scheduled query), set a table
-  expiry of 28 days or less on it; the `EXTERNAL TABLE` above holds no copy of its
-  own.
+  objects once they are 28 days old. Cloud Storage applies lifecycle rules
+  asynchronously, so a delete can run later than that. Spilled report CSVs live
+  in a separate bucket with a 1-day rule. Both buckets turn **soft delete off**
+  (`retention_duration_seconds = 0`): Cloud Storage's default would keep each
+  deleted object restorable for 7 more days. Objects that were already
+  soft-deleted when you apply the change stay until the retention they were
+  deleted under runs out. A bucket you create yourself has the default on unless
+  you turn it off:
+
+  ```bash
+  gcloud storage buckets update gs://<your-bucket> --clear-soft-delete
+  ```
+
+  If you create a native BigQuery copy of the records (a load job or a scheduled
+  query), set a table expiry of 28 days or less on it; the `EXTERNAL TABLE` above
+  holds no copy of its own.
+
 - **`file` mode (self-host default).** Files under `~/.cesteral/interactions/`
   rotate but have no retention bound. Set one, for example with `logrotate`
   (`maxage 28`) or a scheduled `find ... -mtime +28 -delete`.
