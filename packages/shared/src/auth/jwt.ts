@@ -93,9 +93,11 @@ export function decodeJwtPayload(token: string): JwtPayload {
  * (Security review H-4.)
  *
  * Including the authorization-bearing claims makes a scope change produce a
- * different fingerprint, which fails reuse with 401 and forces a rebuild that
- * re-reads the scope. Fail-closed and self-healing: the next request
- * re-authenticates and picks up the new scope.
+ * different fingerprint, so reuse has to decide what to do with it. A token that
+ * removes any permission fails with 401 and forces a rebuild that re-reads the
+ * scope. A token for the same subject that only adds permissions rebinds the
+ * session to the new ones, so an OAuth scope step-up can retry on the session it
+ * holds (`session-widening.ts`).
  *
  * Deliberately NOT included: `exp` / `iat`. A routine token refresh that keeps
  * the same scope should keep reusing its session — binding to those would tear

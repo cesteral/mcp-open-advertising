@@ -87,6 +87,17 @@ export class SessionServiceStore<T> {
     return this.authContexts.get(sessionId);
   }
 
+  /**
+   * Bind a held session to a new credential and its permissions. The caller
+   * decides whether the session may take it (`validateSessionReuse`). A session
+   * this store does not hold is left absent.
+   */
+  rebindSession(sessionId: string, authContext: SessionAuthContext): void {
+    if (!this.store.has(sessionId) || !authContext.credentialFingerprint) return;
+    this.fingerprints.set(sessionId, authContext.credentialFingerprint);
+    this.authContexts.set(sessionId, authContext);
+  }
+
   /** Absolute time of the last full credential verification; activity never changes it. */
   getValidatedAt(sessionId: string): number | undefined {
     return this.validatedAt.get(sessionId);

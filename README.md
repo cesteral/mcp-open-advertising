@@ -11,7 +11,7 @@ cross-platform execution from one governed environment.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE.md)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue)](https://www.typescriptlang.org/)
-[![MCP](https://img.shields.io/badge/MCP-2025--11--25-green)](https://modelcontextprotocol.io/)
+[![MCP](https://img.shields.io/badge/MCP-2026--07--28-green)](https://modelcontextprotocol.io/)
 
 <p align="center">
   <img src="docs/logos/dv360.svg" width="32" height="32" alt="DV360" title="DV360">&nbsp;&nbsp;
@@ -105,25 +105,26 @@ server, including the `*_search_tools` discovery tool where present.
 
 ### What Every Server Ships
 
-Every server speaks MCP protocol revisions `2025-03-26`, `2025-06-18` and
-`2025-11-25` (`@modelcontextprotocol/server` 2.4.0 also implements no later
-one); the Streamable HTTP transport rejects any other `MCP-Protocol-Version`. The current
-revision, `2026-07-28`, is not supported yet
-([#242](https://github.com/cesteral/mcp-open-advertising/issues/242)).
+Every server speaks MCP protocol revisions `2025-03-26`, `2025-06-18`,
+`2025-11-25` and `2026-07-28` on one endpoint. A 2025-era client holds a session
+(`Mcp-Session-Id`); a `2026-07-28` request is served statelessly. See
+[stateless serving](docs/architecture/stateless-serving.md).
 
 That is not the whole spec. In the MCP conformance suite
-(`@modelcontextprotocol/conformance` 0.1.16) every server passes 18 of the 30
+(`@modelcontextprotocol/conformance` 0.1.16) every server passes 17 of the 30
 active server scenarios — initialize, ping, logging level and log
 notifications, tool list and call, elicitation (form, defaults and enums),
 resource list, read and templates, prompt list and get, concurrent SSE streams,
 DNS-rebinding protection — and
 [`conformance/expected-failures.yaml`](conformance/expected-failures.yaml)
-gives the reason for each of the other 12. Not implemented: completions,
+gives the reason for each of the other 13. Not implemented: completions,
 resource subscriptions, sampling, progress notifications, image / audio /
-embedded-resource content, and SSE stream resumption. Elicitation requests
-(including the destructive-action confirmations below) and log notifications
-are sent on the calling `tools/call` request's response stream, so a client
-does not need the optional GET stream to receive them. A server bound to a
+embedded-resource content, and SSE stream resumption. On a 2025-era session,
+elicitation requests (including the destructive-action confirmations below) and
+log notifications are sent on the calling `tools/call` request's response
+stream, so a client does not need the optional GET stream to receive them; a
+`2026-07-28` client gets a confirmation as an `input_required` result and
+retries the call. A server bound to a
 loopback address (the default outside `NODE_ENV=production`) accepts only
 loopback `Host` and `Origin` headers on `/mcp`; a server on any other address
 checks `Host` only when `MCP_ALLOWED_HOSTS` is set.

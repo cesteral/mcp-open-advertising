@@ -66,5 +66,4 @@ On the modern path the transport reads `Mcp-Method` / `Mcp-Name` after authentic
 ## Decided, not done
 
 - **`subscriptions/listen` over HTTP**: no server emits `list_changed` or resource-updated notifications, so there is nothing to subscribe to. Stdio gets the SDK's entry-level routing for free. Revisit if a server ever emits notifications.
-- **`registry.json` `protocol_version`** stays `2025-11-25`: it is the single baseline the registry and the card test check containment of, and the card's `mcp_protocol_versions` already lists `2026-07-28` too.
 - **Elicitation reading `ctx.mcpReq.envelope`** is done in #244 (see [confirmation-mrtr.md](confirmation-mrtr.md)).
