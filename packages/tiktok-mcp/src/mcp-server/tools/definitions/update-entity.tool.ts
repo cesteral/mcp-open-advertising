@@ -14,6 +14,7 @@ import {
 import {
   captureTiktokEntity,
   captureTiktokSnapshot,
+  resolveTiktokCurrency,
   snapshotFromTiktokEntity,
 } from "../utils/capture-snapshot.js";
 import { adUpdateShapeErrors } from "../../../services/tiktok/tiktok-service.js";
@@ -191,7 +192,13 @@ export async function updateEntityLogic(
   let after = snapshotFromTiktokEntity(
     input.entityType,
     input.entityId,
-    (updated as unknown as Record<string, unknown>) ?? {}
+    (updated as unknown as Record<string, unknown>) ?? {},
+    await resolveTiktokCurrency(
+      tiktokService,
+      input.entityType,
+      (updated as unknown as Record<string, unknown>) ?? {},
+      context
+    )
   );
   if (!after) {
     after = await captureTiktokSnapshot(tiktokService, input.entityType, input.entityId, context);

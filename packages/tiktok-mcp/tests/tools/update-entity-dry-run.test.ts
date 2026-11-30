@@ -62,7 +62,7 @@ function adEntity(overrides: Record<string, unknown> = {}) {
 }
 
 function fakeService(entity: Record<string, unknown>): TiktokServiceLike {
-  return { getEntity: async () => entity };
+  return { getEntity: async () => entity, getAccountCurrency: async () => "USD" };
 }
 
 describe("runTiktokUpdateDryRun", () => {

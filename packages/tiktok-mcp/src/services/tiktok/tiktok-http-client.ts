@@ -151,7 +151,7 @@ function validateTikTokEnvelope(body: unknown): unknown {
 export class TikTokHttpClient {
   constructor(
     private readonly authAdapter: TikTokAuthAdapter,
-    private readonly advertiserId: string,
+    readonly advertiserId: string,
     private readonly baseUrl: string,
     private readonly logger: Logger,
     private readonly apiVersion: string = "v1.3"

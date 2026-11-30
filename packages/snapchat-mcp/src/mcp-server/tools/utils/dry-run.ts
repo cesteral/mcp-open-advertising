@@ -27,6 +27,7 @@ import type {
 } from "@cesteral/shared";
 import {
   buildSnapchatSnapshot,
+  resolveSnapchatCurrency,
   ENTITY_KIND_MAP,
   type SnapchatServiceLike,
 } from "./capture-snapshot.js";
@@ -79,9 +80,10 @@ export function applySnapchatPatch(
   entityType: string,
   entityId: string,
   preState: Record<string, unknown>,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  currency: string = "USD"
 ): NormalizedEntitySnapshot | undefined {
-  const snapshot = buildSnapchatSnapshot(entityType, entityId, preState, data);
+  const snapshot = buildSnapchatSnapshot(entityType, entityId, preState, data, currency);
   return snapshot ?? undefined;
 }
 
@@ -161,7 +163,13 @@ export async function runSnapchatDuplicateDryRun(
     if (source && typeof source === "object") {
       // Project the copy that would be created: options overlaid, status PAUSED.
       const { body } = buildSnapchatDuplicateCopy(source, args.options);
-      const snapshot = buildSnapchatSnapshot(args.entityType, "", source, body);
+      const currency = await resolveSnapchatCurrency(
+        service,
+        args.entityType,
+        { ...source, ...body },
+        context
+      );
+      const snapshot = buildSnapchatSnapshot(args.entityType, "", source, body, currency);
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";
@@ -191,14 +199,15 @@ export interface SnapchatCreateDryRunArgs {
  */
 export async function runSnapchatCreateDryRun(
   args: SnapchatCreateDryRunArgs,
-  _service: unknown,
-  _context: RequestContext
+  service: SnapchatServiceLike,
+  context: RequestContext
 ): Promise<DryRunResult> {
   const validationErrors = symbolicValidate(args.data);
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
-    const snapshot = buildSnapchatSnapshot(args.entityType, "", {}, args.data);
+    const currency = await resolveSnapchatCurrency(service, args.entityType, args.data, context);
+    const snapshot = buildSnapchatSnapshot(args.entityType, "", {}, args.data, currency);
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -244,7 +253,19 @@ export async function runSnapchatUpdateDryRun(
       | Record<string, unknown>
       | undefined;
     if (current && typeof current === "object") {
-      const snapshot = buildSnapchatSnapshot(input.entityType, input.entityId, current, input.data);
+      const currency = await resolveSnapchatCurrency(
+        service,
+        input.entityType,
+        { ...current, ...input.data },
+        context
+      );
+      const snapshot = buildSnapchatSnapshot(
+        input.entityType,
+        input.entityId,
+        current,
+        input.data,
+        currency
+      );
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";

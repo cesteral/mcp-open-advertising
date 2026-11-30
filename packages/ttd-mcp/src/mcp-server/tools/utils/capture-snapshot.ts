@@ -17,12 +17,13 @@
  *
  * TTD budget amounts (`DailyBudget`, `Budget`) are `{ Amount, CurrencyCode }`
  * objects in the advertiser-currency major units; the canonical snapshot
- * stores minor units, so amounts are ×100. `campaign` carries both budget
+ * stores that currency's ISO 4217 minor units, and "XXX" for a budget that
+ * names no currency. `campaign` carries both budget
  * fields; `adGroup` budget lives in `RTBAttributes.BudgetSettings` which is
  * out of round-3 scope, so an `adGroup` snapshot carries no budget.
  */
 
-import { buildSnapshotParents } from "@cesteral/shared";
+import { buildSnapshotParents, majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -57,21 +58,13 @@ function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRa
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
 }
 
-/** Currency major units → minor units. `123.45` USD → `12345` cents. */
-function toMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = typeof amount === "string" ? Number(amount) : Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n * 100);
-}
-
 /** Normalize a TTD `{ Amount, CurrencyCode }` budget object → canonical money. */
 function toMoney(raw: unknown): { amountMinor: number; currency: string } | null {
   if (!raw || typeof raw !== "object") return null;
   const budget = raw as Record<string, unknown>;
-  const amountMinor = toMinor(budget.Amount);
+  const currency = snapshotCurrency(budget.CurrencyCode);
+  const amountMinor = majorToMinorUnits(budget.Amount, currency);
   if (amountMinor == null) return null;
-  const currency = typeof budget.CurrencyCode === "string" ? budget.CurrencyCode : "USD";
   return { amountMinor, currency };
 }
 

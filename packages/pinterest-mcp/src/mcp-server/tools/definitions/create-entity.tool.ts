@@ -11,7 +11,10 @@ import {
 } from "../utils/dry-run.js";
 import { McpError, JsonRpcErrorCode, assertAccountScope } from "@cesteral/shared";
 import { BILLABLE_EVENTS, ENTITY_STATUSES, OBJECTIVE_TYPES } from "../utils/pinterest-fields.js";
-import { snapshotFromPinterestEntity } from "../utils/capture-snapshot.js";
+import {
+  resolvePinterestCurrency,
+  snapshotFromPinterestEntity,
+} from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -93,7 +96,7 @@ export async function createEntityLogic(
 
   if (input.dry_run === true) {
     const dryRun = await runPinterestCreateDryRun(
-      { entityType: input.entityType, data: input.data },
+      { entityType: input.entityType, adAccountId: input.adAccountId, data: input.data },
       pinterestService,
       context
     );
@@ -135,7 +138,14 @@ export async function createEntityLogic(
   const after: NormalizedEntitySnapshot | undefined = snapshotFromPinterestEntity(
     input.entityType,
     createdId,
-    entity
+    entity,
+    await resolvePinterestCurrency(
+      pinterestService,
+      input.entityType,
+      entity,
+      input.adAccountId,
+      context
+    )
   );
 
   return {

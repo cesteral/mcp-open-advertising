@@ -19,9 +19,11 @@
  *
  * LinkedIn budget amounts (`dailyBudget` / `totalBudget`) are `{ amount,
  * currencyCode }` where `amount` is a major-units decimal string; the
- * canonical snapshot stores minor units, so amounts are ×100.
+ * canonical snapshot stores that currency's ISO 4217 minor units, and "XXX"
+ * for a budget that names no currency.
  */
 
+import { majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -62,14 +64,6 @@ function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRa
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
 }
 
-/** Major-units decimal string → minor units. `"100.00"` → `10000`. */
-function toMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n * 100);
-}
-
 /**
  * Normalize a LinkedIn budget object (`{ amount, currencyCode }`) into the
  * canonical `{ amountMinor, currency }` money shape.
@@ -77,9 +71,9 @@ function toMinor(amount: unknown): number | undefined {
 function normalizeMoney(budget: unknown): { amountMinor: number; currency: string } | null {
   if (!budget || typeof budget !== "object") return null;
   const b = budget as Record<string, unknown>;
-  const amountMinor = toMinor(b.amount);
+  const currency = snapshotCurrency(b.currencyCode);
+  const amountMinor = majorToMinorUnits(b.amount, currency);
   if (amountMinor == null) return null;
-  const currency = typeof b.currencyCode === "string" ? b.currencyCode : "USD";
   return { amountMinor, currency };
 }
 

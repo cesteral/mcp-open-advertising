@@ -12,6 +12,7 @@ import {
   executeBulkConcurrent,
   McpError,
   JsonRpcErrorCode,
+  CurrencyCache,
 } from "@cesteral/shared";
 import {
   getEntityConfig,
@@ -107,6 +108,8 @@ interface PinterestPageInfo {
  *   `DELETE /v5/pins/{pin_id}`.
  */
 export class PinterestService {
+  private readonly currencies = new CurrencyCache();
+
   constructor(
     private readonly rateLimiter: RateLimiter,
     private readonly httpClient: PinterestHttpClient,
@@ -396,6 +399,27 @@ export class PinterestService {
         ? response.bookmark
         : undefined;
     return { entities, nextCursor };
+  }
+
+  /**
+   * An ad account's ISO 4217 currency (`GET /v5/ad_accounts/{ad_account_id}`),
+   * read once per session. Every amount in that account is micro-currency of it.
+   */
+  getAccountCurrency(adAccountId: string, context?: RequestContext): Promise<string> {
+    return this.currencies.get(adAccountId, async () => {
+      await consumePinterestAccountQuota(
+        this.rateLimiter,
+        this.httpClient,
+        adAccountId,
+        PINTEREST_READ_TOKENS
+      );
+      const account = (await this.httpClient.get(
+        `/v5/ad_accounts/${encodeURIComponent(adAccountId)}`,
+        {},
+        context
+      )) as { currency?: unknown } | undefined;
+      return account?.currency;
+    });
   }
 
   // ─── Duplicate ──────────────────────────────────────────────────

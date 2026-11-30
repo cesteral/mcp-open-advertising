@@ -102,8 +102,23 @@ function remaining(): number {
   return rateLimiter.getRemainingTokens(session.quotaKey);
 }
 
+/**
+ * The currency read a budget snapshot needs.
+ * basis: TikTok official SDK `advertiser_info.yml` — GET
+ * /open_api/v1.3/advertiser/info/ with `advertiser_ids`, returning
+ * `list[].currency`.
+ */
+function routeAdvertiserCurrency(): void {
+  stub.route({
+    method: "GET",
+    path: `${V}/advertiser/info/`,
+    data: { list: [{ advertiser_id: ADV, currency: "USD" }] },
+  });
+}
+
 describe("tiktok_create_smart_plus_entity → /smart_plus/{campaign,adgroup,ad}/create/", () => {
   it("campaign → POST smart_plus/campaign/create/ with a generated request_id", async () => {
+    routeAdvertiserCurrency();
     stub.route({
       method: "POST",
       path: `${V}/smart_plus/campaign/create/`,
@@ -162,8 +177,12 @@ describe("tiktok_create_smart_plus_entity → /smart_plus/{campaign,adgroup,ad}/
     expect(out.after?.platformEntityId).toBe("1800000000000001");
     expect(out.after?.status.canonical).toBe("paused");
     expect(out.after?.budget.daily?.amountMinor).toBe(10000);
-    expect(apiRequests()).toHaveLength(1);
-    expect(remaining()).toBe(LIMIT - TIKTOK_WRITE_TOKENS);
+    // The create, then the advertiser's currency to label the created budget.
+    expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
+      `POST ${V}/smart_plus/campaign/create/`,
+      `GET ${V}/advertiser/info/`,
+    ]);
+    expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS - TIKTOK_WRITE_TOKENS);
   });
 
   it("campaign → keeps a caller-supplied request_id (TikTok's idempotency key)", async () => {
@@ -317,6 +336,7 @@ describe("tiktok_create_smart_plus_entity → /smart_plus/{campaign,adgroup,ad}/
 
 describe("tiktok_update_smart_plus_entity → /smart_plus/{campaign,adgroup,ad}/update/", () => {
   it("campaign → pre-read via smart_plus/campaign/get/, then POST smart_plus/campaign/update/ with campaign_id", async () => {
+    routeAdvertiserCurrency();
     stub.route({
       method: "GET",
       path: `${V}/smart_plus/campaign/get/`,
@@ -373,8 +393,9 @@ describe("tiktok_update_smart_plus_entity → /smart_plus/{campaign,adgroup,ad}/
     expect(get.query.advertiser_id).toBe(ADV);
     expect(get.query.fields).toBeUndefined();
 
-    expect(out.before?.budget.daily?.amountMinor).toBe(10000);
-    expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS * 2 - TIKTOK_WRITE_TOKENS);
+    expect(out.before?.budget.daily).toEqual({ amountMinor: 10000, currency: "USD" });
+    // Two entity reads and one currency read, which `after` reuses.
+    expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS * 3 - TIKTOK_WRITE_TOKENS);
   });
 
   it("ad → POST smart_plus/ad/update/ with smart_plus_ad_id, id applied last", async () => {

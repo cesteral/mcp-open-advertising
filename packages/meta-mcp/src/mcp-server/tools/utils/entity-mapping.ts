@@ -33,6 +33,7 @@ const ENTITY_CONFIGS: Record<MetaEntityType, MetaEntityConfig> = {
     displayName: "Campaign",
     defaultFields: [
       "id",
+      "account_id",
       "name",
       "status",
       "configured_status",
@@ -56,6 +57,7 @@ const ENTITY_CONFIGS: Record<MetaEntityType, MetaEntityConfig> = {
     displayName: "Ad Set",
     defaultFields: [
       "id",
+      "account_id",
       "name",
       "status",
       "campaign_id",
@@ -88,6 +90,7 @@ const ENTITY_CONFIGS: Record<MetaEntityType, MetaEntityConfig> = {
     displayName: "Ad",
     defaultFields: [
       "id",
+      "account_id",
       "name",
       "status",
       "adset_id",

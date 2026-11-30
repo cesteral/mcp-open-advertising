@@ -16,10 +16,12 @@
  * `status`. `creative` has no canonical entity kind and falls through.
  *
  * Snapchat budget/bid amounts are expressed in micro-currency (1/1,000,000 of
- * a currency unit). The canonical snapshot stores minor units (1/100), so
- * micro amounts are divided by 10,000.
+ * a currency unit), and no entity names that currency, so it is read from the
+ * ad account (`resolveSnapchatCurrency`). The canonical snapshot stores its
+ * ISO 4217 minor units.
  */
 
+import { microsToMinorUnits, resolveSnapshotCurrency, UNKNOWN_CURRENCY } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -31,6 +33,8 @@ export interface SnapchatServiceLike {
   // Loosened from `SnapchatService.getEntity` (generic over the entity-type
   // union) so the helper accepts arbitrary `entityType` strings.
   getEntity?: (entityType: any, entityId: string, context?: RequestContext) => Promise<unknown>;
+  /** ISO 4217 currency of the session's ad account (`SnapchatService.getAccountCurrency`). */
+  getAccountCurrency?: (context?: RequestContext) => Promise<string>;
 }
 
 /**
@@ -54,12 +58,24 @@ function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRa
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
 }
 
-/** Micro-currency → minor units. `200000000` micros → `20000` cents ($200.00). */
-function microToMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = typeof amount === "string" ? Number(amount) : Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n / 10_000);
+/** The entity fields that carry an amount, and so need a currency. */
+const AMOUNT_FIELDS = ["daily_budget_micro", "lifetime_budget_micro"] as const;
+
+/**
+ * The currency a snapshot of `entity` is stated in: the ad account's, or XXX when
+ * it cannot be read. `entity` is what the snapshot is built from: with no amount
+ * in it, or no canonical kind, there is nothing to label and nothing is read.
+ */
+export async function resolveSnapchatCurrency(
+  service: SnapchatServiceLike,
+  entityType: string,
+  entity: Record<string, unknown>,
+  context?: RequestContext
+): Promise<string> {
+  const hasAmount = AMOUNT_FIELDS.some((field) => entity[field] != null);
+  if (!ENTITY_KIND_MAP[entityType] || !hasAmount) return UNKNOWN_CURRENCY;
+  const lookup = service.getAccountCurrency?.bind(service);
+  return resolveSnapshotCurrency(lookup && (() => lookup(context)));
 }
 
 /**
@@ -75,7 +91,8 @@ export function buildSnapchatSnapshot(
   entityType: string,
   entityId: string,
   current: Record<string, unknown>,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -84,8 +101,8 @@ export function buildSnapchatSnapshot(
 
   // Budget lives only on campaign / ad squad; ads carry no budget. Both
   // budget tiers are micro-currency fields on the entity.
-  const dailyMinor = microToMinor(merged.daily_budget_micro);
-  const lifetimeMinor = microToMinor(merged.lifetime_budget_micro);
+  const dailyMinor = microsToMinorUnits(merged.daily_budget_micro, currency);
+  const lifetimeMinor = microsToMinorUnits(merged.lifetime_budget_micro, currency);
 
   return {
     schemaVersion: 1,
@@ -96,8 +113,8 @@ export function buildSnapchatSnapshot(
     accountId: typeof merged.ad_account_id === "string" ? merged.ad_account_id : null,
     status: normalizeStatus(merged.status),
     budget: {
-      daily: dailyMinor != null ? { amountMinor: dailyMinor, currency: "USD" } : null,
-      lifetime: lifetimeMinor != null ? { amountMinor: lifetimeMinor, currency: "USD" } : null,
+      daily: dailyMinor != null ? { amountMinor: dailyMinor, currency } : null,
+      lifetime: lifetimeMinor != null ? { amountMinor: lifetimeMinor, currency } : null,
     },
     schedule: {
       startAt: typeof merged.start_time === "string" ? merged.start_time : null,
@@ -124,7 +141,8 @@ export async function captureSnapchotSnapshot(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildSnapchatSnapshot(entityType, entityId, current, {});
+    const currency = await resolveSnapchatCurrency(service, entityType, current, context);
+    const snapshot = buildSnapchatSnapshot(entityType, entityId, current, {}, currency);
     return snapshot ?? undefined;
   } catch {
     return undefined;
@@ -142,7 +160,8 @@ export async function captureSnapchotSnapshot(
 export function snapshotFromSnapchatEntity(
   entityType: string,
   entityId: string,
-  entity: Record<string, unknown>
+  entity: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
@@ -154,6 +173,6 @@ export function snapshotFromSnapchatEntity(
   ) {
     return undefined;
   }
-  const snapshot = buildSnapchatSnapshot(entityType, entityId, entity, {});
+  const snapshot = buildSnapchatSnapshot(entityType, entityId, entity, {}, currency);
   return snapshot ?? undefined;
 }

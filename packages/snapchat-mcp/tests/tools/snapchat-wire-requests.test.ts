@@ -203,6 +203,16 @@ beforeEach(async () => {
     [SQUAD, SQUAD_ENTITY],
     [AD_ID, AD_ENTITY],
   ]);
+  // The ad account itself, read once per session for the currency a budget
+  // snapshot is stated in.
+  // basis: unverified (code-only) — GET /v1/adaccounts/{id} returning
+  // `adaccounts[].adaccount.currency` (types.ts `SnapchatAdAccount.currency`).
+  stub.route({
+    method: "GET",
+    host: API_HOST,
+    path: `/v1/adaccounts/${ACCOUNT}`,
+    response: envelope("adaccounts", "adaccount", [{ id: ACCOUNT, currency: "USD" }]),
+  });
   // GET by id: /v1/{campaigns|adsquads|ads|creatives}/{id}
   stub.route({
     method: "GET",
@@ -326,9 +336,14 @@ describe("snapchat_create_entity → one POST to the parent collection", () => {
     // unverified (code-only).
     expect(req.body).toEqual({ campaigns: [{ ...data, ad_account_id: ACCOUNT }] });
     expect(req.body).not.toHaveProperty("campaigns.0.objective");
-    expect(trail()).toEqual([`POST /v1/adaccounts/${ACCOUNT}/campaigns`]);
+    // The create, then the currency read that labels the created budget.
+    expect(trail()).toEqual([
+      `POST /v1/adaccounts/${ACCOUNT}/campaigns`,
+      `GET /v1/adaccounts/${ACCOUNT}`,
+    ]);
     expect(out.entity).toMatchObject({ id: "new-campaigns-1", name: "Summer Sale" });
-    expect(remaining()).toBe(LIMIT - 3); // one write
+    expect(out.after?.budget.daily).toEqual({ amountMinor: 1000, currency: "USD" });
+    expect(remaining()).toBe(LIMIT - 3 - 1); // one write, one currency read
   });
 
   it("adGroup → reads the parent campaign, then POST /v1/campaigns/{id}/adsquads", async () => {
@@ -357,7 +372,11 @@ describe("snapchat_create_entity → one POST to the parent collection", () => {
     );
 
     // The parent read is the bound-account ownership check (GET carries no account).
-    expect(trail()).toEqual([`GET /v1/campaigns/${CAMP}`, `POST /v1/campaigns/${CAMP}/adsquads`]);
+    expect(trail()).toEqual([
+      `GET /v1/campaigns/${CAMP}`,
+      `POST /v1/campaigns/${CAMP}/adsquads`,
+      `GET /v1/adaccounts/${ACCOUNT}`,
+    ]);
     expectSnapJson(snapRequests()[0]!, { body: false });
     const req = onlyWrite();
     // basis: unverified (code-only) — route and `{ adsquads: [...] }` wrapper.
@@ -368,7 +387,7 @@ describe("snapchat_create_entity → one POST to the parent collection", () => {
     // The rest of the body and the injected `campaign_id`: unverified (code-only).
     expect(req.body).toEqual({ adsquads: [{ ...data, campaign_id: CAMP }] });
     expect(req.body).not.toHaveProperty("adsquads.0.placement");
-    expect(remaining()).toBe(LIMIT - 1 - 3);
+    expect(remaining()).toBe(LIMIT - 1 - 3 - 1);
   });
 
   it("ad → walks ad squad → campaign, then POST /v1/adsquads/{id}/ads", async () => {
@@ -468,9 +487,11 @@ describe("snapchat_update_entity → read, then a full-object PUT on the parent 
       sdk
     );
 
-    // `before` snapshot read, the merge read, then the PUT.
+    // `before` snapshot read and its currency, the merge read, then the PUT
+    // (`after` reuses the currency).
     expect(trail()).toEqual([
       `GET /v1/campaigns/${CAMP}`,
+      `GET /v1/adaccounts/${ACCOUNT}`,
       `GET /v1/campaigns/${CAMP}`,
       `PUT /v1/adaccounts/${ACCOUNT}/campaigns`,
     ]);
@@ -485,7 +506,7 @@ describe("snapchat_update_entity → read, then a full-object PUT on the parent 
       campaigns: [merged(CAMP, { daily_budget_micro: 75_000_000 })],
     });
     expect(out.updated).toBe(true);
-    expect(remaining()).toBe(LIMIT - 1 - 3 - 1);
+    expect(remaining()).toBe(LIMIT - 1 - 3 - 1 - 1);
   });
 
   it("adGroup → PUT /v1/campaigns/{campaignId}/adsquads", async () => {
@@ -504,6 +525,7 @@ describe("snapchat_update_entity → read, then a full-object PUT on the parent 
     expect(trail()).toEqual([
       `GET /v1/adsquads/${SQUAD}`,
       `GET /v1/campaigns/${CAMP}`,
+      `GET /v1/adaccounts/${ACCOUNT}`,
       `GET /v1/adsquads/${SQUAD}`,
       `PUT /v1/campaigns/${CAMP}/adsquads`,
     ]);
@@ -511,7 +533,7 @@ describe("snapchat_update_entity → read, then a full-object PUT on the parent 
     // basis: unverified (code-only).
     expect(req.url).toBe(`${API}/v1/campaigns/${CAMP}/adsquads`);
     expect(req.body).toEqual({ adsquads: [merged(SQUAD, { name: "US 25-54" })] });
-    expect(remaining()).toBe(LIMIT - 2 - 3 - 1);
+    expect(remaining()).toBe(LIMIT - 2 - 3 - 1 - 1);
   });
 
   it("a campaignId that is not the ad squad's own campaign is refused, not PUT to its route", async () => {
@@ -548,8 +570,8 @@ describe("snapchat_update_entity → read, then a full-object PUT on the parent 
       sdk
     );
     expect(snapWrites()).toHaveLength(0);
-    expect(trail()).toEqual([`GET /v1/campaigns/${CAMP}`]);
-    expect(remaining()).toBe(LIMIT - 1);
+    expect(trail()).toEqual([`GET /v1/campaigns/${CAMP}`, `GET /v1/adaccounts/${ACCOUNT}`]);
+    expect(remaining()).toBe(LIMIT - 2);
   });
 });
 
@@ -1003,6 +1025,7 @@ describe("snapchat_duplicate_entity → read the source, POST a copy (no native 
     expect(trail()).toEqual([
       `GET /v1/campaigns/${CAMP}`,
       `POST /v1/adaccounts/${ACCOUNT}/campaigns`,
+      `GET /v1/adaccounts/${ACCOUNT}`,
     ]);
     const req = onlyWrite();
     // basis: unverified (code-only) — that Snap has no copy endpoint, and
@@ -1026,7 +1049,7 @@ describe("snapchat_duplicate_entity → read the source, POST a copy (no native 
       ],
     });
     expect(out.newEntity).toMatchObject({ id: "new-campaigns-1" });
-    expect(remaining()).toBe(LIMIT - 1 - 3);
+    expect(remaining()).toBe(LIMIT - 1 - 3 - 1);
   });
 
   it("dry_run reads the source, projects a PAUSED copy and sends no POST", async () => {
@@ -1041,7 +1064,7 @@ describe("snapchat_duplicate_entity → read the source, POST a copy (no native 
       sdk
     );
     expect(snapWrites()).toHaveLength(0);
-    expect(trail()).toEqual([`GET /v1/campaigns/${CAMP}`]);
+    expect(trail()).toEqual([`GET /v1/campaigns/${CAMP}`, `GET /v1/adaccounts/${ACCOUNT}`]);
     expect(out.dryRun?.expectedPostState?.status.platformRaw).toBe("PAUSED");
   });
 });

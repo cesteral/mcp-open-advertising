@@ -4,9 +4,14 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type PinterestEntityType } from "../utils/entity-mapping.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, readPartnerSnapshotShape } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralReadToolAnnotations } from "@cesteral/shared";
+import {
+  ENTITY_KIND_MAP,
+  resolvePinterestCurrency,
+  snapshotFromPinterestEntity,
+} from "../utils/capture-snapshot.js";
 
 const TOOL_NAME = "pinterest_get_entity";
 const TOOL_TITLE = "Get Pinterest Ads Entity";
@@ -26,6 +31,10 @@ export const GetEntityOutputSchema = z
   .object({
     entity: z.record(z.string(), z.any()).describe("Retrieved entity data"),
     timestamp: z.string().datetime(),
+    // The canonical snapshot of the entity, at the top level, for a governed
+    // entity kind: governance reads this tool as the read partner of the
+    // entity writes and parses `structuredContent` as a snapshot.
+    ...readPartnerSnapshotShape,
   })
   .describe("Entity retrieval result");
 
@@ -47,9 +56,27 @@ export async function getEntityLogic(
     context
   );
 
+  const record = entity as unknown as Record<string, unknown>;
+  // The canonical snapshot, for a governed kind only (not creative).
+  const snapshot = ENTITY_KIND_MAP[input.entityType]
+    ? snapshotFromPinterestEntity(
+        input.entityType,
+        input.entityId,
+        record,
+        await resolvePinterestCurrency(
+          pinterestService,
+          input.entityType,
+          record,
+          input.adAccountId,
+          context
+        )
+      )
+    : undefined;
+
   return {
-    entity: entity as unknown as Record<string, unknown>,
+    entity: record,
     timestamp: new Date().toISOString(),
+    ...(snapshot ?? {}),
   };
 }
 
@@ -109,7 +136,7 @@ export const getEntityTool = {
   logic: getEntityLogic,
   responseFormatter: getEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity"],
+    structuredPaths: ["$.entity", "$.displayName"],
     contentBlocks: [0],
   },
 };

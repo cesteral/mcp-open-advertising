@@ -119,12 +119,19 @@ resource "google_storage_bucket" "gcs_persistence" {
 
   # Interaction logs hold tool-call parameters and upstream error bodies, which
   # can include free text supplied by end users, so they are treated as personal
-  # data. Expiry is the erasure mechanism: 28 days keeps passive deletion inside
-  # the one-month limit of GDPR Art. 12(3) even with about a day of lifecycle
-  # lag (issue cesteral/cesteral-governance-layer#855).
+  # data. The age-based delete bounds how long a record is kept: 28 days leaves
+  # room for lifecycle lag, which Cloud Storage gives no deadline for
+  # (issue cesteral/cesteral-governance-layer#855).
   lifecycle_rule {
     condition { age = 28 }
     action { type = "Delete" }
+  }
+
+  # Cloud Storage soft-deletes by default, keeping a deleted object restorable
+  # for 7 more days, which would take the real retention past the bound above.
+  # 0 turns soft delete off: a delete is final.
+  soft_delete_policy {
+    retention_duration_seconds = 0
   }
 }
 
@@ -152,6 +159,12 @@ resource "google_storage_bucket" "report_spill" {
   lifecycle_rule {
     condition { age = 1 }
     action { type = "Delete" }
+  }
+
+  # Without this, the default 7-day soft delete would keep every expired or
+  # session-swept report restorable for a further week.
+  soft_delete_policy {
+    retention_duration_seconds = 0
   }
 }
 

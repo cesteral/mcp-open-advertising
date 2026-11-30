@@ -11,6 +11,7 @@ import {
 } from "../utils/dry-run.js";
 import {
   capturePinterestSnapshot,
+  resolvePinterestCurrency,
   snapshotFromPinterestEntity,
 } from "../utils/capture-snapshot.js";
 import {
@@ -169,7 +170,14 @@ export async function updateEntityLogic(
   let after = snapshotFromPinterestEntity(
     input.entityType,
     input.entityId,
-    (updated as unknown as Record<string, unknown>) ?? {}
+    (updated as unknown as Record<string, unknown>) ?? {},
+    await resolvePinterestCurrency(
+      pinterestService,
+      input.entityType,
+      (updated as unknown as Record<string, unknown>) ?? {},
+      input.adAccountId,
+      context
+    )
   );
   if (!after) {
     after = await capturePinterestSnapshot(

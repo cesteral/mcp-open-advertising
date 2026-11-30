@@ -1,0 +1,165 @@
+// Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
+// See LICENSE.md in the project root for full license terms.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NormalizedEntitySnapshotSchema } from "@cesteral/shared";
+
+const { mockResolveSessionServices } = vi.hoisted(() => ({
+  mockResolveSessionServices: vi.fn(),
+}));
+
+vi.mock("../../src/mcp-server/tools/utils/resolve-session.js", () => ({
+  resolveSessionServices: mockResolveSessionServices,
+}));
+
+import { getEntityLogic } from "../../src/mcp-server/tools/definitions/get-entity.tool.js";
+import { getSmartPlusEntityLogic } from "../../src/mcp-server/tools/definitions/get-smart-plus-entity.tool.js";
+import { runTiktokUpdateDryRun } from "../../src/mcp-server/tools/utils/dry-run.js";
+import { TikTokService } from "../../src/services/tiktok/tiktok-service.js";
+
+const context = { requestId: "r", timestamp: "t", operation: "test" } as never;
+const sdk = { sessionId: "s" } as never;
+
+const campaign = {
+  campaign_id: "c1",
+  campaign_name: "Spring",
+  advertiser_id: "adv_1",
+  status: "CAMPAIGN_STATUS_ENABLE",
+  budget: 1500,
+  budget_mode: "BUDGET_MODE_DAY",
+};
+
+function useService(service: Record<string, unknown>) {
+  mockResolveSessionServices.mockReturnValue({
+    tiktokService: service,
+    boundAdvertiserId: "adv_1",
+  });
+}
+
+const read = (entityType: string) =>
+  getEntityLogic(
+    { entityType: entityType as never, advertiserId: "adv_1", entityId: "c1" },
+    context,
+    sdk
+  );
+
+describe("tiktok_get_entity as a governance read partner", () => {
+  beforeEach(() => mockResolveSessionServices.mockReset());
+
+  it("returns a snapshot at the top level, in the advertiser's currency", async () => {
+    useService({
+      getEntity: vi.fn().mockResolvedValue(campaign),
+      getAccountCurrency: vi.fn().mockResolvedValue("JPY"),
+    });
+    const result = await read("campaign");
+
+    expect(result.entity).toEqual(campaign);
+    const parsed = NormalizedEntitySnapshotSchema.parse(result);
+    expect(parsed.platformEntityId).toBe("c1");
+    expect(parsed.status.canonical).toBe("active");
+    // JPY has no minor unit: ¥1,500 is 1500, not 150000.
+    expect(parsed.budget.daily).toEqual({ amountMinor: 1500, currency: "JPY" });
+  });
+
+  it("says XXX, never USD, when the currency cannot be read", async () => {
+    useService({
+      getEntity: vi.fn().mockResolvedValue(campaign),
+      getAccountCurrency: vi.fn().mockRejectedValue(new Error("403")),
+    });
+    const result = await read("campaign");
+    expect(result.budget?.daily).toEqual({ amountMinor: 150_000, currency: "XXX" });
+  });
+
+  it("reads no currency for an ad, which has no budget", async () => {
+    const getAccountCurrency = vi.fn();
+    useService({
+      getEntity: vi.fn().mockResolvedValue({ ad_id: "c1", status: "AD_STATUS_DISABLE" }),
+      getAccountCurrency,
+    });
+    const result = await read("ad");
+    expect(NormalizedEntitySnapshotSchema.parse(result).status.canonical).toBe("paused");
+    expect(getAccountCurrency).not.toHaveBeenCalled();
+  });
+
+  it("returns only entity + timestamp for a kind outside governance", async () => {
+    useService({
+      getEntity: vi.fn().mockResolvedValue({ creative_id: "c1" }),
+      getAccountCurrency: vi.fn(),
+    });
+    const result = await read("creative");
+    expect(Object.keys(result).sort()).toEqual(["entity", "timestamp"]);
+  });
+
+  it("predicts a write in the same currency and units it reads", async () => {
+    const service = {
+      getEntity: vi.fn().mockResolvedValue(campaign),
+      getAccountCurrency: vi.fn().mockResolvedValue("KWD"),
+    };
+    const dryRun = await runTiktokUpdateDryRun(
+      { entityType: "campaign", entityId: "c1", data: { budget: 2.5 } },
+      service,
+      context
+    );
+    expect(dryRun.expectedPostState?.budget.daily).toEqual({ amountMinor: 2500, currency: "KWD" });
+  });
+});
+
+describe("tiktok_get_smart_plus_entity as a governance read partner", () => {
+  beforeEach(() => mockResolveSessionServices.mockReset());
+
+  it("returns a snapshot at the top level, in the advertiser's currency", async () => {
+    const entity = {
+      campaign_id: "c1",
+      campaign_name: "Smart",
+      advertiser_id: "adv_1",
+      operation_status: "DISABLE",
+      budget: 1500,
+      budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET",
+    };
+    useService({
+      getSmartPlusEntity: vi.fn().mockResolvedValue(entity),
+      getAccountCurrency: vi.fn().mockResolvedValue("HUF"),
+    });
+    const result = await getSmartPlusEntityLogic(
+      { entityType: "campaign" as never, advertiserId: "adv_1", entityId: "c1" },
+      context,
+      sdk
+    );
+
+    const parsed = NormalizedEntitySnapshotSchema.parse(result);
+    expect(parsed.status.canonical).toBe("paused");
+    // HUF is exponent 2 in ISO 4217.
+    expect(parsed.budget.daily).toEqual({ amountMinor: 150_000, currency: "HUF" });
+  });
+});
+
+describe("TikTokService.getAccountCurrency", () => {
+  // basis: TikTok official SDK `advertiser_info.yml`: GET /open_api/v1.3/advertiser/info/
+  // takes `advertiser_ids` (JSON array) and returns `list[].currency`.
+  const service = (get: ReturnType<typeof vi.fn>) =>
+    new TikTokService(
+      { consume: vi.fn().mockResolvedValue(undefined) } as never,
+      { advertiserId: "adv_1", quotaClient: "q", get } as never,
+      { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never
+    );
+
+  it("reads the session advertiser's currency once", async () => {
+    const get = vi.fn().mockResolvedValue({ list: [{ advertiser_id: "adv_1", currency: "SEK" }] });
+    const tiktok = service(get);
+
+    await expect(tiktok.getAccountCurrency()).resolves.toBe("SEK");
+    await expect(tiktok.getAccountCurrency()).resolves.toBe("SEK");
+
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith(
+      "/open_api/v1.3/advertiser/info/",
+      { advertiser_ids: '["adv_1"]' },
+      undefined
+    );
+  });
+
+  it("fails when the response names no currency", async () => {
+    const tiktok = service(vi.fn().mockResolvedValue({ list: [] }));
+    await expect(tiktok.getAccountCurrency()).rejects.toThrow(/currency/i);
+  });
+});

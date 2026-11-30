@@ -31,7 +31,12 @@ import type {
   NormalizedEntitySnapshot,
   RequestContext,
 } from "@cesteral/shared";
-import { buildMetaSnapshot, ENTITY_KIND_MAP, type MetaServiceLike } from "./capture-snapshot.js";
+import {
+  buildMetaSnapshot,
+  resolveMetaCurrency,
+  ENTITY_KIND_MAP,
+  type MetaServiceLike,
+} from "./capture-snapshot.js";
 import {
   metaV26TargetingWarnings,
   needsSpecialAdCategories,
@@ -143,9 +148,10 @@ export function applyMetaPatch(
   entityType: string,
   entityId: string,
   preState: Record<string, unknown>,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  currency: string = "USD"
 ): NormalizedEntitySnapshot | undefined {
-  const snapshot = buildMetaSnapshot(entityType, entityId, preState, data);
+  const snapshot = buildMetaSnapshot(entityType, entityId, preState, data, currency);
   return snapshot ?? undefined;
 }
 
@@ -213,7 +219,19 @@ export async function runMetaUpdateDryRun(
       context
     )) as Record<string, unknown> | undefined;
     if (current && typeof current === "object") {
-      const snapshot = buildMetaSnapshot(input.entityType, input.entityId, current, input.data);
+      const currency = await resolveMetaCurrency(
+        metaService,
+        input.entityType,
+        { ...current, ...input.data },
+        context
+      );
+      const snapshot = buildMetaSnapshot(
+        input.entityType,
+        input.entityId,
+        current,
+        input.data,
+        currency
+      );
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";
@@ -301,9 +319,14 @@ export async function runMetaDeleteDryRun(
           field: "entityId",
         });
       }
-      const snapshot = buildMetaSnapshot(args.entityType, args.entityId, current, {
-        status: "DELETED",
-      });
+      const currency = await resolveMetaCurrency(metaService, args.entityType, current, context);
+      const snapshot = buildMetaSnapshot(
+        args.entityType,
+        args.entityId,
+        current,
+        { status: "DELETED" },
+        currency
+      );
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";
@@ -342,6 +365,8 @@ export function resolveMetaCreateCapability(entityType: string | undefined): Dis
 
 export interface MetaCreateDryRunArgs {
   entityType: string | undefined;
+  /** The ad account the entity would be created in: its currency labels the budget. */
+  adAccountId: string;
   data: Record<string, unknown>;
 }
 
@@ -354,15 +379,21 @@ export interface MetaCreateDryRunArgs {
  */
 export async function runMetaCreateDryRun(
   args: MetaCreateDryRunArgs,
-  _metaService: MetaServiceLike,
-  _context: RequestContext
+  metaService: MetaServiceLike,
+  context: RequestContext
 ): Promise<DryRunResult> {
   const validationErrors = symbolicValidate(args.data);
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
 
   if (args.entityType && ENTITY_KIND_MAP[args.entityType]) {
-    const snapshot = buildMetaSnapshot(args.entityType, "", {}, args.data);
+    const currency = await resolveMetaCurrency(
+      metaService,
+      args.entityType,
+      { ...args.data, account_id: args.adAccountId },
+      context
+    );
+    const snapshot = buildMetaSnapshot(args.entityType, "", {}, args.data, currency);
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -447,7 +478,8 @@ export async function runMetaDuplicateDryRun(
           ? `${args.renameOptions.prefix ?? ""}${sourceName}${args.renameOptions.suffix ?? ""}`
           : undefined;
       const overlay = { ...statusOverlay, ...(renamed != null ? { name: renamed } : {}) };
-      const snapshot = buildMetaSnapshot(entityType, "", source, overlay);
+      const currency = await resolveMetaCurrency(metaService, entityType, source, context);
+      const snapshot = buildMetaSnapshot(entityType, "", source, overlay, currency);
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";

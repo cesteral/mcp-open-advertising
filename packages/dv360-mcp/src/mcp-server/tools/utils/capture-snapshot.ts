@@ -17,7 +17,11 @@
  * (creatives, ad groups) fall outside round 1.
  */
 
-import { buildSnapshotParents } from "@cesteral/shared";
+import {
+  buildSnapshotParents,
+  currencyMinorUnitExponent,
+  knownCurrencyOrNull,
+} from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -25,7 +29,6 @@ import type {
   NormalizedEntitySnapshot,
   RequestContext,
 } from "@cesteral/shared";
-import { currencyMinorUnitExponent, knownCurrencyOrNull } from "./iso-4217.js";
 
 export interface Dv360ServiceLike {
   getEntity?: (
@@ -101,7 +104,7 @@ const UNRESOLVED_CURRENCY_EXPONENT = 2;
 
 /**
  * Micros of the advertiser currency → its ISO 4217 minor units (the table in
- * `iso-4217.ts`, equal to the governance layer's). 1,000,000 micros is one
+ * `@cesteral/shared`, equal to the governance layer's). 1,000,000 micros is one
  * major unit: $1.00 = 100 cents, ¥1 = 1 minor unit (JPY has none smaller),
  * 1 KWD = 1,000 fils. Only a non-negative integer counts: an int64 arrives as
  * a digit string.

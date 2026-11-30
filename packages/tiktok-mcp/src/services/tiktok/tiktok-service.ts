@@ -10,6 +10,7 @@ import {
   executeBulkConcurrent,
   McpError,
   JsonRpcErrorCode,
+  CurrencyCache,
 } from "@cesteral/shared";
 import {
   getEntityConfig,
@@ -228,6 +229,8 @@ export interface MediaFile {
  * - Pagination is page-based (page, page_size), not cursor-based
  */
 export class TikTokService {
+  private readonly currencies = new CurrencyCache();
+
   constructor(
     private readonly rateLimiter: RateLimiter,
     private readonly httpClient: TikTokHttpClient,
@@ -566,6 +569,18 @@ export class TikTokService {
       { advertiser_ids: JSON.stringify(advertiserIds) },
       context
     ) as Promise<TikTokAdvertiserListData>;
+  }
+
+  /**
+   * The session advertiser's ISO 4217 currency (`advertiser/info/`), read once
+   * per session. Every budget this connector returns is in it.
+   */
+  getAccountCurrency(context?: RequestContext): Promise<string> {
+    const advertiserId = this.httpClient.advertiserId;
+    return this.currencies.get(advertiserId, async () => {
+      const data = await this.listAdvertisers([advertiserId], context);
+      return (data?.list?.[0] as { currency?: unknown } | undefined)?.currency;
+    });
   }
 
   // ─── Duplicate ──────────────────────────────────────────────────

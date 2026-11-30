@@ -22,15 +22,17 @@
  * monetaryBudget: { value, currencyCode } } }, recurrenceTimePeriod }` —
  * DAILY → canonical daily, LIFETIME → canonical lifetime (MONTHLY has no
  * canonical slot). Amounts are advertiser-currency major units; the canonical
- * snapshot stores minor units, so amounts are ×100. `currencyCode` is
+ * snapshot stores that currency's ISO 4217 minor units. `currencyCode` is
  * read-only (absent on create payloads); when no budget or bid carries one the
- * snapshot falls back to "USD", as before #234.
+ * snapshot falls back to "USD", as before #234: nothing a create can read names
+ * the advertiser's currency, and "XXX" would refuse every budgeted create.
  *
  * Schedule: a campaign's dates come from its `flights[]` (min start / max end)
  * when present — `DSPCampaign.startDateTime` / `endDateTime` are read-only
  * aggregates and absent from create payloads; ad groups carry top-level dates.
  */
 
+import { majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -67,14 +69,6 @@ const STATUS_MAP: Record<string, CanonicalStatus> = {
 function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRaw: string } {
   const platformRaw = typeof raw === "string" ? raw : "";
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
-}
-
-/** Currency major units → minor units. `12345.67` USD → `1234567` cents. */
-function toMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = typeof amount === "string" ? Number(amount) : Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n * 100);
 }
 
 function monetaryBudget(budget: unknown): { value?: unknown; currencyCode?: unknown } {
@@ -141,12 +135,10 @@ export function buildAmazonDspSnapshot(
   if (Array.isArray(merged.budgets)) {
     for (const b of merged.budgets) {
       const mb = monetaryBudget(b);
-      const amountMinor = toMinor(mb.value);
+      const currency = snapshotCurrency(mb.currencyCode ?? fallbackCurrency);
+      const amountMinor = majorToMinorUnits(mb.value, currency);
       if (amountMinor == null) continue;
-      const money = {
-        amountMinor,
-        currency: typeof mb.currencyCode === "string" ? mb.currencyCode : fallbackCurrency,
-      };
+      const money = { amountMinor, currency };
       const recurrence = (b as any)?.recurrenceTimePeriod;
       if (recurrence === "DAILY" && daily == null) daily = money;
       else if (recurrence === "LIFETIME" && lifetime == null) lifetime = money;

@@ -8,7 +8,10 @@ import {
   runPinterestDuplicateDryRun,
   resolvePinterestDuplicateCapability,
 } from "../utils/dry-run.js";
-import { snapshotFromPinterestEntity } from "../utils/capture-snapshot.js";
+import {
+  resolvePinterestCurrency,
+  snapshotFromPinterestEntity,
+} from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -123,7 +126,14 @@ export async function duplicateEntityLogic(
   const after: NormalizedEntitySnapshot | undefined = snapshotFromPinterestEntity(
     input.entityType,
     newId,
-    newEntity
+    newEntity,
+    await resolvePinterestCurrency(
+      pinterestService,
+      input.entityType,
+      newEntity,
+      input.adAccountId,
+      context
+    )
   );
 
   return {

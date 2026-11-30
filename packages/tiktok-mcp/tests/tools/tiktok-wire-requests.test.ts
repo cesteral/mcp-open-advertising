@@ -174,6 +174,20 @@ function remaining(): number {
   return rateLimiter.getRemainingTokens(session.quotaKey);
 }
 
+/**
+ * The currency read a budget snapshot needs.
+ * basis: TikTok official SDK `advertiser_info.yml` — GET
+ * /open_api/v1.3/advertiser/info/ with `advertiser_ids`, returning
+ * `list[].currency`.
+ */
+function routeAdvertiserCurrency(): void {
+  stub.route({
+    method: "GET",
+    path: `${V}/advertiser/info/`,
+    data: { list: [{ advertiser_id: ADV, currency: "USD" }] },
+  });
+}
+
 describe("tiktok_create_entity → {campaign,adgroup,ad}/create/", () => {
   it("campaign → POST campaign/create/ with advertiser_id and the caller's fields", async () => {
     stub.route({
@@ -321,6 +335,7 @@ describe("tiktok_update_entity → {campaign,adgroup,ad}/update/", () => {
   });
 
   it("campaign → pre-state GET, then POST campaign/update/ with campaign_id in the body", async () => {
+    routeAdvertiserCurrency();
     stub.route({
       method: "GET",
       path: `${V}/campaign/get/`,
@@ -368,8 +383,15 @@ describe("tiktok_update_entity → {campaign,adgroup,ad}/update/", () => {
     expect(pre!.path).toBe(`${V}/campaign/get/`);
     expect(pre!.query.advertiser_id).toBe(ADV);
     expect(JSON.parse(pre!.query.filtering!)).toEqual({ campaign_ids: ["1800000000000001"] });
-    expect(apiRequests().map((r) => r.method)).toEqual(["GET", "POST"]);
-    expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS - TIKTOK_WRITE_TOKENS);
+    // The pre-state read, one read of the advertiser's currency for its budget
+    // (reused for `after`), then the write.
+    expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
+      `GET ${V}/campaign/get/`,
+      `GET ${V}/advertiser/info/`,
+      `POST ${V}/campaign/update/`,
+    ]);
+    expect(apiRequests()[1]!.query.advertiser_ids).toBe(JSON.stringify([ADV]));
+    expect(remaining()).toBe(LIMIT - 2 * TIKTOK_READ_TOKENS - TIKTOK_WRITE_TOKENS);
   });
 
   it("adGroup → POST adgroup/update/ with adgroup_id in the body", async () => {
@@ -541,6 +563,7 @@ describe("tiktok_update_entity → {campaign,adgroup,ad}/update/", () => {
 
 describe("tiktok_update_entity with data.operation_status → {entity}/status/update/", () => {
   it("campaign DISABLE → POST campaign/status/update/, never campaign/update/", async () => {
+    routeAdvertiserCurrency();
     stub.route({
       method: "GET",
       path: `${V}/campaign/get/`,
@@ -579,12 +602,13 @@ describe("tiktok_update_entity with data.operation_status → {entity}/status/up
     // endpoint returns no entity).
     expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `GET ${V}/campaign/get/`,
+      `GET ${V}/advertiser/info/`,
       `POST ${V}/campaign/status/update/`,
       `GET ${V}/campaign/get/`,
     ]);
     expect(out.updated).toBe(true);
     expect(out.dispatchedCapability.operation).toBe("pause");
-    expect(remaining()).toBe(LIMIT - 2 * TIKTOK_READ_TOKENS - TIKTOK_WRITE_TOKENS);
+    expect(remaining()).toBe(LIMIT - 3 * TIKTOK_READ_TOKENS - TIKTOK_WRITE_TOKENS);
   });
 
   it("ad ENABLE → POST ad/status/update/ with ad_ids, no adgroup_id lookup", async () => {

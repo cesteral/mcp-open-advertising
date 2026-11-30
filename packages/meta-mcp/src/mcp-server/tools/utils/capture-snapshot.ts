@@ -12,11 +12,24 @@
  *   `{ success: true }`), normalize both.
  *
  * Reference data scope is intentionally narrow — the canonical shape covers
- * status, daily/lifetime budget (cents), and basic schedule. Anything outside
- * that surface is round-2.
+ * status, daily/lifetime budget, and basic schedule. Anything outside that
+ * surface is round-2.
+ *
+ * Money: Meta states a budget in the account currency's own smallest unit, as
+ * set by that currency's "offset" (100 or 1, from the table below). No campaign
+ * or ad set names its currency, so it is read from the owning ad account
+ * (`resolveMetaCurrency`). `amountMinor` is always Meta's own integer, because
+ * a consumer writes it back as `daily_budget`; where Meta's unit is not the
+ * currency's ISO 4217 minor unit, the snapshot says "XXX" (#417).
  */
 
-import { buildSnapshotParents } from "@cesteral/shared";
+import {
+  buildSnapshotParents,
+  currencyMinorUnitExponent,
+  resolveSnapshotCurrency,
+  snapshotCurrency,
+  UNKNOWN_CURRENCY,
+} from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -34,6 +47,8 @@ export interface MetaServiceLike {
     fields?: string[] | undefined,
     context?: RequestContext
   ) => Promise<unknown>;
+  /** ISO 4217 currency of an ad account (`MetaService.getAccountCurrency`). */
+  getAccountCurrency?: (accountId: string, context?: RequestContext) => Promise<string>;
 }
 
 const STATUS_MAP: Record<string, CanonicalStatus> = {
@@ -54,6 +69,40 @@ function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRa
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
 }
 
+/**
+ * How many of Meta's units make one of each currency (its "offset"): the whole
+ * table of Meta Marketing API "Currencies"
+ * (developers.facebook.com/docs/marketing-api/currencies, read 2026-11-30),
+ * less its non-ISO "credits" row (FBZ). A code it does not list has no known
+ * unit. That a budget uses the offset's unit is read from that page together
+ * with the "Budgets" page's "minimum denomination"; no live account has
+ * confirmed it. The governance layer keeps the same table
+ * (`lib/features/ad-platform/connectors/meta-money.ts`).
+ */
+const META_CURRENCY_OFFSETS: ReadonlyMap<string, 1 | 100> = new Map([
+  ...offsetOf(1, "CLP COP CRC HUF IDR ISK JPY KRW PYG TWD VND"),
+  ...offsetOf(
+    100,
+    "AED ARS AUD BDT BGN BHD BOB BRL CAD CHF CNY CZK DKK DZD EGP EUR GBP GTQ " +
+      "HKD HNL HRK ILS INR JOD KES LTL LVL MOP MXN MYR NGN NIO NOK NZD PEN PHP " +
+      "PKR PLN QAR RON RSD RUB SAR SEK SGD SKK THB TRY UAH USD UYU VEF VES ZAR"
+  ),
+]);
+
+function offsetOf(offset: 1 | 100, codes: string): Array<[string, 1 | 100]> {
+  return codes.split(" ").map((code) => [code, offset]);
+}
+
+/**
+ * A Meta budget integer → canonical money. The number is never rescaled. It is
+ * labelled with the account's currency only where Meta lists the currency and
+ * its unit is that currency's ISO 4217 minor unit (USD cents, whole yen). For HUF (whole units
+ * at Meta, two decimals in ISO) or BHD (hundredths at Meta, three in ISO) the
+ * integer means something else to a consumer reading ISO units, and for a code
+ * Meta does not list the unit is not known, so the currency is stated as
+ * unknown, which governance refuses on. Restating the amount
+ * instead would make a consumer that writes it back send 100x the budget.
+ */
 function toMoney(
   amount: unknown,
   currency: string
@@ -61,7 +110,35 @@ function toMoney(
   if (amount == null) return undefined;
   const n = typeof amount === "string" ? Number.parseInt(amount, 10) : Number(amount);
   if (!Number.isFinite(n)) return undefined;
-  return { amountMinor: n, currency };
+  const exponent = currencyMinorUnitExponent(currency);
+  const isIsoUnit = exponent !== null && 10 ** exponent === META_CURRENCY_OFFSETS.get(currency);
+  return { amountMinor: n, currency: isIsoUnit ? currency : UNKNOWN_CURRENCY };
+}
+
+/** The entity fields that carry an amount, and so need a currency. */
+const AMOUNT_FIELDS = ["daily_budget", "lifetime_budget"] as const;
+
+/**
+ * The currency a snapshot of `entity` is stated in. A currency the entity itself
+ * carries wins; otherwise it is the owning ad account's, named by the entity's
+ * `account_id`. XXX when neither can be had. `entity` is what the snapshot is
+ * built from: with no amount in it, or no canonical kind, there is nothing to
+ * label and nothing is read.
+ */
+export async function resolveMetaCurrency(
+  service: MetaServiceLike,
+  entityType: string,
+  entity: Record<string, unknown>,
+  context?: RequestContext
+): Promise<string> {
+  const hasAmount = AMOUNT_FIELDS.some((field) => entity[field] != null);
+  if (!ENTITY_KIND_MAP[entityType] || !hasAmount) return UNKNOWN_CURRENCY;
+  const own = entity.currency ?? entity.account_currency;
+  if (own != null) return snapshotCurrency(own);
+  const accountId = entity.account_id;
+  const lookup = service.getAccountCurrency?.bind(service);
+  if (typeof accountId !== "string" || !lookup) return UNKNOWN_CURRENCY;
+  return resolveSnapshotCurrency(() => lookup(accountId, context));
 }
 
 /**
@@ -74,17 +151,13 @@ export function buildMetaSnapshot(
   entityType: string,
   entityId: string,
   current: Record<string, unknown>,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
 
   const merged: Record<string, unknown> = { ...current, ...patch };
-  const currency =
-    (typeof current.currency === "string" && current.currency) ||
-    (typeof current.account_currency === "string" && current.account_currency) ||
-    "USD";
-
   const daily = toMoney(merged.daily_budget, currency);
   const lifetime = toMoney(merged.lifetime_budget, currency);
 
@@ -140,7 +213,8 @@ export async function captureMetaSnapshot(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildMetaSnapshot(entityType, entityId, current, {});
+    const currency = await resolveMetaCurrency(metaService, entityType, current, context);
+    const snapshot = buildMetaSnapshot(entityType, entityId, current, {}, currency);
     return snapshot ?? undefined;
   } catch {
     return undefined;

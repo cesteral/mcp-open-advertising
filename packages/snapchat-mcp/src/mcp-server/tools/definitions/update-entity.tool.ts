@@ -9,7 +9,11 @@ import {
   resolveSnapchatDispatchedCapability,
   symbolicValidate,
 } from "../utils/dry-run.js";
-import { captureSnapchotSnapshot, snapshotFromSnapchatEntity } from "../utils/capture-snapshot.js";
+import {
+  captureSnapchotSnapshot,
+  resolveSnapchatCurrency,
+  snapshotFromSnapchatEntity,
+} from "../utils/capture-snapshot.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -164,7 +168,13 @@ export async function updateEntityLogic(
   let after = snapshotFromSnapchatEntity(
     input.entityType,
     input.entityId,
-    (updated as unknown as Record<string, unknown>) ?? {}
+    (updated as unknown as Record<string, unknown>) ?? {},
+    await resolveSnapchatCurrency(
+      snapchatService,
+      input.entityType,
+      (updated as unknown as Record<string, unknown>) ?? {},
+      context
+    )
   );
   if (!after) {
     after = await captureSnapchotSnapshot(

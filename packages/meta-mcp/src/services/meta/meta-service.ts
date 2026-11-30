@@ -9,6 +9,7 @@ import {
   executeBulkConcurrent,
   JsonRpcErrorCode,
   McpError,
+  CurrencyCache,
 } from "@cesteral/shared";
 import {
   getEntityConfig,
@@ -57,6 +58,8 @@ interface MetaEntityMap {
  * for authenticated HTTP calls with retry logic.
  */
 export class MetaService {
+  private readonly currencies = new CurrencyCache();
+
   constructor(
     private readonly rateLimiter: RateLimiter,
     private readonly httpClient: MetaGraphApiClient,
@@ -280,6 +283,21 @@ export class MetaService {
   }
 
   // ─── Ad Accounts ───────────────────────────────────────────────
+
+  /**
+   * An ad account's ISO 4217 currency (`GET /act_{id}?fields=currency`), read
+   * once per session. A campaign or ad set budget is stated in it.
+   */
+  getAccountCurrency(accountId: string, context?: RequestContext): Promise<string> {
+    const actId = normalizeMetaAdAccountId(accountId);
+    return this.currencies.get(actId, async () => {
+      await consumeMetaUserQuota(this.rateLimiter, this.httpClient, META_READ_TOKENS);
+      const account = (await this.httpClient.get(`/${actId}`, { fields: "currency" }, context)) as
+        | { currency?: unknown }
+        | undefined;
+      return account?.currency;
+    });
+  }
 
   /**
    * List ad accounts accessible to the authenticated user.

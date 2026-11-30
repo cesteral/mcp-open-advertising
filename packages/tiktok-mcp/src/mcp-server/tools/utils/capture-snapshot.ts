@@ -16,11 +16,13 @@
  * kind and falls through.
  *
  * TikTok budget amounts are expressed in the advertiser's currency major
- * units; the canonical snapshot stores minor units, so amounts are ×100.
- * `ad` entities carry no budget — their snapshot budget is `{daily:null,
+ * units, and no entity names that currency, so it is read from the advertiser
+ * (`resolveTiktokCurrency`). The canonical snapshot stores its ISO 4217 minor
+ * units. `ad` entities carry no budget — their snapshot budget is `{daily:null,
  * lifetime:null}`.
  */
 
+import { majorToMinorUnits, resolveSnapshotCurrency, UNKNOWN_CURRENCY } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -32,6 +34,8 @@ export interface TiktokServiceLike {
   // Loosened from `TikTokService.getEntity` (generic over the entity-type
   // union) so the helper accepts arbitrary `entityType` strings.
   getEntity?: (entityType: any, entityId: string, context?: RequestContext) => Promise<unknown>;
+  /** ISO 4217 currency of the session's advertiser (`TikTokService.getAccountCurrency`). */
+  getAccountCurrency?: (context?: RequestContext) => Promise<string>;
 }
 
 /**
@@ -65,12 +69,24 @@ function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRa
   return { canonical, platformRaw };
 }
 
-/** Currency major units → minor units. `123.45` USD → `12345` cents. */
-function toMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = typeof amount === "string" ? Number(amount) : Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n * 100);
+/** The entity fields that carry an amount, and so need a currency. */
+const AMOUNT_FIELDS = ["budget"] as const;
+
+/**
+ * The currency a snapshot of `entity` is stated in: the advertiser's, or XXX when
+ * it cannot be read. `entity` is what the snapshot is built from: with no amount
+ * in it, or no canonical kind, there is nothing to label and nothing is read.
+ */
+export async function resolveTiktokCurrency(
+  service: TiktokServiceLike,
+  entityType: string,
+  entity: Record<string, unknown>,
+  context?: RequestContext
+): Promise<string> {
+  const hasAmount = AMOUNT_FIELDS.some((field) => entity[field] != null);
+  if (!ENTITY_KIND_MAP[entityType] || !hasAmount) return UNKNOWN_CURRENCY;
+  const lookup = service.getAccountCurrency?.bind(service);
+  return resolveSnapshotCurrency(lookup && (() => lookup(context)));
 }
 
 /**
@@ -85,7 +101,8 @@ export function buildTiktokSnapshot(
   entityType: string,
   entityId: string,
   current: Record<string, unknown>,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -98,8 +115,8 @@ export function buildTiktokSnapshot(
   let isDaily = false;
   let isLifetime = false;
   if (entityKind !== "ad") {
-    const amountMinor = toMinor(merged.budget);
-    money = amountMinor != null ? { amountMinor, currency: "USD" } : null;
+    const amountMinor = majorToMinorUnits(merged.budget, currency);
+    money = amountMinor != null ? { amountMinor, currency } : null;
     isDaily = merged.budget_mode === "BUDGET_MODE_DAY";
     isLifetime = merged.budget_mode === "BUDGET_MODE_TOTAL";
   }
@@ -165,7 +182,8 @@ export async function captureTiktokEntity(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildTiktokSnapshot(entityType, entityId, current, {});
+    const currency = await resolveTiktokCurrency(service, entityType, current, context);
+    const snapshot = buildTiktokSnapshot(entityType, entityId, current, {}, currency);
     return { entity: current, ...(snapshot ? { snapshot } : {}) };
   } catch {
     return undefined;
@@ -183,7 +201,8 @@ export async function captureTiktokEntity(
 export function snapshotFromTiktokEntity(
   entityType: string,
   entityId: string,
-  entity: Record<string, unknown>
+  entity: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
@@ -196,6 +215,6 @@ export function snapshotFromTiktokEntity(
   ) {
     return undefined;
   }
-  const snapshot = buildTiktokSnapshot(entityType, entityId, entity, {});
+  const snapshot = buildTiktokSnapshot(entityType, entityId, entity, {}, currency);
   return snapshot ?? undefined;
 }

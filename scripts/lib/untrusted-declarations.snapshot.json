@@ -55,7 +55,7 @@
       "contentBlocks": [0]
     },
     "amazon_dsp_get_commitment": {
-      "structuredPaths": ["$.commitment"],
+      "structuredPaths": ["$.commitment", "$.displayName"],
       "contentBlocks": [0]
     },
     "amazon_dsp_get_commitment_spend": {
@@ -67,7 +67,7 @@
       "contentBlocks": [0]
     },
     "amazon_dsp_get_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "amazon_dsp_get_pacing_status": {
@@ -179,7 +179,7 @@
       "contentBlocks": [0]
     },
     "cm360_get_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "cm360_get_pacing_status": {
@@ -519,7 +519,7 @@
       "contentBlocks": [0]
     },
     "linkedin_get_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "linkedin_get_pacing_status": {
@@ -752,7 +752,7 @@
       "contentBlocks": [0]
     },
     "msads_get_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "msads_get_pacing_status": {
@@ -880,7 +880,7 @@
       "contentBlocks": [0]
     },
     "pinterest_get_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "pinterest_get_pacing_status": {
@@ -1094,7 +1094,7 @@
       "contentBlocks": [0]
     },
     "snapchat_get_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "snapchat_get_pacing_status": {
@@ -1218,7 +1218,7 @@
       "contentBlocks": [0]
     },
     "tiktok_get_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "tiktok_get_pacing_status": {
@@ -1246,7 +1246,7 @@
       "contentBlocks": [0]
     },
     "tiktok_get_smart_plus_entity": {
-      "structuredPaths": ["$.entity"],
+      "structuredPaths": ["$.entity", "$.displayName"],
       "contentBlocks": [0]
     },
     "tiktok_get_targeting_options": {

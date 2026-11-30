@@ -30,6 +30,7 @@ import {
   captureSmartPlusEntity,
   smartPlusSnapshotFromEntity,
 } from "../utils/smart-plus-snapshot.js";
+import { resolveTiktokCurrency } from "../utils/capture-snapshot.js";
 
 const TOOL_NAME = "tiktok_update_smart_plus_entity";
 const TOOL_TITLE = "Update TikTok Upgraded Smart+ Entity";
@@ -139,7 +140,12 @@ export async function updateSmartPlusEntityLogic(
     context
   );
 
-  let after = smartPlusSnapshotFromEntity(entityType, input.entityId, updated ?? {});
+  let after = smartPlusSnapshotFromEntity(
+    entityType,
+    input.entityId,
+    updated ?? {},
+    await resolveTiktokCurrency(tiktokService, entityType, updated ?? {}, context)
+  );
   if (!after) {
     after = (await captureSmartPlusEntity(tiktokService, entityType, input.entityId, context))
       ?.snapshot;

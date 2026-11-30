@@ -3,11 +3,12 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, readPartnerSnapshotShape } from "@cesteral/shared";
 import { getGettableEntityTypeEnum, type AmazonDspEntityType } from "../utils/entity-mapping.js";
 import { AccountIdSchema } from "../utils/account-id.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralReadToolAnnotations } from "@cesteral/shared";
+import { snapshotFromAmazonDspEntity } from "../utils/capture-snapshot.js";
 
 const TOOL_NAME = "amazon_dsp_get_entity";
 const TOOL_TITLE = "Get AmazonDsp Ads Entity";
@@ -35,6 +36,10 @@ export const GetEntityOutputSchema = z
       .record(z.string(), z.any())
       .describe("Retrieved entity as the Unified API returns it"),
     timestamp: z.string().datetime(),
+    // The canonical snapshot of the entity, at the top level, for a governed
+    // entity kind: governance reads this tool as the read partner of the
+    // entity writes and parses `structuredContent` as a snapshot.
+    ...readPartnerSnapshotShape,
   })
   .describe("Entity retrieval result");
 
@@ -56,9 +61,18 @@ export async function getEntityLogic(
     context
   );
 
+  // Undefined for a type outside the governed kinds.
+  const snapshot = snapshotFromAmazonDspEntity(
+    input.entityType,
+    input.entityId,
+    entity as unknown as Record<string, unknown>,
+    input.accountId
+  );
+
   return {
     entity,
     timestamp: new Date().toISOString(),
+    ...(snapshot ?? {}),
   };
 }
 
@@ -121,7 +135,7 @@ export const getEntityTool = {
   logic: getEntityLogic,
   responseFormatter: getEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity"],
+    structuredPaths: ["$.entity", "$.displayName"],
     contentBlocks: [0],
   },
 };

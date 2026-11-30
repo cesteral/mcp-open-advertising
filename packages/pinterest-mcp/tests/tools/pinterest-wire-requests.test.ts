@@ -134,6 +134,15 @@ beforeEach(async () => {
   stub = installFetchStub();
   session = await createWireSession();
   sdk = acceptingSdkContext(session.sessionId);
+  // The ad account itself, read once per session for the currency a budget
+  // snapshot is stated in.
+  // basis: `ad_accounts/get` — GET /ad_accounts/{ad_account_id} returns
+  // `AdAccount.currency`.
+  stub.route({
+    method: "GET",
+    path: `/v5/ad_accounts/${AD}`,
+    response: { id: AD, currency: "USD" },
+  });
 });
 
 afterEach(() => {
@@ -388,7 +397,13 @@ describe("pinterest_update_entity", () => {
     expect(req.body).toEqual([
       { name: "AG renamed", budget_in_micro_currency: 20_000_000, id: AD_GROUP.id },
     ]);
-    expect(apiRequests().map((r) => r.method)).toEqual(["GET", "PATCH"]);
+    // The pre-state read, one read of the account's currency for its budget
+    // (reused for `after`), then the PATCH.
+    expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
+      `GET /v5/ad_accounts/${AD}/ad_groups/${AD_GROUP.id}`,
+      `GET /v5/ad_accounts/${AD}`,
+      `PATCH /v5/ad_accounts/${AD}/ad_groups`,
+    ]);
     expectAccountTokensPerCall();
   });
 

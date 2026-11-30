@@ -12,6 +12,12 @@ import {
 } from "../utils/entity-mapping.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralReadToolAnnotations } from "@cesteral/shared";
+import { readPartnerSnapshotShape } from "@cesteral/shared";
+import {
+  ENTITY_KIND_MAP,
+  resolveMsAdsCurrency,
+  snapshotFromMsAdsEntity,
+} from "../utils/capture-snapshot.js";
 
 const TOOL_NAME = "msads_get_entity";
 const TOOL_TITLE = "Get Microsoft Ads Entity";
@@ -65,6 +71,10 @@ export const GetEntityOutputSchema = z
       .describe("Retrieved entity data, or null if not found"),
     entityType: z.string(),
     timestamp: z.string().datetime(),
+    // The canonical snapshot of the entity, at the top level, for a governed
+    // entity kind: governance reads this tool as the read partner of the
+    // entity writes and parses `structuredContent` as a snapshot.
+    ...readPartnerSnapshotShape,
   })
   .describe("Entity retrieval result");
 
@@ -93,10 +103,23 @@ export async function getEntityLogic(
 
   const entity = (rawEntities[0] as unknown as Record<string, unknown>) ?? null;
 
+  // The canonical snapshot, for a governed kind that was found. The account
+  // currency is read only then, and degrades to "XXX" rather than failing.
+  const snapshot =
+    entity && ENTITY_KIND_MAP[input.entityType]
+      ? snapshotFromMsAdsEntity(
+          input.entityType,
+          input.entityId,
+          entity,
+          await resolveMsAdsCurrency(msadsService, context)
+        )
+      : undefined;
+
   return {
     entity,
     entityType: input.entityType,
     timestamp: new Date().toISOString(),
+    ...(snapshot ?? {}),
   };
 }
 
@@ -152,7 +175,7 @@ export const getEntityTool = {
   responseFormatter: getEntityResponseFormatter,
   // entity is the raw platform record, printed in block 0.
   untrustedContent: {
-    structuredPaths: ["$.entity"],
+    structuredPaths: ["$.entity", "$.displayName"],
     contentBlocks: [0],
   },
 };

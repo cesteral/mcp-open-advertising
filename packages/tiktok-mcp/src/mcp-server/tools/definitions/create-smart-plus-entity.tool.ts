@@ -29,6 +29,7 @@ import {
   smartPlusCreateErrors,
 } from "../utils/smart-plus-dry-run.js";
 import { smartPlusIdOf, smartPlusSnapshotFromEntity } from "../utils/smart-plus-snapshot.js";
+import { resolveTiktokCurrency } from "../utils/capture-snapshot.js";
 
 const TOOL_NAME = "tiktok_create_smart_plus_entity";
 const TOOL_TITLE = "Create TikTok Upgraded Smart+ Entity";
@@ -97,7 +98,12 @@ export async function createSmartPlusEntityLogic(
   const dispatchedCapability = resolveSmartPlusCreateCapability(entityType);
 
   if (input.dry_run === true) {
-    const dryRun = await runSmartPlusCreateDryRun({ entityType, data: input.data }, TOOL_NAME);
+    const dryRun = await runSmartPlusCreateDryRun(
+      { entityType, data: input.data },
+      tiktokService,
+      context,
+      TOOL_NAME
+    );
     return {
       entity: {},
       entityType,
@@ -124,7 +130,8 @@ export async function createSmartPlusEntityLogic(
   const after: NormalizedEntitySnapshot | undefined = smartPlusSnapshotFromEntity(
     entityType,
     smartPlusIdOf(entityType, entity),
-    entity
+    entity,
+    await resolveTiktokCurrency(tiktokService, entityType, entity, context)
   );
 
   return {

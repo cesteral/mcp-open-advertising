@@ -7,6 +7,8 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type CM360EntityType } from "../utils/entity-mapping.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralReadToolAnnotations } from "@cesteral/shared";
+import { readPartnerSnapshotShape } from "@cesteral/shared";
+import { snapshotFromCm360Entity } from "../utils/capture-snapshot.js";
 
 const TOOL_NAME = "cm360_get_entity";
 const TOOL_TITLE = "Get CM360 Entity";
@@ -26,6 +28,10 @@ export const GetEntityOutputSchema = z
   .object({
     entity: z.record(z.string(), z.any()).describe("Retrieved entity data"),
     timestamp: z.string().datetime(),
+    // The canonical snapshot of the entity, at the top level, for a governed
+    // entity kind: governance reads this tool as the read partner of the
+    // entity writes and parses `structuredContent` as a snapshot.
+    ...readPartnerSnapshotShape,
   })
   .describe("Entity retrieval result");
 
@@ -46,9 +52,14 @@ export async function getEntityLogic(
     context
   );
 
+  const record = entity as unknown as Record<string, any>;
+  // Undefined for a type outside the governed kinds.
+  const snapshot = snapshotFromCm360Entity(input.entityType, input.entityId, record);
+
   return {
-    entity: entity as unknown as Record<string, any>,
+    entity: record,
     timestamp: new Date().toISOString(),
+    ...(snapshot ?? {}),
   };
 }
 
@@ -108,7 +119,7 @@ export const getEntityTool = {
   logic: getEntityLogic,
   responseFormatter: getEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity"],
+    structuredPaths: ["$.entity", "$.displayName"],
     contentBlocks: [0],
   },
 };

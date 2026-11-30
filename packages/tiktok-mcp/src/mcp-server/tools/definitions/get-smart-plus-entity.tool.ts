@@ -3,13 +3,15 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, readPartnerSnapshotShape } from "@cesteral/shared";
 import {
   getSmartPlusEntityTypeEnum,
   type SmartPlusEntityType,
 } from "../utils/smart-plus-mapping.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralReadToolAnnotations } from "@cesteral/shared";
+import { resolveTiktokCurrency } from "../utils/capture-snapshot.js";
+import { smartPlusSnapshotFromEntity } from "../utils/smart-plus-snapshot.js";
 
 const TOOL_NAME = "tiktok_get_smart_plus_entity";
 const TOOL_TITLE = "Get TikTok Upgraded Smart+ Entity";
@@ -34,6 +36,10 @@ export const GetSmartPlusEntityOutputSchema = z
   .object({
     entity: z.record(z.string(), z.any()).describe("Retrieved entity data"),
     timestamp: z.string().datetime(),
+    // The canonical snapshot of the entity, at the top level, for a governed
+    // entity kind: governance reads this tool as the read partner of the
+    // entity writes and parses `structuredContent` as a snapshot.
+    ...readPartnerSnapshotShape,
   })
   .describe("Upgraded Smart+ entity retrieval result");
 
@@ -54,7 +60,14 @@ export async function getSmartPlusEntityLogic(
     context
   );
 
-  return { entity, timestamp: new Date().toISOString() };
+  const snapshot = smartPlusSnapshotFromEntity(
+    input.entityType,
+    input.entityId,
+    entity,
+    await resolveTiktokCurrency(tiktokService, input.entityType, entity, context)
+  );
+
+  return { entity, timestamp: new Date().toISOString(), ...(snapshot ?? {}) };
 }
 
 export function getSmartPlusEntityResponseFormatter(
@@ -104,7 +117,7 @@ export const getSmartPlusEntityTool = {
   logic: getSmartPlusEntityLogic,
   responseFormatter: getSmartPlusEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity"],
+    structuredPaths: ["$.entity", "$.displayName"],
     contentBlocks: [0],
   },
 };
