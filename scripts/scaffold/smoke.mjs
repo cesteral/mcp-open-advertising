@@ -14,14 +14,15 @@
 // Set PNPM to override the pnpm command (e.g. PNPM="npx -y pnpm@10.34.5" where
 // the global pnpm is too old).
 
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { addClientBlock } from "./client-block.mjs";
 import { expectedTodoFailures, expectedTodoTools } from "./expected-todo.mjs";
 import { failuresFromReport } from "./report.mjs";
 import { TEMPLATE_TYPES } from "./render.mjs";
+import { planTests } from "./test-selection.mjs";
 import { uncoveredWrites } from "./uncovered-writes.mjs";
 import { DEPLOY_SITE_FILES } from "../lib/fleet-inventory.mjs";
 
@@ -50,6 +51,61 @@ const TYPE = arg("--type", "management");
 function run(cmd, cwd) {
   console.log(`\n$ ${cmd}`);
   execSync(cmd, { cwd, stdio: "inherit", env: { ...process.env, CI: process.env.CI ?? "1" } });
+}
+
+/** Run `cmd` in `cwd` without blocking; resolves to its exit code and output. */
+function runAsync(cmd, cwd) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, {
+      cwd,
+      shell: true,
+      env: { ...process.env, CI: process.env.CI ?? "1" },
+    });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("close", (code) => resolve({ cmd, code, out }));
+  });
+}
+
+/**
+ * Run the package tests planTests() selects; every one of them, on a fallback.
+ * The packages in full go through turbo; the single files in other packages
+ * run beside it with each package's own vitest, a few at a time.
+ */
+async function runSelectedTests(tree) {
+  const plan = planTests(tree, PACKAGE);
+  if (plan.fallback) {
+    console.log(`\npackage tests: all (${plan.fallback})`);
+    run(`${PNPM} run test`, tree);
+    return;
+  }
+  console.log(`\npackage tests: ${plan.full.join(", ")} in full`);
+  for (const reason of plan.reasons) console.log(`  ${reason}`);
+  const jobs = Object.entries(plan.files).map(([dir, files]) => ({
+    cmd: `./node_modules/.bin/vitest run ${files.join(" ")}`,
+    cwd: join(tree, dir),
+    label: dir,
+  }));
+  for (const job of jobs) console.log(`  ${job.label}: ${job.cmd.split(" ").slice(2).join(" ")}`);
+  const report = ({ cmd, code, out }, label) => {
+    console.log(`\n$ ${label ? `(${label}) ` : ""}${cmd}\n${out}`);
+    return code === 0 ? null : `${label ? `${label}: ` : ""}${cmd}`;
+  };
+  const turbo = runAsync(
+    `${PNPM} exec turbo run test ${plan.full.map((n) => `--filter=${n}`).join(" ")}`,
+    tree
+  );
+  const failed = [];
+  const width = Math.max(1, Math.floor(availableParallelism() / 2));
+  for (let i = 0; i < jobs.length; i += width) {
+    const batch = jobs.slice(i, i + width);
+    const results = await Promise.all(batch.map((j) => runAsync(j.cmd, j.cwd)));
+    results.forEach((r, k) => failed.push(report(r, batch[k].label)));
+  }
+  failed.push(report(await turbo));
+  const problems = failed.filter(Boolean);
+  if (problems.length) throw new Error(`package tests failed:\n  ${problems.join("\n  ")}`);
 }
 
 /** Failed tests (and files that never ran their tests) from a vitest JSON report. */
@@ -102,9 +158,16 @@ async function checks(tree, tmp, stage, { writes, promoted }) {
     run(`${PNPM} run ${script}`, tree);
   }
   run(`${PNPM} --filter @cesteral/${PACKAGE} run lint`, tree);
-  // Every package's tests, @cesteral/shared's included: its resolver-coverage
-  // and testkit suites read the registry entry the scaffold wrote.
-  run(`${PNPM} run test`, tree);
+  // The package tests whose result the scaffold's files can change; CI's
+  // build-and-test job runs all of them on the unscaffolded tree. The new
+  // package, @cesteral/shared (the scaffold edits its source: the reporting
+  // platform enums and the generated registry module) and every package using
+  // a value those edits change run in full; elsewhere, each test file that
+  // reads a written file (registry.json via describeServerCard, the hash
+  // snapshot, ...). The written files come from git, so a new reader is picked
+  // up by itself. When the registry or lockfile change could reach every
+  // package, it runs every test. The reasoning is in test-selection.mjs.
+  await runSelectedTests(tree);
   const deployLists = DEPLOY_SITE_FILES.filter((f) =>
     readFileSync(join(tree, f), "utf8").includes(PACKAGE)
   );
