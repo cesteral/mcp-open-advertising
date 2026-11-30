@@ -12,7 +12,8 @@
 import { SUPPORTED_SCOPES } from "../../auth/tool-scopes.js";
 import { createHash, randomBytes } from "crypto";
 import type { Logger } from "pino";
-import type { AuthResult, AuthStrategy } from "../../auth/auth-strategy.js";
+import type { AuthResult, AuthStrategy, SessionAuthContext } from "../../auth/auth-strategy.js";
+import { keepsSessionAuthorization } from "../../auth/session-widening.js";
 
 // ---------------------------------------------------------------------------
 // Session ID validation
@@ -417,14 +418,60 @@ interface SessionFingerprintStore {
    * fires for sessions that actually hold credentials.
    */
   get(sessionId: string): unknown;
+  // Both are needed to take a widened token; a custom store without them
+  // refuses every changed credential.
+  getAuthContext?(sessionId: string): SessionAuthContext | undefined;
+  rebindSession?(sessionId: string, authContext: SessionAuthContext): void;
 }
 
 export interface SessionReuseResult {
   valid: boolean;
+  /** The session was rebound to this request's token, which only adds permissions. */
+  widened?: boolean;
   reason?: string;
   authResult?: AuthResult;
   storedFingerprint?: string;
   requestFingerprint?: string;
+}
+
+/**
+ * Rebind a held session to a changed credential that keeps every permission the
+ * session has, for the same principal (see `auth/session-widening.ts`), after
+ * verifying that credential in full. Returns the verification on success.
+ *
+ * Tool handlers read the stored context when they run, so a request already in
+ * flight on the older token sees the wider advertiser list from this point. It
+ * is the same principal, who has just proved they hold it; scopes are checked
+ * against each request's own token.
+ */
+async function takeWidenedCredential(
+  authStrategy: AuthStrategy,
+  sessionServiceStore: SessionFingerprintStore,
+  headers: Record<string, string>,
+  sessionId: string,
+  requestFingerprint: string,
+  verified: AuthResult | undefined
+): Promise<AuthResult | undefined> {
+  if (!sessionServiceStore.getAuthContext || !sessionServiceStore.rebindSession) return undefined;
+  let next: AuthResult;
+  try {
+    next = verified ?? (await authStrategy.verify(headers));
+  } catch {
+    return undefined;
+  }
+  if (next.credentialFingerprint !== requestFingerprint) return undefined;
+
+  // Read after the await and rebind with none in between: a concurrent request
+  // may have rebound or deleted the session in the meantime.
+  const previous = sessionServiceStore.getAuthContext(sessionId);
+  if (!previous || !keepsSessionAuthorization(previous, next)) return undefined;
+  sessionServiceStore.rebindSession(sessionId, {
+    authInfo: next.authInfo,
+    credentialFingerprint: requestFingerprint,
+    allowedAdvertisers: next.allowedAdvertisers,
+  });
+  sessionServiceStore.setValidatedAt?.(sessionId, Date.now());
+  return next;
 }
 
 /**
@@ -468,6 +515,23 @@ export async function validateSessionReuse(
     !sessionServiceStore.validateFingerprint(sessionId, requestFingerprint)
   ) {
     const storedFingerprint = sessionServiceStore.getFingerprint(sessionId);
+    const widened = await takeWidenedCredential(
+      authStrategy,
+      sessionServiceStore,
+      headers,
+      sessionId,
+      requestFingerprint,
+      authResult
+    );
+    if (widened) {
+      return {
+        valid: true,
+        widened: true,
+        authResult: widened,
+        storedFingerprint,
+        requestFingerprint,
+      };
+    }
     return {
       valid: false,
       reason: "Credential fingerprint mismatch — possible session hijacking attempt",

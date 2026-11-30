@@ -154,6 +154,9 @@ export interface TransportSessionStore extends SessionServiceStoreLike {
   getValidatedAt?(sessionId: string): number | undefined;
   setValidatedAt?(sessionId: string, timestamp: number): void;
   validateFingerprint(sessionId: string, fingerprint: string): boolean;
+  /** With `rebindSession`, lets a session take a token that only adds permissions. */
+  getAuthContext?(sessionId: string): SessionAuthContext | undefined;
+  rebindSession?(sessionId: string, ctx: SessionAuthContext): void;
   isFull(): boolean;
   /** Present on the real SessionServiceStore; optional so test fakes stay small. */
   onDelete?(hook: (sessionId: string) => void | Promise<void>): () => void;
@@ -955,14 +958,14 @@ export function createMcpHttpTransport(
           headers,
           providedSessionId
         );
+        const auditLogger = logger.child({ component: "audit" });
+        // Fingerprints are hashes derived from the caller's credential (for
+        // bearer/TTD, a hash of the secret token). They are not reversible,
+        // but they are credential-derived material — log only a short prefix,
+        // enough to correlate a mismatch across entries without persisting the
+        // full value to the audit sink.
+        const fpPrefix = (fp?: string) => (fp ? `${fp.slice(0, 12)}…` : undefined);
         if (!reuseResult.valid) {
-          const auditLogger = logger.child({ component: "audit" });
-          // Fingerprints are hashes derived from the caller's credential (for
-          // bearer/TTD, a hash of the secret token). They are not reversible,
-          // but they are credential-derived material — log only a short prefix,
-          // enough to correlate a mismatch across entries without persisting the
-          // full value to the audit sink.
-          const fpPrefix = (fp?: string) => (fp ? `${fp.slice(0, 12)}…` : undefined);
           auditLogger.warn(
             {
               event: "session_fingerprint_mismatch",
@@ -973,6 +976,18 @@ export function createMcpHttpTransport(
             reuseResult.reason ?? "Session credential mismatch"
           );
           return unauthorized(c, { error: "Session credential mismatch" });
+        }
+        if (reuseResult.widened) {
+          auditLogger.info(
+            {
+              event: "session_authorization_widened",
+              sessionId: providedSessionId,
+              storedFingerprint: fpPrefix(reuseResult.storedFingerprint),
+              requestFingerprint: fpPrefix(reuseResult.requestFingerprint),
+              scopes: reuseResult.authResult?.authInfo.scopes,
+            },
+            "Session rebound to a token that adds permissions"
+          );
         }
         // Extend idle timeout on every request from an existing session
         sessions.touchSession(providedSessionId);

@@ -12,6 +12,22 @@
  */
 
 import type { Logger } from "pino";
+import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
+
+/**
+ * What a failed read throws to the client. A resource that does not exist is
+ * `-32602` with the URI (#248); definitions say so with the fleet's `NotFound`,
+ * whose number means nothing on the wire. Every other error is left alone.
+ */
+function toReadError(error: unknown, uri: string): unknown {
+  if (!(error instanceof McpError) || error.code !== JsonRpcErrorCode.NotFound) return error;
+  return new McpError(
+    JsonRpcErrorCode.InvalidParams,
+    error.message,
+    { ...error.data, uri },
+    { cause: error }
+  );
+}
 
 /**
  * Cache hint for a resource's `resources/read` results (MCP 2026-07-28,
@@ -103,7 +119,7 @@ export function registerStaticResourcesFromDefinitions(opts: RegisterStaticResou
           };
         } catch (error) {
           logger.error({ error, resourceUri: resource.uri }, "Failed to read resource");
-          throw error;
+          throw toReadError(error, resource.uri);
         }
       }
     );
@@ -282,7 +298,7 @@ export function registerTemplatedResourcesFromDefinitions(
             { error, resourceUri: uri.href, template: resource.uriTemplate },
             "Failed to read templated resource"
           );
-          throw error;
+          throw toReadError(error, uri.href);
         }
       }
     );

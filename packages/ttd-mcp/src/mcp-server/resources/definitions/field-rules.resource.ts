@@ -10,7 +10,7 @@
  * (`resources/utils/field-rules.ts`).
  */
 
-import type { TemplatedResourceDefinition } from "@cesteral/shared";
+import { McpError, JsonRpcErrorCode, type TemplatedResourceDefinition } from "@cesteral/shared";
 import {
   getEntityTypeEnum,
   getSupportedEntityTypes,
@@ -29,12 +29,17 @@ export const fieldRulesResource: TemplatedResourceDefinition = {
     const raw = variables.entityType;
     const entityType = (Array.isArray(raw) ? raw[0] : raw) as TtdEntityType | undefined;
     if (!entityType) {
-      throw new Error("ttd-field-rules: missing {entityType} in URI");
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "ttd-field-rules: missing {entityType} in URI"
+      );
     }
     if (!getSupportedEntityTypes().includes(entityType)) {
-      throw new Error(
+      throw new McpError(
+        JsonRpcErrorCode.NotFound,
         `ttd-field-rules: unknown entityType "${entityType}". ` +
-          `Supported: ${getSupportedEntityTypes().join(", ")}.`
+          `Supported: ${getSupportedEntityTypes().join(", ")}.`,
+        { availableTypes: getSupportedEntityTypes() }
       );
     }
     return JSON.stringify(getFieldRulesForEntity(entityType), null, 2);
