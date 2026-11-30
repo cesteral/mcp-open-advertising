@@ -10,13 +10,15 @@
 //
 // Differences from CI, all reported in the summary:
 //   - Jobs run one after another instead of in parallel. A job whose `needs:`
-//     failed is skipped, as in CI; other jobs still run.
+//     failed is skipped, as in CI; other jobs still run. Within a job a failed
+//     step stops the job here, where CI runs the remaining checks too.
 //   - A command that already succeeded in this run (the second job's install
 //     and build) is not repeated.
-//   - A job whose tool is not installed (terraform, gitleaks) is reported as
-//     NOT RUN with the prerequisite. `--strict` turns that into a failure.
-//   - contract-version-guard compares against your local `origin/main`; run
-//     `git fetch origin main` first or it compares against a stale base.
+//   - A step whose tool is not installed (terraform, gitleaks) is not run and
+//     its job is reported as PARTIAL with the prerequisite; the job's other
+//     steps still run. `--strict` turns that into a failure.
+//   - The contract version guard compares against your local `origin/main`;
+//     run `git fetch origin main` first or it compares against a stale base.
 //   - Conformance binds ports 3001-3013; stop local dev servers first.
 //   - A `strategy.matrix` job runs once per value (or once per
 //     `matrix.include` entry), one after another, with `${{ matrix.<name> }}`
@@ -37,15 +39,14 @@ const WORKFLOW = ".github/workflows/ci.yml";
 /**
  * How each `uses:` action maps to local execution. `null` = CI setup with no
  * local equivalent needed (the checkout and toolchain already exist).
- * `requires` names a binary that must be on PATH for the job to run.
+ * `requires` names a binary that must be on PATH for the job's commands that
+ * start with it (the action's own `run`, and e.g. the `terraform ...` steps
+ * after setup-terraform); the job's other commands do not need it.
  */
 export const ACTION_MAP = {
   "actions/checkout": null,
   "pnpm/action-setup": null,
   "actions/setup-node": null,
-  // The build job's output is already in the working tree when running locally.
-  "actions/upload-artifact": null,
-  "actions/download-artifact": null,
   "hashicorp/setup-terraform": { requires: "terraform" },
   "gacts/gitleaks": {
     requires: "gitleaks",
@@ -207,6 +208,10 @@ export function planJob(job) {
       commands.push({ name: step.name ?? step.run, run: step.run, cwd: step.cwd });
     }
   }
+  for (const cmd of commands) {
+    const bin = cmd.run.split(/\s+/)[0];
+    if (requires.has(bin)) cmd.requires = bin;
+  }
   return { name: job.name, needs: job.needs, requires: [...requires], commands };
 }
 
@@ -279,25 +284,25 @@ function main() {
   const results = [];
   try {
     for (const plan of selected) {
+      // A PARTIAL job (a tool not installed) does not block its dependents:
+      // what it did run passed.
       const failedNeed = plan.needs.find((n) =>
-        results.some((r) => r.job === n && r.status !== "passed")
+        results.some((r) => r.job === n && (r.status === "failed" || r.status === "skipped"))
       );
       if (failedNeed) {
         results.push({ job: plan.name, status: "skipped", detail: `needs ${failedNeed}` });
         continue;
       }
-      const missing = plan.requires.filter((bin) => !onPath(bin));
-      if (missing.length) {
-        results.push({
-          job: plan.name,
-          status: "not-run",
-          detail: `install ${missing.join(", ")} to run it`,
-        });
-        continue;
-      }
+      const missing = new Set(plan.requires.filter((bin) => !onPath(bin)));
+      const notRun = [];
       console.log(`\n=== ${plan.name} ===`);
       let failed = null;
       for (const cmd of plan.commands) {
+        if (cmd.requires && missing.has(cmd.requires)) {
+          console.log(`--- ${cmd.name}: NOT RUN, ${cmd.requires} is not installed`);
+          notRun.push(cmd);
+          continue;
+        }
         const key = `${cmd.cwd ?? "."}\0${cmd.run}`;
         if (done.has(key)) {
           console.log(`--- ${cmd.name}: already ran in this session, skipped`);
@@ -315,10 +320,13 @@ function main() {
         }
         done.add(key);
       }
+      const notRunDetail = notRun.length
+        ? `not run: ${notRun.map((c) => c.name).join(", ")} (install ${[...new Set(notRun.map((c) => c.requires))].join(", ")})`
+        : "";
       results.push({
         job: plan.name,
-        status: failed ? "failed" : "passed",
-        detail: failed ?? "",
+        status: failed ? "failed" : notRun.length ? "partial" : "passed",
+        detail: failed ?? notRunDetail,
       });
     }
   } finally {
@@ -330,12 +338,12 @@ function main() {
     console.log(`${r.status.toUpperCase().padEnd(8)} ${r.job}${r.detail ? ` — ${r.detail}` : ""}`);
   }
   const failed = results.some((r) => r.status === "failed" || r.status === "skipped");
-  const notRun = results.some((r) => r.status === "not-run");
+  const notRun = results.some((r) => r.status === "partial");
   if (notRun) {
     console.log(
       opts.strict
-        ? "\nNOT RUN jobs fail under --strict."
-        : "\nNOT RUN jobs still run in CI; this local result does not cover them."
+        ? "\nPARTIAL jobs (steps not run) fail under --strict."
+        : "\nThe steps a PARTIAL job did not run still run in CI; this local result does not cover them."
     );
   }
   return failed || (notRun && opts.strict) ? 1 : 0;

@@ -44,20 +44,22 @@ describe("ci-local against the real ci.yml", () => {
   });
 
   it("runs each job's commands in CI's order", () => {
-    // secret-scan has no `run:`; its one command is the local gitleaks stand-in.
-    for (const job of jobs.filter((j) => j.name !== "secret-scan")) {
+    // The gitleaks action has no `run:`; its command is the local stand-in.
+    for (const job of jobs) {
       const block = ci.slice(ci.indexOf(`\n  ${job.name}:`) + 1).split(/\n {2}\S/)[0];
       const runs = [...block.matchAll(/^ {8}run: (.+)$/gm)].map((m) => m[1]);
       const [first] = expandMatrix(job);
       const sub = (r) => r.replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_m, k) => first.matrix[k]);
       expect(
-        planJob(first).commands.map((c) => c.run),
+        planJob(first)
+          .commands.filter((c) => c.requires !== "gitleaks")
+          .map((c) => c.run),
         job.name
       ).toEqual(runs.map(sub));
     }
   });
 
-  it("keeps every check CI has run (none dropped by splitting the job)", () => {
+  it("keeps every check CI has run (none dropped by merging or splitting jobs)", () => {
     const all = jobs
       .flatMap(expandMatrix)
       .flatMap((job) => planJob(job).commands.map((c) => c.run));
@@ -76,38 +78,45 @@ describe("ci-local against the real ci.yml", () => {
       "pnpm exec turbo run typecheck --only",
       "pnpm exec turbo run test --only",
       "pnpm run test:conformance:ci",
+      "pnpm run check:client-configs",
+      "node scripts/check/check-contract-version-bump.mjs",
+      "gitleaks git --redact --no-banner .",
+      "terraform init -backend=false -lockfile=readonly -input=false",
+      "terraform validate",
+      "terraform fmt -check -recursive",
     ]) {
       expect(all, command).toContain(command);
     }
   });
 
-  it("gives every job that needs built packages the build job's output", () => {
-    // `--only` and the scripts suite assume dist/ exists. A job that runs them
-    // without depending on `build` would fail, or pass against nothing.
-    const build = jobs.find((j) => j.name === "build");
-    expect(build.steps.some((s) => s.uses?.startsWith("actions/upload-artifact@"))).toBe(true);
-    for (const name of [
-      "lint",
-      "typecheck",
-      "test-packages",
-      "test-scripts",
-      "attestation",
-      "conformance",
+  it("runs the checks that need built packages after the build, in the same job", () => {
+    // `--only` and the scripts suite assume dist/ exists, and nothing else in
+    // the workflow provides it.
+    const runs = planJob(jobs.find((j) => j.name === "build-and-test")).commands.map((c) => c.run);
+    const build = runs.indexOf("pnpm run build");
+    expect(build).toBeGreaterThan(-1);
+    for (const command of [
+      "pnpm run lint",
+      "pnpm exec turbo run typecheck --only",
+      "pnpm exec turbo run test --only",
+      "pnpm run test:scripts",
+      "pnpm run generate:manifests",
+      "pnpm run check:registry-runtime",
+      "pnpm run test:conformance:ci",
     ]) {
-      const job = jobs.find((j) => j.name === name);
-      expect(job.needs, name).toEqual(["build"]);
-      expect(
-        job.steps.some((s) => s.uses?.startsWith("actions/download-artifact@")),
-        name
-      ).toBe(true);
+      expect(runs.indexOf(command), command).toBeGreaterThan(build);
     }
   });
 
-  it("keeps needs: and working-directory:", () => {
-    expect(jobs.find((j) => j.name === "conformance").needs).toEqual(["build"]);
-    const tf = planJob(jobs.find((j) => j.name === "terraform-validate"));
-    expect(tf.requires).toEqual(["terraform"]);
-    expect(tf.commands.every((c) => c.cwd === "terraform")).toBe(true);
+  it("keeps needs: and working-directory:, and ties each tool to its own steps", () => {
+    expect(jobs.find((j) => j.name === "build-and-test").needs).toEqual(["checks"]);
+    const checks = planJob(jobs.find((j) => j.name === "checks"));
+    expect(checks.requires.sort()).toEqual(["gitleaks", "terraform"]);
+    const tf = checks.commands.filter((c) => c.requires === "terraform");
+    expect(tf.map((c) => c.run.split(" ")[1])).toEqual(["init", "validate", "fmt"]);
+    expect(tf.every((c) => c.cwd === "terraform")).toBe(true);
+    // Without terraform or gitleaks installed, the format and registry checks still run.
+    expect(checks.commands.find((c) => c.run === "pnpm run format:check").requires).toBeUndefined();
   });
 });
 

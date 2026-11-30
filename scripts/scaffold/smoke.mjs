@@ -121,7 +121,7 @@ async function checks(tree, tmp, stage, { writes, promoted }) {
       `./node_modules/.bin/vitest run --config vitest.config.scripts.ts ` +
         `--reporter=default --reporter=json --outputFile.json="${report}" ` +
         // The scaffold's own unit tests assume the unscaffolded repo (next
-        // free port, no zzscaffold entry); the test-scripts job runs them.
+        // free port, no zzscaffold entry); CI's build-and-test job runs them.
         `--exclude "scripts/scaffold/**"`,
       tree
     );
