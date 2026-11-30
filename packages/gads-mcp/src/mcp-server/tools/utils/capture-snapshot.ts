@@ -17,7 +17,12 @@
  * the governed scope (campaign / adGroup / campaignBudget) fall through.
  */
 
-import { buildSnapshotParents } from "@cesteral/shared";
+import {
+  buildSnapshotParents,
+  microsToMinorUnits,
+  resolveSnapshotCurrency,
+  UNKNOWN_CURRENCY,
+} from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -43,7 +48,7 @@ export interface GAdsServiceLike {
  * ISO 4217 "no currency involved" code, used when the customer's currency
  * cannot be read, so a snapshot never claims a currency it does not know.
  */
-export const GADS_UNKNOWN_CURRENCY = "XXX";
+export const GADS_UNKNOWN_CURRENCY = UNKNOWN_CURRENCY;
 
 /**
  * The customer's currency for snapshots. Degrades to GADS_UNKNOWN_CURRENCY
@@ -55,13 +60,8 @@ export async function resolveGAdsCurrency(
   customerId: string,
   context?: RequestContext
 ): Promise<string> {
-  if (!service.getCustomerCurrency) return GADS_UNKNOWN_CURRENCY;
-  try {
-    const code = await service.getCustomerCurrency(customerId, context);
-    return /^[A-Z]{3}$/.test(code) ? code : GADS_UNKNOWN_CURRENCY;
-  } catch {
-    return GADS_UNKNOWN_CURRENCY;
-  }
+  const lookup = service.getCustomerCurrency?.bind(service);
+  return resolveSnapshotCurrency(lookup && (() => lookup(customerId, context)));
 }
 
 /** Governed entity types → canonical kind. Keyed by the MCP `entityType` input. */
@@ -93,33 +93,6 @@ const STATUS_MAP: Record<string, CanonicalStatus> = {
 function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRaw: string } {
   const platformRaw = typeof raw === "string" ? raw : "";
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
-}
-
-/**
- * ISO 4217 minor-unit exponent for `currency` (USD 2, JPY 0, KWD 3), read from
- * the runtime's ICU currency data. Falls back to 2 for codes ICU does not know
- * (including GADS_UNKNOWN_CURRENCY).
- */
-function currencyExponent(currency: string): number {
-  if (currency === GADS_UNKNOWN_CURRENCY) return 2;
-  try {
-    const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-      .maximumFractionDigits;
-    return typeof digits === "number" ? digits : 2;
-  } catch {
-    return 2;
-  }
-}
-
-/**
- * Micros of the account currency → its minor units. 1,000,000 micros is one
- * major unit: $1.00 = 100 cents, but ¥1 = 1 minor unit (JPY has none smaller).
- */
-function microsToMinor(micros: unknown, currency: string): number | undefined {
-  if (micros == null) return undefined;
-  const n = typeof micros === "string" ? Number(micros) : Number(micros);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n / 10 ** (6 - currencyExponent(currency)));
 }
 
 /**
@@ -175,7 +148,7 @@ export function buildGAdsSnapshot(
   // budget). campaign / adGroup rows carry no budget field.
   const dailyMinor =
     entityKind === "campaign_budget"
-      ? microsToMinor(r.amountMicros ?? r.amount_micros, currency)
+      ? microsToMinorUnits(r.amountMicros ?? r.amount_micros, currency)
       : undefined;
 
   // Since v23, Campaign carries the flight as `startDateTime` / `endDateTime`

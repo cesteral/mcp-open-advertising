@@ -8,7 +8,7 @@ import {
   runSnapchatDuplicateDryRun,
   resolveSnapchatDuplicateCapability,
 } from "../utils/dry-run.js";
-import { snapshotFromSnapchatEntity } from "../utils/capture-snapshot.js";
+import { resolveSnapchatCurrency, snapshotFromSnapchatEntity } from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -117,7 +117,8 @@ export async function duplicateEntityLogic(
   const after: NormalizedEntitySnapshot | undefined = snapshotFromSnapchatEntity(
     input.entityType,
     newId,
-    newEntity
+    newEntity,
+    await resolveSnapchatCurrency(snapchatService, input.entityType, newEntity, context)
   );
 
   return {

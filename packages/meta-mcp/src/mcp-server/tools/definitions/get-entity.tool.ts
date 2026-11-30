@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type MetaEntityType } from "../utils/entity-mapping.js";
-import { buildMetaSnapshot } from "../utils/capture-snapshot.js";
+import { buildMetaSnapshot, resolveMetaCurrency } from "../utils/capture-snapshot.js";
 import { readPartnerSnapshotShape } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -62,7 +62,8 @@ export async function getEntityLogic(
 
   const record = entity as unknown as Record<string, unknown>;
   // Null for a type outside the governed kinds (adCreative, customAudience).
-  const snapshot = buildMetaSnapshot(input.entityType, input.entityId, record, {});
+  const currency = await resolveMetaCurrency(metaService, input.entityType, record, context);
+  const snapshot = buildMetaSnapshot(input.entityType, input.entityId, record, {}, currency);
 
   return {
     entity: record,

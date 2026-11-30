@@ -26,6 +26,7 @@ import type {
 } from "@cesteral/shared";
 import {
   buildPinterestSnapshot,
+  resolvePinterestCurrency,
   ENTITY_KIND_MAP,
   type PinterestServiceLike,
 } from "./capture-snapshot.js";
@@ -84,9 +85,10 @@ export function applyPinterestPatch(
   entityType: string,
   entityId: string,
   preState: Record<string, unknown>,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  currency: string = "USD"
 ): NormalizedEntitySnapshot | undefined {
-  const snapshot = buildPinterestSnapshot(entityType, entityId, preState, data);
+  const snapshot = buildPinterestSnapshot(entityType, entityId, preState, data, currency);
   return snapshot ?? undefined;
 }
 
@@ -130,6 +132,8 @@ export function resolvePinterestCreateCapability(entityType: string): Dispatched
 
 export interface PinterestCreateDryRunArgs {
   entityType: string;
+  /** The ad account the entity would be created in: its currency labels the budget. */
+  adAccountId: string;
   data: Record<string, unknown>;
 }
 
@@ -140,14 +144,21 @@ export interface PinterestCreateDryRunArgs {
  */
 export async function runPinterestCreateDryRun(
   args: PinterestCreateDryRunArgs,
-  _service: unknown,
-  _context: RequestContext
+  service: PinterestServiceLike,
+  context: RequestContext
 ): Promise<DryRunResult> {
   const validationErrors = symbolicValidate(args.data);
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
-    const snapshot = buildPinterestSnapshot(args.entityType, "", {}, args.data);
+    const currency = await resolvePinterestCurrency(
+      service,
+      args.entityType,
+      args.data,
+      args.adAccountId,
+      context
+    );
+    const snapshot = buildPinterestSnapshot(args.entityType, "", {}, args.data, currency);
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -197,11 +208,19 @@ export async function runPinterestUpdateDryRun(
       context
     )) as Record<string, unknown> | undefined;
     if (current && typeof current === "object") {
+      const currency = await resolvePinterestCurrency(
+        service,
+        input.entityType,
+        { ...current, ...input.data },
+        input.adAccountId,
+        context
+      );
       const snapshot = buildPinterestSnapshot(
         input.entityType,
         input.entityId,
         current,
-        input.data
+        input.data,
+        currency
       );
       if (snapshot) {
         expectedPostState = snapshot;
@@ -274,7 +293,14 @@ export async function runPinterestDuplicateDryRun(
         source,
         args.options
       );
-      const snapshot = buildPinterestSnapshot(args.entityType, "", body, {});
+      const currency = await resolvePinterestCurrency(
+        service,
+        args.entityType,
+        body,
+        args.adAccountId,
+        context
+      );
+      const snapshot = buildPinterestSnapshot(args.entityType, "", body, {}, currency);
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";

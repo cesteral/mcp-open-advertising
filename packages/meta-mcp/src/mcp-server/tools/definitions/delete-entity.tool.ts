@@ -7,6 +7,7 @@ import { getEntityTypeEnum } from "../utils/entity-mapping.js";
 import { runMetaDeleteDryRun, resolveMetaDeleteCapability } from "../utils/dry-run.js";
 import {
   buildMetaSnapshot,
+  resolveMetaCurrency,
   ENTITY_KIND_MAP,
   type MetaServiceLike,
 } from "../utils/capture-snapshot.js";
@@ -15,6 +16,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  UNKNOWN_CURRENCY,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -141,8 +143,11 @@ export async function deleteEntityLogic(
   // Capture pre-delete raw state once; reused to build both `before` and the
   // symbolic `after` (a re-read after a hard delete 404s).
   const beforeRaw = await readMetaEntityRaw(metaService, input.entityType, input.entityId, context);
+  const currency = beforeRaw
+    ? await resolveMetaCurrency(metaService, input.entityType ?? "", beforeRaw, context)
+    : UNKNOWN_CURRENCY;
   const before: NormalizedEntitySnapshot | undefined = beforeRaw
-    ? (buildMetaSnapshot(input.entityType, input.entityId, beforeRaw, {}) ?? undefined)
+    ? (buildMetaSnapshot(input.entityType, input.entityId, beforeRaw, {}, currency) ?? undefined)
     : undefined;
 
   const result = await metaService.deleteEntity(input.entityId, context);
@@ -150,8 +155,13 @@ export async function deleteEntityLogic(
 
   const after: NormalizedEntitySnapshot | undefined =
     success && beforeRaw
-      ? (buildMetaSnapshot(input.entityType, input.entityId, beforeRaw, { status: "DELETED" }) ??
-        undefined)
+      ? (buildMetaSnapshot(
+          input.entityType,
+          input.entityId,
+          beforeRaw,
+          { status: "DELETED" },
+          currency
+        ) ?? undefined)
       : undefined;
 
   return {

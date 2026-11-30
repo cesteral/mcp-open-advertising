@@ -10,7 +10,7 @@ import {
   symbolicValidate,
 } from "../utils/dry-run.js";
 import { McpError, JsonRpcErrorCode, assertAccountScope } from "@cesteral/shared";
-import { snapshotFromSnapchatEntity } from "../utils/capture-snapshot.js";
+import { resolveSnapchatCurrency, snapshotFromSnapchatEntity } from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -142,7 +142,8 @@ export async function createEntityLogic(
   const after: NormalizedEntitySnapshot | undefined = snapshotFromSnapchatEntity(
     input.entityType,
     createdId,
-    entity
+    entity,
+    await resolveSnapchatCurrency(snapchatService, input.entityType, entity, context)
   );
 
   return {

@@ -60,6 +60,21 @@ function inputArgNames(tool) {
   return names;
 }
 
+/**
+ * The top-level fields of a `NormalizedEntitySnapshot` that a read partner must
+ * advertise: governance parses its `structuredContent` as one, and rejects the
+ * preview of a write whose read returns anything else.
+ */
+const SNAPSHOT_FIELDS = [
+  "schemaVersion",
+  "platform",
+  "entityKind",
+  "platformEntityId",
+  "status",
+  "budget",
+  "schedule",
+];
+
 /** Every readPartner problem in one server's advertised tools. */
 function readPartnerProblems(pkg, tools) {
   const byName = new Map(tools.map((t) => [t.name, t]));
@@ -83,6 +98,16 @@ function readPartnerProblems(pkg, tools) {
       problems.push(
         `${tool.name}: readPartner "${toolName}" has no cesteral block with kind "read"; ` +
           `give it one (see the template's get-entity.tool.ts)`
+      );
+    }
+
+    const advertised = new Set(Object.keys(readTool.outputSchema?.properties ?? {}));
+    const absent = SNAPSHOT_FIELDS.filter((field) => !advertised.has(field));
+    if (absent.length > 0) {
+      problems.push(
+        `${tool.name}: readPartner "${toolName}" advertises no snapshot field(s) ` +
+          `[${absent.join(", ")}] — spread readPartnerSnapshotShape into its output ` +
+          `schema and return the snapshot at the top level`
       );
     }
 
@@ -147,8 +172,12 @@ describe("readPartnerProblems", () => {
       },
     },
   };
-  const read = (annotations) => ({
+  const snapshotOutput = {
+    properties: Object.fromEntries(SNAPSHOT_FIELDS.map((field) => [field, {}])),
+  };
+  const read = (annotations, outputSchema = snapshotOutput) => ({
     name: "zz_get_entity",
+    outputSchema,
     inputSchema: {
       properties: { entityId: {}, entityType: {} },
       required: ["entityId", "entityType"],
@@ -165,6 +194,15 @@ describe("readPartnerProblems", () => {
   it("fails a read partner with no cesteral read block", () => {
     expect(readPartnerProblems("zz-mcp", [write, read({ readOnlyHint: true })])).toEqual([
       'zz_update_entity: readPartner "zz_get_entity" has no cesteral block with kind "read"; give it one (see the template\'s get-entity.tool.ts)',
+    ]);
+  });
+
+  it("fails a read partner that returns no snapshot", () => {
+    const entityOnly = { properties: { entity: {}, timestamp: {} } };
+    expect(
+      readPartnerProblems("zz-mcp", [write, read({ cesteral: { kind: "read" } }, entityOnly)])
+    ).toEqual([
+      'zz_update_entity: readPartner "zz_get_entity" advertises no snapshot field(s) [schemaVersion, platform, entityKind, platformEntityId, status, budget, schedule] — spread readPartnerSnapshotShape into its output schema and return the snapshot at the top level',
     ]);
   });
 });

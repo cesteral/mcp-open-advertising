@@ -16,11 +16,13 @@
  * canonical entity kind and falls through.
  *
  * Pinterest budget amounts are expressed in micro-currency (1,000,000 micro =
- * 1 major unit). The canonical snapshot stores minor units (major × 100), so
- * micro amounts are ÷10,000. Pinterest schedule fields are Unix timestamps in
- * seconds; the canonical snapshot stores ISO-8601 strings.
+ * 1 major unit), and no entity names that currency, so it is read from the ad
+ * account (`resolvePinterestCurrency`). The canonical snapshot stores its ISO
+ * 4217 minor units. Pinterest schedule fields are Unix timestamps in seconds;
+ * the canonical snapshot stores ISO-8601 strings.
  */
 
+import { microsToMinorUnits, resolveSnapshotCurrency, UNKNOWN_CURRENCY } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -37,6 +39,8 @@ export interface PinterestServiceLike {
     entityId: string,
     context?: RequestContext
   ) => Promise<unknown>;
+  /** ISO 4217 currency of an ad account (`PinterestService.getAccountCurrency`). */
+  getAccountCurrency?: (adAccountId: string, context?: RequestContext) => Promise<string>;
 }
 
 /**
@@ -63,15 +67,29 @@ function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRa
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
 }
 
+/** The entity fields that carry an amount, and so need a currency. */
+const AMOUNT_FIELDS = [
+  "daily_spend_cap",
+  "lifetime_spend_cap",
+  "budget_in_micro_currency",
+] as const;
+
 /**
- * Micro-currency → minor units. 1,000,000 micro = 1 major = 100 minor, so the
- * conversion is ÷10,000. `5_000_000` micro ($5.00) → `500` cents.
+ * The currency a snapshot of `entity` is stated in: the ad account's, or XXX when
+ * it cannot be read. `entity` is what the snapshot is built from: with no amount
+ * in it, or no canonical kind, there is nothing to label and nothing is read.
  */
-function microToMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = typeof amount === "string" ? Number(amount) : Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n / 10_000);
+export async function resolvePinterestCurrency(
+  service: PinterestServiceLike,
+  entityType: string,
+  entity: Record<string, unknown>,
+  adAccountId: string,
+  context?: RequestContext
+): Promise<string> {
+  const hasAmount = AMOUNT_FIELDS.some((field) => entity[field] != null);
+  if (!ENTITY_KIND_MAP[entityType] || !hasAmount) return UNKNOWN_CURRENCY;
+  const lookup = service.getAccountCurrency?.bind(service);
+  return resolveSnapshotCurrency(lookup && (() => lookup(adAccountId, context)));
 }
 
 /** Unix-seconds timestamp → ISO-8601 string. Returns null for absent/invalid. */
@@ -94,7 +112,8 @@ export function buildPinterestSnapshot(
   entityType: string,
   entityId: string,
   current: Record<string, unknown>,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -109,15 +128,13 @@ export function buildPinterestSnapshot(
   // - ad has no budget.
   let daily: { amountMinor: number; currency: string } | null = null;
   let lifetime: { amountMinor: number; currency: string } | null = null;
-  const currency = "USD";
-
   if (entityKind === "campaign") {
-    const dailyMinor = microToMinor(merged.daily_spend_cap);
-    const lifetimeMinor = microToMinor(merged.lifetime_spend_cap);
+    const dailyMinor = microsToMinorUnits(merged.daily_spend_cap, currency);
+    const lifetimeMinor = microsToMinorUnits(merged.lifetime_spend_cap, currency);
     daily = dailyMinor != null ? { amountMinor: dailyMinor, currency } : null;
     lifetime = lifetimeMinor != null ? { amountMinor: lifetimeMinor, currency } : null;
   } else if (entityKind === "ad_group") {
-    const amountMinor = microToMinor(merged.budget_in_micro_currency);
+    const amountMinor = microsToMinorUnits(merged.budget_in_micro_currency, currency);
     const money = amountMinor != null ? { amountMinor, currency } : null;
     if (merged.budget_type === "DAILY") {
       daily = money;
@@ -164,7 +181,14 @@ export async function capturePinterestSnapshot(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildPinterestSnapshot(entityType, entityId, current, {});
+    const currency = await resolvePinterestCurrency(
+      service,
+      entityType,
+      current,
+      adAccountId,
+      context
+    );
+    const snapshot = buildPinterestSnapshot(entityType, entityId, current, {}, currency);
     return snapshot ?? undefined;
   } catch {
     return undefined;
@@ -182,7 +206,8 @@ export async function capturePinterestSnapshot(
 export function snapshotFromPinterestEntity(
   entityType: string,
   entityId: string,
-  entity: Record<string, unknown>
+  entity: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
@@ -195,6 +220,6 @@ export function snapshotFromPinterestEntity(
   ) {
     return undefined;
   }
-  const snapshot = buildPinterestSnapshot(entityType, entityId, entity, {});
+  const snapshot = buildPinterestSnapshot(entityType, entityId, entity, {}, currency);
   return snapshot ?? undefined;
 }

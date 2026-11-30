@@ -99,7 +99,7 @@ export async function createEntityLogic(
 
   if (input.dry_run === true) {
     const dryRun = await runMetaCreateDryRun(
-      { entityType: input.entityType, data: input.data },
+      { entityType: input.entityType, adAccountId: input.adAccountId, data: input.data },
       metaService,
       context
     );

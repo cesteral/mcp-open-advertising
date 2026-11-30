@@ -34,6 +34,7 @@
  * currency's ISO 4217 exponent.
  */
 
+import { majorToMinorUnits, resolveSnapshotCurrency, UNKNOWN_CURRENCY } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -60,7 +61,7 @@ export interface MsAdsServiceLike {
  * be determined, so a snapshot never claims a currency it does not know (the
  * package previously hard-coded "USD" for every account).
  */
-export const MSADS_UNKNOWN_CURRENCY = "XXX";
+export const MSADS_UNKNOWN_CURRENCY = UNKNOWN_CURRENCY;
 
 /**
  * Resolve the account currency for snapshots. Degrades to
@@ -71,12 +72,8 @@ export async function resolveMsAdsCurrency(
   service: MsAdsServiceLike,
   context?: RequestContext
 ): Promise<string> {
-  if (!service.getAccountCurrency) return MSADS_UNKNOWN_CURRENCY;
-  try {
-    return await service.getAccountCurrency(context);
-  } catch {
-    return MSADS_UNKNOWN_CURRENCY;
-  }
+  const lookup = service.getAccountCurrency?.bind(service);
+  return resolveSnapshotCurrency(lookup && (() => lookup(context)));
 }
 
 /**
@@ -110,30 +107,6 @@ const STATUS_MAP: Record<string, CanonicalStatus> = {
 function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRaw: string } {
   const platformRaw = typeof raw === "string" ? raw : "";
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
-}
-
-/**
- * ISO 4217 minor-unit exponent for `currency` (USD 2, JPY 0, KWD 3), read from
- * the runtime's ICU currency data. Falls back to 2 for codes ICU does not know
- * (including MSADS_UNKNOWN_CURRENCY).
- */
-function currencyExponent(currency: string): number {
-  if (currency === MSADS_UNKNOWN_CURRENCY) return 2;
-  try {
-    const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
-      .maximumFractionDigits;
-    return typeof digits === "number" ? digits : 2;
-  } catch {
-    return 2;
-  }
-}
-
-/** Currency major units → minor units. `123.45` USD → `12345` cents; `500` JPY → `500`. */
-function toMinor(amount: unknown, currency: string): number | undefined {
-  if (amount == null) return undefined;
-  const n = typeof amount === "string" ? Number(amount) : Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n * 10 ** currencyExponent(currency));
 }
 
 /**
@@ -180,10 +153,10 @@ export function buildMsAdsSnapshot(
   let lifetime: MoneyAmount | null = null;
 
   if (entityKind === "campaign_budget") {
-    const amountMinor = toMinor(merged.Amount, currency);
+    const amountMinor = majorToMinorUnits(merged.Amount, currency);
     if (amountMinor != null) daily = { amountMinor, currency };
   } else if (entityKind === "campaign") {
-    const amountMinor = toMinor(merged.DailyBudget, currency);
+    const amountMinor = majorToMinorUnits(merged.DailyBudget, currency);
     if (amountMinor != null) {
       const money: MoneyAmount = { amountMinor, currency };
       if (merged.BudgetType === "LifetimeBudgetStandard") {

@@ -18,7 +18,7 @@
  *   (`expectedStateSource: "server_symbolic_apply"`.)
  */
 
-import { assertGovernedDryRunResult } from "@cesteral/shared";
+import { assertGovernedDryRunResult, majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
 import type {
   DispatchedCapability,
   DryRunResult,
@@ -104,13 +104,6 @@ function symbolicValidate(data: Partial<DSPCommitmentUpdateT>): DryRunValidation
   return errors;
 }
 
-function toMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = typeof amount === "string" ? Number(amount) : Number(amount);
-  if (!Number.isFinite(n)) return undefined;
-  return Math.round(n * 100);
-}
-
 /**
  * Build the canonical pre/post snapshot from current state + an optional patch.
  * Used by both dry-run (patch = requested mutation) and real-write `after`
@@ -127,8 +120,8 @@ export function buildCommitmentSnapshot(
 ): NormalizedEntitySnapshot {
   const merged = { ...current, ...patch } as Partial<DSPCommitmentT>;
 
-  const currency = typeof merged.currencyCode === "string" ? merged.currencyCode : "USD";
-  const amountMinor = toMinor(merged.committedSpend);
+  const currency = snapshotCurrency(merged.currencyCode);
+  const amountMinor = majorToMinorUnits(merged.committedSpend, currency);
   const lifetime = amountMinor != null ? { amountMinor, currency } : null;
 
   return {

@@ -4,7 +4,7 @@
 import type { SnapchatHttpClient } from "./snapchat-http-client.js";
 import { consumeSnapchatQuota, snapchatQuotaKey } from "./rate-limit-keys.js";
 import type { RateLimiter } from "@cesteral/shared";
-import { type RequestContext, McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { type RequestContext, McpError, JsonRpcErrorCode, CurrencyCache } from "@cesteral/shared";
 import {
   getEntityConfig,
   interpolatePath,
@@ -265,6 +265,7 @@ export class SnapchatService {
   private readonly rateLimiter: RateLimiter;
   /** `${entityType}:${id}` → owning ad account. Ownership never changes, so it is safe to memoize per session. */
   private readonly owningAccountCache = new Map<string, string>();
+  private readonly currencies = new CurrencyCache();
 
   constructor(
     private readonly httpClient: SnapchatHttpClient,
@@ -756,6 +757,25 @@ export class SnapchatService {
     const nextCursor = extractNextCursor(response);
 
     return { entities, nextCursor };
+  }
+
+  /**
+   * The session ad account's ISO 4217 currency
+   * (`GET /v1/adaccounts/{adAccountId}`), read once per session. Every amount
+   * this connector returns is micro-currency of it.
+   */
+  getAccountCurrency(context?: RequestContext): Promise<string> {
+    return this.currencies.get(this.adAccountId, async () => {
+      if (!this.adAccountId) return undefined;
+      await consumeSnapchatQuota(this.rateLimiter, this.httpClient);
+      const response = await this.httpClient.get(
+        `/v1/adaccounts/${encodeURIComponent(this.adAccountId)}`,
+        {},
+        context
+      );
+      const [account] = unwrapEntities("adaccounts", "adaccount", response) as SnapchatAdAccount[];
+      return account?.currency;
+    });
   }
 
   // ─── Bid Adjustment ─────────────────────────────────────────────

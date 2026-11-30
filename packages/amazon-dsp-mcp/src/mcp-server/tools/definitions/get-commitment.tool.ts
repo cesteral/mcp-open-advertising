@@ -9,11 +9,12 @@ import type {
   CesteralReadToolAnnotations,
 } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, readPartnerSnapshotShape } from "@cesteral/shared";
 import {
   DSPCommitmentSchema,
   type DSPCommitmentT,
 } from "../../../services/amazon-dsp/v1-schemas.js";
+import { snapshotFromCommitment } from "../utils/commitment-dry-run.js";
 
 const TOOL_NAME = "amazon_dsp_get_commitment";
 const TOOL_TITLE = "Get a single Amazon DSP commitment";
@@ -37,6 +38,10 @@ export const GetCommitmentOutputSchema = z
   .object({
     commitment: DSPCommitmentSchema.describe("Full commitment record"),
     timestamp: z.string().datetime(),
+    // The canonical snapshot of the entity, at the top level, for a governed
+    // entity kind: governance reads this tool as the read partner of the
+    // entity writes and parses `structuredContent` as a snapshot.
+    ...readPartnerSnapshotShape,
   })
   .describe("Single commitment result");
 
@@ -54,7 +59,8 @@ export async function getCommitmentLogic(
     input.commitmentId,
     context
   )) as DSPCommitmentT;
-  return { commitment, timestamp: new Date().toISOString() };
+  const snapshot = snapshotFromCommitment(input.commitmentId, input.profileId, commitment);
+  return { commitment, timestamp: new Date().toISOString(), ...(snapshot ?? {}) };
 }
 
 export function getCommitmentResponseFormatter(result: GetCommitmentOutput): McpTextContent[] {
@@ -97,7 +103,7 @@ export const getCommitmentTool = {
   logic: getCommitmentLogic,
   responseFormatter: getCommitmentResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.commitment"],
+    structuredPaths: ["$.commitment", "$.displayName"],
     contentBlocks: [0],
   },
 };

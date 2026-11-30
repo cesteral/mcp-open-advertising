@@ -1126,6 +1126,62 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": ["packages/ttd-mcp/src/mcp-server/tools/utils/graphql-bulk-job.ts:238"]
+    },
+    {
+      "id": "meta.budget_currency_offset",
+      "package": "meta-mcp",
+      "class": "behavioral-constraint",
+      "claim": "A Meta daily_budget / lifetime_budget is an integer in the ad account currency's smallest Marketing API unit: 1/100 of the currency, or the whole unit for the offset-1 currencies CLP, COP, CRC, HUF, ISK, IDR, JPY, KRW, PYG, TWD and VND. meta-mcp passes the integer through to the canonical snapshot and states the currency as XXX where this unit is not the currency's ISO 4217 minor unit (COP, CRC, HUF, IDR, TWD; BHD, JOD), and for any currency the table does not list. Read 2026-11-30: the Currencies page lists each currency's offset (its examples are bids), and the Budgets page says budget amounts are at the account currency's minimum denomination (cents for USD). Neither page states that a budget uses the offset, so that step is inferred; no live account has confirmed it.",
+      "value": "META_CURRENCY_OFFSETS",
+      "sourceUrl": "https://developers.facebook.com/docs/marketing-api/currencies",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-05-29",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/meta-mcp/src/mcp-server/tools/utils/capture-snapshot.ts:82"]
+    },
+    {
+      "id": "tiktok.advertiser_currency",
+      "package": "tiktok-mcp",
+      "class": "behavioral-constraint",
+      "claim": "GET /open_api/v1.3/advertiser/info/ with advertiser_ids returns list[].currency, the ISO 4217 currency every budget of that advertiser is expressed in (major units). Taken from the official SDK's advertiser_info.yml and the tool descriptions; not called live.",
+      "value": "advertiser/info/",
+      "sourceUrl": "https://business-api.tiktok.com/portal/docs?id=1739593083610113",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-05-29",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:568"]
+    },
+    {
+      "id": "snapchat.ad_account_currency",
+      "package": "snapchat-mcp",
+      "class": "behavioral-constraint",
+      "claim": "GET /v1/adaccounts/{ad_account_id} returns adaccounts[].adaccount.currency, the ISO 4217 currency every micro-currency amount of that account is expressed in. Code-only: the field is in this package's SnapchatAdAccount type; the endpoint page was not read and it has not been called live.",
+      "value": "/v1/adaccounts/",
+      "sourceUrl": "https://developers.snap.com/api/marketing-api/Ads-API/ad-accounts",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-05-29",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:772"]
+    },
+    {
+      "id": "pinterest.ad_account_currency",
+      "package": "pinterest-mcp",
+      "class": "behavioral-constraint",
+      "claim": "GET /v5/ad_accounts/{ad_account_id} returns AdAccount.currency, the ISO 4217 currency every micro-currency amount of that account is expressed in. Taken from the types generated from Pinterest's OpenAPI description; not called live.",
+      "value": "/v5/ad_accounts/",
+      "sourceUrl": "https://developers.pinterest.com/docs/api/v5/ad_accounts-get/",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-05-29",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/pinterest-mcp/src/services/pinterest/pinterest-service.ts:417"]
     }
   ]
 }

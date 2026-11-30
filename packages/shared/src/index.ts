@@ -49,6 +49,17 @@ export type {
 } from "./types/normalized-entity-snapshot.js";
 export { readPartnerSnapshotShape } from "./schemas/read-partner-snapshot.js";
 export { buildSnapshotParents } from "./utils/mcp/snapshot-parents.js";
+export {
+  ISO_4217_NON_DEFAULT_EXPONENTS,
+  UNKNOWN_CURRENCY,
+  CurrencyCache,
+  currencyMinorUnitExponent,
+  knownCurrencyOrNull,
+  majorToMinorUnits,
+  microsToMinorUnits,
+  resolveSnapshotCurrency,
+  snapshotCurrency,
+} from "./utils/money/minor-units.js";
 export type {
   DryRunResult,
   DryRunValidationError,

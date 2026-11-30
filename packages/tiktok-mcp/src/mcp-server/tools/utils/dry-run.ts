@@ -26,6 +26,7 @@ import type {
 } from "@cesteral/shared";
 import {
   buildTiktokSnapshot,
+  resolveTiktokCurrency,
   ENTITY_KIND_MAP,
   type TiktokServiceLike,
 } from "./capture-snapshot.js";
@@ -125,9 +126,10 @@ export function applyTiktokPatch(
   entityType: string,
   entityId: string,
   preState: Record<string, unknown>,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  currency: string = "USD"
 ): NormalizedEntitySnapshot | undefined {
-  const snapshot = buildTiktokSnapshot(entityType, entityId, preState, data);
+  const snapshot = buildTiktokSnapshot(entityType, entityId, preState, data, currency);
   return snapshot ?? undefined;
 }
 
@@ -184,14 +186,15 @@ export interface TiktokCreateDryRunArgs {
  */
 export async function runTiktokCreateDryRun(
   args: TiktokCreateDryRunArgs,
-  _service: unknown,
-  _context: RequestContext
+  service: TiktokServiceLike,
+  context: RequestContext
 ): Promise<DryRunResult> {
   const validationErrors = symbolicValidate(args.data);
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
-    const snapshot = buildTiktokSnapshot(args.entityType, "", {}, args.data);
+    const currency = await resolveTiktokCurrency(service, args.entityType, args.data, context);
+    const snapshot = buildTiktokSnapshot(args.entityType, "", {}, args.data, currency);
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -247,7 +250,19 @@ export async function runTiktokUpdateDryRun(
       | Record<string, unknown>
       | undefined;
     if (current && typeof current === "object") {
-      const snapshot = buildTiktokSnapshot(input.entityType, input.entityId, current, input.data);
+      const currency = await resolveTiktokCurrency(
+        service,
+        input.entityType,
+        { ...current, ...input.data },
+        context
+      );
+      const snapshot = buildTiktokSnapshot(
+        input.entityType,
+        input.entityId,
+        current,
+        input.data,
+        currency
+      );
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";

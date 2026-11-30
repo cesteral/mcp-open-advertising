@@ -1,8 +1,13 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { majorToMinorUnits } from "@cesteral/shared";
 import type { CanonicalStatus, NormalizedEntitySnapshot, RequestContext } from "@cesteral/shared";
-import { ENTITY_KIND_MAP } from "./capture-snapshot.js";
+import {
+  ENTITY_KIND_MAP,
+  resolveTiktokCurrency,
+  type TiktokServiceLike,
+} from "./capture-snapshot.js";
 import { getSmartPlusEntityConfig, type SmartPlusEntityType } from "./smart-plus-mapping.js";
 
 /**
@@ -28,18 +33,13 @@ function normalizeSmartPlusStatus(raw: unknown): {
   return { canonical, platformRaw };
 }
 
-function toMinor(amount: unknown): number | undefined {
-  if (amount == null) return undefined;
-  const n = Number(amount);
-  return Number.isFinite(n) ? Math.round(n * 100) : undefined;
-}
-
 /** Pure builder: `current` overlaid with `patch`, normalized. */
 export function buildSmartPlusSnapshot(
   entityType: string,
   entityId: string,
   current: Record<string, unknown>,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -50,8 +50,8 @@ export function buildSmartPlusSnapshot(
   let isDaily = false;
   let isLifetime = false;
   if (entityKind !== "ad") {
-    const amountMinor = toMinor(merged.budget);
-    money = amountMinor != null ? { amountMinor, currency: "USD" } : null;
+    const amountMinor = majorToMinorUnits(merged.budget, currency);
+    money = amountMinor != null ? { amountMinor, currency } : null;
     isDaily =
       merged.budget_mode === "BUDGET_MODE_DAY" ||
       merged.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET";
@@ -90,7 +90,8 @@ export function buildSmartPlusSnapshot(
 export function smartPlusSnapshotFromEntity(
   entityType: string,
   entityId: string,
-  entity: Record<string, unknown>
+  entity: Record<string, unknown>,
+  currency: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
@@ -103,10 +104,10 @@ export function smartPlusSnapshotFromEntity(
   ) {
     return undefined;
   }
-  return buildSmartPlusSnapshot(entityType, entityId, entity, {}) ?? undefined;
+  return buildSmartPlusSnapshot(entityType, entityId, entity, {}, currency) ?? undefined;
 }
 
-export interface SmartPlusServiceLike {
+export interface SmartPlusServiceLike extends Pick<TiktokServiceLike, "getAccountCurrency"> {
   getSmartPlusEntity?: (
     entityType: SmartPlusEntityType,
     entityId: string,
@@ -127,7 +128,8 @@ export async function captureSmartPlusEntity(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildSmartPlusSnapshot(entityType, entityId, current, {});
+    const currency = await resolveTiktokCurrency(service, entityType, current, context);
+    const snapshot = buildSmartPlusSnapshot(entityType, entityId, current, {}, currency);
     return { entity: current, ...(snapshot ? { snapshot } : {}) };
   } catch {
     return undefined;

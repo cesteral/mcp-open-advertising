@@ -20,6 +20,7 @@ import type {
 } from "@cesteral/shared";
 import { ENTITY_KIND_MAP } from "./capture-snapshot.js";
 import { SMART_PLUS_CUTOFF_OBJECTIVES, type SmartPlusEntityType } from "./smart-plus-mapping.js";
+import { resolveTiktokCurrency } from "./capture-snapshot.js";
 import {
   buildSmartPlusSnapshot,
   captureSmartPlusEntity,
@@ -172,10 +173,13 @@ export function resolveSmartPlusUpdateCapability(
 
 export async function runSmartPlusCreateDryRun(
   args: { entityType: SmartPlusEntityType; data: Record<string, unknown> },
+  service: SmartPlusServiceLike,
+  context: RequestContext,
   toolName: string
 ): Promise<DryRunResult> {
   const validationErrors = smartPlusCreateErrors(args.entityType, args.data);
-  const snapshot = buildSmartPlusSnapshot(args.entityType, "", {}, args.data);
+  const currency = await resolveTiktokCurrency(service, args.entityType, args.data, context);
+  const snapshot = buildSmartPlusSnapshot(args.entityType, "", {}, args.data, currency);
   return assertGovernedDryRunResult(
     {
       wouldSucceed: validationErrors.length === 0 && snapshot !== null,
@@ -204,8 +208,15 @@ export async function runSmartPlusUpdateDryRun(
       | Record<string, unknown>
       | undefined;
     if (current && typeof current === "object") {
+      const currency = await resolveTiktokCurrency(
+        service,
+        args.entityType,
+        { ...current, ...args.data },
+        context
+      );
       expectedPostState =
-        buildSmartPlusSnapshot(args.entityType, args.entityId, current, args.data) ?? undefined;
+        buildSmartPlusSnapshot(args.entityType, args.entityId, current, args.data, currency) ??
+        undefined;
     }
   }
 

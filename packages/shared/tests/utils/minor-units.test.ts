@@ -18,14 +18,19 @@ import {
   ISO_4217_NON_DEFAULT_EXPONENTS,
   currencyMinorUnitExponent,
   knownCurrencyOrNull,
-} from "../../../../src/mcp-server/tools/utils/iso-4217.js";
+  UNKNOWN_CURRENCY,
+  snapshotCurrency,
+  majorToMinorUnits,
+  microsToMinorUnits,
+  resolveSnapshotCurrency,
+  CurrencyCache,
+} from "../../src/utils/money/minor-units.js";
 
 /**
  * Verbatim copy of `ISO_4217_NON_DEFAULT_EXPONENTS` in the governance layer:
  *
  *   repo:   cesteral/cesteral-governance-layer
- *   file:   lib/features/governance/budget-magnitude.ts
- *   blob:   a67ab61603eeaa53a6241f36e4f386d11306742f (origin/main 03e421810, 2026-10-20)
+ *   file:   lib/utils/currency-exponent.ts (origin/main ca4aac2f7, read 2026-11-30)
  *
  * Every other recognised ISO 4217 code has exponent 2. This copy is the pin:
  * when the governance table changes, this test must change in the same
@@ -100,5 +105,103 @@ describe("ISO 4217 minor-unit exponents", () => {
   it("returns a known code unchanged", () => {
     expect(knownCurrencyOrNull("RSD")).toBe("RSD");
     expect(knownCurrencyOrNull("JPY")).toBe("JPY");
+  });
+});
+
+describe("snapshotCurrency", () => {
+  it("keeps a known code and reports anything else as XXX, never a default", () => {
+    expect(UNKNOWN_CURRENCY).toBe("XXX");
+    expect(snapshotCurrency("EUR")).toBe("EUR");
+    for (const code of [undefined, null, "", "usd", "ZZZ", 840]) {
+      expect(snapshotCurrency(code), String(code)).toBe("XXX");
+    }
+  });
+});
+
+describe("majorToMinorUnits", () => {
+  it("uses the currency's ISO 4217 exponent", () => {
+    expect(majorToMinorUnits(1500, "JPY")).toBe(1500);
+    expect(majorToMinorUnits("1.5", "KWD")).toBe(1500);
+    expect(majorToMinorUnits(1500, "HUF")).toBe(150_000);
+    expect(majorToMinorUnits("100.00", "USD")).toBe(10_000);
+    expect(majorToMinorUnits(19.99, "USD")).toBe(1999);
+  });
+
+  it("sizes an amount in an unresolved currency at exponent 2", () => {
+    expect(majorToMinorUnits(12, "XXX")).toBe(1200);
+  });
+
+  it("reports no amount for a value that is not a number", () => {
+    for (const value of [undefined, null, "", " ", "abc", true, {}, Number.NaN, Infinity]) {
+      expect(majorToMinorUnits(value, "USD"), String(value)).toBeUndefined();
+    }
+    expect(majorToMinorUnits(Number.MAX_SAFE_INTEGER, "USD")).toBeUndefined();
+  });
+});
+
+describe("microsToMinorUnits", () => {
+  it("uses the currency's ISO 4217 exponent", () => {
+    expect(microsToMinorUnits(1_500_000_000, "JPY")).toBe(1500);
+    expect(microsToMinorUnits("1500000", "KWD")).toBe(1500);
+    expect(microsToMinorUnits(1_500_000_000, "HUF")).toBe(150_000);
+    expect(microsToMinorUnits(5_000_000, "USD")).toBe(500);
+    expect(microsToMinorUnits(5_000_000, "XXX")).toBe(500);
+  });
+
+  it("reports no amount for a value that is not a number", () => {
+    for (const value of [undefined, null, "", "abc", false]) {
+      expect(microsToMinorUnits(value, "USD"), String(value)).toBeUndefined();
+    }
+  });
+});
+
+describe("resolveSnapshotCurrency", () => {
+  it("returns the looked-up code", async () => {
+    await expect(resolveSnapshotCurrency(async () => "SEK")).resolves.toBe("SEK");
+  });
+
+  it("degrades to XXX when there is no lookup, it fails, or it answers nonsense", async () => {
+    await expect(resolveSnapshotCurrency(undefined)).resolves.toBe("XXX");
+    await expect(
+      resolveSnapshotCurrency(async () => {
+        throw new Error("403");
+      })
+    ).resolves.toBe("XXX");
+    await expect(resolveSnapshotCurrency(async () => undefined)).resolves.toBe("XXX");
+  });
+});
+
+describe("CurrencyCache", () => {
+  it("asks once per account, including concurrent calls", async () => {
+    const cache = new CurrencyCache();
+    let calls = 0;
+    const fetch = async () => {
+      calls++;
+      return "NOK";
+    };
+    await expect(Promise.all([cache.get("a", fetch), cache.get("a", fetch)])).resolves.toEqual([
+      "NOK",
+      "NOK",
+    ]);
+    await cache.get("a", fetch);
+    expect(calls).toBe(1);
+    await cache.get("b", fetch);
+    expect(calls).toBe(2);
+  });
+
+  it("does not keep a failed lookup, so a later call retries", async () => {
+    const cache = new CurrencyCache();
+    await expect(
+      cache.get("a", async () => {
+        throw new Error("429");
+      })
+    ).rejects.toThrow("429");
+    await expect(cache.get("a", async () => "DKK")).resolves.toBe("DKK");
+  });
+
+  it("rejects an answer that is not an ISO 4217 code, and does not keep it", async () => {
+    const cache = new CurrencyCache();
+    await expect(cache.get("a", async () => undefined)).rejects.toThrow(/currency/i);
+    await expect(cache.get("a", async () => "CHF")).resolves.toBe("CHF");
   });
 });

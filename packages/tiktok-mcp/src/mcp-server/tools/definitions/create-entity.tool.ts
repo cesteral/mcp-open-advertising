@@ -11,7 +11,7 @@ import {
   symbolicValidate,
 } from "../utils/dry-run.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
-import { snapshotFromTiktokEntity } from "../utils/capture-snapshot.js";
+import { resolveTiktokCurrency, snapshotFromTiktokEntity } from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -141,7 +141,8 @@ export async function createEntityLogic(
   const after: NormalizedEntitySnapshot | undefined = snapshotFromTiktokEntity(
     input.entityType,
     createdId,
-    entity
+    entity,
+    await resolveTiktokCurrency(tiktokService, input.entityType, entity, context)
   );
 
   return {
