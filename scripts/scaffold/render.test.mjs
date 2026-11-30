@@ -116,6 +116,26 @@ describe("scaffold: template layers", () => {
     }
   });
 
+  it("an entity write's read partner advertises the snapshot governance parses", () => {
+    // `readpartner-argmap` fails a server whose read partner returns only the
+    // entity, so the template must start out declaring the snapshot fields.
+    const get = "src/mcp-server/tools/definitions/get-entity.tool.ts";
+    const builder = "src/mcp-server/tools/utils/entity-snapshot.ts";
+    for (const type of Object.keys(TEMPLATE_TYPES)) {
+      for (const writes of [false, true]) {
+        const files = renderTemplate(TEMPLATE_DIR, type, vars, { writes });
+        const governed = writes && TEMPLATE_TYPES[type].entityWrites;
+        const label = `${type}${writes ? "+writes" : ""}`;
+        expect(files.has(builder), label).toBe(governed);
+        const text = files.get(get);
+        if (text === undefined) continue;
+        expect(text.includes("...readPartnerSnapshotShape"), label).toBe(governed);
+        expect(text.includes('"$.displayName"'), label).toBe(governed);
+        expect(text.includes("buildEntitySnapshot("), label).toBe(governed);
+      }
+    }
+  });
+
   it("each CLAUDE.md says once how the server was scaffolded", () => {
     // Each type's CLAUDE.md has a read-only and a with-writes paragraph; a
     // lost section marker would ship both.

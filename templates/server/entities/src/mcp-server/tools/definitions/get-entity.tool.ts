@@ -8,7 +8,9 @@ import { assertAccountScope } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 // {{#entityWrites}}
+import { readPartnerSnapshotShape } from "@cesteral/shared";
 import type { CesteralReadToolAnnotations } from "@cesteral/shared";
+import { buildEntitySnapshot } from "../utils/entity-snapshot.js";
 // {{/entityWrites}}
 
 const TOOL_NAME = "{{key}}_get_entity";
@@ -29,6 +31,11 @@ export const GetEntityOutputSchema = z
   .object({
     entity: z.record(z.string(), z.any()).describe("Retrieved entity data"),
     timestamp: z.string().datetime(),
+    // {{#entityWrites}}
+    // The canonical snapshot, at the top level: governance parses a read
+    // partner's `structuredContent` as one.
+    ...readPartnerSnapshotShape,
+    // {{/entityWrites}}
   })
   .describe("Entity retrieval result");
 
@@ -49,7 +56,13 @@ export async function getEntityLogic(
     input.entityId,
     context
   );
+  // {{^entityWrites}}
   return { entity, timestamp: new Date().toISOString() };
+  // {{/entityWrites}}
+  // {{#entityWrites}}
+  const snapshot = buildEntitySnapshot(input.entityType, input.entityId, entity);
+  return { entity, timestamp: new Date().toISOString(), ...(snapshot ?? {}) };
+  // {{/entityWrites}}
 }
 
 export function getEntityResponseFormatter(result: GetEntityOutput): McpTextContent[] {
@@ -96,7 +109,12 @@ export const getEntityTool = {
   logic: getEntityLogic,
   responseFormatter: getEntityResponseFormatter,
   untrustedContent: {
+    // {{^entityWrites}}
     structuredPaths: ["$.entity"],
+    // {{/entityWrites}}
+    // {{#entityWrites}}
+    structuredPaths: ["$.entity", "$.displayName"],
+    // {{/entityWrites}}
     contentBlocks: [0],
   },
 };
