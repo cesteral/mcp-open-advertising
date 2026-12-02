@@ -231,3 +231,9 @@ tfvars supplied to CI **must set `enable_drift_check_reader = true`** to match
 the applied state — otherwise the checker plans deletion of its own service
 account on every run and alerts on itself forever. The workflow hard-fails with
 that message rather than letting it become a daily mystery.
+
+The same tfvars **must also set `request_state_secret_name`**. Without it the
+checker plans the removal of every service's `secretAccessor` grant on that
+secret (#413), so the workflow hard-fails on this too. More generally, the CI
+copy does not follow local edits: after an apply that adds or changes a
+variable, update `TF_VARS_DEV` from the tfvars that was applied.
