@@ -26,6 +26,63 @@ const adSet = {
   daily_budget: "5000",
 };
 
+describe("Meta snapshot schedule end", () => {
+  // basis: Graph API Campaign carries `stop_time` (no `end_time`); Ad Set carries
+  // `end_time`. A live read of a campaign returned only `stop_time`, and the
+  // snapshot's schedule.endAt came back null.
+  it("reads a campaign's end from stop_time", () => {
+    const snapshot = buildMetaSnapshot(
+      "campaign",
+      "120000000000",
+      {
+        id: "120000000000",
+        status: "ACTIVE",
+        start_time: "2026-11-23T00:00:00+0100",
+        stop_time: "2027-01-03T23:00:00+0100",
+      },
+      {},
+      "SEK"
+    );
+    expect(snapshot?.schedule).toEqual({
+      startAt: "2026-11-23T00:00:00+0100",
+      endAt: "2027-01-03T23:00:00+0100",
+    });
+  });
+
+  it("reads an ad set's end from end_time", () => {
+    const snapshot = buildMetaSnapshot(
+      "adSet",
+      "120000000001",
+      { id: "120000000001", status: "ACTIVE", end_time: "2027-01-03T23:00:00+0100" },
+      {},
+      "SEK"
+    );
+    expect(snapshot?.schedule.endAt).toBe("2027-01-03T23:00:00+0100");
+  });
+
+  it("leaves endAt null when a campaign has no stop_time", () => {
+    const snapshot = buildMetaSnapshot(
+      "campaign",
+      "120000000000",
+      { id: "120000000000", status: "ACTIVE" },
+      {},
+      "SEK"
+    );
+    expect(snapshot?.schedule.endAt).toBeNull();
+  });
+
+  it("applies a stop_time patch to a campaign's end", () => {
+    const snapshot = buildMetaSnapshot(
+      "campaign",
+      "120000000000",
+      { id: "120000000000", status: "ACTIVE", stop_time: "2027-01-03T23:00:00+0100" },
+      { stop_time: "2027-02-01T23:00:00+0100" },
+      "SEK"
+    );
+    expect(snapshot?.schedule.endAt).toBe("2027-02-01T23:00:00+0100");
+  });
+});
+
 describe("Meta snapshot parents", () => {
   it("names the campaign of an ad set", () => {
     const snapshot = buildMetaSnapshot("adSet", "120000000001", adSet, {});

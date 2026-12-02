@@ -170,6 +170,10 @@ export function buildMetaSnapshot(
       ? buildSnapshotParents([{ kind: "campaign", id: merged.campaign_id }])
       : undefined;
 
+  // A campaign ends at `stop_time`; an ad set at `end_time`. The Graph API has no
+  // `end_time` on a campaign, so reading only that left a campaign's `endAt` null.
+  const endRaw = entityKind === "campaign" ? merged.stop_time : merged.end_time;
+
   return {
     schemaVersion: 1,
     platform: "meta_ads",
@@ -189,7 +193,7 @@ export function buildMetaSnapshot(
     },
     schedule: {
       startAt: typeof merged.start_time === "string" ? merged.start_time : null,
-      endAt: typeof merged.end_time === "string" ? merged.end_time : null,
+      endAt: typeof endRaw === "string" ? endRaw : null,
     },
     ...(parents ? { parents } : {}),
   };
