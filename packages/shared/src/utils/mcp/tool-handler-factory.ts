@@ -68,6 +68,11 @@ import { logDecisionTokenVerdict } from "../../governance/audit.js";
 import { InMemoryJtiStore, type JtiStore } from "../../governance/jti-store.js";
 import { getGovernanceJtiStore } from "../../governance/runtime.js";
 import type { CesteralToolAnnotations } from "../../types/cesteral-annotations.js";
+import {
+  fallbackWriteOutcome,
+  installWriteOutcomeBackstop,
+  writeOutcomeOf,
+} from "./write-outcome.js";
 
 /** Default decision-token jti TTL (10 min) — must be ≥ the token's own TTL. */
 const DEFAULT_JTI_TTL_MS = 600_000;
@@ -913,6 +918,10 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
         };
 
         return runWithRequestContext(toolAlsContext, async () => {
+          // Set just before the tool's logic runs. A declared write-outcome
+          // tool that fails earlier (argument parsing, governance admission)
+          // dispatched nothing, which the error answer says.
+          let logicStarted = false;
           try {
             const context = createRequestContext({
               operation: `HandleToolRequest:${tool.name}`,
@@ -1189,6 +1198,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
 
             let result: unknown;
             try {
+              logicStarted = true;
               result = await tool.logic(validatedInput, context, sdkContext);
             } catch (thrown) {
               if (!(thrown instanceof ConfirmationRequired)) throw thrown;
@@ -1452,7 +1462,28 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
               data: sanitizedData ?? null,
             };
 
+            // A tool that declares `writeOutcomeVersion` states what its write
+            // did on its error answers too. The logic attaches the outcome to
+            // what it throws; a failure that carries none is a refusal when the
+            // logic never started and unknown when it did. A dry run writes
+            // nothing and states no outcome.
+            const declared = (
+              tool.annotations as { cesteral?: CesteralToolAnnotations } | undefined
+            )?.cesteral;
+            const declaresWriteOutcome =
+              declared?.kind === "write" && declared.writeOutcomeVersion !== undefined;
+            const isDryRun =
+              typeof args === "object" &&
+              args !== null &&
+              (args as Record<string, unknown>).dry_run === true;
+            const writeOutcome =
+              declaresWriteOutcome && !isDryRun
+                ? (writeOutcomeOf(error) ?? fallbackWriteOutcome(error, logicStarted))
+                : undefined;
+            if (writeOutcome) errorPayload.writeOutcome = writeOutcome;
+
             return {
+              ...(writeOutcome ? { structuredContent: { writeOutcome } } : {}),
               content: [
                 {
                   type: "text" as const,
@@ -1463,7 +1494,13 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
               // #204: `error` and `data` can embed the platform's own response
               // text. Marked on every error result — see
               // TOOL_ERROR_UNTRUSTED_MARKER for why not only upstream ones.
-              _meta: untrustedResultMeta(TOOL_ERROR_UNTRUSTED_MARKER),
+              // A stated outcome can carry the platform's own error message and
+              // body as refusal evidence; mark those fields too.
+              _meta: untrustedResultMeta(
+                writeOutcome
+                  ? { ...TOOL_ERROR_UNTRUSTED_MARKER, structuredPaths: ["$.writeOutcome.evidence"] }
+                  : TOOL_ERROR_UNTRUSTED_MARKER
+              ),
             };
           }
         }); // end runWithRequestContext(toolAlsContext)
@@ -1479,6 +1516,17 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
     key: requestStateKey,
     principalOf,
   });
+  // Input validation runs in the SDK before the callback above, so its error
+  // answers carry no write outcome unless added here.
+  const writeOutcomeTools = new Set(
+    tools
+      .filter((t) => {
+        const c = (t.annotations as { cesteral?: CesteralToolAnnotations } | undefined)?.cesteral;
+        return c?.kind === "write" && c.writeOutcomeVersion !== undefined;
+      })
+      .map((t) => t.name)
+  );
+  if (writeOutcomeTools.size > 0) installWriteOutcomeBackstop(server.server, writeOutcomeTools);
   if (!confirmationGuardInstalled) {
     logger.error(
       { component: "confirmation", event: "guard_unavailable" },

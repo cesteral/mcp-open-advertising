@@ -35,6 +35,12 @@ export interface UpstreamHttpRecord {
   attempt?: number;
   /** Error message if the request itself threw (network error, timeout). */
   networkError?: string;
+  /**
+   * Set when the platform answered 2xx but the body could not be read as JSON.
+   * The status and headers are still recorded, so the answer's request id is
+   * not lost with it. A fixed description, never text from the response.
+   */
+  responseBodyError?: string;
 }
 
 // ---------------------------------------------------------------------------

@@ -42,6 +42,7 @@ import {
   type CesteralWriteOperation,
 } from "./write-operation.js";
 import { schemaVersionSchema, slugSchema } from "./slug.js";
+import { WRITE_OUTCOME_VERSION } from "./write-outcome.js";
 
 // Re-exported so consumers can import the canonical operation set / kind set
 // alongside the annotation types from one module.
@@ -127,6 +128,16 @@ interface CesteralWriteToolAnnotationsBase extends CesteralToolAnnotationsBase {
 
   /** Declares the tool honors the `dry_run` input flag and returns a dry-run result. */
   supportsDryRun?: boolean;
+
+  /**
+   * Declares the tool states a versioned write outcome (`applied`, `refused`
+   * with evidence, `unknown`) on every success and error answer of a real
+   * write; see `write-outcome.ts`. Absent means the tool has not opted in and
+   * a caller keeps inferring the outcome from status codes. Once declared, a
+   * missing, malformed or unsupported outcome on a possibly dispatched write
+   * is `unknown` to the caller.
+   */
+  writeOutcomeVersion?: typeof WRITE_OUTCOME_VERSION;
 }
 
 /**
@@ -314,6 +325,8 @@ const writeBaseFields = {
    * hashing so the connector and governance bind the same action identity.
    */
   executableArgsExclude: z.array(z.string()).optional(),
+  /** Opt-in to the versioned write outcome (see `write-outcome.ts`). */
+  writeOutcomeVersion: z.literal(WRITE_OUTCOME_VERSION).optional(),
   // `supportsDryRun` / `supportsBeforeAfterSnapshot` are NOT shared here: each
   // write arm pins them to arm-specific values (entity → `true`/`true`; effect →
   // optional/`false`) so the schema enforces the authoring contract's promise
@@ -403,6 +416,7 @@ interface CesteralParsedWriteAnnotationBase extends CesteralParsedAnnotationBase
   kind: "write";
   operation: CesteralWriteOperation[];
   executableArgsExclude?: string[];
+  writeOutcomeVersion?: typeof WRITE_OUTCOME_VERSION;
   // `supportsDryRun` / `supportsBeforeAfterSnapshot` live on each arm below with
   // arm-specific values — kept in exact lockstep with the schema shapes (the
   // `z.ZodType<CesteralAnnotation>` export assignments fail to typecheck on drift).

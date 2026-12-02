@@ -85,6 +85,15 @@ export {
   type EffectDryRunResult,
 } from "./dry-run.js";
 
+// First-party write outcome (applied / refused with evidence / unknown)
+export {
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  type WriteOutcome,
+  type WriteOutcomeState,
+  type WriteRefusalEvidence,
+} from "./write-outcome.js";
+
 // Release attestation manifest
 export {
   cesteralManifestSchema,

@@ -53,6 +53,8 @@ export interface WireRoute {
   rawBody?: Uint8Array | string;
   /** Content type for `rawBody`. */
   contentType?: string;
+  /** Extra response headers, e.g. Graph's `x-fb-trace-id`. */
+  headers?: Record<string, string>;
 }
 
 export const GRAPH_HOST = "graph.facebook.com";
@@ -139,7 +141,10 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
       if (match?.rawBody !== undefined) {
         return new Response(match.rawBody, {
           status: match.status ?? 200,
-          headers: { "content-type": match.contentType ?? "application/octet-stream" },
+          headers: {
+            "content-type": match.contentType ?? "application/octet-stream",
+            ...match.headers,
+          },
         });
       }
       const payload =
@@ -148,7 +153,7 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
           : (match?.response ?? {});
       return new Response(JSON.stringify(payload), {
         status: match?.status ?? 200,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...match?.headers },
       });
     });
 

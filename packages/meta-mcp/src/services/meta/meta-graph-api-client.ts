@@ -49,12 +49,58 @@ export const META_RETRY_CONFIG: RetryConfig = {
     "Meta access token expired. Generate a new token in Meta Business Suite or use a System User token.",
 };
 
+/**
+ * The code of a Graph error object in `body`, or undefined when the body is
+ * anything else (a proxy's plain text, an HTML page, JSON without an `error`).
+ */
+function graphErrorCode(body: string): number | undefined {
+  try {
+    const code = (JSON.parse(body) as MetaApiError).error?.code;
+    return typeof code === "number" ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseMetaCode(body: string): number {
   try {
     return (JSON.parse(body) as MetaApiError).error?.code ?? 0;
   } catch {
     return 0;
   }
+}
+
+/**
+ * The Graph error codes that show Graph processed a request and rejected it, or
+ * threw it away before running it. The only answers on which a WRITE may be
+ * re-sent, and the only 4xx answers that are evidence of a refusal (write
+ * outcome, #422). Every other code, a generic one (1, 2) or one Meta documents
+ * as possibly downtime (341, "temporary downtime or throttling"), leaves open
+ * whether the write applied, and is unknown.
+ *
+ * - validation: 100 (invalid parameter)
+ * - session and token: 102, 190
+ * - permission: 10, 200-299
+ * - call-limit throttles, which Graph answers instead of running the call:
+ *   4, 17, 32, 613, and the business-use-case limits 80000-80014
+ *
+ * https://developers.facebook.com/docs/graph-api/guides/error-handling
+ */
+const META_DEFINITIVE_REJECTION_CODES: ReadonlySet<number> = new Set([
+  100,
+  102,
+  190,
+  10,
+  4,
+  17,
+  32,
+  613,
+  ...Array.from({ length: 100 }, (_, i) => 200 + i),
+  ...Array.from({ length: 15 }, (_, i) => 80000 + i),
+]);
+
+export function isMetaDefinitiveRejectionCode(code: number): boolean {
+  return META_DEFINITIVE_REJECTION_CODES.has(code);
 }
 
 /**
@@ -281,8 +327,19 @@ export class MetaGraphApiClient {
             return body.substring(0, 500);
           }
         },
-        isRetryable: (status: number, body: string) =>
-          isRetryableMetaError(parseMetaCode(body), status),
+        isRetryable: (status: number, body: string) => {
+          const code = parseMetaCode(body);
+          if (method !== "GET") {
+            // A write is re-sent only after Graph itself definitively rejected
+            // the attempt (see META_DEFINITIVE_REJECTION_CODES). A proxy's
+            // plain-text 429, a generic code, or one that may be downtime (341)
+            // says nothing about whether the write applied, and a later answer
+            // must never stand in for it.
+            const graphCode = graphErrorCode(body);
+            if (graphCode === undefined || !isMetaDefinitiveRejectionCode(graphCode)) return false;
+          }
+          return isRetryableMetaError(code, status);
+        },
         onResponse: (response: Response, ctx?: RequestContext) => {
           this.logRateLimitHeaders(response, ctx);
         },
