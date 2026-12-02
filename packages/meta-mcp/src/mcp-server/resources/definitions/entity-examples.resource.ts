@@ -79,6 +79,18 @@ const ENTITY_EXAMPLES: Record<MetaEntityType, string> = {
   }],
   "status": "PAUSED"
 }
+\`\`\`
+
+## Device and operating system targeting
+If \`targeting\` names \`user_device\` or \`user_os\`, set \`targeting.targeting_automation.individual_setting.device\` explicitly. When it is omitted on an eligible ad set (a Sales campaign without the Mobile App conversion location, outside the special ad categories), Meta turns on "Reach more people across other mobile devices" (\`1\`): on v27.0+, and on every version about 90 days after the 2026-11-04 launch (date to be confirmed). \`0\` keeps delivery to the targeted devices:
+\`\`\`json
+{
+  "targeting": {
+    "geo_locations": { "countries": ["US"] },
+    "user_os": ["iOS"],
+    "targeting_automation": { "individual_setting": { "device": 0 } }
+  }
+}
 \`\`\``,
 
   ad: `# Ad Examples
@@ -109,6 +121,16 @@ const ENTITY_EXAMPLES: Record<MetaEntityType, string> = {
       "call_to_action": { "type": "SHOP_NOW" },
       "image_hash": "IMAGE_HASH"
     }
+  }
+}
+\`\`\`
+
+## Catalog products (v27.0+)
+From v27.0, Meta may turn on product showcase (\`product_extensions\`) for a creative that does not set it, when it is confident a catalog product set matches the ad. The setting stays on the creative. To opt out, add:
+\`\`\`json
+{
+  "degrees_of_freedom_spec": {
+    "creative_features_spec": { "product_extensions": { "enroll_status": "OPT_OUT" } }
   }
 }
 \`\`\``,

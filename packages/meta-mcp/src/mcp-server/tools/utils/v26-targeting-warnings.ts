@@ -31,6 +31,13 @@
  * passes to the formatter unchanged (`tool.logic` → `tool.responseFormatter(result, input)`).
  * A WeakMap entry is invisible to `structuredContent`, output validation and
  * JSON, and is collected with the result.
+ *
+ * The same hand-off carries one v27.0 default (#378, platform-facts
+ * `meta.v27_default_on_settings`): an ad set CREATED with `user_device` or
+ * `user_os` targeting and no `targeting_automation.individual_setting.device`
+ * gets that setting turned on, on v27.0+ and later on every version. Meta
+ * words it for creation, so no update or copy path checks it. It has its own
+ * block in the response text.
  */
 
 /** The platform-facts ledger entry these warnings rest on. */
@@ -38,6 +45,12 @@ export const META_V26_FACT_ID = "meta.v26_changes_apply_to_all_versions";
 
 /** The date the Messenger Stories change reached every API version (the fact's `value`). */
 export const META_V26_EFFECTIVE_DATE = "2026-10-27";
+
+/** The ledger entry the v27.0 device-default warning rests on. */
+export const META_V27_FACT_ID = "meta.v27_default_on_settings";
+
+/** The v27.0 launch date (the fact's `value`); the all-versions date counts from it. */
+export const META_V27_LAUNCH_DATE = "2026-11-04";
 
 /** The Graph error for a missing explicit advantage_audience (launch post, 2026-11-13). */
 const ADVANTAGE_AUDIENCE_ERROR = "ADS_TARGETING__REQUIRE_EXPLICIT_ADVANTAGE_AUDIENCE_FLAG";
@@ -47,6 +60,7 @@ export const META_V26_WARNING_CODES = {
   messengerStory: "META_V26_MESSENGER_STORY",
   advantageAudience: "META_V26_ADVANTAGE_AUDIENCE",
   advantageAudienceUnchecked: "META_V26_ADVANTAGE_AUDIENCE_UNCHECKED",
+  deviceReachDefault: "META_V27_DEVICE_REACH_DEFAULT",
 } as const;
 
 export type MetaV26WarningCode =
@@ -217,6 +231,38 @@ export function metaV26TargetingWarnings(
 }
 
 /**
+ * The v27.0 device-reach default, for one ad set being created. Eligibility
+ * also depends on the campaign, which a create does not read, so the message
+ * states those conditions instead of deciding them.
+ */
+function deviceReachDefaultWarnings(rawTargeting: unknown, dataPath: string): MetaV26Warning[] {
+  const targeting = parseTargeting(rawTargeting);
+  if (!targeting) return [];
+  const namesDevices = ["user_device", "user_os"].some((key) => {
+    const value = targeting[key];
+    return Array.isArray(value) && value.length > 0;
+  });
+  const setting = parseTargeting(
+    parseTargeting(targeting.targeting_automation)?.individual_setting
+  );
+  if (!namesDevices || setting?.device != null) return [];
+  return [
+    {
+      code: META_V26_WARNING_CODES.deviceReachDefault,
+      field: `${dataPath}.targeting.targeting_automation.individual_setting.device`,
+      message:
+        `${dataPath}.targeting limits devices or operating systems and does not set ` +
+        `targeting_automation.individual_setting.device. On an eligible ad set Meta turns on ` +
+        `"Reach more people across other mobile devices" (stored as 1): on v27.0+ now, and on ` +
+        `every version, v26.0 included, about 90 days after the ${META_V27_LAUNCH_DATE} launch (date to be ` +
+        `confirmed). Eligible means a Sales campaign that does not use the Mobile App conversion ` +
+        `location, outside the special ad categories; the campaign was not checked. Set device ` +
+        `to 0 to keep delivery to the targeted devices.`,
+    },
+  ];
+}
+
+/**
  * The v26 warnings for a create payload (single or bulk item). No I/O: a
  * create makes no read, so for an ad set check 3 says the parent campaign's
  * categories were not checked. `dataPath` is the payload's input path
@@ -230,13 +276,17 @@ export function metaV26CreateWarnings(
   if (!data || typeof data !== "object") return [];
   const campaign =
     typeof data.campaign_id === "string" ? `campaign ${data.campaign_id}` : "its campaign";
-  return metaV26TargetingWarnings(data.targeting, {
+  const warnings = metaV26TargetingWarnings(data.targeting, {
     targetingPath: `${dataPath}.targeting`,
     location: `in ${dataPath}.targeting`,
     ...(entityType === "adSet"
       ? { specialAdCategories: { unknown: `a create makes no read, so ${campaign} was not read` } }
       : {}),
   });
+  if (entityType === "adSet") {
+    warnings.push(...deviceReachDefaultWarnings(data.targeting, dataPath));
+  }
+  return warnings;
 }
 
 /**
@@ -274,16 +324,30 @@ export function metaV26WarningsOf(result: object): readonly MetaV26Warning[] {
 }
 
 /**
- * The response-text block (empty string when there are no warnings). It names
- * the fact id, says the changes are in Meta's v26.0 changelog, and that nothing
- * was blocked or changed.
+ * The response text (empty string when there are no warnings): one block per
+ * Meta changelog. Each names its fact id and says that nothing was blocked or
+ * changed.
  */
 export function formatMetaV26Warnings(warnings: readonly MetaV26Warning[]): string {
+  const isV27 = (w: MetaV26Warning) => w.code === META_V26_WARNING_CODES.deviceReachDefault;
+  return (
+    warningBlock(
+      warnings.filter((w) => !isV27(w)),
+      `Meta's Marketing API v26.0 changelog documents these changes, and meta-mcp calls v26.0. ` +
+        `The targeting is sent unchanged. See platform-facts ${META_V26_FACT_ID} (#229).`
+    ) +
+    warningBlock(
+      warnings.filter(isV27),
+      `Meta's Marketing API v27.0 changelog documents this default. The targeting is sent ` +
+        `unchanged. See platform-facts ${META_V27_FACT_ID} (#378).`
+    )
+  );
+}
+
+function warningBlock(warnings: readonly MetaV26Warning[], preamble: string): string {
   if (warnings.length === 0) return "";
   return (
-    `\n\nWarnings (non-blocking): Meta's Marketing API v26.0 changelog documents these ` +
-    `changes, and meta-mcp calls v26.0. The targeting is sent unchanged. ` +
-    `See platform-facts ${META_V26_FACT_ID} (#229).\n` +
+    `\n\nWarnings (non-blocking): ${preamble}\n` +
     warnings.map((w) => `  - [${w.code}] ${w.field}: ${w.message}`).join("\n")
   );
 }
