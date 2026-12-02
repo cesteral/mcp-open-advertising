@@ -21,7 +21,7 @@ import {
   uploadVideoLogic,
   UploadVideoInputSchema,
 } from "../../src/mcp-server/tools/definitions/upload-video.tool.js";
-import { extractVideoUploadUrl } from "../../src/services/ttd/ttd-service.js";
+import { parseVideoUploadResponse } from "../../src/services/ttd/ttd-service.js";
 
 const mockDownload = vi.mocked(downloadFileToBuffer);
 const ctx = { requestId: "r" } as any;
@@ -31,8 +31,8 @@ const baseInput = {
   advertiserId: "adv1",
   mediaUrl: "https://x.test/v.mp4",
   creativeName: "Promo",
-  width: 1920,
-  height: 1080,
+  clickThroughUrl: "https://x.test/click",
+  landingPageUrl: "https://x.test/landing",
 };
 
 describe("ttd_upload_video", () => {
@@ -55,12 +55,15 @@ describe("ttd_upload_video", () => {
     const result = await uploadVideoLogic(baseInput as any, ctx, sdk);
 
     expect(mockUpload).toHaveBeenCalledOnce();
-    const [advertiserId, filename, buffer, contentType, creativeFields] = mockUpload.mock.calls[0];
+    const [advertiserId, filename, buffer, creative] = mockUpload.mock.calls[0];
     expect(advertiserId).toBe("adv1");
     expect(filename).toBe("v.mp4");
     expect(buffer).toEqual(Buffer.from("vid"));
-    expect(contentType).toBe("video/mp4");
-    expect(creativeFields).toMatchObject({ CreativeName: "Promo", Width: 1920, Height: 1080 });
+    expect(creative).toEqual({
+      creativeName: "Promo",
+      clickThroughUrl: "https://x.test/click",
+      landingPageUrl: "https://x.test/landing",
+    });
     expect(result.creativeId).toBe("cr-99");
     expect(result.effect?.effectKind).toBe("asset_uploaded");
     expect(result.effect?.summary.asset_type).toBe("video");
@@ -75,8 +78,32 @@ describe("ttd_upload_video", () => {
     expect(result.creativeId).toBeUndefined();
   });
 
-  it("rejects a non-positive dimension", () => {
-    expect(UploadVideoInputSchema.safeParse({ ...baseInput, width: 0 }).success).toBe(false);
+  it("requires the click-through and landing page URLs", () => {
+    const { landingPageUrl: _l, ...noLanding } = baseInput;
+    const { clickThroughUrl: _c, ...noClick } = baseInput;
+    expect(UploadVideoInputSchema.safeParse(noLanding).success).toBe(false);
+    expect(UploadVideoInputSchema.safeParse(noClick).success).toBe(false);
+  });
+
+  it("adds an extension from the content type when the name has none", async () => {
+    mockDownload.mockResolvedValue({
+      buffer: Buffer.from("vid"),
+      contentType: "video/mp4",
+      filename: "download",
+    } as any);
+    mockUpload.mockResolvedValue({ CreativeId: "cr-1" });
+    await uploadVideoLogic(baseInput as any, ctx, sdk);
+    expect(mockUpload.mock.calls[0][1]).toBe("download.mp4");
+  });
+
+  it("refuses an unrecognised format before any TTD call", async () => {
+    mockDownload.mockResolvedValue({
+      buffer: Buffer.from("x"),
+      contentType: "text/html",
+      filename: "page.php",
+    } as any);
+    await expect(uploadVideoLogic(baseInput as any, ctx, sdk)).rejects.toThrow(/video format/);
+    expect(mockUpload).not.toHaveBeenCalled();
   });
 
   it("requires a valid mediaUrl", () => {
@@ -86,18 +113,24 @@ describe("ttd_upload_video", () => {
   });
 });
 
-describe("extractVideoUploadUrl", () => {
-  it("picks the https URL field and forwards the rest as attributes", () => {
-    const { uploadUrl, uploadAttributes } = extractVideoUploadUrl({
-      Url: "https://s3.example/upload?sig=abc",
-      VideoUploadAttributes: { Foo: 1 },
-      Token: "xyz",
+describe("parseVideoUploadResponse", () => {
+  it("reads the documented fields", () => {
+    expect(
+      parseVideoUploadResponse({
+        VideoUploadUrl: "https://s3.example/upload?sig=abc",
+        VideoContentType: "video/mp4",
+        VideoUploadAttributes: { VideoCreativeId: "d41" },
+      })
+    ).toEqual({
+      uploadUrl: "https://s3.example/upload?sig=abc",
+      contentType: "video/mp4",
+      uploadAttributes: { VideoCreativeId: "d41" },
     });
-    expect(uploadUrl).toBe("https://s3.example/upload?sig=abc");
-    expect(uploadAttributes).toEqual({ VideoUploadAttributes: { Foo: 1 }, Token: "xyz" });
   });
 
-  it("throws when no upload URL is present", () => {
-    expect(() => extractVideoUploadUrl({ Token: "xyz" })).toThrow(/upload URL/);
+  it("throws when a documented field is missing", () => {
+    expect(() => parseVideoUploadResponse({ UploadUrl: "https://s3.example/u" })).toThrow(
+      /VideoUploadUrl/
+    );
   });
 });

@@ -48,12 +48,7 @@ export function buildMultipartFormData(
 
   // Add text fields
   for (const [name, value] of Object.entries(fields)) {
-    const part =
-      `${dashesBoundary}${CRLF}` +
-      `Content-Disposition: form-data; name="${name}"${CRLF}` +
-      CRLF +
-      `${value}${CRLF}`;
-    parts.push(Buffer.from(part, "utf-8"));
+    parts.push(textPart(boundary, name, value));
   }
 
   // Add file part
@@ -78,4 +73,21 @@ export function buildMultipartFormData(
     contentType: `multipart/form-data; boundary=${boundary}`,
     boundary,
   };
+}
+
+/** A multipart/form-data body of string fields only, with no file part. */
+export function buildMultipartFields(fields: Record<string, string>): MultipartFormData {
+  const boundary = `----FormBoundary${randomBytes(12).toString("hex")}`;
+  const body = Buffer.concat([
+    ...Object.entries(fields).map(([name, value]) => textPart(boundary, name, value)),
+    Buffer.from(`--${boundary}--\r\n`, "utf-8"),
+  ]);
+  return { body, contentType: `multipart/form-data; boundary=${boundary}`, boundary };
+}
+
+function textPart(boundary: string, name: string, value: string): Buffer {
+  return Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+    "utf-8"
+  );
 }

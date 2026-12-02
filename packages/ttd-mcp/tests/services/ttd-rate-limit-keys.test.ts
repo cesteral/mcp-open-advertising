@@ -82,7 +82,11 @@ describe("ttd rate-limit keys", () => {
       quotaClient: adapter.quotaClient,
       fetch: vi
         .fn()
-        .mockResolvedValueOnce({ UploadUrl: "https://storage.example/presigned", MediaId: "m1" })
+        .mockResolvedValueOnce({
+          VideoUploadUrl: "https://storage.example/presigned",
+          VideoContentType: "video/mp4",
+          VideoUploadAttributes: { VideoCreativeId: "m1" },
+        })
         .mockResolvedValueOnce({ CreativeId: "cr-1" }),
       fetchDirect: vi.fn(),
     } as any;
@@ -91,8 +95,10 @@ describe("ttd rate-limit keys", () => {
     const service = new TtdService(logger, limiter, httpClient);
     const { key } = service.bulkCapacityCheck("probe", 1, [1]).buckets[0]!;
 
-    await service.uploadVideoCreative("adv1", "v.mp4", Buffer.from("vid"), "video/mp4", {
-      CreativeName: "Promo",
+    await service.uploadVideoCreative("adv1", "v.mp4", Buffer.from("vid"), {
+      creativeName: "Promo",
+      clickThroughUrl: "https://example.com/c",
+      landingPageUrl: "https://example.com/l",
     });
 
     expect(httpClient.fetch.mock.calls.map((c: unknown[]) => c[0])).toEqual([

@@ -118,6 +118,10 @@ export function truncateBody(
   let text: string;
   if (typeof input === "string") {
     text = input;
+  } else if (ArrayBuffer.isView(input) || input instanceof ArrayBuffer) {
+    // Never serialise an upload body: JSON.stringify of a Buffer costs tens of
+    // times its size in memory, and a large one crashes the process.
+    return input.byteLength === 0 ? undefined : `[BINARY ${input.byteLength} bytes]`;
   } else {
     try {
       text = JSON.stringify(input);

@@ -17,6 +17,9 @@ export const TIKTOK_RETRY_CONFIG: RetryConfig = {
   tokenExpiryHint: "TikTok token expired. Regenerate in TikTok Business Center.",
 };
 
+/** A multipart upload sends the whole file inside this window (videos reach 500MB). */
+const TIKTOK_UPLOAD_TIMEOUT_MS = 600_000;
+
 /**
  * Upstream auth header. TikTok's Business API takes the token in an
  * `Access-Token` header, not `Authorization: Bearer` — every one of the 202
@@ -265,7 +268,8 @@ export class TikTokHttpClient {
         fileContentType
       );
 
-      const result = await executeWithRetry(TIKTOK_RETRY_CONFIG, {
+      const uploadConfig = { ...TIKTOK_RETRY_CONFIG, timeoutMs: TIKTOK_UPLOAD_TIMEOUT_MS };
+      const result = await executeWithRetry(uploadConfig, {
         url,
         fetchOptions: { method: "POST", body },
         context,

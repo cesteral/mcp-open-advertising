@@ -137,6 +137,15 @@ export const SNAPCHAT_READ_TOKENS = 1;
 export const SNAPCHAT_WRITE_TOKENS = 3;
 
 /**
+ * Largest file sent in one request, and the chunk size above it.
+ * basis: Snap "Upload Large Media (Chunked)" (developers.snap.com/marketing-api/
+ * Ads-API/media): over 32MB must be chunked; chunks are at most 32MB, at most
+ * 32 of them, 1GB in total. The page does not say if MB is binary, so decimal.
+ */
+export const SNAPCHAT_UPLOAD_CHUNK_BYTES = 32_000_000;
+export const SNAPCHAT_MAX_MEDIA_BYTES = 1_000_000_000;
+
+/**
  * Limiter consumes, in order, of ONE `getEntity(entityType)` whose ownership is
  * not yet memoized, in the worst case: the entity's own GET (`fetchEntity`) plus
  * one GET per ancestor `resolveOwningAccount` may walk when a level carries no
@@ -517,12 +526,18 @@ export class SnapchatService {
     )) as SnapchatMediaUploadResponse;
   }
 
-  /** `POST /v1/media/{mediaId}/upload` — the binary, as multipart field `file`. */
+  /**
+   * Send the binary as multipart field `file`: one `POST /v1/media/{mediaId}/upload`
+   * up to 32MB, otherwise the chunked flow.
+   */
   async uploadMediaFile(
     mediaId: string,
     file: { buffer: Buffer; filename: string; contentType: string },
     context?: RequestContext
   ): Promise<void> {
+    if (file.buffer.length > SNAPCHAT_UPLOAD_CHUNK_BYTES) {
+      return this.uploadMediaFileInChunks(mediaId, file, context);
+    }
     await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
     await this.httpClient.postMultipart(
       `/v1/media/${mediaId}/upload`,
@@ -533,6 +548,54 @@ export class SnapchatService {
       file.contentType,
       context
     );
+  }
+
+  /** `multipart-upload-v2`: INIT, one ADD per chunk, FINALIZE. Each is a write. */
+  private async uploadMediaFileInChunks(
+    mediaId: string,
+    file: { buffer: Buffer; filename: string; contentType: string },
+    context?: RequestContext
+  ): Promise<void> {
+    const parts = Math.ceil(file.buffer.length / SNAPCHAT_UPLOAD_CHUNK_BYTES);
+
+    await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
+    const init = (await this.httpClient.postForm(
+      `/v1/media/${mediaId}/multipart-upload-v2?action=INIT`,
+      {
+        file_name: file.filename,
+        file_size: String(file.buffer.length),
+        number_of_parts: String(parts),
+      },
+      context
+    )) as { upload_id?: unknown; add_path?: unknown; finalize_path?: unknown };
+    const { upload_id: uploadId, add_path: addPath, finalize_path: finalizePath } = init;
+    // The paths are appended to the API host, so they must be paths.
+    const isPath = (p: unknown): p is string => typeof p === "string" && p.startsWith("/");
+    if (typeof uploadId !== "string" || !isPath(addPath) || !isPath(finalizePath)) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        "Snapchat chunked upload INIT did not return upload_id, add_path and finalize_path"
+      );
+    }
+
+    for (let part = 1; part <= parts; part++) {
+      await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
+      await this.httpClient.postMultipart(
+        addPath,
+        { upload_id: uploadId, part_number: String(part) },
+        "file",
+        file.buffer.subarray(
+          (part - 1) * SNAPCHAT_UPLOAD_CHUNK_BYTES,
+          part * SNAPCHAT_UPLOAD_CHUNK_BYTES
+        ),
+        file.filename,
+        file.contentType,
+        context
+      );
+    }
+
+    await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
+    await this.httpClient.postForm(finalizePath, { upload_id: uploadId }, context);
   }
 
   /** `GET /v1/media/{mediaId}` — one status poll. */

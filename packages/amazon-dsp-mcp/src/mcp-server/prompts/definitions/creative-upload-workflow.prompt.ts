@@ -42,12 +42,13 @@ Upload the video to the Creative Asset Library → create a Unified DSP ad (enti
 
 \`\`\`json
 amazon_dsp_upload_video({
+  "accountId": "\${accountId}",
   "name": "Campaign Video",
   "mediaUrl": "https://example.com/your-video.mp4"
 })
 \`\`\`
 
-**Returns:** \`assetId\` (and the raw registered asset, which carries its version).
+**Returns:** \`assetId\` and \`assetVersion\`.
 
 ---
 

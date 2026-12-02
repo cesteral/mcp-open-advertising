@@ -1302,14 +1302,15 @@ describe.each([
       // The source download is not a Snap call: it must not carry the Snap token.
       expect(download!.headers["authorization"]).toBeUndefined();
 
-      // Step 1 — basis: unverified (code-only): POST the media entity with
+      // Step 1 — basis: Snap "Media" page (developers.snap.com/marketing-api/
+      // Ads-API/media): POST /v1/adaccounts/{id}/media with
       // { media: [{ name, type, ad_account_id }] }.
       expect(create!.url).toBe(`${API}/v1/adaccounts/${ACCOUNT}/media`);
       expectSnapJson(create!, { body: true });
       expect(create!.body).toEqual({ media: [{ name: "Hero", type, ad_account_id: ACCOUNT }] });
 
-      // Step 2 — basis: unverified (code-only): the bytes as multipart field
-      // `file` (with the source's filename and content type), no other fields.
+      // Step 2 — basis: the same page: POST /v1/media/{id}/upload, the bytes as
+      // multipart field `file`, up to 32MB.
       expect(upload!.url).toBe(`${API}/v1/media/${MEDIA_ID}/upload`);
       expect(upload!.headers["authorization"]).toBe(`Bearer ${TEST_SNAPCHAT_TOKEN}`);
       const boundary = /^multipart\/form-data; boundary=(.+)$/.exec(
@@ -1330,8 +1331,7 @@ describe.each([
         )
       ).toBe(true);
 
-      // Step 3 — basis: unverified (code-only): poll GET /v1/media/{id} until
-      // `media_status` is READY.
+      // Step 3 — basis: the same page: GET /v1/media/{id}, `media_status` READY.
       expect(poll!.url).toBe(`${API}/v1/media/${MEDIA_ID}`);
       expectSnapJson(poll!, { body: false });
 

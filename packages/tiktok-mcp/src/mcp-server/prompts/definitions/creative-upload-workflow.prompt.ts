@@ -65,8 +65,8 @@ tiktok_upload_video({
 
 **Returns:** \`videoId\`
 
-⚠️ **GOTCHA**: Video processing takes 20-120 seconds. The tool polls automatically (20s intervals, up to 10 min).
-When \`video_status == "bind_success"\`, the video is ready.
+⚠️ **GOTCHA**: Video processing takes 20-120 seconds. The tool polls automatically (20s intervals, up to 5 min).
+\`processingStatus: "ready"\` means TikTok lists the video; \`"processing"\` means it was uploaded but is not listed yet. Do not upload it again.
 
 **Video requirements:**
 - Formats: MP4, MOV, AVI
@@ -122,7 +122,7 @@ tiktok_get_entity({
 | "Video processing failed" | Unsupported codec | Re-encode to H.264 MP4 |
 | "Image size exceeded" | File too large | Compress to < 100KB |
 | "Ad review rejected" | Policy violation | Review TikTok ad policies |
-| "bind_success timeout" | Slow processing | Check video_status manually |
+| \`processingStatus: "processing"\` | Slow processing | Keep the videoId; do not re-upload |
 
 ## Success Criteria
 - [ ] Media uploaded (imageId or videoId obtained)

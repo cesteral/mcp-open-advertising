@@ -10,8 +10,6 @@ import {
   McpError,
   JsonRpcErrorCode,
   pollUntilComplete,
-  ReportTimeoutError,
-  ReportFailedError,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
@@ -34,7 +32,9 @@ const TOOL_TITLE = "Upload Video to TikTok Ads";
 const TOOL_DESCRIPTION = `Upload a video to TikTok Ads Library from a URL.
 
 The server downloads the video and uploads it to TikTok's ad video library.
-Polls until binding is complete (up to 10 minutes).
+Then waits (up to 5 minutes) for the video to appear in TikTok's video info.
+If it has not appeared by then, the upload still succeeded: the videoId is
+returned with \`processingStatus: "processing"\`. Do not upload it again.
 
 **Video requirements:**
 - Formats: MP4, MOV, AVI (H.264/H.265 codec recommended)
@@ -74,6 +74,12 @@ export const UploadVideoOutputSchema = z
         "Video ID for use in ad creative payloads. Absent on a dry_run (nothing was uploaded)."
       ),
     videoName: z.string().optional(),
+    processingStatus: z
+      .enum(["ready", "processing"])
+      .optional()
+      .describe(
+        "`ready` once TikTok's video info lists the video; `processing` if it was not listed in time. Absent on a dry_run."
+      ),
     duration: z.number().optional().describe("Video duration in seconds"),
     uploadedAt: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
@@ -91,16 +97,17 @@ export const UploadVideoOutputSchema = z
 type UploadVideoInput = z.infer<typeof UploadVideoInputSchema>;
 type UploadVideoOutput = z.infer<typeof UploadVideoOutputSchema>;
 
-interface TikTokVideoUploadResponse {
-  video_id?: string;
-  video_name?: string;
-}
+/**
+ * `data` of `file/video/ad/upload/` is an array holding one object ("for
+ * compatibility reasons", TikTok API doc 1737587322856449).
+ */
+type TikTokVideoUploadResponse = Array<{ video_id?: string }>;
 
+/** An item of `file/video/ad/info/` (doc 1740050161973250): it has no status field. */
 interface TikTokVideoInfoItem {
   video_id: string;
-  video_name?: string;
+  file_name?: string;
   duration?: number;
-  video_status?: string;
 }
 
 interface TikTokVideoInfoResponse {
@@ -154,7 +161,7 @@ export async function uploadVideoLogic(
     context
   )) as TikTokVideoUploadResponse;
 
-  const videoId = uploadResult.video_id;
+  const videoId = uploadResult?.[0]?.video_id;
   if (!videoId) {
     throw new McpError(
       JsonRpcErrorCode.InternalError,
@@ -162,52 +169,44 @@ export async function uploadVideoLogic(
     );
   }
 
-  // Poll for bind_success status (max 10 min, 20s intervals)
-  const maxAttempts = mcpConfig.tiktokVideoUploadMaxPollAttempts;
-  const pollIntervalMs = mcpConfig.tiktokVideoUploadPollIntervalMs;
-
+  // The video is in the library from here on, so nothing below may fail the
+  // call: an error would lose the videoId and invite a second upload.
+  let videoInfo: TikTokVideoInfoItem | undefined;
   try {
-    const videoInfo = await pollUntilComplete<TikTokVideoInfoItem | undefined>({
+    videoInfo = await pollUntilComplete<TikTokVideoInfoItem | undefined>({
       fetchStatus: async () => {
         // One read token per poll, from the session's bucket.
-        const statusResult = (await tiktokService.getVideoInfo(
-          [videoId],
-          context
-        )) as TikTokVideoInfoResponse;
-        return statusResult.list?.[0];
+        try {
+          const statusResult = (await tiktokService.getVideoInfo(
+            [videoId],
+            context
+          )) as TikTokVideoInfoResponse;
+          return statusResult.list?.find((item) => item.video_id === videoId);
+        } catch {
+          // TikTok answers with an error code while it is still transcoding.
+          return undefined;
+        }
       },
-      isComplete: (info) => info?.video_status === "bind_success",
-      isFailed: (info) => info?.video_status === "error" || info?.video_status === "deleted",
-      initialDelayMs: pollIntervalMs,
-      maxDelayMs: pollIntervalMs,
-      maxAttempts,
+      // Info omits a video that cannot be used yet, so being listed is the signal.
+      isComplete: (info) => info !== undefined,
+      initialDelayMs: mcpConfig.tiktokVideoUploadPollIntervalMs,
+      maxDelayMs: mcpConfig.tiktokVideoUploadPollIntervalMs,
+      maxAttempts: mcpConfig.tiktokVideoUploadMaxPollAttempts,
       backoffFactor: 1,
     });
-    return {
-      videoId,
-      videoName: videoInfo?.video_name ?? input.videoName,
-      duration: videoInfo?.duration,
-      uploadedAt: new Date().toISOString(),
-      effect: buildUploadedEffect(videoId),
-      dispatchedCapability,
-    };
-  } catch (error) {
-    if (error instanceof ReportFailedError) {
-      const status =
-        (error.status as { video_status?: string } | undefined)?.video_status ?? "unknown";
-      throw new McpError(
-        JsonRpcErrorCode.InternalError,
-        `TikTok video processing failed: status=${status}`
-      );
-    }
-    if (error instanceof ReportTimeoutError) {
-      throw new McpError(
-        JsonRpcErrorCode.InternalError,
-        `Video ${videoId} upload timed out: binding did not complete after ${maxAttempts} polling attempts (${(maxAttempts * pollIntervalMs) / 1000}s). The video may still be processing — check status manually.`
-      );
-    }
-    throw error;
+  } catch {
+    videoInfo = undefined;
   }
+
+  return {
+    videoId,
+    videoName: videoInfo?.file_name ?? input.videoName,
+    duration: videoInfo?.duration,
+    processingStatus: videoInfo ? "ready" : "processing",
+    uploadedAt: new Date().toISOString(),
+    effect: buildUploadedEffect(videoId),
+    dispatchedCapability,
+  };
 }
 
 function buildUploadedEffect(videoId: string): EffectResult {
@@ -277,7 +276,7 @@ export function uploadVideoResponseFormatter(result: UploadVideoOutput): McpText
   return [
     {
       type: "text" as const,
-      text: `Video uploaded to TikTok!\n\nVideo ID: ${result.videoId}${result.videoName ? `\nName: ${result.videoName}` : ""}${result.duration !== undefined ? `\nDuration: ${result.duration}s` : ""}\n\nUse videoId in your ad creative payload`,
+      text: `Video uploaded to TikTok!\n\nVideo ID: ${result.videoId}${result.videoName ? `\nName: ${result.videoName}` : ""}${result.duration !== undefined ? `\nDuration: ${result.duration}s` : ""}${result.processingStatus === "processing" ? "\n\nTikTok has not listed it yet (still processing). Do not upload it again; check the videoId before using it." : "\n\nUse videoId in your ad creative payload"}`,
     },
   ];
 }
@@ -326,7 +325,7 @@ export const uploadVideoTool = {
   ],
   logic: uploadVideoLogic,
   responseFormatter: uploadVideoResponseFormatter,
-  // videoName is read back from TikTok's video info and may be a platform-assigned name (e.g. from the file) when the caller gave none.
+  // videoName is read back from TikTok's video info (`file_name`) and may be a platform-assigned name (e.g. from the file) when the caller gave none.
   untrustedContent: {
     structuredPaths: ["$.videoName"],
     contentBlocks: [0],

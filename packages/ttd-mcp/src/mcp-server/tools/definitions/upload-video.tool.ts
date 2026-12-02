@@ -1,10 +1,14 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import path from "node:path";
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   downloadFileToBuffer,
+  ensureFilenameExtension,
+  McpError,
+  JsonRpcErrorCode,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
@@ -31,11 +35,11 @@ runs TTD's documented three-step flow for you:
 
 1. \`POST /v3/creative/generateuploadurlforvideocreative\` — get a presigned upload URL.
 2. \`PUT\` the downloaded video bytes to that URL.
-3. \`POST /v3/creative\` (CreativeType \`Video\`) referencing the uploaded file.
+3. \`POST /v3/creative\` with \`TradeDeskHostedVideoAttributes\` referencing the uploaded file.
 
-**Video requirements:** MP4 (H.264) is the safest container/codec; supply the
-creative's display \`width\`/\`height\` in pixels. The video must be reachable at a
-public \`mediaUrl\` — the server downloads it, then uploads the bytes to TTD.
+**Video requirements:** .mp4, .mov, .webm, .wmv, .mpg, .mpeg or .flv (MP4/H.264
+is safest). The video must be reachable at a public \`mediaUrl\` — the server
+downloads it, then uploads the bytes to TTD.
 
 Returns the created \`CreativeId\`. To serve it, attach it to ad groups with TTD's
 \`creativeAdGroupAssociate\` GraphQL mutation (via \`ttd_graphql_query\`), or with
@@ -44,22 +48,30 @@ replaces the current one, so include the ad group's existing creative IDs.`;
 
 const ASSET_TYPE = "video";
 
+/** File extensions TTD accepts for `FileName` on the generate-URL call. */
+const VIDEO_EXTENSIONS = new Set([".webm", ".mov", ".wmv", ".mpg", ".mpeg", ".mp4", ".flv"]);
+
+/**
+ * TTD takes the video's type from the file name, and a URL basename may carry
+ * no usable extension: add one from the content type, or refuse before upload.
+ */
+function toVideoFileName(filename: string, contentType: string): string {
+  if (VIDEO_EXTENSIONS.has(path.extname(filename).toLowerCase())) return filename;
+  const derived = path.extname(ensureFilenameExtension("video", contentType));
+  if (VIDEO_EXTENSIONS.has(derived)) return `${filename}${derived}`;
+  throw new McpError(
+    JsonRpcErrorCode.InvalidParams,
+    `Cannot tell the video format of "${filename}" (content type ${contentType}). TTD accepts ${[...VIDEO_EXTENSIONS].join(", ")}.`
+  );
+}
+
 export const UploadVideoInputSchema = z
   .object({
     advertiserId: z.string().min(1).describe("TTD platform ID of the owning advertiser"),
     mediaUrl: z.string().url().describe("Publicly accessible URL of the video file to upload"),
     creativeName: z.string().min(1).describe("Name of the creative (unique within the advertiser)"),
-    width: z.number().int().positive().describe("Creative width in pixels"),
-    height: z.number().int().positive().describe("Creative height in pixels"),
-    adFormatId: z
-      .string()
-      .optional()
-      .describe("Optional TTD Ad Format ID. Omit to let TTD infer from dimensions."),
-    clickThroughUrl: z
-      .string()
-      .url()
-      .optional()
-      .describe("Optional landing-page click-through URL"),
+    clickThroughUrl: z.string().url().describe("Click-through URL of the creative"),
+    landingPageUrl: z.string().url().describe("Landing page URL of the creative"),
     dry_run: z
       .boolean()
       .optional()
@@ -124,20 +136,15 @@ export async function uploadVideoLogic(
     context
   );
 
-  const creativeFields: Record<string, unknown> = {
-    CreativeName: input.creativeName,
-    Width: input.width,
-    Height: input.height,
-    ...(input.adFormatId ? { AdFormatId: input.adFormatId } : {}),
-    ...(input.clickThroughUrl ? { ClickThroughUrl: input.clickThroughUrl } : {}),
-  };
-
   const creative = await ttdService.uploadVideoCreative(
     input.advertiserId,
-    filename,
+    toVideoFileName(filename, contentType),
     buffer,
-    contentType,
-    creativeFields,
+    {
+      creativeName: input.creativeName,
+      clickThroughUrl: input.clickThroughUrl,
+      landingPageUrl: input.landingPageUrl,
+    },
     context
   );
 
@@ -257,13 +264,13 @@ export const uploadVideoTool = {
   },
   inputExamples: [
     {
-      label: "Upload a hosted 1920x1080 video creative",
+      label: "Upload a hosted video creative",
       input: {
         advertiserId: "adv123",
         mediaUrl: "https://example.com/promo-15s.mp4",
         creativeName: "Summer Promo 15s",
-        width: 1920,
-        height: 1080,
+        clickThroughUrl: "https://example.com/summer",
+        landingPageUrl: "https://example.com/summer",
       },
     },
   ],

@@ -52,13 +52,12 @@ const tiktokService = {
     image_url: "https://example.com/img.jpg",
     size: 1000,
   })),
-  uploadVideo: vi.fn(async () => ({ video_id: "vid-test-123", video_name: "Test Video" })),
+  uploadVideo: vi.fn(async () => [{ video_id: "vid-test-123" }]),
   getVideoInfo: vi.fn(async () => ({
     list: [
       {
         video_id: "vid-test-123",
-        video_status: "bind_success",
-        video_name: "Test Video",
+        file_name: "Test Video",
         duration: 15,
       },
     ],

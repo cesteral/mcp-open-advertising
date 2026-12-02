@@ -51,6 +51,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 // sleeping. Timing only — no request changes.
 vi.hoisted(() => {
   process.env.TIKTOK_VIDEO_UPLOAD_POLL_INTERVAL_MS = "1";
+  process.env.TIKTOK_VIDEO_UPLOAD_MAX_POLL_ATTEMPTS = "3";
 });
 
 import { mcpConfig } from "../../src/config/index.js";
@@ -1175,13 +1176,13 @@ describe("media uploads (multipart)", () => {
     stub.route({
       method: "POST",
       path: `${V}/file/video/ad/upload/`,
-      data: { video_id: "v10033g50000" },
+      data: [{ video_id: "v10033g50000" }],
     });
     stub.route({
       method: "GET",
       path: `${V}/file/video/ad/info/`,
       data: {
-        list: [{ video_id: "v10033g50000", video_status: "bind_success", duration: 15 }],
+        list: [{ video_id: "v10033g50000", file_name: "Autumn spot", duration: 15 }],
       },
     });
 
@@ -1205,6 +1206,9 @@ describe("media uploads (multipart)", () => {
     // /open_api/v1.3/file/video/ad/upload/, multipart/form-data; form params
     // advertiser_id, upload_type, video_signature, file_name (…); file part
     // `video_file`. There is no `video_name` param (all_params).
+    // basis: TikTok API doc 1737587322856449 — response `data` is an array
+    // holding one object; doc 1740050161973250 — video info has no status
+    // field and omits a video that cannot be used.
     expect(req.url).toBe(`${API}/file/video/ad/upload/`);
     expect(req.headers["access-token"]).toBe(TEST_ACCESS_TOKEN);
     const b = boundaryOf(req);
@@ -1223,6 +1227,8 @@ describe("media uploads (multipart)", () => {
     const poll = apiRequests().find((r) => r.method === "GET")!;
     expect(poll.query).toEqual({ advertiser_id: ADV, video_ids: '["v10033g50000"]' });
     expect(out.videoId).toBe("v10033g50000");
+    expect(out.videoName).toBe("Autumn spot");
+    expect(out.processingStatus).toBe("ready");
   });
 
   // Uploads used to go through `tiktokService.client.postMultipart` / `.get`
@@ -1268,21 +1274,14 @@ describe("media uploads (multipart)", () => {
     stub.route({
       method: "POST",
       path: `${V}/file/video/ad/upload/`,
-      data: { video_id: "v10033g50000" },
+      data: [{ video_id: "v10033g50000" }],
     });
     let polls = 0;
     stub.route({
       method: "GET",
       path: `${V}/file/video/ad/info/`,
-      // Still processing on the first poll, bound on the second.
-      data: () => ({
-        list: [
-          {
-            video_id: "v10033g50000",
-            video_status: ++polls === 1 ? "processing" : "bind_success",
-          },
-        ],
-      }),
+      // Not listed on the first poll, listed on the second.
+      data: () => ({ list: ++polls === 1 ? [] : [{ video_id: "v10033g50000" }] }),
     });
 
     await uploadVideoLogic(
@@ -1300,6 +1299,34 @@ describe("media uploads (multipart)", () => {
       `GET ${V}/file/video/ad/info/`,
     ]);
     expect(remaining()).toBe(LIMIT - TIKTOK_WRITE_TOKENS - 2 * TIKTOK_READ_TOKENS);
+  });
+
+  it("tiktok_upload_video returns the videoId when the video is never listed", async () => {
+    stub.route({
+      method: "GET",
+      host: "cdn.example.com",
+      path: "/spot.mp4",
+      rawBody: Buffer.from("mp4-bytes", "latin1"),
+      contentType: "video/mp4",
+    });
+    stub.route({
+      method: "POST",
+      path: `${V}/file/video/ad/upload/`,
+      data: [{ video_id: "v10033g50000" }],
+    });
+    stub.route({ method: "GET", path: `${V}/file/video/ad/info/`, data: { list: [] } });
+
+    const out = await uploadVideoLogic(
+      UploadVideoInputSchema.parse({
+        advertiserId: ADV,
+        mediaUrl: "https://cdn.example.com/spot.mp4",
+      }),
+      ctx,
+      sdk
+    );
+
+    expect(out.videoId).toBe("v10033g50000");
+    expect(out.processingStatus).toBe("processing");
   });
 
   it("dry_run downloads and uploads nothing", async () => {

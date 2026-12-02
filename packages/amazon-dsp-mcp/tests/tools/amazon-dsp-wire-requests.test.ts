@@ -219,6 +219,7 @@ describe("amazon_dsp_upload_video → POST /assets/upload, PUT the presigned URL
 
     const out = await uploadVideoLogic(
       UploadVideoInputSchema.parse({
+        accountId: "adv-9",
         name: "Autumn spot",
         mediaUrl: "https://cdn.example.com/spot.mp4",
         asinList: ["B07R7V6KS8"],
@@ -236,49 +237,41 @@ describe("amazon_dsp_upload_video → POST /assets/upload, PUT the presigned URL
       `POST ${API}/assets/register`,
     ]);
     const [upload, register] = writes();
-    // basis: Postman "Creative asset library/Create URL" — POST
-    // {{api_url}}/assets/upload, Bearer + Scope + ClientId. The body key
-    // (`fileName`) and the JSON Content-Type / missing Accept: unverified
-    // (code-only) — see the todo below.
+    // basis: Creative Assets OpenAPI (creative-asset-library-openapi.yaml) —
+    // POST /assets/upload { fileName }, application/json, optional
+    // Amazon-Ads-AccountId (the DSP advertiser ID) beside Scope + ClientId.
     expectLegacyHeaders(upload!);
+    expect(upload!.headers["amazon-ads-accountid"]).toBe("adv-9");
     expect(upload!.body).toEqual({ fileName: "spot.mp4" });
     // The presigned PUT carries the raw bytes and no Amazon auth headers.
     const put = stub.requests.find((r) => r.method === "PUT")!;
     expect(put.headers["authorization"]).toBeUndefined();
     expect(put.headers["content-type"]).toBe("video/mp4");
     expect(put.rawBody!.toString("latin1")).toBe("mp4-bytes");
-    // basis: Postman "Creative asset library/Register asset" — POST
-    // {{api_url}}/assets/register, body { url: {{uploadUrl}}, name, asinList,
-    // assetType: "VIDEO", … }. `registrationContext.programName` and the JSON
-    // Content-Type: unverified (code-only).
+    // basis: the same spec — POST /assets/register { url, name, assetType,
+    // asinList, registrationContext.associatedPrograms[{ programName,
+    // metadata.dspAdvertiserId }] }; the response is { assetId, versionId }.
     expectLegacyHeaders(register!);
+    expect(register!.headers["amazon-ads-accountid"]).toBe("adv-9");
     expect(register!.body).toEqual({
       url: presigned,
       name: "Autumn spot",
       assetType: "VIDEO",
-      registrationContext: { programName: "AMAZON_DSP" },
+      registrationContext: {
+        associatedPrograms: [{ programName: "AMAZON_DSP", metadata: { dspAdvertiserId: "adv-9" } }],
+      },
       asinList: ["B07R7V6KS8"],
     });
+    expect(out.assetVersion).toBe("version_v1");
     expect(out.assetId).toBe("amzn1.assetlibrary.asset1.abc");
     // One 3-token consume covers all three upstream calls.
     expect(remaining("write")).toBe(LIMIT - 3);
   });
 
-  // basis: Postman "Creative asset library/Create URL" sends body
-  // `{ "filename": "myfile.mov" }` (lower-case n) and `Accept:
-  // application/vnd.sbadresource.v4+json` on both /assets/upload and
-  // /assets/register; uploadCreativeAsset sends `fileName` with
-  // `Content-Type: application/json` and no Accept (its comment cites the
-  // community python-amazon-ad-api client, not an amzn source). Amazon's
-  // reference is unreachable here, so which spelling the gateway accepts is
-  // unverified — not changed. Reported on #236.
-  it.todo(
-    "amazon_dsp_upload_video sends /assets/upload `filename` and the sbadresource Accept per Amazon's Postman collection, or a primary source confirms `fileName` — reported on #236"
-  );
-
   it("dry_run downloads and uploads nothing", async () => {
     await uploadVideoLogic(
       UploadVideoInputSchema.parse({
+        accountId: "adv-9",
         name: "Autumn spot",
         mediaUrl: "https://cdn.example.com/spot.mp4",
         dry_run: true,
