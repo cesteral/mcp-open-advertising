@@ -443,8 +443,6 @@ export class MetaService {
     adAccountId: string,
     fields: Record<string, string>,
     buffer: Buffer,
-    filename: string,
-    contentType: string,
     context?: RequestContext
   ): Promise<unknown> {
     await consumeMetaAccountQuota(
@@ -453,13 +451,11 @@ export class MetaService {
       adAccountId,
       META_WRITE_TOKENS
     );
-    return this.httpClient.postMultipart(
+    // `bytes` is the image as base64 text. Graph rejects the raw file sent as a
+    // multipart part under that name.
+    return this.httpClient.post(
       `/${normalizeMetaAdAccountId(adAccountId)}/adimages`,
-      fields,
-      "bytes",
-      buffer,
-      filename,
-      contentType,
+      { ...fields, bytes: buffer.toString("base64") },
       context
     );
   }
