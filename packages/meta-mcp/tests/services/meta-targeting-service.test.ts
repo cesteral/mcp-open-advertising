@@ -127,21 +127,15 @@ describe("MetaTargetingService", () => {
       expect(params.q).toBe("New York");
     });
 
-    it("passes the /search `class` parameter for adTargetingCategory", async () => {
-      httpClient.get.mockResolvedValueOnce({ data: [] });
+    it.each([
+      ["adinterestsuggestion", "Golf, Tennis", "interest_list", '["Golf","Tennis"]'],
+      ["adinterestvalid", "Golf", "interest_list", '["Golf"]'],
+      ["adinterestvalid", "6003510075864", "interest_fbid_list", '["6003510075864"]'],
+    ])("sends %s %s as a JSON array in %s", async (type, query, key, value) => {
+      await service.searchTargeting(type, query);
 
-      await service.searchTargeting(
-        "adTargetingCategory",
-        "parents",
-        undefined,
-        undefined,
-        undefined,
-        "life_events"
-      );
-
-      const [, params] = httpClient.get.mock.calls[0];
-      expect(params.type).toBe("adtargetingcategory");
-      expect(params.class).toBe("life_events");
+      const params = httpClient.get.mock.calls[0]![1];
+      expect(params).toEqual({ type, [key]: value });
     });
 
     it("omits `class` when not provided", async () => {

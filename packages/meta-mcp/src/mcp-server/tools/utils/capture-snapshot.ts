@@ -142,6 +142,15 @@ export async function resolveMetaCurrency(
 }
 
 /**
+ * Meta answers an unset date with the Unix epoch (a live campaign created without
+ * a start returned "1970-01-01T00:59:59+0100"), which is not a date to report.
+ */
+function toScheduleDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return Date.parse(value) <= 0 ? null : value;
+}
+
+/**
  * Pure builder: combine `current` + `patch` into a canonical snapshot.
  *
  * Used by both the dry-run symbolic apply (patch = requested mutation) and
@@ -192,8 +201,8 @@ export function buildMetaSnapshot(
       lifetime: lifetime ?? null,
     },
     schedule: {
-      startAt: typeof merged.start_time === "string" ? merged.start_time : null,
-      endAt: typeof endRaw === "string" ? endRaw : null,
+      startAt: toScheduleDate(merged.start_time),
+      endAt: toScheduleDate(endRaw),
     },
     ...(parents ? { parents } : {}),
   };

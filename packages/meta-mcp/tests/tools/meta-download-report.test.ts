@@ -91,6 +91,8 @@ describe("downloadReportLogic", () => {
       fetchedAllRows: false,
       nextCursor: "cursor-2",
     });
+    expect(result.nextOffset).toBeNull();
+    expect(result.warnings.join(" ")).not.toContain("offset");
   });
 });
 

@@ -27,6 +27,18 @@ const adSet = {
 };
 
 describe("Meta snapshot schedule end", () => {
+  // basis: live Graph v26.0 read of a campaign created with no start_time.
+  it("reports an epoch start_time as unset", () => {
+    const snapshot = buildMetaSnapshot(
+      "campaign",
+      "52600089752844",
+      { status: "PAUSED", start_time: "1970-01-01T00:59:59+0100" },
+      {},
+      "NOK"
+    );
+    expect(snapshot?.schedule).toEqual({ startAt: null, endAt: null });
+  });
+
   // basis: Graph API Campaign carries `stop_time` (no `end_time`); Ad Set carries
   // `end_time`. A live read of a campaign returned only `stop_time`, and the
   // snapshot's schedule.endAt came back null.

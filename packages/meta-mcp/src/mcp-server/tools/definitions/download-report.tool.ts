@@ -77,14 +77,21 @@ export async function downloadReportLogic(
     ? []
     : ["More rows are available. Call again with cursor set to nextCursor to continue."];
 
+  const view = createReportView({
+    rows,
+    totalRows: rows.length + (result.fetchedAllRows ? 0 : 1),
+    input,
+    warnings,
+  });
+
   return {
     reportRunId: input.reportRunId,
-    ...createReportView({
-      rows,
-      totalRows: rows.length + (result.fetchedAllRows ? 0 : 1),
-      input,
-      warnings,
-    }),
+    ...view,
+    // This tool takes no `offset`, so never point the caller at one.
+    nextOffset: null,
+    warnings: view.warnings.filter(
+      (w) => !w.startsWith("More rows are available. Call again with offset")
+    ),
     fetchedAllRows: result.fetchedAllRows,
     nextCursor: result.nextCursor,
     timestamp: new Date().toISOString(),

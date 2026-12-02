@@ -78,8 +78,8 @@ Each result includes:
 | Type | What It Searches | Example Query |
 |------|-----------------|---------------|
 | \`adinterest\` | Interests by keyword | "organic food", "yoga" |
-| \`adinterestsuggestion\` | Similar interests | Pass an existing interest name |
-| \`adinterestvalid\` | Validate interest IDs | Pass interest IDs to check |
+| \`adinterestsuggestion\` | Similar interests | Existing interest names, comma-separated |
+| \`adinterestvalid\` | Validate interests | Interest names or IDs, comma-separated |
 | \`adgeolocation\` | Geographic locations | "London", "California" |
 | \`adlocale\` | Languages/locales | "English", "Spanish" |
 

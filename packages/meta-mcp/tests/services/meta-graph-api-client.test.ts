@@ -147,6 +147,45 @@ describe("MetaGraphApiClient", () => {
       expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
     });
 
+    // basis: live Graph v26.0 response to POST /act_{id}/ads on an account with
+    // no payment method.
+    it("surfaces Meta's own explanation of a refusal", async () => {
+      mockErrorResponse(400, {
+        error: {
+          message: "Invalid parameter",
+          type: "OAuthException",
+          code: 100,
+          error_subcode: 1359188,
+          error_user_title: "No payment method",
+          error_user_msg: "Update payment method.",
+        },
+      });
+
+      await expect(client.get("/me")).rejects.toThrow(
+        "Invalid parameter: No payment method: Update payment method."
+      );
+    });
+
+    // basis: live Graph v26.0 response to POST /act_{id}/customaudiences before
+    // the account accepted the custom audience terms.
+    it("does not advise adding a scope when Meta explains a code 200 refusal", async () => {
+      mockErrorResponse(400, {
+        error: {
+          message: "Permissions error",
+          type: "OAuthException",
+          code: 200,
+          error_subcode: 1870090,
+          error_user_title: "Custom audience terms not accepted",
+          error_user_msg: "Agree to the custom audience terms.",
+        },
+      });
+
+      await expect(client.get("/me")).rejects.toMatchObject({
+        message: expect.stringContaining("Custom audience terms not accepted"),
+        data: { nextAction: expect.stringContaining("Meta gave the reason") },
+      });
+    });
+
     it("retries a GET that Meta throttles with HTTP 400 + code 341", async () => {
       // Meta signals throttling in the body, not with 429. 4/17/341 are the codes
       // facebook-php-business-sdk maps to ThrottleException.
