@@ -680,7 +680,7 @@
       "contentBlocks": []
     },
     "meta_update_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "meta_upload_image": {

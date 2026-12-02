@@ -1,0 +1,323 @@
+// Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
+// See LICENSE.md in the project root for full license terms.
+
+/**
+ * Building and carrying the first-party write outcome
+ * (`@cesteral/contract-schema`'s `write-outcome.ts`; mcp-open-advertising#422).
+ *
+ * A write tool that declares `writeOutcomeVersion` states what its write did.
+ * The tool's logic builds the outcome; this module owns the rules that keep it
+ * honest:
+ *
+ * - a refusal needs evidence, so the only refusals are a check that ran before
+ *   any upstream request ({@link refusedBeforeDispatch}) and an upstream 4xx
+ *   ({@link classifyUpstreamWriteError});
+ * - everything else, a timeout, a network error, a 5xx, a failure of this code
+ *   after the request left, is `unknown`.
+ *
+ * On a success the logic returns the outcome in its result. On an error it
+ * attaches the outcome to the thrown error with {@link attachWriteOutcome};
+ * the tool handler factory reads it with {@link writeOutcomeOf} and puts it on
+ * the error answer. The side table leaves the error's message, code and data
+ * as they were.
+ */
+
+import { WRITE_OUTCOME_VERSION, writeOutcomeSchema } from "@cesteral/contract-schema";
+import type { WriteOutcome } from "@cesteral/contract-schema";
+import { McpError } from "../mcp-errors.js";
+import { ConfirmationRequired } from "./confirmation-rounds.js";
+import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
+
+export { WRITE_OUTCOME_VERSION, writeOutcomeSchema };
+export type { WriteOutcome };
+
+export function writeOutcomeApplied(operationId?: string): WriteOutcome {
+  return {
+    version: WRITE_OUTCOME_VERSION,
+    state: "applied",
+    ...(operationId ? { operationId } : {}),
+  };
+}
+
+export function writeOutcomeUnknown(reason: string, operationId?: string): WriteOutcome {
+  return {
+    version: WRITE_OUTCOME_VERSION,
+    state: "unknown",
+    reason,
+    ...(operationId ? { operationId } : {}),
+  };
+}
+
+/**
+ * The write was refused by a check that ran before any upstream request was
+ * issued. Only call this for a failure raised before the request could leave.
+ */
+export function refusedBeforeDispatch(error: unknown): WriteOutcome {
+  const message = error instanceof Error && error.message ? error.message : String(error);
+  return {
+    version: WRITE_OUTCOME_VERSION,
+    state: "refused",
+    evidence: { kind: "pre_dispatch", message: message || "refused before any upstream request" },
+  };
+}
+
+/** Options naming the platform's own fields in an upstream error. */
+export interface UpstreamWriteErrorOptions {
+  /**
+   * Whether this error is a definitive rejection by the platform: a response the
+   * platform itself produced, in its own error format (for Meta, a Graph error
+   * object with a code). Required for `refused`: a 4xx with anything else in it
+   * (a proxy's plain-text 400, an HTML error page, a truncated body) does not
+   * show the platform processed and rejected the write, so it is `unknown`.
+   * Absent means no 4xx is recognized.
+   */
+  definitiveRejection?: (data: Record<string, unknown>) => boolean;
+  /**
+   * Platform error codes that can answer a request which was nevertheless
+   * applied (a generic "unknown error" the platform documents as ambiguous).
+   * An answer carrying one is `unknown` whatever its HTTP status.
+   */
+  ambiguous?: (data: Record<string, unknown>) => boolean;
+  /** The platform's own error code in `data`, kept as evidence. */
+  platformCode?: (data: Record<string, unknown>) => string | number | undefined;
+  /** The platform's request or trace id in `data`. */
+  operationId?: (data: Record<string, unknown>) => string | undefined;
+  /** Name of the response header that carries the platform's request id. */
+  operationIdHeader?: string;
+  /**
+   * Only upstream records after this position (from {@link markUpstreamRecords},
+   * taken just before the write's request) count as the write's own. Without it
+   * a read made earlier in the same call, such as a before-snapshot, lends its
+   * request id to a write that returned none.
+   */
+  sinceRecord?: number;
+}
+
+/** The recorder's position now. Take it just before the write's upstream call. */
+export function markUpstreamRecords(): number {
+  return getRecordedUpstreamRequests().length;
+}
+
+/**
+ * A platform's request id is echoed to the caller, so it must look like an id:
+ * a bounded token with no whitespace, markup or prose. Anything else is dropped
+ * rather than carried in the outcome.
+ */
+const OPERATION_ID_PATTERN = /^[A-Za-z0-9._:~-]{1,128}$/;
+
+export function sanitizeOperationId(value: unknown): string | undefined {
+  return typeof value === "string" && OPERATION_ID_PATTERN.test(value) ? value : undefined;
+}
+
+/**
+ * Classify an error thrown by the upstream request of a write that was
+ * dispatched.
+ *
+ * - The platform answered with a 4xx in its own error format
+ *   (`definitiveRejection`): it processed the request and rejected it (429
+ *   included: the platform did not process it). `refused`, with the
+ *   status, the platform's code and its (already redacted, bounded) error body
+ *   as evidence.
+ * - No answer (a timeout or network error, which `executeWithRetry` rethrows as
+ *   a plain `Error`), a 5xx, a 408, an `ambiguous` platform code, or a 4xx that
+ *   is not a recognized `definitiveRejection` (a proxy's plain-text 400, an HTML
+ *   page): the request may have been applied. `unknown`.
+ */
+export function classifyUpstreamWriteError(
+  error: unknown,
+  options: UpstreamWriteErrorOptions = {}
+): WriteOutcome {
+  const data =
+    error instanceof McpError && error.data && typeof error.data === "object"
+      ? (error.data as Record<string, unknown>)
+      : undefined;
+  // Each source is validated before the next is tried, so a malformed id in
+  // the error body does not hide a valid one in the header of the same answer.
+  const operationId =
+    sanitizeOperationId(data ? options.operationId?.(data) : undefined) ??
+    sanitizeOperationId(
+      options.operationIdHeader
+        ? recordedUpstreamTraceId(options.operationIdHeader, options.sinceRecord)
+        : undefined
+    );
+  const httpStatus = typeof data?.httpStatus === "number" ? data.httpStatus : undefined;
+
+  if (httpStatus === undefined) {
+    return writeOutcomeUnknown(
+      "No upstream answer: the request may have been applied (timeout, network error, or a failure before the answer was read)",
+      operationId
+    );
+  }
+  if (httpStatus >= 500 || httpStatus === 408 || data === undefined) {
+    return writeOutcomeUnknown(
+      `Upstream answered ${httpStatus}: the request may have been applied`,
+      operationId
+    );
+  }
+  if (httpStatus < 400) {
+    return writeOutcomeUnknown(
+      `Upstream answered ${httpStatus} without confirming the write`,
+      operationId
+    );
+  }
+  if (options.ambiguous?.(data)) {
+    return writeOutcomeUnknown(
+      `Upstream answered ${httpStatus} with an error code that does not settle whether the write applied`,
+      operationId
+    );
+  }
+  if (!options.definitiveRejection?.(data)) {
+    return writeOutcomeUnknown(
+      `Upstream answered ${httpStatus}, but not in the platform's own error format, so the rejection is not shown to come from the platform`,
+      operationId
+    );
+  }
+  const platformCode = options.platformCode?.(data);
+  const body = typeof data.errorBody === "string" && data.errorBody ? data.errorBody : undefined;
+  return {
+    version: WRITE_OUTCOME_VERSION,
+    state: "refused",
+    evidence: {
+      kind: "upstream_rejection",
+      httpStatus,
+      message:
+        error instanceof Error && error.message ? error.message : `Upstream answered ${httpStatus}`,
+      ...(body ? { body } : {}),
+      ...(platformCode !== undefined ? { platformCode } : {}),
+    },
+    ...(operationId ? { operationId } : {}),
+  };
+}
+
+/**
+ * The value of `header` on the LAST upstream answer this tool call recorded at
+ * or after position `since`, if that answer has one. The last attempt is the one
+ * that determined the outcome: an earlier attempt's id (a retried 429's, say)
+ * must not name a write that a later attempt decided, and an attempt that sent
+ * no id leaves none. Reads the per-request recorder, so it sees nothing outside
+ * a tool call.
+ */
+export function recordedUpstreamTraceId(header: string, since = 0): string | undefined {
+  const wanted = header.toLowerCase();
+  const records = getRecordedUpstreamRequests();
+  if (records.length <= since) return undefined;
+  const headers = records[records.length - 1]?.responseHeadersRedacted;
+  if (!headers) return undefined;
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() === wanted && value) return value;
+  }
+  return undefined;
+}
+
+const outcomeByError = new WeakMap<object, WriteOutcome>();
+
+/** Record the outcome of the write that made `error` happen. Returns `error`. */
+export function attachWriteOutcome<E>(error: E, outcome: WriteOutcome): E {
+  if (typeof error === "object" && error !== null) outcomeByError.set(error, outcome);
+  return error;
+}
+
+/** The outcome attached to `error`, if it is a well-formed one this version reads. */
+export function writeOutcomeOf(error: unknown): WriteOutcome | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const attached = outcomeByError.get(error);
+  if (attached === undefined) return undefined;
+  const parsed = writeOutcomeSchema.safeParse(attached);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * The outcome on the answer of a declared tool whose logic produced none. A
+ * failure before the logic started is a refusal (nothing was dispatched); a
+ * failure after is unknown.
+ */
+export function fallbackWriteOutcome(error: unknown, logicStarted: boolean): WriteOutcome {
+  return logicStarted
+    ? writeOutcomeUnknown("The tool failed without stating what its write did")
+    : refusedBeforeDispatch(error);
+}
+
+/**
+ * Attach the outcome of a failed write to `error` and return it, for a tool's
+ * `catch` block: `throw attachWriteFailureOutcome(error, { dispatched, upstream })`.
+ *
+ * `dispatched` is whether the logic had reached the upstream call. Before it, the
+ * failure is a refusal (nothing was sent); from it on, the failure is classified
+ * by {@link classifyUpstreamWriteError}. A {@link ConfirmationRequired} is not a
+ * failure: it is the factory's signal to ask the client a question, so it is
+ * returned untouched.
+ */
+export function attachWriteFailureOutcome<E>(
+  error: E,
+  state: { dispatched: boolean; upstream?: UpstreamWriteErrorOptions }
+): E {
+  if (error instanceof ConfirmationRequired) return error;
+  return attachWriteOutcome(
+    error,
+    state.dispatched
+      ? classifyUpstreamWriteError(error, state.upstream)
+      : refusedBeforeDispatch(error)
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Backstop for failures the factory's callback never sees
+// ---------------------------------------------------------------------------
+
+const BACKSTOP_MARK = "__cesteralWriteOutcomeBackstop";
+
+interface ProtocolLike {
+  _requestHandlers?: Map<string, (request: unknown, extra: unknown) => unknown>;
+}
+
+function textOf(result: unknown): string {
+  const content = (result as { content?: { type?: string; text?: string }[] } | undefined)?.content;
+  return content?.find((c) => c?.type === "text" && typeof c.text === "string")?.text ?? "";
+}
+
+/**
+ * The SDK validates a call's arguments against the tool's input schema BEFORE
+ * it runs the factory's callback, so a missing or mistyped required argument
+ * fails with an error result the factory never builds, and therefore with no
+ * `writeOutcome`. This wraps `tools/call` and adds one to such a result for a
+ * tool in `declared`:
+ *
+ * - the SDK's input-validation error: `refused` (`pre_dispatch`), because the
+ *   callback, and so any upstream request, never ran;
+ * - any other error result that carries no outcome: `unknown`, because it did not
+ *   come from a place that can show nothing was sent.
+ *
+ * A dry run states no outcome. Returns false when the handler is not found.
+ */
+export function installWriteOutcomeBackstop(
+  protocol: unknown,
+  declared: ReadonlySet<string>
+): boolean {
+  const handlers = (protocol as ProtocolLike | undefined)?._requestHandlers;
+  if (!(handlers instanceof Map)) return false;
+  const original = handlers.get("tools/call");
+  if (typeof original !== "function") return false;
+  if ((original as unknown as Record<string, unknown>)[BACKSTOP_MARK]) return true;
+
+  const wrapped = async (request: unknown, extra: unknown): Promise<unknown> => {
+    const result = await original(request, extra);
+    const params = (request as { params?: { name?: unknown; arguments?: unknown } } | undefined)
+      ?.params;
+    const name = typeof params?.name === "string" ? params.name : "";
+    const r = result as
+      | { isError?: boolean; structuredContent?: Record<string, unknown>; _meta?: unknown }
+      | undefined;
+    if (!r || r.isError !== true || !declared.has(name)) return result;
+    if ((params?.arguments as Record<string, unknown> | undefined)?.dry_run === true) return result;
+    if (writeOutcomeSchema.safeParse(r.structuredContent?.writeOutcome).success) return result;
+
+    const text = textOf(result);
+    const writeOutcome = /^input validation error/i.test(text)
+      ? refusedBeforeDispatch(text)
+      : writeOutcomeUnknown("The tool answered an error that states no outcome");
+    return { ...r, structuredContent: { ...r.structuredContent, writeOutcome } };
+  };
+  (wrapped as unknown as Record<string, unknown>)[BACKSTOP_MARK] = true;
+  handlers.set("tools/call", wrapped);
+  return true;
+}

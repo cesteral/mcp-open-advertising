@@ -50,6 +50,24 @@ export type {
 export { readPartnerSnapshotShape } from "./schemas/read-partner-snapshot.js";
 export { buildSnapshotParents } from "./utils/mcp/snapshot-parents.js";
 export {
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  refusedBeforeDispatch,
+  classifyUpstreamWriteError,
+  recordedUpstreamTraceId,
+  markUpstreamRecords,
+  installWriteOutcomeBackstop,
+  sanitizeOperationId,
+  attachWriteOutcome,
+  attachWriteFailureOutcome,
+  writeOutcomeOf,
+  fallbackWriteOutcome,
+  type WriteOutcome,
+  type UpstreamWriteErrorOptions,
+} from "./utils/mcp/write-outcome.js";
+export {
   ISO_4217_NON_DEFAULT_EXPONENTS,
   UNKNOWN_CURRENCY,
   CurrencyCache,

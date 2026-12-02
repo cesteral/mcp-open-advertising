@@ -20,12 +20,16 @@
 //     the one the fleet snapshot booted in vitest's globalSetup, in another
 //     process, so this is the one suite that boots a server of its own on
 //     purpose: reading the snapshot twice would compare a boot with itself.
+// And the order is the one the package declares: the names come back in the
+// order of the `allTools` array in `tools/index.ts` (the one `server.ts` imports), so a change to
+// that array is the only thing that reorders the list.
 // Byte-identical, not just name order: a cache keyed on the payload misses on
 // any change, reordered annotation keys included.
 
 import { describe, expect, it } from "vitest";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { withServerClient, listRawTools, ROOT } from "./boot-server.mjs";
 import { toolsOf } from "./fleet-snapshot-inject.mjs";
 
@@ -47,5 +51,16 @@ describe("tools/list is deterministic", () => {
       otherInstance,
       `${pkg}: tools/list differs between two freshly booted server instances`
     ).toBe(first);
+  });
+
+  it.each(packages)("%s: lists tools in the order of its allTools array", async (pkg) => {
+    const { allTools } = await import(
+      pathToFileURL(join(ROOT, "packages", pkg, "dist/mcp-server/tools/index.js")).href
+    );
+    const declared = allTools.map((t) => t.name);
+    const advertised = toolsOf(pkg).map((t) => t.name);
+
+    expect(declared.length, `${pkg}: allTools is empty`).toBeGreaterThan(0);
+    expect(advertised, `${pkg}: tools/list order differs from allTools`).toEqual(declared);
   });
 });

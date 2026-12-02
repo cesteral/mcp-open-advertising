@@ -482,7 +482,28 @@ export async function executeWithRetry(
         return {};
       }
 
-      const body = await response.json();
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch (decodeError) {
+        // The platform answered 2xx and the body is unreadable. Record the
+        // answer first: its status and headers (the platform's request id) are
+        // the only trace of what happened to a write whose reply this was.
+        recordUpstreamRequest({
+          method,
+          url,
+          status: response.status,
+          durationMs: Date.now() - attemptStart,
+          attempt,
+          requestBodyRedacted,
+          requestHeadersRedacted,
+          responseHeadersRedacted: redactHeaders(response.headers),
+          // A fixed string, never the exception's message: a JSON parser quotes
+          // the malformed text, which is platform-controlled response content.
+          responseBodyError: "response body is not valid JSON",
+        });
+        throw decodeError;
+      }
 
       if (validateResponseBody) {
         try {
