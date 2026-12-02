@@ -165,10 +165,9 @@ async function confirmDestructive(opts: ConfirmDestructiveOpts): Promise<boolean
   // accept. A reversible one is confirmed by accepting, so its form has no
   // field (#428).
   const irreversible = opts.irreversible === true;
-  const howToConfirm = irreversible
-    ? "\n\nTick the confirm box before accepting: accepting alone does not confirm."
-    : "";
-  const message = `${opts.action}\n\n${opts.consequence}${previewLines}${howToConfirm}`;
+  // On the first line: a client may fold the rest of a long message away.
+  const howToConfirm = irreversible ? " To confirm, tick the box, then Accept." : "";
+  const message = `${opts.action}${howToConfirm}\n\n${opts.consequence}${previewLines}`;
 
   const elicitParams = {
     message,

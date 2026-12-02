@@ -454,7 +454,7 @@ describe("server→client messages ride the tools/call POST stream (#241)", () =
       action: "accept",
       content: { confirm: false },
     });
-    expect(String(question.message)).toContain("Tick the confirm box before accepting");
+    expect(String(question.message).split("\n")[0]).toContain("tick the box, then Accept");
     expect(result.structuredContent).toEqual({
       confirmed: false,
       declineReason: "confirm_box_not_ticked",
@@ -475,7 +475,7 @@ describe("server→client messages ride the tools/call POST stream (#241)", () =
       content: {},
     });
     expect(question.requestedSchema).toEqual({ type: "object", properties: {} });
-    expect(String(question.message)).not.toContain("Tick the confirm box");
+    expect(String(question.message)).not.toContain("tick the box");
     expect(JSON.stringify(result.content)).toContain('\\"confirmed\\":true');
   });
 
