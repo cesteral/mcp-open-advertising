@@ -477,6 +477,11 @@ interface ToolCallContext {
   };
 }
 
+const UNTICKED_REASON = "confirm_box_not_ticked";
+const UNTICKED_NOTE =
+  "Not applied: the confirmation was accepted, but the confirm box was not ticked. " +
+  "Nothing was written. Run the call again, tick the box, then accept.";
+
 type LoggingMessageParams = { level: string; logger?: string; data?: unknown };
 
 /**
@@ -1282,17 +1287,29 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
               interactionLogger.append(logEntry);
             }
 
-            const rawContent = tool.responseFormatter
-              ? tool.responseFormatter(result, validatedInput)
-              : [
-                  {
-                    type: "text" as const,
-                    text:
-                      defaultTextFormat === "pretty"
-                        ? JSON.stringify(result, null, 2)
-                        : JSON.stringify(result),
-                  },
-                ];
+            // A tool reports any unconfirmed call as `user_declined`. Where the
+            // user accepted but left the box unticked, say that instead (#428).
+            const unticked =
+              toolAlsContext.confirmationAudit?.uncheckedAccept === true &&
+              (result as { declineReason?: unknown } | null)?.declineReason === "user_declined";
+            if (unticked) {
+              result = { ...(result as object), declineReason: UNTICKED_REASON };
+            }
+
+            // The tool's own text says the user cancelled, so it is replaced.
+            const rawContent = unticked
+              ? [{ type: "text" as const, text: UNTICKED_NOTE }]
+              : tool.responseFormatter
+                ? tool.responseFormatter(result, validatedInput)
+                : [
+                    {
+                      type: "text" as const,
+                      text:
+                        defaultTextFormat === "pretty"
+                          ? JSON.stringify(result, null, 2)
+                          : JSON.stringify(result),
+                    },
+                  ];
 
             // Truncate oversized text content blocks to prevent context window overflow
             const content = truncateTextContent(rawContent, responseCharacterLimit);
