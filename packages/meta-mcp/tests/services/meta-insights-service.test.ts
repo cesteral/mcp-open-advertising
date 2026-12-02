@@ -496,7 +496,7 @@ describe("MetaInsightsService", () => {
     });
 
     it("submits async insights requests with async=1", async () => {
-      httpClient.post.mockResolvedValueOnce({ id: "report-123" });
+      httpClient.post.mockResolvedValueOnce({ report_run_id: "report-123" });
 
       const result = await service.submitInsightsReport("campaign-123", {
         fields: ["impressions", "clicks"],
@@ -513,6 +513,16 @@ describe("MetaInsightsService", () => {
         },
         undefined
       );
+    });
+
+    it('throws instead of returning "undefined" when Meta returns no report_run_id', async () => {
+      // A live run returned a body without report_run_id; the old code turned
+      // that into the string "undefined" and reported success.
+      httpClient.post.mockResolvedValueOnce({ id: "not-the-handle" });
+
+      await expect(
+        service.submitInsightsReport("campaign-123", { datePreset: "last_7d" })
+      ).rejects.toThrow("report_run_id");
     });
   });
 

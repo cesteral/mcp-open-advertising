@@ -181,7 +181,18 @@ export class MetaInsightsService {
       unknown
     >;
 
-    return { reportRunId: String(result.id) };
+    // Meta's async insights POST returns `{ report_run_id }` (an AdReportRun
+    // handle), not `{ id }`. Never coerce a missing handle to a string: polling
+    // "undefined" fails far from the cause.
+    const reportRunId = result.report_run_id;
+    if (typeof reportRunId !== "string" || reportRunId.length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        `Meta did not return a report_run_id for the async insights request on ${entityId}; no report job can be polled.`
+      );
+    }
+
+    return { reportRunId };
   }
 
   /**
