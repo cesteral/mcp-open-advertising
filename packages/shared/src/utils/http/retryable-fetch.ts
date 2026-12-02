@@ -597,7 +597,7 @@ export async function executeWithRetry(
       : mapHttpStatusToJsonRpc(response.status);
     const errorSummary = parseErrorBody ? parseErrorBody(errorBody) : errorBody.substring(0, 500);
 
-    let errorMessage = `${config.platformName} API request failed: ${response.status} ${response.statusText}${errorSummary ? ` — ${errorSummary}` : ""}`;
+    let errorMessage = `${config.platformName} API request failed: ${response.status}${response.statusText ? ` ${response.statusText}` : ""}${errorSummary ? ` — ${errorSummary}` : ""}`;
     if (response.status === 401 && config.tokenExpiryHint) {
       errorMessage += `\n\nAction required: ${config.tokenExpiryHint}`;
     }

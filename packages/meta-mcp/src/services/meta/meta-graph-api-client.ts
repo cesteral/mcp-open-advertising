@@ -144,6 +144,11 @@ function buildMetaNextAction(
     return defaultHint;
   }
   if (code === 100) {
+    // Subcode 33 is about the object ID. Meta's usual message for it mentions
+    // "missing permissions", so it must be matched before the permission rule.
+    if (subcode === 33) {
+      return "Meta could not load this object: the ID does not exist, the token cannot access it, or it does not support this operation. Check the ID and the token's access to its ad account. Report run IDs come from meta_submit_report; entity IDs from meta_list_entities.";
+    }
     if (typeof message === "string" && /unknown field|nonexisting field/i.test(message)) {
       return "Unknown or non-existent field in this request. Use meta_validate_entity to confirm field names for the entity type before retrying.";
     }

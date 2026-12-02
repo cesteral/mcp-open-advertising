@@ -187,6 +187,30 @@ describe("MetaGraphApiClient", () => {
     });
   });
 
+  describe("object-not-loadable errors (code 100, subcode 33)", () => {
+    it.each([
+      "Unsupported get request. Please read the Graph API documentation",
+      "Unsupported get request. Object with ID '0' does not exist, cannot be loaded due to missing permissions, or does not support this operation",
+    ])("points at the ID, not at scopes or payload validation: %s", async (message) => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: "",
+        text: async () =>
+          JSON.stringify({
+            error: { message, type: "GraphMethodException", code: 100, error_subcode: 33 },
+          }),
+        headers: new Headers(),
+      } as unknown as Response);
+
+      const error = await client.get("/0").catch((e) => e);
+
+      expect(error.message).toContain("request failed: 400 — Unsupported get request");
+      expect(error.data.nextAction).toContain("the ID does not exist");
+      expect(error.data.nextAction).not.toMatch(/ads_management|meta_validate_entity/);
+    });
+  });
+
   describe("token masking in errors", () => {
     it("error metadata URL does not contain raw access token", async () => {
       mockErrorResponse(400, {
