@@ -123,7 +123,7 @@ describe("meta_get_entity currency", () => {
 
 describe("MetaService.getAccountCurrency", () => {
   // basis: Graph API AdAccount node `GET /act_{id}?fields=currency`
-  // (tests/fixtures/graph-v26-spec.json lists AdAccount.currency).
+  // (tests/fixtures/graph-spec.json lists AdAccount.currency).
   it("reads each ad account's currency once", async () => {
     const get = vi.fn().mockResolvedValue({ currency: "SEK", id: "act_123" });
     const service = new MetaService(

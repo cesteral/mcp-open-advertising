@@ -114,13 +114,13 @@ describe("MetaAccessTokenAdapter", () => {
     });
 
     it("validates against the configured Graph API base URL (no hard-coded version)", async () => {
-      const adapter = new MetaAccessTokenAdapter("test-token", "https://graph.facebook.com/v26.0");
+      const adapter = new MetaAccessTokenAdapter("test-token", "https://graph.facebook.com/v27.0");
       mockSuccessResponse();
 
       await adapter.validate();
 
       expect(mockFetchWithTimeout.mock.calls[0]?.[0]).toBe(
-        "https://graph.facebook.com/v26.0/me?fields=id,name"
+        "https://graph.facebook.com/v27.0/me?fields=id,name"
       );
     });
 
@@ -254,14 +254,14 @@ describe("MetaRefreshTokenAdapter", () => {
       const adapter = new MetaRefreshTokenAdapter(
         "short-lived-token",
         MOCK_APP_CREDENTIALS,
-        "https://graph.facebook.com/v26.0"
+        "https://graph.facebook.com/v27.0"
       );
       mockExchangeResponse();
 
       await adapter.getAccessToken();
 
       expect(mockFetchWithTimeout.mock.calls[0]?.[0]).toBe(
-        "https://graph.facebook.com/v26.0/oauth/access_token"
+        "https://graph.facebook.com/v27.0/oauth/access_token"
       );
     });
 

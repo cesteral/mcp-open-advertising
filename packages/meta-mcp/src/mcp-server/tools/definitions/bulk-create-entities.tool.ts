@@ -11,11 +11,11 @@ import {
 } from "../utils/bulk-capacity.js";
 import { getEntityTypeEnum, type MetaEntityType } from "../utils/entity-mapping.js";
 import {
-  attachMetaV26Warnings,
-  formatMetaV26Warnings,
-  metaV26CreateWarnings,
-  metaV26WarningsOf,
-} from "../utils/v26-targeting-warnings.js";
+  attachMetaWarnings,
+  formatMetaWarnings,
+  metaCreateWarnings,
+  metaWarningsOf,
+} from "../utils/targeting-warnings.js";
 import {
   BulkOperationResultSchema,
   assertGovernedEffectDryRun,
@@ -106,10 +106,10 @@ export async function bulkCreateEntitiesLogic(
   // run fails as the real call would.
   const { metaService } = resolveSessionServices(sdkContext);
 
-  // v26 targeting warnings (#229) per item: response text only, never
+  // targeting warnings (#229) per item: response text only, never
   // structured content. From the input; no read.
-  const v26Warnings = input.items.flatMap((item, i) =>
-    metaV26CreateWarnings(input.entityType, item, `items.${i}`)
+  const targetingWarnings = input.items.flatMap((item, i) =>
+    metaCreateWarnings(input.entityType, item, `items.${i}`)
   );
 
   // Symbolic dry-run: validate the batch and project the would-be effect. No API call.
@@ -123,7 +123,7 @@ export async function bulkCreateEntitiesLogic(
         "items"
       )
     );
-    return attachMetaV26Warnings(
+    return attachMetaWarnings(
       {
         results: [],
         successCount: 0,
@@ -132,7 +132,7 @@ export async function bulkCreateEntitiesLogic(
         dryRun,
         dispatchedCapability,
       },
-      v26Warnings
+      targetingWarnings
     );
   }
 
@@ -176,7 +176,7 @@ export async function bulkCreateEntitiesLogic(
     },
   };
 
-  return attachMetaV26Warnings(
+  return attachMetaWarnings(
     {
       results: result.results as BulkCreateEntitiesOutput["results"],
       successCount,
@@ -185,7 +185,7 @@ export async function bulkCreateEntitiesLogic(
       effect,
       dispatchedCapability,
     },
-    v26Warnings
+    targetingWarnings
   );
 }
 
@@ -245,7 +245,7 @@ export function bulkCreateEntitiesResponseFormatter(
         text:
           `Dry run: bulk-creating ${String(n)} ${String(kind)}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were created.` +
           (errs ? `\n${errs}` : "") +
-          formatMetaV26Warnings(metaV26WarningsOf(result)) +
+          formatMetaWarnings(metaWarningsOf(result)) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -255,7 +255,7 @@ export function bulkCreateEntitiesResponseFormatter(
       type: "text" as const,
       text:
         `Bulk create: ${result.successCount} succeeded, ${result.failureCount} failed\n\n${JSON.stringify(result.results, null, 2)}` +
-        formatMetaV26Warnings(metaV26WarningsOf(result)) +
+        formatMetaWarnings(metaWarningsOf(result)) +
         `\n\nTimestamp: ${result.timestamp}`,
     },
   ];

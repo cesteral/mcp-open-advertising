@@ -11,12 +11,12 @@ import {
 } from "../utils/dry-run.js";
 import { captureMetaSnapshot } from "../utils/capture-snapshot.js";
 import {
-  attachMetaV26Warnings,
-  formatMetaV26Warnings,
-  metaV26UpdateWarnings,
-  metaV26WarningsOf,
-  type MetaV26Warning,
-} from "../utils/v26-targeting-warnings.js";
+  attachMetaWarnings,
+  formatMetaWarnings,
+  metaUpdateWarnings,
+  metaWarningsOf,
+  type MetaWarning,
+} from "../utils/targeting-warnings.js";
 import {
   McpError,
   assertTerminalTransitionsConfirmed,
@@ -144,15 +144,15 @@ export async function updateEntityLogic(
   const dispatchedCapability = resolveMetaDispatchedCapability(input.entityType, input.data);
 
   if (input.dry_run === true) {
-    // v26 targeting warnings (#229): response text only, from the input.
-    const v26Warnings: MetaV26Warning[] = [];
+    // targeting warnings (#229): response text only, from the input.
+    const targetingWarnings: MetaWarning[] = [];
     const dryRun = await runMetaUpdateDryRun(
       { entityType: input.entityType, entityId: input.entityId, data: input.data },
       metaService,
       context,
-      v26Warnings
+      targetingWarnings
     );
-    return attachMetaV26Warnings(
+    return attachMetaWarnings(
       {
         success: dryRun.wouldSucceed,
         entityId: input.entityId,
@@ -161,7 +161,7 @@ export async function updateEntityLogic(
         dryRun,
         dispatchedCapability,
       },
-      v26Warnings
+      targetingWarnings
     );
   }
 
@@ -242,8 +242,8 @@ export async function updateEntityLogic(
     ? await captureMetaSnapshot(metaService, input.entityType, input.entityId, context)
     : undefined;
 
-  // v26 targeting warnings (#229): response text only, from the input.
-  return attachMetaV26Warnings(
+  // targeting warnings (#229): response text only, from the input.
+  return attachMetaWarnings(
     {
       success,
       entityId: input.entityId,
@@ -254,7 +254,7 @@ export async function updateEntityLogic(
       dispatchedCapability,
       writeOutcome,
     },
-    metaV26UpdateWarnings(input.data, "data")
+    metaUpdateWarnings(input.data, "data")
   );
 }
 
@@ -266,7 +266,7 @@ export function updateEntityResponseFormatter(result: UpdateEntityOutput): McpTe
       type: "text" as const,
       text:
         `${entityLabel} ${result.entityId} ${status}` +
-        formatMetaV26Warnings(metaV26WarningsOf(result)) +
+        formatMetaWarnings(metaWarningsOf(result)) +
         `\n\nTimestamp: ${result.timestamp}`,
     },
   ];

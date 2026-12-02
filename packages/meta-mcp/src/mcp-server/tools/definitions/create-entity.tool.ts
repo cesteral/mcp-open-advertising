@@ -11,11 +11,11 @@ import {
 } from "../utils/dry-run.js";
 import { captureMetaSnapshot } from "../utils/capture-snapshot.js";
 import {
-  attachMetaV26Warnings,
-  formatMetaV26Warnings,
-  metaV26CreateWarnings,
-  metaV26WarningsOf,
-} from "../utils/v26-targeting-warnings.js";
+  attachMetaWarnings,
+  formatMetaWarnings,
+  metaCreateWarnings,
+  metaWarningsOf,
+} from "../utils/targeting-warnings.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -93,9 +93,9 @@ export async function createEntityLogic(
 ): Promise<CreateEntityOutput> {
   const { metaService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveMetaCreateCapability(input.entityType);
-  // v26 targeting warnings (#229): response text only, never structured
+  // targeting warnings (#229): response text only, never structured
   // content. Computed from the input; a create makes no read for them.
-  const v26Warnings = metaV26CreateWarnings(input.entityType, input.data, "data");
+  const targetingWarnings = metaCreateWarnings(input.entityType, input.data, "data");
 
   if (input.dry_run === true) {
     const dryRun = await runMetaCreateDryRun(
@@ -103,7 +103,7 @@ export async function createEntityLogic(
       metaService,
       context
     );
-    return attachMetaV26Warnings(
+    return attachMetaWarnings(
       {
         entity: {},
         entityType: input.entityType,
@@ -111,7 +111,7 @@ export async function createEntityLogic(
         dryRun,
         dispatchedCapability,
       },
-      v26Warnings
+      targetingWarnings
     );
   }
 
@@ -148,7 +148,7 @@ export async function createEntityLogic(
     ? await captureMetaSnapshot(metaService, input.entityType, createdId, context)
     : undefined;
 
-  return attachMetaV26Warnings(
+  return attachMetaWarnings(
     {
       entity,
       entityType: input.entityType,
@@ -156,7 +156,7 @@ export async function createEntityLogic(
       ...(after ? { after } : {}),
       dispatchedCapability,
     },
-    v26Warnings
+    targetingWarnings
   );
 }
 
@@ -170,7 +170,7 @@ export function createEntityResponseFormatter(result: CreateEntityOutput): McpTe
         text:
           `Dry-run: creating ${result.entityType} ${outcome}.` +
           (errs ? `\nValidation: ${errs}` : "") +
-          formatMetaV26Warnings(metaV26WarningsOf(result)) +
+          formatMetaWarnings(metaWarningsOf(result)) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -180,7 +180,7 @@ export function createEntityResponseFormatter(result: CreateEntityOutput): McpTe
       type: "text" as const,
       text:
         `${result.entityType} created successfully\n${JSON.stringify(result.entity, null, 2)}` +
-        formatMetaV26Warnings(metaV26WarningsOf(result)) +
+        formatMetaWarnings(metaWarningsOf(result)) +
         `\n\nTimestamp: ${result.timestamp}`,
     },
   ];
