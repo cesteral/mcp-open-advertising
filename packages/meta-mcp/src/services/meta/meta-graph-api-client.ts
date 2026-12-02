@@ -165,6 +165,11 @@ function buildMetaNextAction(
     return "Invalid parameter. Check field names, IDs, and value formats with meta_validate_entity, then retry.";
   }
   if (code === 200) {
+    // Also covers refusals that are not about scopes, such as unaccepted
+    // custom audience terms, which Meta explains itself.
+    if (userMessage) {
+      return "Meta gave the reason in the error message. Resolve it, then retry.";
+    }
     return "Missing permission. Add the required scope (typically ads_management or ads_read) to the access token, or grant the System User access to this ad account.";
   }
   if (code === 368) {
