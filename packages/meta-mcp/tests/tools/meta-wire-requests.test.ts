@@ -706,7 +706,7 @@ describe("meta_submit_report → <Node>.json POST insights (async AdReportRun)",
     stub.route({
       method: "POST",
       path: /\/insights$/,
-      response: { report_run_id: "777", id: "777" },
+      response: { report_run_id: "777" },
     });
     const out = await submitReportLogic(
       SubmitReportInputSchema.parse({
