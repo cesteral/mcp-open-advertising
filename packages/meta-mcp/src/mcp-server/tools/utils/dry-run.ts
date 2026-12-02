@@ -38,12 +38,12 @@ import {
   type MetaServiceLike,
 } from "./capture-snapshot.js";
 import {
-  metaV26TargetingWarnings,
+  metaTargetingWarnings,
   needsSpecialAdCategories,
   specialAdCategoriesOf,
-  type MetaV26Warning,
+  type MetaWarning,
   type SpecialAdCategoriesKnowledge,
-} from "./v26-targeting-warnings.js";
+} from "./targeting-warnings.js";
 
 export type { MetaServiceLike };
 
@@ -84,23 +84,23 @@ export async function readParentSpecialAdCategories(
 }
 
 /**
- * The v26 warnings (#229) for an ad set's duplicate dry run. `source` is the
+ * The targeting warnings (#229) for an ad set's duplicate dry run. `source` is the
  * source ad set as the dry run already read it; a copy carries its targeting
  * into a new ad set under the same campaign. Check 3 needs the parent
  * campaign's categories, so the campaign is read only when the targeting omits
  * advantage_audience.
  */
-async function metaV26DuplicateDryRunWarnings(
+async function metaDuplicateDryRunWarnings(
   source: Record<string, unknown>,
   metaService: MetaServiceLike,
   context: RequestContext
-): Promise<MetaV26Warning[]> {
+): Promise<MetaWarning[]> {
   const rawTargeting = source.targeting;
   if (rawTargeting === undefined) return [];
   const specialAdCategories = needsSpecialAdCategories(rawTargeting)
     ? await readParentSpecialAdCategories(metaService, source.campaign_id, context)
     : undefined;
-  return metaV26TargetingWarnings(rawTargeting, {
+  return metaTargetingWarnings(rawTargeting, {
     targetingPath: null,
     fallbackField: "entityId",
     location: "copied from the source ad set",
@@ -192,14 +192,14 @@ export interface MetaDryRunArgs {
 }
 
 /**
- * `warningsOut`, when given, receives the v26 targeting warnings (#229) for
+ * `warningsOut`, when given, receives the targeting warnings (#229) for
  * the response TEXT. They never enter the returned DryRunResult.
  */
 export async function runMetaUpdateDryRun(
   input: MetaDryRunArgs,
   metaService: MetaServiceLike,
   context: RequestContext,
-  warningsOut?: MetaV26Warning[]
+  warningsOut?: MetaWarning[]
 ): Promise<DryRunResult> {
   const validationErrors = symbolicValidate(input.data);
 
@@ -239,13 +239,13 @@ export async function runMetaUpdateDryRun(
     }
   }
 
-  // v26 warnings (#229), text only. `targeting` replaces the ad set's
+  // targeting warnings (#229), text only. `targeting` replaces the ad set's
   // targeting wholesale, so only the targeting in `data` is checked. Check 3
   // (advantage_audience) is for creating and copying an ad set, not updating
   // one, so an update reads no campaign.
   if (warningsOut) {
     warningsOut.push(
-      ...metaV26TargetingWarnings(input.data.targeting, {
+      ...metaTargetingWarnings(input.data.targeting, {
         targetingPath: "data.targeting",
         location: "in data.targeting",
       })
@@ -449,7 +449,7 @@ export async function runMetaDuplicateDryRun(
   args: MetaDuplicateDryRunArgs,
   metaService: MetaServiceLike,
   context: RequestContext,
-  warningsOut?: MetaV26Warning[]
+  warningsOut?: MetaWarning[]
 ): Promise<DryRunResult> {
   const validationErrors: DryRunValidationError[] = [];
   let expectedPostState: NormalizedEntitySnapshot | undefined;
@@ -484,11 +484,11 @@ export async function runMetaDuplicateDryRun(
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";
       }
-      // v26 warnings (#229), text only: a copied ad set carries the source's
+      // targeting warnings (#229), text only: a copied ad set carries the source's
       // targeting into a new ad set under the same campaign. A campaign copy
       // has no children (no deep_copy), so only an ad set is checked.
       if (warningsOut && entityType === "adSet") {
-        warningsOut.push(...(await metaV26DuplicateDryRunWarnings(source, metaService, context)));
+        warningsOut.push(...(await metaDuplicateDryRunWarnings(source, metaService, context)));
       }
     }
   }

@@ -75,7 +75,7 @@ describe("meta rate-limit keys", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ id: "10150000000000001", name: "u" }), { status: 200 })
     );
-    const adapter = new MetaAccessTokenAdapter(TOKEN, "https://graph.facebook.com/v26.0");
+    const adapter = new MetaAccessTokenAdapter(TOKEN, "https://graph.facebook.com/v27.0");
     // Before validation: a one-way hash, not the token.
     expect(adapter.quotaUser).toMatch(/^token-[0-9a-f]{16}$/);
     expect(adapter.quotaUser).not.toContain(TOKEN);

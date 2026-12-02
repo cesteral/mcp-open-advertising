@@ -57,13 +57,13 @@ import {
 } from "../../src/mcp-server/tools/definitions/bulk-update-entities.tool.js";
 import {
   META_V26_FACT_ID,
-  META_V26_WARNING_CODES as CODES,
+  META_WARNING_CODES as CODES,
   META_V27_FACT_ID,
-  formatMetaV26Warnings,
-  metaV26CreateWarnings,
-  metaV26TargetingWarnings,
-  metaV26UpdateWarnings,
-} from "../../src/mcp-server/tools/utils/v26-targeting-warnings.js";
+  formatMetaWarnings,
+  metaCreateWarnings,
+  metaTargetingWarnings,
+  metaUpdateWarnings,
+} from "../../src/mcp-server/tools/utils/targeting-warnings.js";
 import {
   installFetchStub,
   createWireSession,
@@ -163,7 +163,7 @@ function expectBlock(text: string) {
 describe("the v27.0 device-reach default (#378)", () => {
   const targeting = { user_os: ["iOS"], targeting_automation: { advantage_audience: 0 } };
   const createCodes = (t: unknown, entityType = "adSet") =>
-    metaV26CreateWarnings(entityType, { targeting: t }, "data").map((w) => w.code);
+    metaCreateWarnings(entityType, { targeting: t }, "data").map((w) => w.code);
 
   it("warns on an ad-set create that limits devices and leaves the setting out", () => {
     expect(createCodes(targeting)).toEqual([CODES.deviceReachDefault]);
@@ -187,11 +187,11 @@ describe("the v27.0 device-reach default (#378)", () => {
   });
 
   it("is not checked on an update", () => {
-    expect(metaV26UpdateWarnings({ targeting }, "data")).toEqual([]);
+    expect(metaUpdateWarnings({ targeting }, "data")).toEqual([]);
   });
 
   it("prints its own block, naming its own fact and not the v26 one", () => {
-    const text = formatMetaV26Warnings(metaV26CreateWarnings("adSet", { targeting }, "data"));
+    const text = formatMetaWarnings(metaCreateWarnings("adSet", { targeting }, "data"));
     expect(text).toContain("v27.0 changelog");
     expect(text).toContain(META_V27_FACT_ID);
     expect(text).not.toContain(META_V26_FACT_ID);
@@ -203,63 +203,60 @@ describe("the checks (pure)", () => {
   const codes = (w: { code: string }[]) => w.map((x) => x.code);
 
   it('check 1: "explore", not "explore_home"', () => {
-    expect(codes(metaV26TargetingWarnings({ instagram_positions: ["explore"] }, opts))).toEqual([
+    expect(codes(metaTargetingWarnings({ instagram_positions: ["explore"] }, opts))).toEqual([
       CODES.instagramExplore,
     ]);
-    expect(metaV26TargetingWarnings({ instagram_positions: ["explore_home"] }, opts)).toEqual([]);
+    expect(metaTargetingWarnings({ instagram_positions: ["explore_home"] }, opts)).toEqual([]);
   });
 
   it('check 2: "story", not "messenger_home"', () => {
-    expect(codes(metaV26TargetingWarnings({ messenger_positions: ["story"] }, opts))).toEqual([
+    expect(codes(metaTargetingWarnings({ messenger_positions: ["story"] }, opts))).toEqual([
       CODES.messengerStory,
     ]);
-    expect(metaV26TargetingWarnings({ messenger_positions: ["messenger_home"] }, opts)).toEqual([]);
+    expect(metaTargetingWarnings({ messenger_positions: ["messenger_home"] }, opts)).toEqual([]);
   });
 
   it("check 3: each HEC-F category without an explicit flag; silent otherwise", () => {
     for (const c of ["HOUSING", "EMPLOYMENT", "FINANCIAL_PRODUCTS_SERVICES", "CREDIT"]) {
-      const w = metaV26TargetingWarnings({}, { ...opts, specialAdCategories: [c] });
+      const w = metaTargetingWarnings({}, { ...opts, specialAdCategories: [c] });
       expect(codes(w)).toEqual([CODES.advantageAudience]);
       expect(w[0]!.message).toContain(c);
     }
     const hecf = { ...opts, specialAdCategories: ["HOUSING"] };
     for (const v of [0, 1]) {
       expect(
-        metaV26TargetingWarnings({ targeting_automation: { advantage_audience: v } }, hecf)
+        metaTargetingWarnings({ targeting_automation: { advantage_audience: v } }, hecf)
       ).toEqual([]);
     }
-    expect(metaV26TargetingWarnings({}, { ...opts, specialAdCategories: ["NONE"] })).toEqual([]);
-    expect(metaV26TargetingWarnings({}, opts)).toEqual([]);
-    const unknown = metaV26TargetingWarnings(
-      {},
-      { ...opts, specialAdCategories: { unknown: "x" } }
-    );
+    expect(metaTargetingWarnings({}, { ...opts, specialAdCategories: ["NONE"] })).toEqual([]);
+    expect(metaTargetingWarnings({}, opts)).toEqual([]);
+    const unknown = metaTargetingWarnings({}, { ...opts, specialAdCategories: { unknown: "x" } });
     expect(codes(unknown)).toEqual([CODES.advantageAudienceUnchecked]);
     expect(unknown[0]!.message).toContain("were not checked (x)");
   });
 
   it("each message states its own scope (they are not one all-versions change)", () => {
-    const [explore, story] = metaV26TargetingWarnings(RISKY_TARGETING, opts);
+    const [explore, story] = metaTargetingWarnings(RISKY_TARGETING, opts);
     expect(explore!.message).toContain("removed the Explore placement in v26.0");
     expect(explore!.message).not.toContain("2026-10-27");
     expect(story!.message).toContain("every API version since 2026-10-27");
-    const [aa] = metaV26TargetingWarnings({}, { ...opts, specialAdCategories: ["HOUSING"] });
+    const [aa] = metaTargetingWarnings({}, { ...opts, specialAdCategories: ["HOUSING"] });
     expect(aa!.message).toContain("creating or copying");
     expect(aa!.message).toContain("ADS_TARGETING__REQUIRE_EXPLICIT_ADVANTAGE_AUDIENCE_FLAG");
     expect(aa!.message).not.toContain("2026-10-27");
   });
 
   it("reads a JSON-string targeting, as Graph accepts", () => {
-    expect(codes(metaV26TargetingWarnings(JSON.stringify(RISKY_TARGETING), opts))).toEqual([
+    expect(codes(metaTargetingWarnings(JSON.stringify(RISKY_TARGETING), opts))).toEqual([
       CODES.instagramExplore,
       CODES.messengerStory,
     ]);
   });
 
   it("the text block names the fact and says Meta's changelog documents the changes", () => {
-    expect(formatMetaV26Warnings([])).toBe("");
-    const text = formatMetaV26Warnings(
-      metaV26TargetingWarnings(RISKY_TARGETING, { ...opts, specialAdCategories: ["EMPLOYMENT"] })
+    expect(formatMetaWarnings([])).toBe("");
+    const text = formatMetaWarnings(
+      metaTargetingWarnings(RISKY_TARGETING, { ...opts, specialAdCategories: ["EMPLOYMENT"] })
     );
     expectBlock(text);
     expect(warningCodes(text)).toEqual([

@@ -56,6 +56,7 @@ The sync scripts and `generate-server-json.mjs` take `--check` (or have a `check
 
 | Script                            | Alias                                             | What it writes                                                                                                                            |
 | --------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `generate-meta-graph-spec.mjs`    | none; takes a codegen commit sha                  | meta-mcp's vendored Graph field lists (`tests/fixtures/graph-spec.json`), read from Meta's codegen with `gh`.                             |
 | `generate-manifests.mjs`          | `generate:manifests`                              | `dist/cesteral-manifest.json` for every package with governed tools (needs a build).                                                      |
 | `generate-client-configs.mjs`     | `generate:client-configs`, `check:client-configs` | The Claude Code and Codex configs and the client reference, from the `client` block of `registry.json`.                                   |
 | `generate-server-json.mjs`        | `generate:registry`, `check:registry`             | Each package's MCP Registry `server.json`, from `registry.json` and `package.json`.                                                       |

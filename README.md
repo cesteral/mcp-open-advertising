@@ -54,7 +54,7 @@ Google Ads REST API v26.
 ### <img src="docs/logos/meta.svg" width="20" height="20" alt="Meta"> Meta Ads MCP
 
 Campaign writes, insights, targeting discovery, delivery estimates, previews, and
-bulk operations via Meta Marketing API v26.0.
+bulk operations via Meta Marketing API v27.0.
 
 [Package docs](packages/meta-mcp) | [Use with Cesteral Intelligence](https://cesteral.com/integrations/meta-ads?utm_source=github&utm_medium=readme&utm_campaign=meta-mcp)
 
@@ -87,7 +87,7 @@ Intelligence layers governance and orchestration on top:
 | Server                                    | Platform                          | Tools | Auth                            |
 | ----------------------------------------- | --------------------------------- | ----- | ------------------------------- |
 | [gads-mcp](packages/gads-mcp)             | Google Ads REST API v26           | 20    | OAuth2 refresh token            |
-| [meta-mcp](packages/meta-mcp)             | Meta Marketing API v26.0          | 28    | Bearer token                    |
+| [meta-mcp](packages/meta-mcp)             | Meta Marketing API v27.0          | 28    | Bearer token                    |
 | [dv360-mcp](packages/dv360-mcp)           | DV360 API v4                      | 27    | Google OAuth2 / service account |
 | [ttd-mcp](packages/ttd-mcp)               | The Trade Desk REST + GraphQL API | 46    | User token (TTD-Auth header)    |
 | [linkedin-mcp](packages/linkedin-mcp)     | LinkedIn Marketing API (202610)   | 23    | Bearer token                    |

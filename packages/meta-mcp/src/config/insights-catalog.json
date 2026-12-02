@@ -1,5 +1,5 @@
 {
-  "description": "Static catalog of Meta Marketing API Insights fields, breakdowns, and action breakdowns. Seeded from https://developers.facebook.com/docs/marketing-api/insights/parameters; checked against the v26.0 AdsInsights field list and the ad-account/campaign/ad-set/ad insights breakdown enums in Meta's facebook-business-sdk-codegen API specs (2026-09-17). Keep in sync as the API evolves.",
+  "description": "Static catalog of Meta Marketing API Insights fields, breakdowns, and action breakdowns. Seeded from https://developers.facebook.com/docs/marketing-api/insights/parameters; checked against the v27.0 AdsInsights field list and the ad-account/campaign/ad-set/ad insights breakdown enums in Meta's facebook-business-sdk-codegen API specs (2026-12-02). Keep in sync as the API evolves.",
   "levels": ["account", "campaign", "adset", "ad"],
   "metrics": {
     "delivery": ["impressions", "reach", "frequency", "spend", "cpm", "cpp"],

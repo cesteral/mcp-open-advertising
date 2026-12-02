@@ -14,17 +14,17 @@ afterEach(() => {
 describe("Meta API version configuration", () => {
   it("META_API_VERSION selects the Graph version when META_API_BASE_URL is unset", () => {
     delete process.env.META_API_BASE_URL;
-    process.env.META_API_VERSION = "v26.0";
+    process.env.META_API_VERSION = "v27.0";
 
     const cfg = parseConfig();
 
-    expect(cfg.metaApiBaseUrl).toBe("https://graph.facebook.com/v26.0");
-    expect(cfg.metaApiVersion).toBe("v26.0");
+    expect(cfg.metaApiBaseUrl).toBe("https://graph.facebook.com/v27.0");
+    expect(cfg.metaApiVersion).toBe("v27.0");
   });
 
   it("an explicit META_API_BASE_URL wins over META_API_VERSION", () => {
     process.env.META_API_BASE_URL = "https://graph.test/v24.0";
-    process.env.META_API_VERSION = "v26.0";
+    process.env.META_API_VERSION = "v27.0";
 
     expect(parseConfig().metaApiBaseUrl).toBe("https://graph.test/v24.0");
   });

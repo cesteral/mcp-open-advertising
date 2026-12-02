@@ -9,7 +9,7 @@ describeServerCard({
   createServer: createMcpHttpServer,
   platformConfig: {
     port: 3005,
-    metaApiBaseUrl: "https://graph.facebook.com/v26.0",
-    metaApiVersion: "v26.0",
+    metaApiBaseUrl: "https://graph.facebook.com/v27.0",
+    metaApiVersion: "v27.0",
   },
 });

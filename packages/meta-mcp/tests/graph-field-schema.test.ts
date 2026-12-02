@@ -3,15 +3,15 @@
 
 /**
  * Every field name meta-mcp sends on its own initiative must exist on its
- * node in Graph/Marketing API v26.0 (#229).
+ * node in Graph/Marketing API v27.0 (#229).
  *
  * Graph rejects a request that names a field its node does not have with
  * (#100) "Tried accessing nonexisting field", so one stale name in a default
  * field list breaks every read that relies on the default — not just the one
  * field. The lists below are hard-coded and only a live call would otherwise
  * notice a stale entry, so they are checked against the field lists in Meta's
- * own generated API specs, vendored in `fixtures/graph-v26-spec.json` with the
- * commit they were read from (platform-facts `meta.graph_v26_field_schema`).
+ * own generated API specs, vendored in `fixtures/graph-spec.json` with the
+ * commit they were read from (platform-facts `meta.graph_field_schema`).
  */
 
 import { readFileSync } from "node:fs";
@@ -35,10 +35,7 @@ interface SpecFixture {
 }
 
 const spec = JSON.parse(
-  readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "fixtures/graph-v26-spec.json"),
-    "utf-8"
-  )
+  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures/graph-spec.json"), "utf-8")
 ) as SpecFixture;
 
 const NODE_FOR_ENTITY: Record<MetaEntityType, string> = {
@@ -73,10 +70,10 @@ function stubs() {
   return { httpClient, rateLimiter, logger };
 }
 
-describe("Graph v26 field schema (#229)", () => {
-  it("is read from Meta's v26.0 specs", () => {
+describe("Graph field schema (#229)", () => {
+  it("is read from Meta's v27.0 specs", () => {
     expect(spec.source.repository).toBe("facebook/facebook-business-sdk-codegen");
-    expect(spec.source.apiVersion).toBe("v26.0");
+    expect(spec.source.apiVersion).toBe("v27.0");
     expect(spec.source.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
@@ -127,7 +124,7 @@ describe("Graph v26 field schema (#229)", () => {
     }
   });
 
-  it("the insights catalog names only v26 AdsInsights fields and breakdowns", () => {
+  it("the insights catalog names only v27 AdsInsights fields and breakdowns", () => {
     const metrics = Object.values(catalog.metrics as Record<string, string[]>).flat();
     expect(unknownFields("AdsInsights", metrics)).toEqual([]);
 

@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 /**
- * Text-only warnings for three Marketing API v26.0 changes (#229, platform-facts
+ * Text-only warnings for Meta targeting changes. Three are Marketing API v26.0 changes (#229, platform-facts
  * `meta.v26_changes_apply_to_all_versions`, read from Meta's v26.0 changelog and
  * launch post on 2026-11-13). Their scopes differ:
  *
@@ -17,7 +17,7 @@
  *    so no update path checks it. It reaches older versions only once v25.0 is
  *    deprecated.
  *
- * meta-mcp is pinned to v26.0, so all three apply to its calls today. The
+ * meta-mcp is pinned to v27.0, so all three apply to its calls. The
  * decision (#229) is to WARN, never refuse: the targeting is still sent
  * unchanged.
  *
@@ -26,7 +26,7 @@
  * blocking), and not a new output field (that would move the tool's
  * `definitionHash`). A tool's logic computes them, because only the logic has
  * the reads (the duplicate's source ad set, the parent campaign's categories),
- * and hands them to its response formatter through {@link attachMetaV26Warnings}:
+ * and hands them to its response formatter through {@link attachMetaWarnings}:
  * a WeakMap keyed by the result object, which the shared tool-handler factory
  * passes to the formatter unchanged (`tool.logic` → `tool.responseFormatter(result, input)`).
  * A WeakMap entry is invisible to `structuredContent`, output validation and
@@ -55,7 +55,7 @@ export const META_V27_LAUNCH_DATE = "2026-11-04";
 /** The Graph error for a missing explicit advantage_audience (launch post, 2026-11-13). */
 const ADVANTAGE_AUDIENCE_ERROR = "ADS_TARGETING__REQUIRE_EXPLICIT_ADVANTAGE_AUDIENCE_FLAG";
 
-export const META_V26_WARNING_CODES = {
+export const META_WARNING_CODES = {
   instagramExplore: "META_V26_INSTAGRAM_EXPLORE",
   messengerStory: "META_V26_MESSENGER_STORY",
   advantageAudience: "META_V26_ADVANTAGE_AUDIENCE",
@@ -63,11 +63,10 @@ export const META_V26_WARNING_CODES = {
   deviceReachDefault: "META_V27_DEVICE_REACH_DEFAULT",
 } as const;
 
-export type MetaV26WarningCode =
-  (typeof META_V26_WARNING_CODES)[keyof typeof META_V26_WARNING_CODES];
+export type MetaWarningCode = (typeof META_WARNING_CODES)[keyof typeof META_WARNING_CODES];
 
-export interface MetaV26Warning {
-  code: MetaV26WarningCode;
+export interface MetaWarning {
+  code: MetaWarningCode;
   /** Dotted input path the warning attaches to (or `entityId` for a copy). */
   field: string;
   message: string;
@@ -78,7 +77,7 @@ export interface MetaV26Warning {
  * Housing, Employment, and Financial Products and Services (CREDIT is the
  * older name Meta's codegen enum still lists beside FINANCIAL_PRODUCTS_SERVICES).
  */
-export const META_V26_HEC_F_CATEGORIES: readonly string[] = [
+export const META_HEC_F_CATEGORIES: readonly string[] = [
   "HOUSING",
   "EMPLOYMENT",
   "FINANCIAL_PRODUCTS_SERVICES",
@@ -138,7 +137,7 @@ export function needsSpecialAdCategories(rawTargeting: unknown): boolean {
   return targeting !== undefined && !hasExplicitAdvantageAudience(targeting);
 }
 
-export interface MetaV26WarningOptions {
+export interface MetaWarningOptions {
   /**
    * Dotted input path of the `targeting` being sent (e.g. `data.targeting`,
    * `items.3.targeting`); each warning's `field` hangs off it. `null` when the
@@ -158,16 +157,16 @@ export interface MetaV26WarningOptions {
 }
 
 /**
- * The v26 warnings for one ad-set `targeting` payload. Returns `[]` when the
+ * The targeting warnings for one ad-set `targeting` payload. Returns `[]` when the
  * targeting is absent or unparseable. Pure.
  */
-export function metaV26TargetingWarnings(
+export function metaTargetingWarnings(
   rawTargeting: unknown,
-  opts: MetaV26WarningOptions
-): MetaV26Warning[] {
+  opts: MetaWarningOptions
+): MetaWarning[] {
   const targeting = parseTargeting(rawTargeting);
   if (!targeting) return [];
-  const warnings: MetaV26Warning[] = [];
+  const warnings: MetaWarning[] = [];
   const fieldFor = (suffix: string): string =>
     opts.targetingPath !== null
       ? `${opts.targetingPath}.${suffix}`
@@ -175,7 +174,7 @@ export function metaV26TargetingWarnings(
 
   if (positionsInclude(targeting, "instagram_positions", "explore")) {
     warnings.push({
-      code: META_V26_WARNING_CODES.instagramExplore,
+      code: META_WARNING_CODES.instagramExplore,
       field: fieldFor("instagram_positions"),
       message:
         `targeting.instagram_positions ${opts.location} includes "explore" (the Instagram Explore ` +
@@ -186,7 +185,7 @@ export function metaV26TargetingWarnings(
 
   if (positionsInclude(targeting, "messenger_positions", "story")) {
     warnings.push({
-      code: META_V26_WARNING_CODES.messengerStory,
+      code: META_WARNING_CODES.messengerStory,
       field: fieldFor("messenger_positions"),
       message:
         `targeting.messenger_positions ${opts.location} includes "story" (Messenger Stories). ` +
@@ -201,24 +200,24 @@ export function metaV26TargetingWarnings(
     const field = fieldFor("targeting_automation.advantage_audience");
     if ("unknown" in known) {
       warnings.push({
-        code: META_V26_WARNING_CODES.advantageAudienceUnchecked,
+        code: META_WARNING_CODES.advantageAudienceUnchecked,
         field,
         message:
           `${subject}, and the parent campaign's special ad categories were not checked ` +
           `(${known.unknown}). If its special_ad_categories includes any of ` +
-          `${META_V26_HEC_F_CATEGORIES.join(", ")} and the targeting is constrained, v26.0 requires ` +
+          `${META_HEC_F_CATEGORIES.join(", ")} and the targeting is constrained, v26.0 and later require ` +
           `advantage_audience to be set explicitly (1 or 0) when creating or copying the ad set; ` +
           `Graph otherwise returns ${ADVANTAGE_AUDIENCE_ERROR}.`,
       });
     } else {
-      const hecf = known.filter((c) => META_V26_HEC_F_CATEGORIES.includes(c));
+      const hecf = known.filter((c) => META_HEC_F_CATEGORIES.includes(c));
       if (hecf.length > 0) {
         warnings.push({
-          code: META_V26_WARNING_CODES.advantageAudience,
+          code: META_WARNING_CODES.advantageAudience,
           field,
           message:
             `${subject}, and the parent campaign's special_ad_categories includes ` +
-            `${hecf.join(", ")}. v26.0 requires advantage_audience to be set explicitly (1 or 0) ` +
+            `${hecf.join(", ")}. v26.0 and later require advantage_audience to be set explicitly (1 or 0) ` +
             `when creating or copying an ad set with constrained targeting in a Housing, ` +
             `Employment or Financial special ad category; Graph otherwise returns ` +
             `${ADVANTAGE_AUDIENCE_ERROR}. Broad or default targeting is unaffected.`,
@@ -235,7 +234,7 @@ export function metaV26TargetingWarnings(
  * also depends on the campaign, which a create does not read, so the message
  * states those conditions instead of deciding them.
  */
-function deviceReachDefaultWarnings(rawTargeting: unknown, dataPath: string): MetaV26Warning[] {
+function deviceReachDefaultWarnings(rawTargeting: unknown, dataPath: string): MetaWarning[] {
   const targeting = parseTargeting(rawTargeting);
   if (!targeting) return [];
   const namesDevices = ["user_device", "user_os"].some((key) => {
@@ -248,13 +247,13 @@ function deviceReachDefaultWarnings(rawTargeting: unknown, dataPath: string): Me
   if (!namesDevices || setting?.device != null) return [];
   return [
     {
-      code: META_V26_WARNING_CODES.deviceReachDefault,
+      code: META_WARNING_CODES.deviceReachDefault,
       field: `${dataPath}.targeting.targeting_automation.individual_setting.device`,
       message:
         `${dataPath}.targeting limits devices or operating systems and does not set ` +
         `targeting_automation.individual_setting.device. On an eligible ad set Meta turns on ` +
-        `"Reach more people across other mobile devices" (stored as 1): on v27.0+ now, and on ` +
-        `every version, v26.0 included, about 90 days after the ${META_V27_LAUNCH_DATE} launch (date to be ` +
+        `"Reach more people across other mobile devices" (stored as 1): on v27.0+, which meta-mcp calls by default, and on ` +
+        `earlier versions about 90 days after the ${META_V27_LAUNCH_DATE} launch (date to be ` +
         `confirmed). Eligible means a Sales campaign that does not use the Mobile App conversion ` +
         `location, outside the special ad categories; the campaign was not checked. Set device ` +
         `to 0 to keep delivery to the targeted devices.`,
@@ -263,20 +262,20 @@ function deviceReachDefaultWarnings(rawTargeting: unknown, dataPath: string): Me
 }
 
 /**
- * The v26 warnings for a create payload (single or bulk item). No I/O: a
+ * The targeting warnings for a create payload (single or bulk item). No I/O: a
  * create makes no read, so for an ad set check 3 says the parent campaign's
  * categories were not checked. `dataPath` is the payload's input path
  * (`data`, `items.3`).
  */
-export function metaV26CreateWarnings(
+export function metaCreateWarnings(
   entityType: string | undefined,
   data: Record<string, unknown> | undefined,
   dataPath: string
-): MetaV26Warning[] {
+): MetaWarning[] {
   if (!data || typeof data !== "object") return [];
   const campaign =
     typeof data.campaign_id === "string" ? `campaign ${data.campaign_id}` : "its campaign";
-  const warnings = metaV26TargetingWarnings(data.targeting, {
+  const warnings = metaTargetingWarnings(data.targeting, {
     targetingPath: `${dataPath}.targeting`,
     location: `in ${dataPath}.targeting`,
     ...(entityType === "adSet"
@@ -290,16 +289,16 @@ export function metaV26CreateWarnings(
 }
 
 /**
- * The v26 warnings for an update payload (single or bulk item). Checks 1 and 2
+ * The targeting warnings for an update payload (single or bulk item). Checks 1 and 2
  * only: the advantage_audience rule applies to creating and copying an ad set,
  * not to updating one, so no update path reads a campaign or checks it.
  */
-export function metaV26UpdateWarnings(
+export function metaUpdateWarnings(
   data: Record<string, unknown> | undefined,
   dataPath: string
-): MetaV26Warning[] {
+): MetaWarning[] {
   if (!data || typeof data !== "object") return [];
-  return metaV26TargetingWarnings(data.targeting, {
+  return metaTargetingWarnings(data.targeting, {
     targetingPath: `${dataPath}.targeting`,
     location: `in ${dataPath}.targeting`,
   });
@@ -307,19 +306,19 @@ export function metaV26UpdateWarnings(
 
 // ─── Logic → formatter hand-off (no schema field) ──────────────────────────
 
-const ATTACHED = new WeakMap<object, readonly MetaV26Warning[]>();
+const ATTACHED = new WeakMap<object, readonly MetaWarning[]>();
 
 /** Record `warnings` for `result`'s response text. Returns `result` unchanged. */
-export function attachMetaV26Warnings<T extends object>(
+export function attachMetaWarnings<T extends object>(
   result: T,
-  warnings: readonly MetaV26Warning[]
+  warnings: readonly MetaWarning[]
 ): T {
   if (warnings.length > 0) ATTACHED.set(result, warnings);
   return result;
 }
 
 /** The warnings the tool logic attached to `result` (`[]` when none). */
-export function metaV26WarningsOf(result: object): readonly MetaV26Warning[] {
+export function metaWarningsOf(result: object): readonly MetaWarning[] {
   return ATTACHED.get(result) ?? [];
 }
 
@@ -328,12 +327,12 @@ export function metaV26WarningsOf(result: object): readonly MetaV26Warning[] {
  * Meta changelog. Each names its fact id and says that nothing was blocked or
  * changed.
  */
-export function formatMetaV26Warnings(warnings: readonly MetaV26Warning[]): string {
-  const isV27 = (w: MetaV26Warning) => w.code === META_V26_WARNING_CODES.deviceReachDefault;
+export function formatMetaWarnings(warnings: readonly MetaWarning[]): string {
+  const isV27 = (w: MetaWarning) => w.code === META_WARNING_CODES.deviceReachDefault;
   return (
     warningBlock(
       warnings.filter((w) => !isV27(w)),
-      `Meta's Marketing API v26.0 changelog documents these changes, and meta-mcp calls v26.0. ` +
+      `Meta's Marketing API v26.0 changelog documents these changes, which apply to the v27.0 meta-mcp calls by default. ` +
         `The targeting is sent unchanged. See platform-facts ${META_V26_FACT_ID} (#229).`
     ) +
     warningBlock(
@@ -344,7 +343,7 @@ export function formatMetaV26Warnings(warnings: readonly MetaV26Warning[]): stri
   );
 }
 
-function warningBlock(warnings: readonly MetaV26Warning[], preamble: string): string {
+function warningBlock(warnings: readonly MetaWarning[], preamble: string): string {
   if (warnings.length === 0) return "";
   return (
     `\n\nWarnings (non-blocking): ${preamble}\n` +

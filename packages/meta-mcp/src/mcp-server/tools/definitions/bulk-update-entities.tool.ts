@@ -10,11 +10,11 @@ import {
 } from "../utils/bulk-capacity.js";
 import { getEntityTypeEnum } from "../utils/entity-mapping.js";
 import {
-  attachMetaV26Warnings,
-  formatMetaV26Warnings,
-  metaV26UpdateWarnings,
-  metaV26WarningsOf,
-} from "../utils/v26-targeting-warnings.js";
+  attachMetaWarnings,
+  formatMetaWarnings,
+  metaUpdateWarnings,
+  metaWarningsOf,
+} from "../utils/targeting-warnings.js";
 import {
   BulkOperationResultSchema,
   elicitBulkMutationConfirmation,
@@ -125,10 +125,10 @@ export async function bulkUpdateEntitiesLogic(
   // run fails as the real call would.
   const { metaService } = resolveSessionServices(sdkContext);
 
-  // v26 targeting warnings (#229) per item: response text only, never
+  // targeting warnings (#229) per item: response text only, never
   // structured content. From the input; no read on any path.
-  const v26Warnings = input.items.flatMap((item, i) =>
-    metaV26UpdateWarnings(item.data, `items.${i}.data`)
+  const targetingWarnings = input.items.flatMap((item, i) =>
+    metaUpdateWarnings(item.data, `items.${i}.data`)
   );
 
   // Symbolic dry-run: validate the batch and project the would-be effect. No
@@ -143,7 +143,7 @@ export async function bulkUpdateEntitiesLogic(
         "items"
       )
     );
-    return attachMetaV26Warnings(
+    return attachMetaWarnings(
       {
         confirmed: true,
         results: [],
@@ -153,7 +153,7 @@ export async function bulkUpdateEntitiesLogic(
         dryRun,
         dispatchedCapability,
       },
-      v26Warnings
+      targetingWarnings
     );
   }
 
@@ -210,7 +210,7 @@ export async function bulkUpdateEntitiesLogic(
     },
   };
 
-  return attachMetaV26Warnings(
+  return attachMetaWarnings(
     {
       confirmed: true,
       results: result.results,
@@ -220,7 +220,7 @@ export async function bulkUpdateEntitiesLogic(
       effect,
       dispatchedCapability,
     },
-    v26Warnings
+    targetingWarnings
   );
 }
 
@@ -287,7 +287,7 @@ export function bulkUpdateEntitiesResponseFormatter(
         text:
           `Dry run: bulk-updating ${String(n)} ${String(kind)}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were updated.` +
           (errs ? `\n${errs}` : "") +
-          formatMetaV26Warnings(metaV26WarningsOf(result)) +
+          formatMetaWarnings(metaWarningsOf(result)) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -305,7 +305,7 @@ export function bulkUpdateEntitiesResponseFormatter(
       type: "text" as const,
       text:
         `Bulk update: ${result.successCount} succeeded, ${result.failureCount} failed\n\n${JSON.stringify(result.results, null, 2)}` +
-        formatMetaV26Warnings(metaV26WarningsOf(result)) +
+        formatMetaWarnings(metaWarningsOf(result)) +
         `\n\nTimestamp: ${result.timestamp}`,
     },
   ];
