@@ -78,7 +78,7 @@ interface ConfirmDestructiveOpts {
   consequence: string;
   /** Optional impact rows shown to the user (entity IDs/names). Capped at 5. */
   impactPreview?: string[];
-  /** Title/description for the confirm checkbox shown by the client. */
+  /** Title/description for the confirm checkbox (irreversible operations only). */
   confirmTitle: string;
   confirmDescription: string;
   sdkContext?: ElicitContext;
@@ -161,27 +161,45 @@ async function confirmDestructive(opts: ConfirmDestructiveOpts): Promise<boolean
           : "")
       : "";
 
-  const message = `${opts.action}\n\n${opts.consequence}${previewLines}`;
+  // An irreversible operation takes two deliberate acts: tick the box, then
+  // accept. A reversible one is confirmed by accepting, so its form has no
+  // field (#428).
+  const irreversible = opts.irreversible === true;
+  const howToConfirm = irreversible
+    ? "\n\nTick the confirm box before accepting: accepting alone does not confirm."
+    : "";
+  const message = `${opts.action}\n\n${opts.consequence}${previewLines}${howToConfirm}`;
 
   const elicitParams = {
     message,
     requestedSchema: {
       type: "object",
-      properties: {
-        confirm: {
-          type: "boolean",
-          title: opts.confirmTitle,
-          description: opts.confirmDescription,
-          default: false,
-        },
-      },
+      properties: irreversible
+        ? {
+            confirm: {
+              type: "boolean",
+              title: opts.confirmTitle,
+              description: opts.confirmDescription,
+              default: false,
+            },
+          }
+        : {},
     },
   };
   // A `ConfirmationRequired` thrown here (an MRTR round that only asks) and any
   // SDK error propagate before the audit call below: neither is a decision.
   const result = (await opts.sdkContext.elicitInput(elicitParams)) as ElicitInputResult;
 
-  const confirmed = result.action === "accept" && result.content?.confirm === true;
+  const accepted = result.action === "accept";
+  const confirmed =
+    accepted &&
+    (irreversible ? result.content?.confirm === true : result.content?.confirm !== false);
+  // Accepting with the box unticked is not a "no": the factory reports it as
+  // what it was.
+  if (irreversible && accepted && !confirmed) {
+    const scope = getRequestContext()?.confirmationAudit;
+    if (scope) scope.uncheckedAccept = true;
+  }
   // On a later MRTR round the handler re-runs from the top, and an answer given
   // in an earlier round is replayed from the sealed state: that decision was
   // audited when it arrived, so it is not recorded twice.
@@ -395,7 +413,7 @@ export function irreversibleNotConfirmedError(subject: string): McpError {
   return new McpError(
     JsonRpcErrorCode.InvalidRequest,
     `Not applied: ${subject} was not confirmed, so nothing was written. Either the ` +
-      `confirmation was declined, or the client cannot answer one (a client with elicitation ` +
+      `confirmation was declined or accepted without ticking the confirm box, or the client cannot answer one (a client with elicitation ` +
       `support, a governance approval, or ${ELICIT_ENV_VAR}=skip lets it run).`,
     { reason: "irreversible_operation_not_confirmed" }
   );

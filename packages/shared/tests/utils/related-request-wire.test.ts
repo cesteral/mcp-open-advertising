@@ -40,6 +40,7 @@ import { extractZodShape } from "../../src/utils/mcp/zod-helpers.js";
 import {
   elicitDeleteConfirmation,
   elicitBulkMutationConfirmation,
+  elicitBulkStatusChangeConfirmation,
   findTerminalTransitions,
 } from "../../src/utils/mcp/elicitation-helpers.js";
 import { NO_UNTRUSTED_CONTENT } from "../../src/utils/mcp/untrusted-content.js";
@@ -111,6 +112,45 @@ const tools: ToolDefinitionForFactory[] = [
     ],
   },
 ];
+
+tools.push(
+  {
+    // The shape every confirming tool has: any "not confirmed" is `user_declined`.
+    name: "wire_reports_decline",
+    title: "Wire Reports Decline",
+    description: "Confirms a delete and reports why it did not happen.",
+    untrustedContent: NO_UNTRUSTED_CONTENT,
+    inputSchema: z.object({}),
+    outputSchema: z.object({ confirmed: z.boolean(), declineReason: z.string().optional() }),
+    responseFormatter: () => [{ type: "text" as const, text: "cancelled by user" }],
+    annotations: { destructiveHint: true },
+    logic: async (_input: unknown, _context: unknown, sdkContext?: ToolSdkContext) => {
+      const confirmed = await elicitDeleteConfirmation({
+        entityLabel: "campaign",
+        entityId: "123",
+        sdkContext,
+      });
+      return confirmed ? { confirmed } : { confirmed, declineReason: "user_declined" };
+    },
+  },
+  {
+    name: "wire_reversible",
+    title: "Wire Reversible",
+    description: "Confirms a reversible status change.",
+    untrustedContent: NO_UNTRUSTED_CONTENT,
+    inputSchema: z.object({}),
+    annotations: { destructiveHint: true },
+    logic: async (_input: unknown, _context: unknown, sdkContext?: ToolSdkContext) => ({
+      confirmed: await elicitBulkStatusChangeConfirmation({
+        count: 3,
+        entityLabel: "ad",
+        targetStatus: "PAUSED",
+        irreversible: false,
+        sdkContext,
+      }),
+    }),
+  }
+);
 
 /** Items the terminal batch tool wrote, in order. Reset per test. */
 let batchWrites: string[] = [];
@@ -392,6 +432,51 @@ describe("server→client messages ride the tools/call POST stream (#241)", () =
     const result = await stream.until((m) => m.id === 3, "tools/call result");
     expect(JSON.stringify(result.result)).toContain("confirmed=false");
     await stream.cancel();
+  });
+
+  /** Call `name`, answer its one question, return the question and the result. */
+  async function answerOnce(name: string, id: number, answer: Record<string, unknown>) {
+    const sessionId = await openSession({ elicitation: { form: {} } });
+    const call = await post(
+      { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } },
+      sessionId
+    );
+    const stream = new SseReader(call);
+    const elicit = await stream.until((m) => m.method === "elicitation/create", "elicitation");
+    await post({ jsonrpc: "2.0", id: elicit.id, result: answer }, sessionId);
+    const done = await stream.until((m) => m.id === id, "tools/call result");
+    await stream.cancel();
+    return { question: elicit.params!, result: done.result! };
+  }
+
+  it("accepting an irreversible question without ticking says so, not user_declined", async () => {
+    const { question, result } = await answerOnce("wire_reports_decline", 20, {
+      action: "accept",
+      content: { confirm: false },
+    });
+    expect(String(question.message)).toContain("Tick the confirm box before accepting");
+    expect(result.structuredContent).toEqual({
+      confirmed: false,
+      declineReason: "confirm_box_not_ticked",
+    });
+    expect(JSON.stringify(result.content)).toContain("the confirm box was not ticked");
+    expect(JSON.stringify(result.content)).not.toContain("cancelled by user");
+  });
+
+  it("an actual decline is still user_declined", async () => {
+    const { result } = await answerOnce("wire_reports_decline", 21, { action: "decline" });
+    expect(result.structuredContent).toEqual({ confirmed: false, declineReason: "user_declined" });
+    expect(JSON.stringify(result.content)).not.toContain("not ticked");
+  });
+
+  it("a reversible question has no box and plain accept confirms it", async () => {
+    const { question, result } = await answerOnce("wire_reversible", 22, {
+      action: "accept",
+      content: {},
+    });
+    expect(question.requestedSchema).toEqual({ type: "object", properties: {} });
+    expect(String(question.message)).not.toContain("Tick the confirm box");
+    expect(JSON.stringify(result.content)).toContain('\\"confirmed\\":true');
   });
 
   it("two questions in one call: each is asked in order and answered on its own", async () => {

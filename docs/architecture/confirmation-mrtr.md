@@ -10,6 +10,15 @@ One handler serves both eras. On a 2025-era connection the SDK's legacy shim sen
 
 No tool changed. The 51 confirmation call sites of the time still call `elicit*Confirmation(...)` from `elicitation-helpers.ts`, which still calls `sdkContext.elicitInput(...)`. The factory supplies a different `elicitInput`: it answers from the retry's `inputResponses`, or throws `ConfirmationRequired`, which the factory turns into the `input_required` result. Code: `packages/shared/src/utils/mcp/confirmation-rounds.ts`, wired in `tool-handler-factory.ts`.
 
+## What counts as a yes (#428)
+
+| Operation                            | Form              | Confirmed by                      |
+| ------------------------------------ | ----------------- | --------------------------------- |
+| Irreversible (delete, archive, ...)  | one `confirm` box | ticking the box **and** accepting |
+| Reversible (sensitive bulk or value) | no fields         | accepting                         |
+
+Some clients draw an unticked box beside a ✔, so people accept without ticking it. A reversible change therefore has no box. An irreversible prompt says to tick it, and accepting without doing so is not reported as a "no": the factory turns a tool's `declineReason: "user_declined"` into `"confirm_box_not_ticked"` and replaces the tool's text with one saying nothing was written. Tools did not change. `confirmDestructive` flags the case on the call's `confirmationAudit` scope, and the audit outcome stays `declined`.
+
 ## A governance approval is the confirmation (B6)
 
 On the governed path a person has already approved the write in governance, so the connector does not ask again. When the call carries a decision token that **verified on this call** and names an `approvalId`, `confirmDestructive` returns `true` without eliciting, for irreversible and reversible operations alike, and audits `approved_by_governance`. The token's `actionHash` binds the exact executable args and contract, and its `jti` is consumed once, so that approval covers exactly this call. In-client elicitation is for callers without one. This is what lets the Intelligence gateway, whose MCP client declares no elicitation capability, execute an approved irreversible write instead of getting `refused_no_channel`.

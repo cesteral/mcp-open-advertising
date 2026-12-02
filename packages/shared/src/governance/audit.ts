@@ -107,6 +107,11 @@ export interface ConfirmationAuditScope {
    * recorded on the round that received it, so it is not recorded again.
    */
   isCarriedAnswer?: (elicitParams: Record<string, unknown>) => boolean;
+  /**
+   * Set by `confirmDestructive` when an irreversible operation was accepted
+   * without the confirm box ticked, so the result can say so.
+   */
+  uncheckedAccept?: boolean;
 }
 
 /**
