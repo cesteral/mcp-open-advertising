@@ -393,7 +393,15 @@ export async function runMetaCreateDryRun(
       { ...args.data, account_id: args.adAccountId },
       context
     );
-    const snapshot = buildMetaSnapshot(args.entityType, "", {}, args.data, currency);
+    // A real create reads the account back without the `act_` prefix.
+    const accountId = args.adAccountId.replace(/^act_/, "");
+    const snapshot = buildMetaSnapshot(
+      args.entityType,
+      "",
+      { account_id: accountId },
+      args.data,
+      currency
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";

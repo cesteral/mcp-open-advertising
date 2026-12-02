@@ -173,6 +173,7 @@ describe("createEntityLogic governance contract", () => {
     expect(svc.createEntity).not.toHaveBeenCalled();
     expect(result.dryRun?.expectedStateSource).toBe("server_symbolic_apply");
     expect(result.dryRun?.expectedPostState?.status.canonical).toBe("paused");
+    expect(result.dryRun?.expectedPostState?.accountId).toBe("123");
     expect(result.dispatchedCapability).toEqual({
       operation: "create",
       canonicalEntityKind: "campaign",

@@ -17,12 +17,13 @@ const TOOL_DESCRIPTION = `Search for targeting options (interests, behaviors, de
 
 **Search types:**
 - \`adinterest\` — Search interests by keyword
-- \`adinterestsuggestion\` — Get suggestions based on existing interests
-- \`adinterestvalid\` — Validate interest IDs
-- \`adTargetingCategory\` — Browse targeting categories; pass the category in \`targetingClass\`
+- \`adinterestsuggestion\` — Suggestions from existing interest names (comma-separated in \`query\`)
+- \`adinterestvalid\` — Validate interests (comma-separated names or IDs in \`query\`)
 - \`adgeolocation\` — Search geographic locations
 - \`adlocale\` — Search locales/languages
-- Also: \`adcountry\`, \`adzipcode\`, \`adgeolocationmeta\`, \`adradiussuggestion\`, \`adkeyword\`, \`adeducationschool\`, \`adeducationmajor\`, \`adworkemployer\`, \`adworkposition\`
+- Also: \`adcountry\`, \`adgeolocationmeta\`, \`adeducationschool\`, \`adeducationmajor\`, \`adworkemployer\`, \`adworkposition\`
+
+To browse targeting categories (demographics, life events, industries, income), use \`meta_get_targeting_options\`.
 
 Returns matching options with ID, name, audience size, and path.`;
 
@@ -32,12 +33,6 @@ export const SearchTargetingInputSchema = z
       .string()
       .describe("Search type (adinterest, adinterestsuggestion, adgeolocation, adlocale, etc.)"),
     query: z.string().min(1).describe("Search keyword or query"),
-    targetingClass: z
-      .string()
-      .optional()
-      .describe(
-        "Meta's /search `class` parameter, used with adTargetingCategory (e.g. demographics, life_events, industries, income)"
-      ),
     limit: z.number().min(1).max(100).optional().describe("Max results per page (default 25)"),
     after: z
       .string()
@@ -70,8 +65,7 @@ export async function searchTargetingLogic(
     input.query,
     input.limit,
     context,
-    input.after,
-    input.targetingClass
+    input.after
   );
 
   const response = (result as Record<string, unknown>) ?? {};

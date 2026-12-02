@@ -32,35 +32,31 @@ export class MetaTargetingService {
     query: string,
     limit?: number,
     context?: RequestContext,
-    after?: string,
-    targetingClass?: string
+    after?: string
   ): Promise<unknown> {
     await consumeMetaUserQuota(this.rateLimiter, this.httpClient);
 
     // Normalize type to lowercase, matching facebook-python-business-sdk's
-    // TargetingSearchTypes (e.g. "adinterest", "adtargetingcategory").
-    // (facebook-php-business-sdk spells the latter "adTargetingCategory".)
+    // TargetingSearchTypes (e.g. "adinterest", "adgeolocation").
     const normalizedType = type.toLowerCase();
 
     const params: Record<string, string> = {
       type: normalizedType,
     };
 
-    // adinterestsuggestion requires interest_list instead of q
-    if (normalizedType === "adinterestsuggestion") {
-      this.logger.debug(
-        { type: normalizedType },
-        "Using interest_list param for adinterestsuggestion type"
-      );
-      params.interest_list = query;
+    // The two interest lookups take a JSON array instead of `q`: Graph rejects a
+    // bare string ("param interest_list must be an array") and answers a `q`
+    // validation with an empty list. Validation takes IDs as interest_fbid_list.
+    if (normalizedType === "adinterestsuggestion" || normalizedType === "adinterestvalid") {
+      const values = query
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean);
+      const byId = normalizedType === "adinterestvalid" && values.every((v) => /^\d+$/.test(v));
+      params[byId ? "interest_fbid_list" : "interest_list"] = JSON.stringify(values);
+      this.logger.debug({ type: normalizedType, byId }, "Sending interest values as a JSON array");
     } else {
       params.q = query;
-    }
-
-    // `class` narrows adTargetingCategory searches (facebook-php-business-sdk
-    // TargetingSearch::search($type, $class, $query)).
-    if (targetingClass) {
-      params.class = targetingClass;
     }
 
     if (limit) {

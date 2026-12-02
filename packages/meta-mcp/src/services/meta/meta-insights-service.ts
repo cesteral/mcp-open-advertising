@@ -10,6 +10,18 @@ import type { Logger } from "pino";
 import { consumeMetaUserQuota } from "./rate-limit-keys.js";
 
 /**
+ * A report below the account level returns one row per object, and Graph names
+ * the object only when asked: without these the rows cannot be told apart.
+ */
+function withLevelIds(fields: string[], level?: string): string {
+  const ids =
+    level === "campaign" || level === "adset" || level === "ad"
+      ? [`${level}_id`, `${level}_name`]
+      : [];
+  return [...ids, ...fields].join(",");
+}
+
+/**
  * Meta Insights Service — Queries the Insights API for performance data.
  *
  * Supports date presets, custom date ranges, time increments,
@@ -75,7 +87,7 @@ export class MetaInsightsService {
     ];
 
     const params: Record<string, string> = {
-      fields: options.fields?.join(",") || defaultFields.join(","),
+      fields: options.fields?.join(",") || withLevelIds(defaultFields, options.level),
     };
 
     if (options.datePreset) {
@@ -152,7 +164,7 @@ export class MetaInsightsService {
     ];
 
     const data: Record<string, unknown> = {
-      fields: options.fields?.join(",") || defaultFields.join(","),
+      fields: options.fields?.join(",") || withLevelIds(defaultFields, options.level),
       async: 1,
     };
 
@@ -329,7 +341,7 @@ export class MetaInsightsService {
     ];
 
     const params: Record<string, string> = {
-      fields: options.fields?.join(",") || defaultFields.join(","),
+      fields: options.fields?.join(",") || withLevelIds(defaultFields, options.level),
       breakdowns: options.breakdowns.join(","),
     };
 

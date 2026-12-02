@@ -60,6 +60,16 @@ describe("MetaInsightsService", () => {
   // ==========================================================================
 
   describe("getInsights", () => {
+    it.each(["campaign", "adset", "ad"])(
+      "asks for the %s id and name in the default fields at that level",
+      async (level) => {
+        await service.getInsights("act_1", { datePreset: "last_7d", level });
+
+        const fields = httpClient.get.mock.calls[0][1].fields.split(",");
+        expect(fields).toEqual(expect.arrayContaining([`${level}_id`, `${level}_name`]));
+      }
+    );
+
     it("rejects when both datePreset and timeRange are provided", async () => {
       await expect(
         service.getInsights("campaign-123", {
