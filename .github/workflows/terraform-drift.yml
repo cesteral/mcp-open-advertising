@@ -119,6 +119,13 @@ jobs:
             "terraform/${ENVIRONMENT}.tfvars" \
             || fail_setup "Secret ${{ matrix.vars_secret }} must set enable_drift_check_reader = true to match the applied state, or this check will plan deletion of its own identity on every run."
 
+          # Same failure for the shared requestState key: it is optional in
+          # variables.tf, so tfvars without it plan the removal of every
+          # service's secretAccessor grant, which reads as drift (#413).
+          grep -Eq '^[[:space:]]*request_state_secret_name[[:space:]]*=[[:space:]]*"[^"]+"' \
+            "terraform/${ENVIRONMENT}.tfvars" \
+            || fail_setup "Secret ${{ matrix.vars_secret }} must set request_state_secret_name to match the applied state, or this check will plan removal of every service's access to that secret. Update the secret from the tfvars that was last applied."
+
       - name: Check for Terraform state drift
         id: drift
         # The script's exit code is the payload, not a pass/fail: 1 (drift) and
