@@ -252,16 +252,17 @@ export async function runMetaUpdateDryRun(
     );
   }
 
-  return assertGovernedDryRunResult(
-    {
-      wouldSucceed: validationErrors.length === 0,
-      validationErrors,
-      validationSource: "symbolic",
-      expectedStateSource,
-      ...(expectedPostState ? { expectedPostState } : {}),
-    },
-    "meta_update_entity"
-  );
+  // As on delete: an out-of-scope kind has no canonical snapshot to simulate, so
+  // the simulation guard applies to in-scope kinds only.
+  const inScope = Boolean(input.entityType && ENTITY_KIND_MAP[input.entityType]);
+  const result: DryRunResult = {
+    wouldSucceed: validationErrors.length === 0,
+    validationErrors,
+    validationSource: "symbolic",
+    expectedStateSource,
+    ...(expectedPostState ? { expectedPostState } : {}),
+  };
+  return inScope ? assertGovernedDryRunResult(result, "meta_update_entity") : result;
 }
 
 /**
@@ -408,16 +409,17 @@ export async function runMetaCreateDryRun(
     }
   }
 
-  return assertGovernedDryRunResult(
-    {
-      wouldSucceed: validationErrors.length === 0 && expectedPostState !== undefined,
-      validationErrors,
-      validationSource: "symbolic",
-      expectedStateSource,
-      ...(expectedPostState ? { expectedPostState } : {}),
-    },
-    "meta_create_entity"
-  );
+  // As on delete: an out-of-scope kind (adCreative, customAudience) has no
+  // canonical snapshot, so the simulation guard applies to in-scope kinds only.
+  const inScope = Boolean(args.entityType && ENTITY_KIND_MAP[args.entityType]);
+  const result: DryRunResult = {
+    wouldSucceed: validationErrors.length === 0 && (!inScope || expectedPostState !== undefined),
+    validationErrors,
+    validationSource: "symbolic",
+    expectedStateSource,
+    ...(expectedPostState ? { expectedPostState } : {}),
+  };
+  return inScope ? assertGovernedDryRunResult(result, "meta_create_entity") : result;
 }
 
 /**

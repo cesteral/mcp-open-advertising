@@ -197,6 +197,19 @@ describe("createEntityLogic governance contract", () => {
     expect(result.dispatchedCapability.canonicalEntityKind).toBe("campaign");
   });
 
+  it.each(["adCreative", "customAudience"])(
+    "dry_run of an out-of-scope %s succeeds without a snapshot",
+    async (entityType) => {
+      const result = await createEntityLogic(
+        { entityType, adAccountId: "act_123", data: { name: "C" }, dry_run: true } as any,
+        createMockContext(),
+        createMockSdkContext()
+      );
+      expect(result.dryRun).toMatchObject({ wouldSucceed: true, expectedStateSource: "none" });
+      expect(svc.createEntity).not.toHaveBeenCalled();
+    }
+  );
+
   it("out-of-scope kind resolves canonicalEntityKind:null", async () => {
     const result = await createEntityLogic(
       { entityType: "adCreative" as any, adAccountId: "act_123", data: { name: "C" } } as any,

@@ -148,6 +148,20 @@ describe("meta_update_entity dry_run", () => {
     expect(metaService.updateEntity).not.toHaveBeenCalled();
   });
 
+  it.each(["adCreative", "customAudience"])(
+    "succeeds without a snapshot for an out-of-scope %s",
+    async (entityType) => {
+      const result = await updateEntityLogic(
+        { entityType: entityType as any, entityId: "999", data: { name: "C" }, dry_run: true },
+        ctx(),
+        { sessionId: "s" } as any
+      );
+
+      expect(result.dryRun).toMatchObject({ wouldSucceed: true, expectedStateSource: "none" });
+      expect(metaService.updateEntity).not.toHaveBeenCalled();
+    }
+  );
+
   it("default (dry_run unset) preserves existing write behavior", async () => {
     const result = await updateEntityLogic(
       {

@@ -15,6 +15,8 @@ interface MetaApiError {
     type: string;
     code: number;
     error_subcode?: number;
+    error_user_title?: string;
+    error_user_msg?: string;
     fbtrace_id?: string;
   };
 }
@@ -132,7 +134,7 @@ function buildMetaNextAction(
   }
   if (!parsed) return defaultHint;
 
-  const { code, error_subcode: subcode, message } = parsed;
+  const { code, error_subcode: subcode, message, error_user_msg: userMessage } = parsed;
 
   if (code === 190) {
     if (subcode === 463) {
@@ -154,6 +156,11 @@ function buildMetaNextAction(
     }
     if (typeof message === "string" && /permission/i.test(message)) {
       return "The token does not have permission to read or write this field. Verify required permission with meta_validate_entity, then add the missing scope (e.g., ads_management) to the token.";
+    }
+    // Meta explained the refusal itself (e.g. "No payment method"): checking
+    // field names would send the caller the wrong way.
+    if (userMessage) {
+      return "Meta gave the reason in the error message. Resolve it, then retry.";
     }
     return "Invalid parameter. Check field names, IDs, and value formats with meta_validate_entity, then retry.";
   }
@@ -327,7 +334,12 @@ export class MetaGraphApiClient {
           mapMetaErrorToJsonRpc(parseMetaCode(body), status),
         parseErrorBody: (body: string) => {
           try {
-            return (JSON.parse(body) as MetaApiError).error?.message ?? body.substring(0, 500);
+            const error = (JSON.parse(body) as MetaApiError).error;
+            if (error?.message === undefined) return body.substring(0, 500);
+            // Graph's `message` is often just "Invalid parameter"; the reason
+            // a person can act on is in the error_user_* pair.
+            const reason = [error.error_user_title, error.error_user_msg].filter(Boolean);
+            return [error.message, ...reason].join(": ");
           } catch {
             return body.substring(0, 500);
           }

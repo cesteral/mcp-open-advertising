@@ -147,6 +147,25 @@ describe("MetaGraphApiClient", () => {
       expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
     });
 
+    // basis: live Graph v26.0 response to POST /act_{id}/ads on an account with
+    // no payment method.
+    it("surfaces Meta's own explanation of a refusal", async () => {
+      mockErrorResponse(400, {
+        error: {
+          message: "Invalid parameter",
+          type: "OAuthException",
+          code: 100,
+          error_subcode: 1359188,
+          error_user_title: "No payment method",
+          error_user_msg: "Update payment method.",
+        },
+      });
+
+      await expect(client.get("/me")).rejects.toThrow(
+        "Invalid parameter: No payment method: Update payment method."
+      );
+    });
+
     it("retries a GET that Meta throttles with HTTP 400 + code 341", async () => {
       // Meta signals throttling in the body, not with 429. 4/17/341 are the codes
       // facebook-php-business-sdk maps to ThrottleException.
