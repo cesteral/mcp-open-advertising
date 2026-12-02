@@ -58,8 +58,11 @@ import {
 import {
   META_V26_FACT_ID,
   META_V26_WARNING_CODES as CODES,
+  META_V27_FACT_ID,
   formatMetaV26Warnings,
+  metaV26CreateWarnings,
   metaV26TargetingWarnings,
+  metaV26UpdateWarnings,
 } from "../../src/mcp-server/tools/utils/v26-targeting-warnings.js";
 import {
   installFetchStub,
@@ -143,7 +146,7 @@ function routeAdSetAndCampaign(targeting: unknown, categories: string[] | "error
 
 /** The `[CODE]` tags in a response text's warnings block, in order. */
 function warningCodes(text: string): string[] {
-  return [...text.matchAll(/\[(META_V26_[A-Z_]+)\]/g)].map((m) => m[1]!);
+  return [...text.matchAll(/\[(META_V2[67]_[A-Z0-9_]+)\]/g)].map((m) => m[1]!);
 }
 
 function expectBlock(text: string) {
@@ -156,6 +159,44 @@ function expectBlock(text: string) {
   expect(text).toContain("#229");
   expect(text).toContain("sent unchanged");
 }
+
+describe("the v27.0 device-reach default (#378)", () => {
+  const targeting = { user_os: ["iOS"], targeting_automation: { advantage_audience: 0 } };
+  const createCodes = (t: unknown, entityType = "adSet") =>
+    metaV26CreateWarnings(entityType, { targeting: t }, "data").map((w) => w.code);
+
+  it("warns on an ad-set create that limits devices and leaves the setting out", () => {
+    expect(createCodes(targeting)).toEqual([CODES.deviceReachDefault]);
+    expect(createCodes(JSON.stringify(targeting))).toEqual([CODES.deviceReachDefault]);
+    expect(createCodes({ ...targeting, user_os: [], user_device: ["iPhone"] })).toEqual([
+      CODES.deviceReachDefault,
+    ]);
+  });
+
+  it("is silent when the setting is explicit, no device is named, or it is not an ad set", () => {
+    for (const device of [0, 1]) {
+      expect(
+        createCodes({
+          user_os: ["iOS"],
+          targeting_automation: { advantage_audience: 0, individual_setting: { device } },
+        })
+      ).toEqual([]);
+    }
+    expect(createCodes(CLEAN_TARGETING)).toEqual([]);
+    expect(createCodes(targeting, "campaign")).toEqual([]);
+  });
+
+  it("is not checked on an update", () => {
+    expect(metaV26UpdateWarnings({ targeting }, "data")).toEqual([]);
+  });
+
+  it("prints its own block, naming its own fact and not the v26 one", () => {
+    const text = formatMetaV26Warnings(metaV26CreateWarnings("adSet", { targeting }, "data"));
+    expect(text).toContain("v27.0 changelog");
+    expect(text).toContain(META_V27_FACT_ID);
+    expect(text).not.toContain(META_V26_FACT_ID);
+  });
+});
 
 describe("the checks (pure)", () => {
   const opts = { targetingPath: "data.targeting", location: "in data.targeting" };

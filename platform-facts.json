@@ -88,7 +88,7 @@
       "loadBearing": true,
       "codeRefs": [
         "packages/meta-mcp/CLAUDE.md:5",
-        "packages/meta-mcp/src/mcp-server/tools/utils/v26-targeting-warnings.ts:40"
+        "packages/meta-mcp/src/mcp-server/tools/utils/v26-targeting-warnings.ts:47"
       ],
       "note": "Read 2026-11-13 from Meta's own pages: the Graph API v26.0 changelog (rendered client-side, so read in a browser) and the v26 launch post https://developers.facebook.com/blog/post/2026/07/29/introducing-graph-api-v26-and-marketing-api-v26/ (static, readable with curl). The changelog marks Messenger Stories 'Applies to v26.0+. Applies to all Marketing API versions, including unversioned calls, on October 27, 2026.' It marks Explore 'Applies to v26.0+.' with no all-versions line, and advantage_audience 'Applies to v26.0+ at launch. Becomes mandatory for all versions once v25.0 is deprecated; date TBD.' The launch post adds that Explore errors on create/update, that Messenger story is removed silently, and that the advantage_audience rule is creation-only (POST /{ad-account-id}/adsets, /{adset-id}/copies). The earlier third-party reading that all three apply to every version on 2026-10-27 (#229) is therefore wrong for Explore and advantage_audience. The value 2026-10-27 now dates the Messenger Stories change only. The warning text in packages/meta-mcp/src/mcp-server/tools/utils/v26-targeting-warnings.ts states each change's own scope, and the advantage_audience check applies to create and copy only."
     },
@@ -107,6 +107,21 @@
       "codeRefs": ["packages/meta-mcp/tests/fixtures/graph-v26-spec.json:5"],
       "verificationBasis": "vendor-docs",
       "note": "Read 2026-11-17 in a browser (client-rendered) from Meta's version-pinned v26.0 reference pages, each showing 'Graph API Version v26.0': /docs/marketing-api/reference/ad-campaign-group/v26.0 (Campaign), /ad-campaign/v26.0 (AdSet), /adgroup/v26.0 (Ad), /ad-creative/v26.0 (AdCreative), /custom-audience/v26.0 (CustomAudience), /ad-account/v26.0 (AdAccount) and /ad-account/insights/v26.0 (the AdsInsights fields table and the breakdowns / action_breakdowns parameter enums; /ads-insights/v26.0 renders empty). The names meta-mcp sends were dumped from the built package (each entity's defaultFields, the meta_list_ad_accounts fields, the sync, async and breakdown insights field lists and the insights-catalog metrics, breakdowns and action breakdowns) and compared with each page's Fields table: all 16 Campaign, 25 AdSet, 12 Ad, 16 AdCreative, 8 CustomAudience, 7 AdAccount and 54 AdsInsights names are listed, and all 13 breakdowns and 10 action breakdowns are enum members. CustomAudience lists approximate_count_lower_bound and approximate_count_upper_bound and no approximate_count. The value stays the codegen commit the hermetic fixture is generated from (facebook-business-sdk-codegen 8420be6d5752c568a4f01dd608fa3cce6b2db960); on a version bump, regenerate the fixture from the codegen commit that bumps api_specs/specs/version.txt and move this value with it."
+    },
+    {
+      "id": "meta.v27_default_on_settings",
+      "package": "meta-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Marketing API v27.0 turns two settings on by default. (1) An eligible ad set created without targeting.targeting_automation.individual_setting.device gets 'Reach more people across other mobile devices' (device = 1): a Sales campaign not using the Mobile App conversion location, with user_device or user_os targeting, not in a special ad category; existing ad sets are not changed. It applies to v27.0+ and to all versions about 90 days after the 2026-11-04 launch, date to be confirmed. (2) v27.0+ only: for a creative that does not set degrees_of_freedom_spec.creative_features_spec.product_extensions, Meta may enable product showcase when confident a catalog product set matches; enroll_status OPT_OUT prevents it. meta-mcp warns about (1) in the response text of ad-set creates and notes both in its entity examples; it sends payloads unchanged (#378).",
+      "value": "2026-11-04",
+      "sourceUrl": "https://developers.facebook.com/documentation/ads-commerce/marketing-api/marketing-api-changelog/version27.0",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-02-02",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/meta-mcp/src/mcp-server/tools/utils/v26-targeting-warnings.ts:53"],
+      "note": "Read 2026-12-02 through an automated page fetch that returned short quotes and paraphrase, not read in full by a person, so unverified. Neither section mentions the /copies endpoint; the device section lists the ad set update endpoint but words the default for creation, so updates and copies are not warned."
     },
     {
       "id": "sa360.reporting_api_version",
