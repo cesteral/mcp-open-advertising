@@ -151,7 +151,7 @@ export async function uploadImageLogic(
 
   // A media-library asset is resolved through the control plane with this call's
   // decision token; a URL is downloaded as before.
-  const { buffer, contentType, filename } = input.asset
+  const { buffer, filename } = input.asset
     ? await resolveCreativeAsset({
         asset: input.asset,
         executableArgsExclude: EXECUTABLE_ARGS_EXCLUDE,
@@ -170,8 +170,6 @@ export async function uploadImageLogic(
     input.adAccountId,
     fields,
     buffer,
-    effectiveName,
-    contentType,
     context
   )) as MetaImageUploadResponse;
 

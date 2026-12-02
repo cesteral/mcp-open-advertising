@@ -767,7 +767,7 @@ describe("media uploads (multipart)", () => {
     return b!;
   }
 
-  it("meta_upload_image → POST /act_{id}/adimages with the file part named `bytes`", async () => {
+  it("meta_upload_image → POST /act_{id}/adimages with base64 `bytes`", async () => {
     stub.route({
       method: "GET",
       host: "cdn.example.com",
@@ -793,28 +793,18 @@ describe("media uploads (multipart)", () => {
     );
 
     const req = onlyWrite();
-    // basis: AdAccount.json apis[POST adimages] — params `bytes` (string) and
-    // `copy_from`. Multipart framing and sending the raw file as the `bytes`
-    // part: unverified (code-only) — see the todo below.
+    // basis: Meta's Ad Account Ad Images reference types `bytes` as a base64
+    // string and shows it as a plain form field; live v26.0 refused the raw
+    // file part (subcodes 1487411, 2446496).
     expect(req.method).toBe("POST");
     expect(req.url).toBe(`${API}/${ACT}/adimages`);
     expect(req.headers["authorization"]).toBe(`Bearer ${TEST_ACCESS_TOKEN}`);
-    const b = boundaryOf(req);
-    expect(req.rawBody!.toString("latin1")).toBe(
-      `--${b}\r\nContent-Disposition: form-data; name="bytes"; filename="banner.png"\r\n` +
-        `Content-Type: image/png\r\n\r\npng-bytes\r\n--${b}--\r\n`
-    );
+    expect(req.headers["content-type"]).toBe("application/x-www-form-urlencoded");
+    const sent = new URLSearchParams(req.rawBody!.toString("latin1"));
+    expect([...sent.keys()]).toEqual(["bytes"]);
+    expect(sent.get("bytes")).toBe(Buffer.from("png-bytes", "latin1").toString("base64"));
     expect(out.imageHash).toBe("abc123");
   });
-
-  // basis: AdAccount.json apis[POST adimages] declares `bytes` as a string
-  // (Meta's reference documents it as base64) and has no `name` param, yet
-  // uploadImageLogic sends the RAW file as a multipart part named `bytes` and
-  // adds a `name` field when one is given. Whether Graph accepts either:
-  // unverified — neither is exercised live (#203).
-  it.todo(
-    "meta_upload_image sends `bytes` in a form the spec defines (base64 string) and no undeclared `name` — reported on #236"
-  );
 
   // The adimages / advideos POSTs and the video status polls used to go
   // through the Graph client directly and never touch the limiter (#236). The

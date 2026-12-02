@@ -141,7 +141,9 @@ describe("meta_upload_image with an `asset` argument", () => {
 
     const sent = uploads();
     expect(sent).toHaveLength(1);
-    expect(sent[0]!.rawBody!.toString("latin1")).toContain(BYTES.toString("latin1"));
+    expect(new URLSearchParams(sent[0]!.rawBody!.toString("latin1")).get("bytes")).toBe(
+      BYTES.toString("base64")
+    );
     // The response carries the platform's ids, never a fetch location.
     expect(JSON.stringify(out)).not.toContain("SECRET-SIGNATURE");
     expect(JSON.stringify(out)).not.toContain(STORAGE_HOST);
