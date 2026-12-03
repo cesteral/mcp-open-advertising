@@ -19,9 +19,8 @@ vi.mock("@cesteral/shared", async (importOriginal) => {
     }),
     pollUntilComplete: vi.fn().mockResolvedValue({
       video_id: "vid-1",
-      video_name: "n",
+      file_name: "n",
       duration: 10,
-      video_status: "bind_success",
     }),
   };
 });
@@ -61,9 +60,7 @@ describe("tiktok uploads governance contract (effect class)", () => {
       quotaClient: "0123456789abcdef",
       versionedPath: vi.fn((p: string) => p),
       postMultipart: vi.fn(),
-      get: vi
-        .fn()
-        .mockResolvedValue({ list: [{ video_id: "vid-1", video_status: "bind_success" }] }),
+      get: vi.fn().mockResolvedValue({ list: [{ video_id: "vid-1" }] }),
     };
     // A real TikTokService over the fake HTTP client, so the upload calls go
     // through the service methods that draw limiter tokens.
@@ -168,7 +165,7 @@ describe("tiktok uploads governance contract (effect class)", () => {
     });
 
     it("execute returns the effect identity + null-kind capability", async () => {
-      client.postMultipart.mockResolvedValueOnce({ video_id: "vid-1" });
+      client.postMultipart.mockResolvedValueOnce([{ video_id: "vid-1" }]);
       const result = await uploadVideoLogic({ ...input } as any, ctx, sdk);
       expect(client.postMultipart).toHaveBeenCalledOnce();
       expect(result.videoId).toBe("vid-1");
@@ -184,7 +181,7 @@ describe("tiktok uploads governance contract (effect class)", () => {
     // TikTok AdUploadBody spec: video_signature (MD5) is required for UPLOAD_BY_FILE and the
     // name field is file_name (no video_name request field exists).
     it("sends video_signature (MD5) and the name as file_name", async () => {
-      client.postMultipart.mockResolvedValueOnce({ video_id: "vid-1" });
+      client.postMultipart.mockResolvedValueOnce([{ video_id: "vid-1" }]);
       await uploadVideoLogic({ ...input, videoName: "Spring Promo" } as any, ctx, sdk);
       const [path, fields, fileField] = client.postMultipart.mock.calls[0];
       expect(path).toBe("file/video/ad/upload/");

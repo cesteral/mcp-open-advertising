@@ -169,28 +169,19 @@ export class TtdService {
   //      self-authenticating storage URL)
   //   3. POST /v3/creative with CreativeType "Video" + the returned upload attributes
   //
-  // VERIFICATION NOTE: the exact JSON field names in the step-1 response are not
-  // documented in the repo and TTD's Partner Portal reference is auth-walled, so
-  // step 1's response is parsed defensively (`extractVideoUploadUrl`): the
-  // presigned URL is the first https-valued string field, and every other field
-  // is forwarded verbatim into the create body as TTD's required "upload
-  // attributes". This is robust to the precise field casing; if TTD nests the
-  // attributes under a single key, forwarding the whole object still satisfies
-  // "include the returned attributes in the POST creative call".
+  // basis: TTD "Creative REST" guide, "Upload video creative hosted by The
+  // Trade Desk" (open.thetradedesk.com/advertiser/docsApp/GuidesAdvertiser/
+  // api/doc/CreativeREST): step 1 answers { VideoUploadUrl, VideoContentType,
+  // VideoUploadAttributes }; the PUT sends VideoContentType (Azure URLs also
+  // x-ms-blob-type: BlockBlob); the create nests VideoUploadAttributes and the
+  // URLs in TradeDeskHostedVideoAttributes. Not yet run against TTD.
 
-  /**
-   * Upload a video file to TTD and create a hosted video creative.
-   *
-   * `creativeFields` carries the standard POST /v3/creative fields (CreativeName,
-   * Width, Height, AdvertiserId is passed separately, AdFormatId/ClickThroughUrl
-   * optional). CreativeType is forced to "Video".
-   */
+  /** Upload a video file to TTD and create a hosted video creative. */
   async uploadVideoCreative(
     advertiserId: string,
     fileName: string,
     buffer: Buffer,
-    contentType: string,
-    creativeFields: Record<string, unknown>,
+    creative: { creativeName: string; clickThroughUrl: string; landingPageUrl: string },
     context?: RequestContext
   ): Promise<TtdCreative> {
     // One token per TTD API call: step 1 and step 3 each draw their own (#236:
@@ -201,7 +192,7 @@ export class TtdService {
     // POST and the /creative POST are two such calls.
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
 
-    // Step 1 — presigned upload URL + attributes to echo back on create.
+    // Step 1 — presigned upload URL + the attributes to send back on create.
     const genResponse = (await this.httpClient.fetch(
       "/creative/generateuploadurlforvideocreative",
       context,
@@ -211,7 +202,7 @@ export class TtdService {
       }
     )) as Record<string, unknown>;
 
-    const { uploadUrl, uploadAttributes } = extractVideoUploadUrl(genResponse);
+    const { uploadUrl, contentType, uploadAttributes } = parseVideoUploadResponse(genResponse);
 
     // Step 2 — PUT the bytes to the presigned URL. No TTD-Auth header: presigned
     // storage URLs carry their own signature and reject extra auth. `fetchDirect`
@@ -219,7 +210,12 @@ export class TtdService {
     const putResponse = await fetchWithTimeout(uploadUrl, 300_000, context, {
       method: "PUT",
       body: buffer,
-      headers: { "Content-Type": contentType },
+      headers: {
+        "Content-Type": contentType,
+        ...(new URL(uploadUrl).hostname.endsWith(".blob.core.windows.net")
+          ? { "x-ms-blob-type": "BlockBlob" }
+          : {}),
+      },
     });
     if (!putResponse.ok) {
       const errBody = await putResponse.text().catch(() => "");
@@ -230,11 +226,14 @@ export class TtdService {
     }
 
     // Step 3 — create the hosted video creative referencing the uploaded file.
-    const body: Record<string, unknown> = {
-      ...uploadAttributes,
-      ...creativeFields,
+    const body = {
       AdvertiserId: advertiserId,
-      CreativeType: "Video",
+      CreativeName: creative.creativeName,
+      TradeDeskHostedVideoAttributes: {
+        ClickthroughUrl: creative.clickThroughUrl,
+        LandingPageUrl: creative.landingPageUrl,
+        VideoUploadAttributes: uploadAttributes,
+      },
     };
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
     return this.httpClient.fetch("/creative", context, {
@@ -940,32 +939,27 @@ export function computeNextPageToken(
   return returnedCount >= pageSize ? String(nextStartIndex) : undefined;
 }
 
-/**
- * Parse the `generateuploadurlforvideocreative` response into the presigned
- * upload URL plus the "upload attributes" that must be echoed back on the
- * create call. TTD's exact field casing is not documented in the repo, so:
- *   - the upload URL is the first field whose value is an http(s) string;
- *   - all remaining fields are forwarded verbatim as upload attributes.
- * Throws if no upload URL is present (an unexpected/failed response).
- */
-export function extractVideoUploadUrl(response: Record<string, unknown>): {
+/** Parse the `generateuploadurlforvideocreative` response by its documented field names. */
+export function parseVideoUploadResponse(response: Record<string, unknown>): {
   uploadUrl: string;
+  contentType: string;
   uploadAttributes: Record<string, unknown>;
 } {
-  let uploadUrl: string | undefined;
-  const uploadAttributes: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(response ?? {})) {
-    if (uploadUrl === undefined && typeof value === "string" && /^https?:\/\//i.test(value)) {
-      uploadUrl = value;
-      continue;
-    }
-    uploadAttributes[key] = value;
-  }
-  if (!uploadUrl) {
+  const { VideoUploadUrl, VideoContentType, VideoUploadAttributes } = response ?? {};
+  if (
+    typeof VideoUploadUrl !== "string" ||
+    typeof VideoContentType !== "string" ||
+    typeof VideoUploadAttributes !== "object" ||
+    VideoUploadAttributes === null
+  ) {
     throw new McpError(
       JsonRpcErrorCode.InternalError,
-      "TTD did not return a presigned upload URL from generateuploadurlforvideocreative"
+      "TTD generateuploadurlforvideocreative did not return VideoUploadUrl, VideoContentType and VideoUploadAttributes"
     );
   }
-  return { uploadUrl, uploadAttributes };
+  return {
+    uploadUrl: VideoUploadUrl,
+    contentType: VideoContentType,
+    uploadAttributes: VideoUploadAttributes as Record<string, unknown>,
+  };
 }

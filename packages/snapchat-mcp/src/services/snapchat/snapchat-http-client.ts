@@ -3,7 +3,12 @@
 
 import type { SnapchatAuthAdapter } from "../../auth/snapchat-auth-adapter.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
-import { fetchWithTimeout, buildMultipartFormData, executeWithRetry } from "@cesteral/shared";
+import {
+  fetchWithTimeout,
+  buildMultipartFields,
+  buildMultipartFormData,
+  executeWithRetry,
+} from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withSnapchatApiSpan } from "../../utils/platform.js";
 
@@ -15,6 +20,9 @@ export const SNAPCHAT_RETRY_CONFIG: RetryConfig = {
   platformName: "Snapchat",
   tokenExpiryHint: "Snapchat token expired. Regenerate in Snap Business Manager.",
 };
+
+/** One upload request carries up to a 32MB file or chunk. */
+const SNAPCHAT_UPLOAD_TIMEOUT_MS = 300_000;
 
 /** Snapchat response envelope shape */
 interface SnapchatEnvelope {
@@ -186,20 +194,35 @@ export class SnapchatHttpClient {
     fileContentType: string,
     context?: RequestContext
   ): Promise<unknown> {
+    return this.sendMultipart(
+      path,
+      buildMultipartFormData(fields, fileField, fileBuffer, filename, fileContentType),
+      context
+    );
+  }
+
+  /** multipart/form-data with fields only (chunked upload INIT and FINALIZE). */
+  async postForm(
+    path: string,
+    fields: Record<string, string>,
+    context?: RequestContext
+  ): Promise<unknown> {
+    return this.sendMultipart(path, buildMultipartFields(fields), context);
+  }
+
+  private async sendMultipart(
+    path: string,
+    { body, contentType }: { body: Buffer; contentType: string },
+    context?: RequestContext
+  ): Promise<unknown> {
     const url = this.buildUrl(path);
 
     return withSnapchatApiSpan("api.multipart.POST", path, async (span) => {
       span.setAttribute("http.request.method", "POST");
       span.setAttribute("http.url", url);
-      const { body, contentType } = buildMultipartFormData(
-        fields,
-        fileField,
-        fileBuffer,
-        filename,
-        fileContentType
-      );
 
-      const result = await executeWithRetry(SNAPCHAT_RETRY_CONFIG, {
+      const uploadConfig = { ...SNAPCHAT_RETRY_CONFIG, timeoutMs: SNAPCHAT_UPLOAD_TIMEOUT_MS };
+      const result = await executeWithRetry(uploadConfig, {
         url,
         fetchOptions: { method: "POST", body },
         context,

@@ -28,6 +28,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 import { mcpConfig } from "../../../config/index.js";
+import { SNAPCHAT_MAX_MEDIA_BYTES } from "../../../services/snapchat/snapchat-service.js";
 
 const TOOL_NAME = "snapchat_upload_video";
 const TOOL_TITLE = "Upload Video to Snapchat Ads";
@@ -117,6 +118,14 @@ export async function uploadVideoLogic(
     600_000, // 10 min for large videos
     context
   );
+
+  // Refuse before creating a media entity that could never receive its file.
+  if (buffer.length > SNAPCHAT_MAX_MEDIA_BYTES) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidParams,
+      `Video is ${buffer.length} bytes; Snapchat accepts at most 1GB.`
+    );
+  }
 
   // Step 1: Create the media entity
   const createResult = await snapchatService.createMedia(

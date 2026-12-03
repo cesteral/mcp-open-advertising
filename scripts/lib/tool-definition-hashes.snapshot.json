@@ -26,7 +26,7 @@
     "amazon_dsp_submit_report": "92ebf30bffe6e7f532962b732babc1298c199045bb79cd9b6419ddcb77756943",
     "amazon_dsp_update_commitment": "b80c75f4bc29f495c70e77026967c1638cf308d4f4c618d8766a3da671621461",
     "amazon_dsp_update_entity": "c29cf6e7dc52ce97c80c128434f31ccdd45219c91fb0852a372e16f3353e6860",
-    "amazon_dsp_upload_video": "4f7dc15319f8262db092da34b493d53a399202ded4c6625cdd6f84def4cc4aaf",
+    "amazon_dsp_upload_video": "d77faca72bd106ca784f57a3d6754a153ae537249fffbbfac7d70e499227fe7d",
     "amazon_dsp_validate_entity": "a85c7cbc086ec652e481d3c31c1784e730656622a4cdd21b6e978bcba4c4fcba"
   },
   "cm360-mcp": {
@@ -298,7 +298,7 @@
     "tiktok_update_smart_plus_entity": "d4620f14e6d9384f3c6e016c32822a8c89867db26ea4436d63f3ccdab63094d8",
     "tiktok_update_smart_plus_status": "048cfb4ed6e049dfad99bb25458dbbb33a1dfc7add380b39868a7941a79b1851",
     "tiktok_upload_image": "a62470fb3e3d4a67de9661081124aa6451d96c1986d66ae855e440087f646f8e",
-    "tiktok_upload_video": "0435a865709a8e0cb0db0a1a1c868718e1237cad35cce4726070567e1830dec6",
+    "tiktok_upload_video": "6428ca166130796107495a77fc649eb17e319fc45cc1cd6846816e5f793910f7",
     "tiktok_validate_entity": "a2b96ff50239d997bc41bf43e909ef2544420fa5467e9e8f9c1cf2769bd658df"
   },
   "ttd-mcp": {
@@ -346,7 +346,7 @@
     "ttd_update_entity": "355180919552f3de77721b69940d8e3a714f2eb33e3e141f4989ee50eac51689",
     "ttd_update_report_schedule": "8eaeb9f1e681238089c5cc47b57b53a733dc65c4e81b124e2807b272c2bd2a1c",
     "ttd_update_report_template": "763f75ff56dfd7ea42100a869d8842bf0ce21da014de711f8a4b60306a8deb8e",
-    "ttd_upload_video": "e9f6220f2c1c0608aca65bc4c0f8a67a21d0515deb5831cc3b0ebe69aaeda726",
+    "ttd_upload_video": "9342a3120c3b82a2e13fc9fd10a615e1857374172e3638bcd1c9900632fefb9f",
     "ttd_validate_entity": "3a2958d594ab72c85b52dcb227d1231774971b9f673fa10994995a32ec73d3c5"
   }
 }

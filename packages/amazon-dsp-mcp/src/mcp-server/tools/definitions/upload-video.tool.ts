@@ -1,10 +1,15 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import path from "node:path";
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { AccountIdSchema } from "../utils/account-id.js";
 import {
   downloadFileToBuffer,
+  ensureFilenameExtension,
+  McpError,
+  JsonRpcErrorCode,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
@@ -30,10 +35,11 @@ Library. This tool runs Amazon's documented three-step upload flow for you:
 
 1. \`POST /assets/upload\` — register a 15-minute presigned upload location.
 2. \`PUT\` the downloaded video bytes to that URL.
-3. \`POST /assets/register\` — register the uploaded file as a \`VIDEO\` asset.
+3. \`POST /assets/register\` — register the uploaded file as a \`VIDEO\` asset of the DSP
+   advertiser \`accountId\`.
 
 The video must be reachable at a public \`mediaUrl\` — the server downloads it,
-then uploads the bytes to Amazon. Returns the registered \`assetId\`, which a DSP
+then uploads the bytes to Amazon. Returns the registered \`assetId\` and \`assetVersion\`, which a DSP
 video ad references (\`amazon_dsp_create_entity\`, entityType \`creative\`, adType \`VIDEO\`:
 \`creative.videoCreative.onlineVideoSettings.videos: { assetId, assetVersion }\`).`;
 
@@ -41,6 +47,7 @@ const ASSET_TYPE = "video";
 
 export const UploadVideoInputSchema = z
   .object({
+    accountId: AccountIdSchema,
     name: z.string().min(1).describe("Asset name in the Creative Asset Library"),
     mediaUrl: z.string().url().describe("Publicly accessible URL of the video file to upload"),
     asinList: z
@@ -66,6 +73,10 @@ export const UploadVideoOutputSchema = z
       .describe(
         "The registered assetId, referenced by DSP video creatives. Absent on a dry_run (nothing was registered)."
       ),
+    assetVersion: z
+      .string()
+      .optional()
+      .describe("Version of the registered asset; a DSP video creative needs it with the assetId."),
     asset: z.record(z.string(), z.any()).optional().describe("Raw /assets/register response."),
     uploadedAt: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
@@ -85,6 +96,22 @@ type UploadVideoOutput = z.infer<typeof UploadVideoOutputSchema>;
 
 // The DSP program context Amazon uses to scope an asset to DSP advertisers.
 const DSP_PROGRAM_NAME = "AMAZON_DSP";
+
+const VIDEO_EXTENSION = /^\.(mp4|mov|m4v|mpg|mpeg|wmv|avi|webm|flv)$/i;
+
+/**
+ * Amazon wants the extension in `fileName`, and a URL basename may carry none:
+ * add one from the content type, or refuse before upload.
+ */
+function toVideoFileName(filename: string, contentType: string): string {
+  if (VIDEO_EXTENSION.test(path.extname(filename))) return filename;
+  const derived = path.extname(ensureFilenameExtension("video", contentType));
+  if (VIDEO_EXTENSION.test(derived)) return `${filename}${derived}`;
+  throw new McpError(
+    JsonRpcErrorCode.InvalidParams,
+    `Cannot tell the video format of "${filename}" (content type ${contentType}).`
+  );
+}
 
 export async function uploadVideoLogic(
   input: UploadVideoInput,
@@ -118,29 +145,42 @@ export async function uploadVideoLogic(
   const registerFields: Record<string, unknown> = {
     name: input.name,
     assetType: "VIDEO",
-    registrationContext: { programName: DSP_PROGRAM_NAME },
-    ...(input.asinList ? { asinList: input.asinList } : {}),
-    ...(input.tags ? { tags: input.tags } : {}),
+    registrationContext: {
+      associatedPrograms: [
+        { programName: DSP_PROGRAM_NAME, metadata: { dspAdvertiserId: input.accountId } },
+      ],
+    },
+    // The spec requires at least one item when the key is present.
+    ...(input.asinList?.length ? { asinList: input.asinList } : {}),
+    ...(input.tags?.length ? { tags: input.tags } : {}),
   };
 
   const { asset } = await amazonDspService.uploadCreativeAsset(
-    filename,
+    input.accountId,
+    toVideoFileName(filename, contentType),
     buffer,
     contentType,
     registerFields,
     context
   );
 
-  const assetId =
-    (asset?.assetId as string | undefined) ?? (asset?.assetVersionId as string | undefined);
+  const assetId = asset?.assetId as string | undefined;
+  if (!assetId) {
+    throw new McpError(
+      JsonRpcErrorCode.InternalError,
+      "Amazon asset registration returned no assetId"
+    );
+  }
+  const assetVersion = asset.versionId as string | undefined;
 
   const effect: EffectResult = {
     effectKind: "asset_uploaded",
-    summary: { asset_type: ASSET_TYPE, asset_handle: assetId ?? "" },
+    summary: { asset_type: ASSET_TYPE, asset_handle: assetId },
   };
 
   return {
-    ...(assetId ? { assetId } : {}),
+    assetId,
+    ...(assetVersion ? { assetVersion } : {}),
     asset,
     uploadedAt: new Date().toISOString(),
     effect,
@@ -208,7 +248,7 @@ export function uploadVideoResponseFormatter(result: UploadVideoOutput): McpText
   return [
     {
       type: "text" as const,
-      text: `Video asset registered in Amazon's Creative Asset Library!\n\nassetId: ${result.assetId}\n\nReference it from a DSP video creative.`,
+      text: `Video asset registered in Amazon's Creative Asset Library!\n\nassetId: ${result.assetId}${result.assetVersion ? `\nassetVersion: ${result.assetVersion}` : ""}\n\nReference it from a DSP video creative.`,
     },
   ];
 }
@@ -249,6 +289,7 @@ export const uploadVideoTool = {
     {
       label: "Upload a video asset for DSP creatives",
       input: {
+        accountId: "5550001112223",
         name: "Summer Promo 15s",
         mediaUrl: "https://example.com/promo-15s.mp4",
       },
@@ -256,7 +297,7 @@ export const uploadVideoTool = {
   ],
   logic: uploadVideoLogic,
   responseFormatter: uploadVideoResponseFormatter,
-  // Formatter prints only the assetId (and caller mediaUrl on dry-run), so no content block carries platform text.
+  // Formatter prints only the assetId and version (and caller mediaUrl on dry-run), so no content block carries platform text.
   untrustedContent: {
     structuredPaths: ["$.asset"],
     contentBlocks: [],

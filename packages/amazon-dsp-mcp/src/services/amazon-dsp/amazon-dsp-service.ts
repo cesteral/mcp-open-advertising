@@ -164,9 +164,8 @@ export class AmazonDspService {
   //
   // Amazon's Creative Asset Library is the media-upload surface behind DSP
   // video creatives (a DSP video creative references an assetId from the
-  // library). The documented three-step flow (Amazon Ads "Creative asset
-  // library API"; exact paths/bodies mirror the official python-amazon-ad-api
-  // client, ad_api/api/creative_assets.py):
+  // library). The documented three-step flow (Amazon Ads Creative Assets
+  // OpenAPI, creative-asset-library-openapi.yaml):
   //   1. POST /assets/upload  { fileName }            → presigned upload URL (15-min TTL)
   //   2. PUT the raw bytes to that URL
   //   3. POST /assets/register { url, name, assetType, ... } → registered assetId
@@ -185,6 +184,7 @@ export class AmazonDspService {
    * Returns the raw registered-asset response (which carries the assetId).
    */
   async uploadCreativeAsset(
+    accountId: string,
     fileName: string,
     buffer: Buffer,
     contentType: string,
@@ -192,12 +192,17 @@ export class AmazonDspService {
     context?: RequestContext
   ): Promise<{ uploadUrl: string; asset: Record<string, unknown> }> {
     await this.rateLimiter.consume("amazon_dsp:write", 3);
+    // Without it the asset is scoped to the manager account, not the advertiser.
+    const accountHeaders = { "Amazon-Ads-AccountId": accountId };
 
     // Step 1 — register an upload location.
     const uploadResponse = (await this.httpClient.post(
       "/assets/upload",
       { fileName },
-      context
+      context,
+      undefined,
+      undefined,
+      accountHeaders
     )) as Record<string, unknown>;
     const uploadUrl = extractAssetUploadUrl(uploadResponse);
 
@@ -220,7 +225,10 @@ export class AmazonDspService {
     const asset = (await this.httpClient.post(
       "/assets/register",
       { url: uploadUrl, ...registerFields },
-      context
+      context,
+      undefined,
+      undefined,
+      accountHeaders
     )) as Record<string, unknown>;
 
     return { uploadUrl, asset };

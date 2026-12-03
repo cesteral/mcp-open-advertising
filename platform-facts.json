@@ -1182,7 +1182,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:772"]
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:835"]
     },
     {
       "id": "pinterest.ad_account_currency",

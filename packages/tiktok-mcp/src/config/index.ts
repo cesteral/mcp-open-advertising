@@ -45,7 +45,7 @@ const ConfigSchema = BaseConfigSchema.extend({
 
   // Video upload poll configuration
   tiktokVideoUploadPollIntervalMs: z.number().default(20_000),
-  tiktokVideoUploadMaxPollAttempts: z.number().default(30),
+  tiktokVideoUploadMaxPollAttempts: z.number().default(15),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;

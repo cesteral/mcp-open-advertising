@@ -6,8 +6,8 @@ vi.mock("@cesteral/shared", async (importOriginal) => {
     ...actual,
     downloadFileToBuffer: vi.fn(async () => ({
       buffer: Buffer.from("fake-file-content"),
-      contentType: "image/jpeg",
-      filename: "test-image.jpg",
+      contentType: "video/mp4",
+      filename: "test-video.mp4",
     })),
   };
 });

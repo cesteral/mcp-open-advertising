@@ -1206,14 +1206,17 @@ describe("ttd_upload_video → generate URL, PUT bytes, POST /v3/creative", () =
       host: MEDIA_HOST,
       path: "/spot.mp4",
       rawBody: BYTES,
-      contentType: "video/mp4",
+      // Deliberately not VideoContentType: the PUT must use TTD's value.
+      contentType: "application/octet-stream",
     });
     stub.route({
       method: "POST",
       path: `${V}/creative/generateuploadurlforvideocreative`,
-      // Response field names: unverified — the tool forwards every field except
-      // the first http(s) URL as "upload attributes".
-      response: { UploadUrl: UPLOAD_URL, UploadId: "up-123" },
+      response: {
+        VideoUploadUrl: UPLOAD_URL,
+        VideoContentType: "video/mp4",
+        VideoUploadAttributes: { VideoCreativeId: "d41", VideoCreativeExtension: "mp4" },
+      },
     });
     stub.route({ method: "PUT", host: UPLOAD_HOST, path: "/videos/abc", response: {} });
     stub.route({ method: "POST", path: `${V}/creative`, response: { CreativeId: "cr777" } });
@@ -1223,10 +1226,8 @@ describe("ttd_upload_video → generate URL, PUT bytes, POST /v3/creative", () =
         advertiserId: ADV,
         mediaUrl: `https://${MEDIA_HOST}/spot.mp4`,
         creativeName: "Spot 30s",
-        width: 1920,
-        height: 1080,
-        adFormatId: "af-16x9",
-        clickThroughUrl: "https://example.com/landing",
+        clickThroughUrl: "https://example.com/click",
+        landingPageUrl: "https://example.com/landing",
       }),
       ctx,
       sdk
@@ -1249,33 +1250,26 @@ describe("ttd_upload_video → generate URL, PUT bytes, POST /v3/creative", () =
     expectRestAuth(gen!);
     expect(gen!.body).toEqual({ FileName: "spot.mp4", AdvertiserId: ADV });
 
-    // Step 2 — the presigned storage URL carries its own signature: no TTD-Auth.
-    // basis: unverified (code-only) for the video flow. TTD's one upload sample
-    // (the GraphQL `fileUpload` flow, platform
-    // Python/Campaign/Creating/CreateCampaignsBulkGQL.py:128-138 upload_file)
-    // PUTs to the returned `uploadUrl` with no TTD-Auth header — and, against
-    // the sandbox, with `x-ms-blob-type: BlockBlob`, which this tool does not
-    // send. Whether the video URL needs it too is not documented here.
+    // Step 2 — basis: TTD "Creative REST" guide: `curl -H
+    // "content-type:{VideoContentType}" -X PUT -T FileName "{VideoUploadUrl}"`.
+    // The presigned URL carries its own signature: no TTD-Auth.
     expect(put!.url).toBe(UPLOAD_URL);
     expect(put!.headers["ttd-auth"]).toBeUndefined();
     expect(put!.headers["content-type"]).toBe("video/mp4");
+    expect(put!.headers["x-ms-blob-type"]).toBeUndefined();
     expect(put!.rawBody?.equals(BYTES)).toBe(true);
 
-    // Step 3 — basis: docs/api/ttd-api-reference-part2.md:614-627 `POST
-    // /v3/creative`, Key Request Fields AdvertiserId, CreativeName, Width,
-    // Height, AdFormatId, CreativeType (e.g. Video). ClickThroughUrl and the
-    // forwarded upload attributes (UploadId here): unverified (code-only).
+    // Step 3 — basis: the same guide's video create example.
     expect(create!.url).toBe(`${API}/creative`);
     expectRestAuth(create!);
     expect(create!.body).toEqual({
-      UploadId: "up-123",
-      CreativeName: "Spot 30s",
-      Width: 1920,
-      Height: 1080,
-      AdFormatId: "af-16x9",
-      ClickThroughUrl: "https://example.com/landing",
       AdvertiserId: ADV,
-      CreativeType: "Video",
+      CreativeName: "Spot 30s",
+      TradeDeskHostedVideoAttributes: {
+        ClickthroughUrl: "https://example.com/click",
+        LandingPageUrl: "https://example.com/landing",
+        VideoUploadAttributes: { VideoCreativeId: "d41", VideoCreativeExtension: "mp4" },
+      },
     });
     expect(out.creativeId).toBe("cr777");
     // Two TTD calls, two tokens; the media GET and the storage PUT draw none.
@@ -1288,8 +1282,8 @@ describe("ttd_upload_video → generate URL, PUT bytes, POST /v3/creative", () =
         advertiserId: ADV,
         mediaUrl: `https://${MEDIA_HOST}/spot.mp4`,
         creativeName: "Spot",
-        width: 1920,
-        height: 1080,
+        clickThroughUrl: "https://example.com/click",
+        landingPageUrl: "https://example.com/landing",
         dry_run: true,
       }),
       ctx,

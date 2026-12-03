@@ -27,7 +27,7 @@ const mockDownload = vi.mocked(downloadFileToBuffer);
 const ctx = { requestId: "r" } as any;
 const sdk = { sessionId: "s" } as any;
 
-const baseInput = { name: "Promo", mediaUrl: "https://x.test/v.mp4" };
+const baseInput = { accountId: "adv-1", name: "Promo", mediaUrl: "https://x.test/v.mp4" };
 
 describe("amazon_dsp_upload_video", () => {
   let mockUpload: ReturnType<typeof vi.fn>;
@@ -51,19 +51,33 @@ describe("amazon_dsp_upload_video", () => {
     const result = await uploadVideoLogic(baseInput as any, ctx, sdk);
 
     expect(mockUpload).toHaveBeenCalledOnce();
-    const [fileName, buffer, contentType, registerFields] = mockUpload.mock.calls[0];
+    const [accountId, fileName, buffer, contentType, registerFields] = mockUpload.mock.calls[0];
+    expect(accountId).toBe("adv-1");
     expect(fileName).toBe("v.mp4");
     expect(buffer).toEqual(Buffer.from("vid"));
     expect(contentType).toBe("video/mp4");
     expect(registerFields).toMatchObject({
       name: "Promo",
       assetType: "VIDEO",
-      registrationContext: { programName: "AMAZON_DSP" },
+      registrationContext: {
+        associatedPrograms: [{ programName: "AMAZON_DSP", metadata: { dspAdvertiserId: "adv-1" } }],
+      },
     });
     expect(result.assetId).toBe("asset-7");
     expect(result.effect?.effectKind).toBe("asset_uploaded");
     expect(result.effect?.summary.asset_type).toBe("video");
     expect(result.dispatchedCapability).toEqual({ operation: "upload", canonicalEntityKind: null });
+  });
+
+  it("adds an extension when the file name has none", async () => {
+    mockDownload.mockResolvedValue({
+      buffer: Buffer.from("vid"),
+      contentType: "video/mp4",
+      filename: "download",
+    } as any);
+    mockUpload.mockResolvedValue({ uploadUrl: "https://s3/u", asset: { assetId: "a" } });
+    await uploadVideoLogic(baseInput as any, ctx, sdk);
+    expect(mockUpload.mock.calls[0][1]).toBe("download.mp4");
   });
 
   it("dry_run validates without downloading or uploading", async () => {

@@ -355,3 +355,12 @@ describe("executeWithRetry integration", () => {
     );
   });
 });
+
+describe("truncateBody with binary input", () => {
+  it("records the byte count instead of serialising the bytes", () => {
+    expect(truncateBody(Buffer.alloc(40 * 1024 * 1024))).toBe("[BINARY 41943040 bytes]");
+    expect(truncateBody(new Uint8Array(3))).toBe("[BINARY 3 bytes]");
+    expect(truncateBody(new ArrayBuffer(4))).toBe("[BINARY 4 bytes]");
+    expect(truncateBody(Buffer.alloc(0))).toBeUndefined();
+  });
+});
