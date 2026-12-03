@@ -44,6 +44,13 @@ RUN pnpm --filter "@cesteral/${SERVER_NAME}" --config.inject-workspace-packages=
 # image scan in cloudbuild.yaml (Trivy, HIGH/CRITICAL, blocking) reports and
 # that the server never loads.
 FROM ${NODE_IMAGE} AS runner
+# Take Alpine security updates. Checked 2026-12-03: the newest node:26-alpine
+# (sha256:0b8e30ca…, Alpine 3.24.4) still ships busybox 1.37.0-r31 and OpenSSL
+# 3.5.9-r0, which the image scan blocks on (CVE-2026-140044, CVE-2026-107494,
+# CVE-2026-124709; fixed in 1.37.0-r32 and 3.5.10-r0), so a digest bump cannot
+# clear them. With this line the OS packages depend on build day as well as on
+# the digest. Drop it once a node:26-alpine digest carries the fixes.
+RUN apk upgrade --no-cache
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /opt/yarn-v* /usr/local/bin/yarn /usr/local/bin/yarnpkg
