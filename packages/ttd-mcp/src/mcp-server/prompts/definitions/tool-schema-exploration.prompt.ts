@@ -91,7 +91,7 @@ Inspect the output, then iterate with more specific calls.
 
 ## Available Tools Summary (46 tools)
 
-This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foundations §1, §6. For single-record writes use \`ttd_create_entity\` / \`ttd_update_entity\` (REST). For >100-record batch writes use \`ttd_graphql_mutation_bulk\` (GraphQL bulk — TTD's documented bulk path).
+This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foundations §1, §6. For single-record writes use \`ttd_create_entity\` / \`ttd_update_entity\` (REST). For batch writes use \`ttd_bulk_create_entities\` / \`ttd_bulk_update_entities\`. \`ttd_graphql_mutation_bulk\` (GraphQL bulk — TTD's documented bulk path) has never been run against TTD, so it is sandbox-only unless the operator opts in and takes at most 25 inputs per call (#231).
 
 ### Context
 | Tool | Purpose | Read/Write |

@@ -5,6 +5,8 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
+  McpError,
+  JsonRpcErrorCode,
   elicitIrreversibleOperationConfirmation,
   irreversibleNotConfirmedError,
   spillJson,
@@ -13,6 +15,7 @@ import {
   DispatchedCapabilitySchema,
   type SpillResult,
 } from "@cesteral/shared";
+import { bulkJobSubmissionFields } from "../utils/graphql-bulk-job.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -121,6 +124,20 @@ export async function graphqlQueryLogic(
   sdkContext?: SdkContext
 ): Promise<GraphqlOutput & { _spillResult?: SpillResult; _fullText?: string }> {
   const { ttdService } = resolveSessionServices(sdkContext);
+
+  // Bulk jobs go through their own tools. Sent through this passthrough, a
+  // createMutationBulk job would skip ttd_graphql_mutation_bulk's sandbox gate
+  // and input cap: up to 1000 untested, non-cancellable mutations (#231).
+  const bulkFields = bulkJobSubmissionFields(input.query);
+  if (bulkFields.length > 0) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidParams,
+      `ttd_graphql_query does not submit bulk jobs (${bulkFields.join(", ")}). Use ` +
+        "ttd_graphql_mutation_bulk for createMutationBulk and ttd_graphql_query_bulk for " +
+        "createQueryBulk: a bulk mutation job cannot be cancelled and has never been run " +
+        "against TTD, so it is only submitted with that tool's sandbox gate and input cap (#231)."
+    );
+  }
 
   // A query changes nothing and does not prompt. A mutation is free-form: this
   // server cannot tell a create from a bidListDelete, and no tool reverses a

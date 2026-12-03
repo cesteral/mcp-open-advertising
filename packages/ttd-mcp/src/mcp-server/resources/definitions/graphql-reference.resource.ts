@@ -435,7 +435,7 @@ with the variable \`{ "mutationVariables": [ "{ \\"input\\": { \\"campaignId\\":
 
 **Limits (TTD):** at most 1000 inputs and fewer than 15,000 lexical tokens in the mutation; only advertiser, campaign and ad group entities; at most 10 active and 20 queued bulk jobs; **mutation jobs cannot be cancelled** (\`cancelBulkJob\` is for query jobs).
 
-**This server's caps.** The tool runs against the TTD sandbox only, and against production it refuses unless the operator sets \`TTD_ALLOW_UNVERIFIED_MUTATION_BULK=true\`, and it accepts at most 100 inputs. That is because it has never been run against TTD and a job cannot be cancelled, not because the operation is undocumented. **Still unconfirmed by a live run:** that the request is accepted as written (it passes \`mutation\` as a String and \`mutationVariables\` as \`[String!]!\`; TTD's example never declares the variable's type).
+**This server's caps.** The tool runs against the TTD sandbox only, and against production it refuses unless the operator sets \`TTD_ALLOW_UNVERIFIED_MUTATION_BULK=true\`, and it accepts at most 25 inputs per call (TTD allows 1000). That is because it has never been run against TTD and a job cannot be cancelled, not because the operation is undocumented. **Still unconfirmed by a live run:** that the request is accepted as written (it passes \`mutation\` as a String and \`mutationVariables\` as \`[String!]!\`; TTD's example never declares the variable's type).
 
 TTD mutation names are entity first, then verb (\`campaignUpdate\`, \`adGroupUpdate\`, \`bidListUpdate\`), per TTD's Platform API reference.
 
