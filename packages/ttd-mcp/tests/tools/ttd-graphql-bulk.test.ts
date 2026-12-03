@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { z } from "zod";
 
 const { mockResolveSessionServices } = vi.hoisted(() => ({
   mockResolveSessionServices: vi.fn(),
@@ -29,7 +30,10 @@ import {
   graphqlCancelBulkJobLogic,
   graphqlCancelBulkJobResponseFormatter,
 } from "../../src/mcp-server/tools/definitions/graphql-cancel-bulk-job.tool.js";
+import { graphqlQueryLogic } from "../../src/mcp-server/tools/definitions/graphql-query.tool.js";
 import {
+  MAX_MUTATION_BULK_INPUTS,
+  bulkJobSubmissionFields,
   classifyBulkJobStatus,
   countGraphqlLexicalTokens,
   describePayloadErrors,
@@ -223,20 +227,31 @@ describe("ttd graphql bulk tools", () => {
       );
     });
 
-    it("accepts 100 inputs and rejects 101 (the cap while the operation is unverified)", () => {
+    it("accepts 25 inputs and rejects 26 with a message citing #231 (the cap while the operation is unverified)", () => {
+      expect(MAX_MUTATION_BULK_INPUTS).toBe(25);
       const inputs = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `e${i}` }));
       expect(
         GraphqlMutationBulkInputSchema.safeParse({
           mutation: "mutation ($input: X!) { foo(input: $input) { id } }",
-          inputs: inputs(100),
+          inputs: inputs(25),
         }).success
       ).toBe(true);
       const result = GraphqlMutationBulkInputSchema.safeParse({
         mutation: "mutation ($input: X!) { foo(input: $input) { id } }",
-        inputs: inputs(101),
+        inputs: inputs(26),
       });
       expect(result.success).toBe(false);
-      expect(result.error?.issues.some((i) => i.code === "too_big")).toBe(true);
+      const issue = result.error?.issues.find((i) => i.code === "too_big");
+      expect(issue?.path).toEqual(["inputs"]);
+      expect(issue?.message).toMatch(/at most 25 inputs per call \(TTD allows 1000\)/);
+      expect(issue?.message).toMatch(/cannot be cancelled/);
+      expect(issue?.message).toContain("#231");
+    });
+
+    it("publishes the cap as maxItems and in the description", () => {
+      const json = z.toJSONSchema(GraphqlMutationBulkInputSchema) as any;
+      expect(json.properties.inputs.maxItems).toBe(25);
+      expect(graphqlMutationBulkTool.description).toContain("capped at 25 inputs per call");
     });
 
     it("counts the 15,000-token limit in GraphQL tokens, not characters", () => {
@@ -404,6 +419,88 @@ describe("ttd graphql bulk tools", () => {
       const refusal = mutationBulkProductionRefusal(url, {});
       if (expected === undefined) expect(refusal).toBeUndefined();
       else expect(refusal).toContain(expected);
+    });
+  });
+
+  describe("no bulk mutation job around ttd_graphql_mutation_bulk's guards (#231)", () => {
+    const BULK_MUTATION_DOC = `mutation ($m: String!, $v: [String!]!) {
+  createMutationBulk(input: { mutation: $m, mutationVariables: $v }) { data { id status } }
+}`;
+
+    it("ttd_graphql_query refuses a createMutationBulk document before confirming or calling TTD", async () => {
+      const elicitInput = vi.fn(async () => ({ action: "accept", content: { confirm: true } }));
+      await expect(
+        graphqlQueryLogic(
+          { query: BULK_MUTATION_DOC, variables: { m: "mutation { x }", v: ["{}"] } },
+          createMockContext(),
+          { sessionId: "s", elicitInput } as any
+        )
+      ).rejects.toThrow(
+        /does not submit bulk jobs \(createMutationBulk\).*ttd_graphql_mutation_bulk.*#231/s
+      );
+      expect(elicitInput).not.toHaveBeenCalled();
+      expect(mockTtdService.graphqlQuery).not.toHaveBeenCalled();
+    });
+
+    it("ttd_graphql_query refuses it against the sandbox too, and under an alias", async () => {
+      await expect(
+        graphqlQueryLogic(
+          { query: "mutation { job: createMutationBulk(input: {}) { data { id } } }" },
+          createMockContext(),
+          createMockSdkContext()
+        )
+      ).rejects.toThrow(/does not submit bulk jobs/);
+      expect(mockTtdService.graphqlQuery).not.toHaveBeenCalled();
+    });
+
+    it("ttd_graphql_query refuses createQueryBulk, which has its own tool", async () => {
+      await expect(
+        graphqlQueryLogic(
+          {
+            query: 'mutation { createQueryBulk(input: { query: "query { x }" }) { data { id } } }',
+          },
+          createMockContext(),
+          createMockSdkContext()
+        )
+      ).rejects.toThrow(/\(createQueryBulk\).*ttd_graphql_query_bulk/s);
+      expect(mockTtdService.graphqlQuery).not.toHaveBeenCalled();
+    });
+
+    it("finds the field outside strings and comments only", () => {
+      expect(bulkJobSubmissionFields(BULK_MUTATION_DOC)).toEqual(["createMutationBulk"]);
+      expect(
+        bulkJobSubmissionFields(
+          '# createMutationBulk\nquery { advertiser(id: "createQueryBulk") { name } }'
+        )
+      ).toEqual([]);
+    });
+
+    it("ttd_graphql_query still runs an ordinary query", async () => {
+      mockTtdService.graphqlQuery.mockResolvedValueOnce({ data: { advertiser: { id: "a1" } } });
+      const result = await graphqlQueryLogic(
+        { query: 'query { advertiser(id: "a1") { id } }' },
+        createMockContext(),
+        createMockSdkContext()
+      );
+      expect(result.data).toEqual({ advertiser: { id: "a1" } });
+    });
+
+    it("ttd_graphql_query_bulk refuses a mutation document, so it cannot run one per variable set", () => {
+      const result = GraphqlQueryBulkInputSchema.safeParse({
+        query: "mutation ($input: X!) { campaignUpdate(input: $input) { data { id } } }",
+        variables: [{ input: { id: "c1" } }],
+      });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0].path).toEqual(["query"]);
+      expect(result.error?.issues[0].message).toMatch(/runs queries only.*#231/s);
+    });
+
+    it("ttd_graphql_query_bulk still accepts a query that mentions mutation in a string or field", () => {
+      expect(
+        GraphqlQueryBulkInputSchema.safeParse({
+          query: 'query { advertiser(id: "mutation") { mutation } }',
+        }).success
+      ).toBe(true);
     });
   });
 

@@ -28,7 +28,8 @@ export type TtdEntityType =
 
 /**
  * Subset the bulk create/update tools accept. They send concurrent per-item
- * REST calls; >100-record writes belong on GraphQL (ttd_graphql_mutation_bulk).
+ * REST calls. TTD's bulk path for >100 records is GraphQL (ttd_graphql_mutation_bulk),
+ * which is sandbox-only and capped at 25 inputs until it has run against TTD (#231).
  */
 export type BulkSupportedEntityType = "campaign" | "adGroup";
 

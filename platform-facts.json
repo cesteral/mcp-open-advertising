@@ -1111,7 +1111,7 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": [
-        "packages/ttd-mcp/src/mcp-server/tools/definitions/graphql-mutation-bulk.tool.ts:245"
+        "packages/ttd-mcp/src/mcp-server/tools/definitions/graphql-mutation-bulk.tool.ts:246"
       ]
     },
     {
@@ -1132,7 +1132,7 @@
       "id": "ttd.bulk_mutation_limits",
       "package": "ttd-mcp",
       "class": "behavioral-constraint",
-      "claim": "A bulk mutation must have fewer than 15,000 lexical tokens, include at most 1000 inputs and exactly one mutation operation; bulk operations exist only at advertiser, campaign and ad group level; mutation jobs cannot be cancelled (cancelBulkJob is for query jobs); at most 10 active and 20 queued bulk jobs; the result file expires one hour after completedAt. This server caps inputs at 100 and gates production on purpose, because the tool has never run against TTD. Read from TTD's Bulk operations page, 2026-10-01.",
+      "claim": "A bulk mutation must have fewer than 15,000 lexical tokens, include at most 1000 inputs and exactly one mutation operation; bulk operations exist only at advertiser, campaign and ad group level; mutation jobs cannot be cancelled (cancelBulkJob is for query jobs); at most 10 active and 20 queued bulk jobs; the result file expires one hour after completedAt. This server caps inputs at 25 per call and gates production on purpose, because the tool has never run against TTD. Read from TTD's Bulk operations page, 2026-10-01.",
       "value": "15_000",
       "sourceUrl": "https://open.thetradedesk.com/advertiser/docsApp/Foundations/resources/doc/GqlBulkOperations",
       "status": "verified",
@@ -1140,7 +1140,7 @@
       "verifyBy": "2027-03-30",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/ttd-mcp/src/mcp-server/tools/utils/graphql-bulk-job.ts:238"]
+      "codeRefs": ["packages/ttd-mcp/src/mcp-server/tools/utils/graphql-bulk-job.ts:247"]
     },
     {
       "id": "meta.budget_currency_offset",
