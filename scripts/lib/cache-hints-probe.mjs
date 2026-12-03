@@ -35,7 +35,14 @@ const sdk = await import(pathToFileURL(join(sdkDist, "index.mjs")).href);
 const { createMcpServer } = await import(
   pathToFileURL(join(ROOT, "packages", pkg, "dist", "mcp-server", "server.js")).href
 );
-const handler = sdk.createMcpHandler(() => createMcpServer(SILENT));
+// The same @cesteral/shared module the server resolves (a workspace link to
+// this dist), so the era set here is the one its factory reads (#241).
+const { runInServingEra } = await import(
+  pathToFileURL(join(ROOT, "packages", "shared", "dist", "index.js")).href
+);
+const handler = sdk.createMcpHandler((ctx) =>
+  runInServingEra(ctx.era, () => createMcpServer(SILENT))
+);
 
 async function call(method, params = {}) {
   const res = await handler.fetch(
