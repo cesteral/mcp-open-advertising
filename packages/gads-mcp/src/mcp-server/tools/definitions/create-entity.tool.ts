@@ -29,7 +29,7 @@ const TOOL_DESCRIPTION = `Create a new Google Ads entity using the :mutate API.
 **Supported entity types:** ${getEntityTypeEnum().join(", ")}
 
 Provide entity data in the Google Ads REST field format (camelCase JSON) of the server's pinned API version.
-Refer to \`entity-schema://{entityType}\` resources for field reference.
+Refer to \`entity-schema://gads/{entityType}\` resources for field reference.
 
 **Important**: For campaigns, create a campaignBudget first and reference it via the \`campaignBudget\` field.`;
 

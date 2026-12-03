@@ -65,7 +65,7 @@ Input: {
 
 **Save the response** for rollback.
 
-> Fetch \`entity-schema://${entityType}\` for full field reference and \`entity-examples://${entityType}\` for update patterns.
+> Fetch \`entity-schema://ttd/${entityType}\` for full field reference and \`entity-examples://ttd/${entityType}\` for update patterns.
 
 ---
 

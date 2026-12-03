@@ -61,7 +61,7 @@ Input: {
 
 Save the full response — this is your template.
 
-> Fetch \`entity-schema://${entityType}\` for the fields you must strip before re-creating.
+> Fetch \`entity-schema://ttd/${entityType}\` for the fields you must strip before re-creating.
 
 ---
 

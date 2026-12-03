@@ -71,7 +71,7 @@ Advertiser (accountId): \`${accountId}\`
 
 Save the current values for rollback. Targets cannot be read by ID — list them with \`amazon_dsp_list_entities\` and \`filters.adGroupId\`.
 
-**Resource reference:** \`entity-schema://amazonDsp/${entityType}\` (fields, read-only fields) and \`entity-examples://amazonDsp/${entityType}\`.
+**Resource reference:** \`entity-schema://amazon_dsp/${entityType}\` (fields, read-only fields) and \`entity-examples://amazon_dsp/${entityType}\`.
 
 ---
 

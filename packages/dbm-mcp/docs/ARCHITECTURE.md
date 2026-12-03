@@ -49,11 +49,11 @@ The filter, metric, report-type and compatibility lists are data, not code. `dat
 
 | Resource URI                | Contents                          |
 | --------------------------- | --------------------------------- |
-| `filter-types://all`        | Filter types                      |
-| `metric-types://all`        | Metric types                      |
-| `report-types://all`        | Report types                      |
-| `compatibility-rules://all` | Which filters and metrics combine |
-| `query-examples://all`      | Worked query examples             |
+| `filter-types://dbm/all`    | Filter types                      |
+| `metric-types://dbm/all`    | Metric types                      |
+| `report-types://dbm`        | Report types                      |
+| `compatibility-rules://dbm` | Which filters and metrics combine |
+| `query-examples://dbm`      | Worked query examples             |
 
 ## Tests
 

@@ -96,7 +96,7 @@ tiktok_get_report({
 ## Resource References
 
 - Fetch \`reporting-reference://tiktok\` for full metrics and dimensions list
-- Fetch \`entity-hierarchy://tiktok/all\` for entity relationships
+- Fetch \`entity-hierarchy://tiktok\` for entity relationships
 
 ## Common Dimensions
 

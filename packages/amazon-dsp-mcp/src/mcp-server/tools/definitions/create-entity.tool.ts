@@ -44,7 +44,7 @@ const TOOL_DESCRIPTION = `Create a new Amazon DSP entity via the Amazon Ads Unif
 - \`adProduct: "AMAZON_DSP"\` is added for you; \`advertiserId\` is not a body field — the advertiser is \`accountId\` (the \`Amazon-Ads-AccountId\` header)
 - Orders and line items are created PAUSED (the only state Amazon accepts); update \`state\` to ENABLED to deliver
 - Legacy names are mapped: \`orderId\` → \`campaignId\`, \`lineItemId\` → \`adGroupId\`, \`creativeId\` → \`adId\`, \`country\` → \`countries\`, a DAILY/LIFETIME \`budget\` → \`budgets[]\`
-- See \`entity-schema://amazonDsp/{entityType}\` for the full field reference`;
+- See \`entity-schema://amazon_dsp/{entityType}\` for the full field reference`;
 
 export const CreateEntityInputSchema = z
   .object({

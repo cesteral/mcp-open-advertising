@@ -22,7 +22,7 @@ const TOOL_DESCRIPTION = `Dry-run validate a Microsoft Advertising entity payloa
 
 Checks that the entity type is valid and required fields are present. Does NOT call the Microsoft Ads API.
 
-Per-entity enum field rules are also exposed as MCP resources. Valid values: see resource \`msads-field-rules://{entityType}\`.`;
+Per-entity enum field rules are also exposed as MCP resources. Valid values: see resource \`field-rules://msads/{entityType}\`.`;
 
 export const ValidateEntityInputSchema = z
   .object({

@@ -20,7 +20,7 @@ import { resourceCache } from "../utils/resource-cache.js";
 
 const RESOURCE_NAME = "DV360 Entity Schema";
 const RESOURCE_DESCRIPTION = "Full JSON Schema for DV360 entity types with operation metadata";
-const URI_TEMPLATE = "entity-schema://{entityType}";
+const URI_TEMPLATE = "entity-schema://dv360/{entityType}";
 
 /**
  * Read entity schema resource
@@ -41,7 +41,7 @@ async function readEntitySchema(params: Record<string, string>): Promise<string>
     });
   }
 
-  const cacheKey = `entity-schema://${entityType}`;
+  const cacheKey = `entity-schema://dv360/${entityType}`;
   const cached = resourceCache.get(cacheKey);
   if (cached) {
     return cached;
@@ -99,7 +99,7 @@ async function listEntitySchemas(): Promise<TemplatedResourceListing[]> {
   const entityTypes = getSupportedEntityTypesDynamic();
 
   return entityTypes.map((entityType) => ({
-    uri: `entity-schema://${entityType}`,
+    uri: `entity-schema://dv360/${entityType}`,
     name: `${entityType} Schema`,
     description: `JSON Schema for ${entityType} entity type`,
     mimeType: "application/json",

@@ -156,7 +156,7 @@ LinkedIn budgets use a CurrencyAmount object:
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://linkedin/all",
+  uri: "entity-hierarchy://linkedin",
   name: "LinkedIn Ads Entity Hierarchy",
   description:
     "Parent-child relationships between LinkedIn Ads entities, API patterns, and creation ordering",

@@ -402,9 +402,9 @@ After budget reallocation:
 - Document the reallocation rationale for stakeholders
 
 **Need more context?** Fetch these resources:
-- \`entity-schema://insertionOrder\` for full IO field documentation
-- \`entity-schema://lineItem\` for line item field documentation
-- \`entity-fields://insertionOrder\` for updateMask paths
-- \`entity-fields://lineItem\` for line item updateMask paths
+- \`entity-schema://dv360/insertionOrder\` for full IO field documentation
+- \`entity-schema://dv360/lineItem\` for line item field documentation
+- \`entity-fields://dv360/insertionOrder\` for updateMask paths
+- \`entity-fields://dv360/lineItem\` for line item updateMask paths
 `;
 }

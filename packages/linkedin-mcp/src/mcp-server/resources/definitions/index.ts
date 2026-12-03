@@ -20,9 +20,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "linkedin-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "linkedin-mcp", "linkedin");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "linkedin-mcp",
+  namespace: "linkedin",
   toolGroups: {
     crud: [
       "linkedin_list_entities",

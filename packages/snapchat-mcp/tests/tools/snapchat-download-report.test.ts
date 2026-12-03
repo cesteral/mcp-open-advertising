@@ -13,7 +13,7 @@ vi.mock("../../src/services/session-services.js", async () => {
       delete: vi.fn(),
       getAuthContext: vi.fn(),
     },
-    reportCsvStore: new ReportCsvStore(),
+    reportCsvStore: new ReportCsvStore({ namespace: "snapchat" }),
   };
 });
 
@@ -129,7 +129,7 @@ describe("downloadReportLogic", () => {
     );
   });
 
-  it("persists rawCsv and returns a report-csv:// URI when storeRawCsv is true", async () => {
+  it("persists rawCsv and returns a report-csv://snapchat/ URI when storeRawCsv is true", async () => {
     mockDownloadReport.mockResolvedValueOnce({
       headers: ["date", "spend"],
       rows: [["2026-03-01", "50"]],

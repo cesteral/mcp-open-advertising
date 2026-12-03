@@ -39,13 +39,13 @@ DV360 has dozens of entity types. Rather than one tool per type, the entity tool
 
 The full discriminated union of every entity schema is over 1 MB, which breaks stdio transport (EPIPE). So the tools register a **simplified** input schema, and the detail is served on demand as MCP resources:
 
-| Resource URI                         | Contents                                          |
-| ------------------------------------ | ------------------------------------------------- |
-| `entity-schema://{entityType}`       | Full JSON schema for the entity                   |
-| `entity-fields://{entityType}`       | Required and optional fields                      |
-| `entity-examples://{entityType}`     | Curated payloads with correct `updateMask` values |
-| `targeting-schema://{targetingType}` | Schema for an assigned-targeting type             |
-| `targeting-types://`                 | The supported targeting types                     |
+| Resource URI                               | Contents                                          |
+| ------------------------------------------ | ------------------------------------------------- |
+| `entity-schema://dv360/{entityType}`       | Full JSON schema for the entity                   |
+| `entity-fields://dv360/{entityType}`       | Required and optional fields                      |
+| `entity-examples://dv360/{entityType}`     | Curated payloads with correct `updateMask` values |
+| `targeting-schema://dv360/{targetingType}` | Schema for an assigned-targeting type             |
+| `targeting-types://dv360`                  | The supported targeting types                     |
 
 Entity types are declared in `STATIC_ENTITY_API_METADATA` in `src/mcp-server/tools/utils/entity-mapping-dynamic.ts`: API path, the parent IDs the path needs, which IDs are query parameters, and parent-child relationships. Adding an entity type is one entry there; the schema, field and example resources follow from it.
 

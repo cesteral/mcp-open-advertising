@@ -33,20 +33,20 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://all\` | Entity relationships, API patterns, creation order |
-| \`entity-schema://all\` | All entity field schemas |
-| \`entity-schema://campaign\` | Campaign fields |
-| \`entity-schema://placement\` | Placement fields |
-| \`entity-schema://ad\` | Ad fields |
-| \`entity-schema://creative\` | Creative fields |
-| \`entity-schema://site\` | Site fields |
-| \`entity-schema://advertiser\` | Advertiser fields |
-| \`entity-schema://floodlightActivity\` | Floodlight Activity fields |
-| \`entity-schema://floodlightConfiguration\` | Floodlight Configuration fields |
-| \`entity-examples://all\` | All entity examples |
-| \`entity-examples://{type}\` | Examples for specific type |
-| \`reporting-reference://all\` | Report types, dimensions, metrics |
-| \`targeting-reference://all\` | Targeting option types |
+| \`entity-hierarchy://cm360\` | Entity relationships, API patterns, creation order |
+| \`entity-schema://cm360/all\` | All entity field schemas |
+| \`entity-schema://cm360/campaign\` | Campaign fields |
+| \`entity-schema://cm360/placement\` | Placement fields |
+| \`entity-schema://cm360/ad\` | Ad fields |
+| \`entity-schema://cm360/creative\` | Creative fields |
+| \`entity-schema://cm360/site\` | Site fields |
+| \`entity-schema://cm360/advertiser\` | Advertiser fields |
+| \`entity-schema://cm360/floodlightActivity\` | Floodlight Activity fields |
+| \`entity-schema://cm360/floodlightConfiguration\` | Floodlight Configuration fields |
+| \`entity-examples://cm360/all\` | All entity examples |
+| \`entity-examples://cm360/{type}\` | Examples for specific type |
+| \`reporting-reference://cm360\` | Report types, dimensions, metrics |
+| \`targeting-reference://cm360\` | Targeting option types |
 
 ## Tool Categories
 
@@ -105,8 +105,8 @@ Fetch these resources for detailed schema information:
 ## Recommended Exploration Order
 
 1. Start with \`cm360_list_user_profiles\` to find your profileId
-2. Fetch \`entity-hierarchy://all\` for entity relationships
-3. Fetch \`entity-schema://{type}\` for field details
-4. Fetch \`entity-examples://{type}\` for payload templates
+2. Fetch \`entity-hierarchy://cm360\` for entity relationships
+3. Fetch \`entity-schema://cm360/{type}\` for field details
+4. Fetch \`entity-examples://cm360/{type}\` for payload templates
 `;
 }

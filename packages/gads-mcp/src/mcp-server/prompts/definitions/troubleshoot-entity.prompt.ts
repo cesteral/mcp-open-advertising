@@ -109,7 +109,7 @@ Input: {
 | Issue | Cause | Fix |
 |-------|-------|-----|
 | \`MUTATE_ERROR_CAMPAIGN_BUDGET_NOT_FOUND\` | Budget resource name doesn't exist | Create the budget first, then reference it |
-| \`FIELD_MASK_ERROR_FIELD_NOT_FOUND\` | Invalid field in \`updateMask\` | Check \`entity-schema://${entityType}\` for valid fields |
+| \`FIELD_MASK_ERROR_FIELD_NOT_FOUND\` | Invalid field in \`updateMask\` | Check \`entity-schema://gads/${entityType}\` for valid fields |
 | \`FIELD_ERROR_IMMUTABLE_FIELD\` | Trying to change an immutable field | \`advertisingChannelType\`, \`type\` cannot be changed after creation |
 | \`VALUE_ERROR_MICROS_TOO_SMALL\` | Bid or budget is below minimum | Minimum CPC is usually $0.01 (10000 micros) |
 | \`AD_ERROR_INVALID_HEADLINE\` | Headline too long or contains invalid chars | Max 30 chars, no exclamation marks in headlines |
@@ -153,7 +153,7 @@ Google Ads uses full resource name paths. Common format errors:
 - If using a manager account, set \`loginCustomerId\` in headers
 
 ### GAQL query errors
-- Use \`gaql-reference://syntax\` resource for syntax reference
+- Use \`gaql-reference://gads\` resource for syntax reference
 - Common issue: single quotes around string values are required
 - Date format: \`'YYYY-MM-DD'\`
 
@@ -182,9 +182,9 @@ FROM keyword_view WHERE campaign.id = {campaignId}
 ---
 
 ## Related Resources
-- \`entity-schema://${entityType}\` — Full field reference
-- \`entity-examples://${entityType}\` — Example payloads
+- \`entity-schema://gads/${entityType}\` — Full field reference
+- \`entity-examples://gads/${entityType}\` — Example payloads
 - \`entity-hierarchy://gads\` — Entity relationships
-- \`gaql-reference://syntax\` — GAQL query syntax
+- \`gaql-reference://gads\` — GAQL query syntax
 `;
 }

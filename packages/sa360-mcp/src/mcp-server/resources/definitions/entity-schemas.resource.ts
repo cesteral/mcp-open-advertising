@@ -89,7 +89,7 @@ const ENTITY_SCHEMAS: Record<SA360EntityType, string> = {
 };
 
 export const entitySchemaResources: Resource[] = getSupportedEntityTypes().map((entityType) => ({
-  uri: `entity-schema://${entityType}`,
+  uri: `entity-schema://sa360/${entityType}`,
   name: `${entityType} Schema`,
   description: `Query field schema for SA360 ${entityType} entities`,
   mimeType: "text/markdown",
@@ -97,7 +97,7 @@ export const entitySchemaResources: Resource[] = getSupportedEntityTypes().map((
 }));
 
 export const entitySchemaAllResource: Resource = {
-  uri: "entity-schema://all",
+  uri: "entity-schema://sa360/all",
   name: "All SA360 Entity Schemas",
   description: "Combined query field schemas for all SA360 entity types",
   mimeType: "text/markdown",

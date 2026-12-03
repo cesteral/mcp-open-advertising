@@ -20,12 +20,12 @@ TTD Creative workflow: Create Creative entity → Attach it to an Ad Group. TTD 
 ## Step 1: Explore Creative Schema
 
 \`\`\`
-entity-schema://creative
+entity-schema://ttd/creative
 \`\`\`
 
 Or check examples:
 \`\`\`
-entity-examples://creative
+entity-examples://ttd/creative
 \`\`\`
 
 ## Step 2: Create a Creative

@@ -20,9 +20,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "gads-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "gads-mcp", "gads");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "gads-mcp",
+  namespace: "gads",
   toolGroups: {
     read: [
       "gads_gaql_search",

@@ -9,6 +9,6 @@ Platform notes for this package: quirks that are easy to forget when editing it.
 Full discriminated union schemas exceed ~1MB (EPIPE on stdio). Solution: simplified schemas for tool registration + MCP Resources for full details on-demand.
 
 - Entity types declared in `STATIC_ENTITY_API_METADATA` in `entity-mapping-dynamic.ts`
-- Resource URIs: `entity-schema://{type}`, `entity-fields://{type}`, `entity-examples://{type}`
+- Resource URIs: `entity-schema://dv360/{type}`, `entity-fields://dv360/{type}`, `entity-examples://dv360/{type}`
 - Adding new entity: add 5-line entry to `STATIC_ENTITY_API_METADATA`; schemas/resources auto-generated
 - Test sizes: `cd packages/dv360-mcp && node tests/test-schema-size.cjs`

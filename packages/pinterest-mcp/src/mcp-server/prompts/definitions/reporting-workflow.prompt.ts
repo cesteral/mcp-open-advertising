@@ -111,7 +111,7 @@ pinterest_get_report({
 ## Resource References
 
 - Fetch \`reporting-reference://pinterest\` for more columns
-- Fetch \`entity-hierarchy://pinterest/all\` for entity relationships
+- Fetch \`entity-hierarchy://pinterest\` for entity relationships
 
 ## Common Columns
 

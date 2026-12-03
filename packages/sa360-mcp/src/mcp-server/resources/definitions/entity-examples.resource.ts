@@ -102,7 +102,7 @@ WHERE conversion_action.status = 'ENABLED'
 };
 
 export const entityExampleResources: Resource[] = getSupportedEntityTypes().map((entityType) => ({
-  uri: `entity-examples://${entityType}`,
+  uri: `entity-examples://sa360/${entityType}`,
   name: `${entityType} Examples`,
   description: `Example SA360 queries for ${entityType} entities`,
   mimeType: "text/markdown",
@@ -110,7 +110,7 @@ export const entityExampleResources: Resource[] = getSupportedEntityTypes().map(
 }));
 
 export const entityExampleAllResource: Resource = {
-  uri: "entity-examples://all",
+  uri: "entity-examples://sa360/all",
   name: "All SA360 Entity Examples",
   description: "Combined query examples for all SA360 entity types",
   mimeType: "text/markdown",

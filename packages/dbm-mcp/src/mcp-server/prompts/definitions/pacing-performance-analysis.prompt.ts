@@ -159,7 +159,7 @@ For more granular analysis, compose a custom Bid Manager query:
 }
 \`\`\`
 
-**Resource reference:** Fetch \`metric-types://all\` and \`filter-types://all\` for available metrics and dimensions. Check \`compatibility-rules://all\` to ensure your metric/dimension combination is valid.
+**Resource reference:** Fetch \`metric-types://dbm/all\` and \`filter-types://dbm/all\` for available metrics and dimensions. Check \`compatibility-rules://dbm\` to ensure your metric/dimension combination is valid.
 
 ---
 

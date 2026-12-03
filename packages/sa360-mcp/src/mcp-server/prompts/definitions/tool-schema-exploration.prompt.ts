@@ -34,21 +34,21 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://all\` | Entity relationships and account structure |
-| \`entity-schema://all\` | All entity query field schemas |
-| \`entity-schema://customer\` | Customer fields |
-| \`entity-schema://campaign\` | Campaign fields |
-| \`entity-schema://adGroup\` | Ad Group fields |
-| \`entity-schema://adGroupAd\` | Ad fields |
-| \`entity-schema://adGroupCriterion\` | Ad Group Criterion fields |
-| \`entity-schema://campaignCriterion\` | Campaign Criterion fields |
-| \`entity-schema://biddingStrategy\` | Bidding Strategy fields |
-| \`entity-schema://conversionAction\` | Conversion Action fields |
-| \`entity-examples://all\` | All entity query examples |
-| \`entity-examples://{type}\` | Query examples for specific type |
-| \`query-reference://all\` | SA360 query language syntax and operators |
-| \`conversion-reference://all\` | Conversion upload payload structure and validation |
-| \`insights-reference://all\` | Available metrics, segments, entity types, and date range options |
+| \`entity-hierarchy://sa360\` | Entity relationships and account structure |
+| \`entity-schema://sa360/all\` | All entity query field schemas |
+| \`entity-schema://sa360/customer\` | Customer fields |
+| \`entity-schema://sa360/campaign\` | Campaign fields |
+| \`entity-schema://sa360/adGroup\` | Ad Group fields |
+| \`entity-schema://sa360/adGroupAd\` | Ad fields |
+| \`entity-schema://sa360/adGroupCriterion\` | Ad Group Criterion fields |
+| \`entity-schema://sa360/campaignCriterion\` | Campaign Criterion fields |
+| \`entity-schema://sa360/biddingStrategy\` | Bidding Strategy fields |
+| \`entity-schema://sa360/conversionAction\` | Conversion Action fields |
+| \`entity-examples://sa360/all\` | All entity query examples |
+| \`entity-examples://sa360/{type}\` | Query examples for specific type |
+| \`query-reference://sa360\` | SA360 query language syntax and operators |
+| \`conversion-reference://sa360\` | Conversion upload payload structure and validation |
+| \`insights-reference://sa360\` | Available metrics, segments, entity types, and date range options |
 
 ## Tool Categories
 
@@ -99,8 +99,8 @@ Fetch these resources for detailed schema information:
 
 1. Start with \`sa360_list_accounts\` to discover accessible accounts
 2. Use \`sa360_search_fields\` to explore available query fields
-3. Fetch \`query-reference://all\` for query language syntax
-4. Fetch \`entity-schema://{type}\` for entity field details
+3. Fetch \`query-reference://sa360\` for query language syntax
+4. Fetch \`entity-schema://sa360/{type}\` for entity field details
 5. Use \`sa360_gaql_search\` for flexible queries
 `;
 }

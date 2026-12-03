@@ -4,7 +4,7 @@
 import type { Resource } from "../types.js";
 
 export const entityExampleAllResource: Resource = {
-  uri: "msads://entity-examples",
+  uri: "entity-examples://msads/all",
   name: "Microsoft Ads Entity Examples (All)",
   description: "Example payloads for all Microsoft Ads entity types",
   mimeType: "text/markdown",

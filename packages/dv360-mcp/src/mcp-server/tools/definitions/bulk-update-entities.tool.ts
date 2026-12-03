@@ -40,7 +40,7 @@ const TOOL_DESCRIPTION =
   "Batch update up to 50 DV360 entities with updateMask discipline. " +
   "Loops through items individually (DV360 API has no native batch endpoint). " +
   "Returns partial success results — failed items do not block remaining updates. " +
-  "Fetch entity-fields://{entityType} and entity-examples://{entityType} before calling.";
+  "Fetch entity-fields://dv360/{entityType} and entity-examples://dv360/{entityType} before calling.";
 
 const EFFECT_KIND = "entities_updated";
 
@@ -52,7 +52,7 @@ export const BulkUpdateEntitiesInputSchema = z
     entityType: z
       .enum(getUpdatableEntityTypesDynamic() as [string, ...string[]])
       .describe(
-        "Type of entities to update. Fetch entity-fields://{entityType} for valid updateMask paths."
+        "Type of entities to update. Fetch entity-fields://dv360/{entityType} for valid updateMask paths."
       ),
     advertiserId: z
       .string()

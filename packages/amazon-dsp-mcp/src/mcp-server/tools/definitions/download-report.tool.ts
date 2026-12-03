@@ -50,7 +50,7 @@ export const DownloadReportInputSchema = z
       .default(false)
       .describe(
         "Persist the full report body (JSON or CSV, depending on report type) in " +
-          "the in-process report-csv store and return a `report-csv://{id}` resource URI. " +
+          "the in-process report-csv store and return a `report-csv://amazon_dsp/{id}` resource URI. " +
           "Entries expire after 30 minutes."
       ),
   })
@@ -149,7 +149,7 @@ export const downloadReportTool = {
   ],
   logic: downloadReportLogic,
   responseFormatter: downloadReportResponseFormatter,
-  // rawCsvResourceUri/spill undeclared: an internal report-csv:// URI (resource contents marked whole by report-csv-resource.ts) and GCS object metadata / signed URL / GCS error.
+  // rawCsvResourceUri/spill undeclared: an internal report-csv://amazon_dsp/ URI (resource contents marked whole by report-csv-resource.ts) and GCS object metadata / signed URL / GCS error.
   untrustedContent: {
     structuredPaths: ["$.headers", "$.selectedColumns", "$.rows", "$.previewRows", "$.warnings"],
     contentBlocks: [0],

@@ -28,15 +28,15 @@
         "dbm_search_tools"
       ],
       "resources": [
-        "metric-types://all",
-        "metric-types://category/{category}",
-        "filter-types://all",
-        "filter-types://category/{category}",
-        "compatibility-rules://all",
-        "report-types://all",
-        "query-examples://all",
-        "tool-examples://dbm-mcp/all",
-        "server-capabilities://dbm-mcp/overview"
+        "metric-types://dbm/all",
+        "metric-types://dbm/category/{category}",
+        "filter-types://dbm/all",
+        "filter-types://dbm/category/{category}",
+        "compatibility-rules://dbm",
+        "report-types://dbm",
+        "query-examples://dbm",
+        "tool-examples://dbm/all",
+        "server-capabilities://dbm"
       ],
       "prompts": [
         "dbm_custom_query_workflow",
@@ -148,12 +148,12 @@
         "dv360_attach_creative"
       ],
       "resources": [
-        "entity-schema://{type}",
-        "entity-fields://{type}",
-        "entity-examples://{type}",
-        "targeting-types://",
-        "targeting-schema://{targetingType}",
-        "server-capabilities://dv360-mcp/overview"
+        "entity-schema://dv360/{type}",
+        "entity-fields://dv360/{type}",
+        "entity-examples://dv360/{type}",
+        "targeting-types://dv360",
+        "targeting-schema://dv360/{targetingType}",
+        "server-capabilities://dv360"
       ],
       "prompts": [
         "dv360_full_campaign_setup_workflow",
@@ -321,15 +321,15 @@
         "ttd_upload_video"
       ],
       "resources": [
-        "entity-hierarchy://all",
-        "entity-schema://all",
-        "entity-schema://{entityType}",
-        "entity-examples://all",
-        "entity-examples://{entityType}",
-        "report-reference://all",
+        "entity-hierarchy://ttd",
+        "entity-schema://ttd/all",
+        "entity-schema://ttd/{entityType}",
+        "entity-examples://ttd/all",
+        "entity-examples://ttd/{entityType}",
+        "reporting-reference://ttd",
         "graphql-reference://ttd",
-        "tool-examples://ttd-mcp/all",
-        "server-capabilities://ttd-mcp/overview"
+        "tool-examples://ttd/all",
+        "server-capabilities://ttd"
       ],
       "prompts": [
         "ttd_campaign_setup_workflow",
@@ -473,14 +473,14 @@
       ],
       "resources": [
         "entity-hierarchy://gads",
-        "entity-schema://all",
-        "entity-schema://{entityType}",
-        "entity-examples://all",
-        "entity-examples://{entityType}",
-        "gaql-reference://syntax",
+        "entity-schema://gads/all",
+        "entity-schema://gads/{entityType}",
+        "entity-examples://gads/all",
+        "entity-examples://gads/{entityType}",
+        "gaql-reference://gads",
         "insights-reference://gads",
-        "tool-examples://gads-mcp/all",
-        "server-capabilities://gads-mcp/overview"
+        "tool-examples://gads/all",
+        "server-capabilities://gads"
       ],
       "prompts": [
         "gads_campaign_setup_workflow",
@@ -641,15 +641,15 @@
         "meta_attach_creative"
       ],
       "resources": [
-        "entity-hierarchy://all",
-        "entity-schema://all",
-        "entity-schema://{entityType}",
-        "entity-examples://all",
-        "entity-examples://{entityType}",
-        "insights-reference://all",
-        "targeting-reference://all",
-        "tool-examples://meta-mcp/all",
-        "server-capabilities://meta-mcp/overview"
+        "entity-hierarchy://meta",
+        "entity-schema://meta/all",
+        "entity-schema://meta/{entityType}",
+        "entity-examples://meta/all",
+        "entity-examples://meta/{entityType}",
+        "insights-reference://meta",
+        "targeting-reference://meta",
+        "tool-examples://meta/all",
+        "server-capabilities://meta"
       ],
       "prompts": [
         "meta_campaign_setup_workflow",
@@ -766,15 +766,15 @@
         "linkedin_get_pacing_status"
       ],
       "resources": [
-        "entity-hierarchy://linkedin/all",
+        "entity-hierarchy://linkedin",
         "entity-schema://linkedin/all",
         "entity-schema://linkedin/{entityType}",
         "entity-examples://linkedin/all",
         "entity-examples://linkedin/{entityType}",
         "analytics-reference://linkedin",
         "targeting-reference://linkedin",
-        "tool-examples://linkedin-mcp/all",
-        "server-capabilities://linkedin-mcp/overview"
+        "tool-examples://linkedin/all",
+        "server-capabilities://linkedin"
       ],
       "prompts": [
         "linkedin_campaign_setup_workflow",
@@ -889,15 +889,15 @@
         "tiktok_update_smart_plus_status"
       ],
       "resources": [
-        "entity-hierarchy://tiktok/all",
+        "entity-hierarchy://tiktok",
         "entity-schema://tiktok/all",
         "entity-schema://tiktok/{entityType}",
         "entity-examples://tiktok/all",
         "entity-examples://tiktok/{entityType}",
         "reporting-reference://tiktok",
         "targeting-reference://tiktok",
-        "tool-examples://tiktok-mcp/all",
-        "server-capabilities://tiktok-mcp/overview"
+        "tool-examples://tiktok/all",
+        "server-capabilities://tiktok"
       ],
       "prompts": [
         "tiktok_campaign_setup_workflow",
@@ -1029,15 +1029,15 @@
         "cm360_get_pacing_status"
       ],
       "resources": [
-        "entity-hierarchy://all",
-        "entity-schema://all",
-        "entity-schema://{entityType}",
-        "entity-examples://all",
-        "entity-examples://{entityType}",
-        "reporting-reference://all",
-        "targeting-reference://all",
-        "tool-examples://cm360-mcp/all",
-        "server-capabilities://cm360-mcp/overview"
+        "entity-hierarchy://cm360",
+        "entity-schema://cm360/all",
+        "entity-schema://cm360/{entityType}",
+        "entity-examples://cm360/all",
+        "entity-examples://cm360/{entityType}",
+        "reporting-reference://cm360",
+        "targeting-reference://cm360",
+        "tool-examples://cm360/all",
+        "server-capabilities://cm360"
       ],
       "prompts": [
         "cm360_campaign_setup_workflow",
@@ -1166,14 +1166,14 @@
         "snapchat_get_pacing_status"
       ],
       "resources": [
-        "entity-hierarchy://snapchat/all",
+        "entity-hierarchy://snapchat",
         "entity-schema://snapchat/all",
         "entity-schema://snapchat/{entityType}",
         "entity-examples://snapchat/all",
         "entity-examples://snapchat/{entityType}",
         "reporting-reference://snapchat",
-        "tool-examples://snapchat-mcp/all",
-        "server-capabilities://snapchat-mcp/overview"
+        "tool-examples://snapchat/all",
+        "server-capabilities://snapchat"
       ],
       "prompts": [
         "snapchat_campaign_setup_workflow",
@@ -1309,16 +1309,16 @@
         "sa360_search_tools"
       ],
       "resources": [
-        "entity-hierarchy://all",
-        "entity-schema://all",
-        "entity-schema://{entityType}",
-        "entity-examples://all",
-        "entity-examples://{entityType}",
-        "query-reference://all",
-        "conversion-reference://all",
-        "insights-reference://all",
-        "tool-examples://sa360-mcp/all",
-        "server-capabilities://sa360-mcp/overview"
+        "entity-hierarchy://sa360",
+        "entity-schema://sa360/all",
+        "entity-schema://sa360/{entityType}",
+        "entity-examples://sa360/all",
+        "entity-examples://sa360/{entityType}",
+        "query-reference://sa360",
+        "conversion-reference://sa360",
+        "insights-reference://sa360",
+        "tool-examples://sa360/all",
+        "server-capabilities://sa360"
       ],
       "prompts": [
         "sa360_tool_schema_exploration",
@@ -1437,14 +1437,14 @@
         "pinterest_get_pacing_status"
       ],
       "resources": [
-        "entity-hierarchy://pinterest/all",
+        "entity-hierarchy://pinterest",
         "entity-schema://pinterest/all",
         "entity-schema://pinterest/{entityType}",
         "entity-examples://pinterest/all",
         "entity-examples://pinterest/{entityType}",
         "reporting-reference://pinterest",
-        "tool-examples://pinterest-mcp/all",
-        "server-capabilities://pinterest-mcp/overview"
+        "tool-examples://pinterest/all",
+        "server-capabilities://pinterest"
       ],
       "prompts": [
         "pinterest_campaign_setup_workflow",
@@ -1570,14 +1570,14 @@
         "amazon_dsp_upload_video"
       ],
       "resources": [
-        "entity-hierarchy://amazonDsp/all",
-        "entity-schema://amazonDsp/all",
-        "entity-schema://amazonDsp/{entityType}",
-        "entity-examples://amazonDsp/all",
-        "entity-examples://amazonDsp/{entityType}",
-        "reporting-reference://amazonDsp",
-        "tool-examples://amazon-dsp-mcp/all",
-        "server-capabilities://amazon-dsp-mcp/overview"
+        "entity-hierarchy://amazon_dsp",
+        "entity-schema://amazon_dsp/all",
+        "entity-schema://amazon_dsp/{entityType}",
+        "entity-examples://amazon_dsp/all",
+        "entity-examples://amazon_dsp/{entityType}",
+        "reporting-reference://amazon_dsp",
+        "tool-examples://amazon_dsp/all",
+        "server-capabilities://amazon_dsp"
       ],
       "prompts": [
         "amazon_dsp_campaign_setup_workflow",
@@ -1724,13 +1724,13 @@
         "msads_get_pacing_status"
       ],
       "resources": [
-        "msads://entity-hierarchy",
-        "msads://entity-schemas",
-        "msads://entity-schema/{entityType}",
-        "msads://entity-examples",
-        "msads://reporting-reference",
-        "tool-examples://msads-mcp/all",
-        "server-capabilities://msads-mcp/overview"
+        "entity-hierarchy://msads",
+        "entity-schema://msads/all",
+        "entity-schema://msads/{entityType}",
+        "entity-examples://msads/all",
+        "reporting-reference://msads",
+        "tool-examples://msads/all",
+        "server-capabilities://msads"
       ],
       "prompts": [
         "msads_campaign_setup_workflow",

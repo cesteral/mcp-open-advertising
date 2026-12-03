@@ -19,12 +19,12 @@ export function createSimplifiedCreateEntityInputSchema(): z.ZodType<any> {
   return z.object({
     entityType: z
       .enum(toEntityTypeEnum(getCreatableEntityTypesDynamic()))
-      .describe("Entity type. Fetch entity-schema://{entityType} for required fields."),
+      .describe("Entity type. Fetch entity-schema://dv360/{entityType} for required fields."),
     ...EntityIdFieldsSchema,
     data: z
       .record(z.string(), z.any())
       .describe(
-        "Entity payload. Use entity-schema://{entityType}, entity-fields://{entityType}, and entity-examples://{entityType} before calling."
+        "Entity payload. Use entity-schema://dv360/{entityType}, entity-fields://dv360/{entityType}, and entity-examples://dv360/{entityType} before calling."
       ),
     dry_run: z
       .boolean()
@@ -40,7 +40,9 @@ export function createSimplifiedUpdateEntityInputSchema(): z.ZodType<any> {
   return z.object({
     entityType: z
       .enum(toEntityTypeEnum(getUpdatableEntityTypesDynamic()))
-      .describe("Entity type. Fetch entity-fields://{entityType} for valid updateMask paths."),
+      .describe(
+        "Entity type. Fetch entity-fields://dv360/{entityType} for valid updateMask paths."
+      ),
     ...EntityIdFieldsSchema,
     data: z
       .record(z.string(), z.any())

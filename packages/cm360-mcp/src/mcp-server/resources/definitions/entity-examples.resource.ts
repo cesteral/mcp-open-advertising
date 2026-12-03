@@ -135,7 +135,7 @@ Note: Floodlight configurations cannot be created — one exists per advertiser.
 };
 
 export const entityExampleResources: Resource[] = getSupportedEntityTypes().map((entityType) => ({
-  uri: `entity-examples://${entityType}`,
+  uri: `entity-examples://cm360/${entityType}`,
   name: `${entityType} Examples`,
   description: `Example payloads for CM360 ${entityType} operations`,
   mimeType: "text/markdown",
@@ -143,7 +143,7 @@ export const entityExampleResources: Resource[] = getSupportedEntityTypes().map(
 }));
 
 export const entityExampleAllResource: Resource = {
-  uri: "entity-examples://all",
+  uri: "entity-examples://cm360/all",
   name: "All CM360 Entity Examples",
   description: "Combined examples for all CM360 entity types",
   mimeType: "text/markdown",

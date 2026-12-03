@@ -29,6 +29,7 @@ import {
 
 const sharedCapabilities = createServerCapabilitiesResource({
   serverName: "dv360-mcp",
+  namespace: "dv360",
   allTools,
   toolGroups: {
     crud: [
@@ -70,17 +71,17 @@ const sharedCapabilities = createServerCapabilitiesResource({
     "custom_bidding_setup",
   ],
   discoveryFlow: [
-    "Read server-capabilities://dv360-mcp/overview to choose a capability group.",
-    "Read entity-schema://{entityType} and entity-fields://{entityType} before entity writes.",
-    "Read targeting-types://all and targeting-schema://{targetingType} before targeting writes.",
-    "Read entity-examples://{entityType} for concrete payload shape.",
+    "Read server-capabilities://dv360 to choose a capability group.",
+    "Read entity-schema://dv360/{entityType} and entity-fields://dv360/{entityType} before entity writes.",
+    "Read targeting-types://dv360 and targeting-schema://dv360/{targetingType} before targeting writes.",
+    "Read entity-examples://dv360/{entityType} for concrete payload shape.",
   ],
   relatedResources: [
-    "entity-schema://all",
-    "entity-fields://all",
-    "entity-examples://all",
-    "targeting-types://all",
-    "targeting-schema://all",
+    "entity-schema://dv360/{entityType}",
+    "entity-fields://dv360/{entityType}",
+    "entity-examples://dv360/{entityType}",
+    "targeting-types://dv360",
+    "targeting-schema://dv360/{targetingType}",
   ],
   startHere: "dv360_list_entities",
 });

@@ -20,9 +20,10 @@ import { allTools } from "../../tools/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "dbm-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "dbm-mcp", "dbm");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "dbm-mcp",
+  namespace: "dbm",
   allToolNames: allTools.map((tool) => tool.name),
   toolGroups: {
     delivery: ["dbm_get_campaign_delivery", "dbm_get_pacing_status"],
@@ -33,15 +34,15 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
   commonWorkflows: ["delivery_troubleshooting", "custom_query"],
   discoveryFlow: [
     "Use dbm_get_campaign_delivery or dbm_get_pacing_status for quick campaign health checks.",
-    "Read metric-types://all, filter-types://all, and compatibility-rules://all before custom reports.",
+    "Read metric-types://dbm/all, filter-types://dbm/all, and compatibility-rules://dbm before custom reports.",
   ],
   relatedResources: [
-    "metric-types://all",
-    "filter-types://all",
-    "compatibility-rules://all",
-    "report-types://all",
-    "query-examples://all",
-    "tool-examples://dbm-mcp/all",
+    "metric-types://dbm/all",
+    "filter-types://dbm/all",
+    "compatibility-rules://dbm",
+    "report-types://dbm",
+    "query-examples://dbm",
+    "tool-examples://dbm/all",
   ],
   startHere: "dbm_get_campaign_delivery",
 });

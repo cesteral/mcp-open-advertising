@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { ColumnAliases } from "./computed-metrics.js";
 import { appendComputedMetricsToRows } from "./computed-metrics.js";
-import { buildReportCsvUri, type ReportCsvStore } from "./report-csv-store.js";
+import type { ReportCsvStore } from "./report-csv-store.js";
 import {
   arrayRowsToRecords,
   createReportView,
@@ -69,7 +69,7 @@ export type ServiceDownloadedReportViewOutput = ReportViewOutput &
 export async function createServiceDownloadedReportView(params: {
   input: ServiceDownloadedReportInput;
   sessionId?: string;
-  reportCsvStore: Pick<ReportCsvStore, "store">;
+  reportCsvStore: Pick<ReportCsvStore, "store" | "uriFor">;
   spillBodyToGcs: (opts: SpillBodyOptions) => Promise<SpillResult>;
   spillServer: string;
   reportId: string;
@@ -118,7 +118,7 @@ export async function createServiceDownloadedReportView(params: {
       mimeType,
       sessionId: params.sessionId,
     });
-    extras.rawCsvResourceUri = buildReportCsvUri(entry.resourceId);
+    extras.rawCsvResourceUri = params.reportCsvStore.uriFor(entry.resourceId);
     extras.rawCsvByteLength = entry.byteLength;
     if (entry.warnings.length > 0) {
       view.warnings = [...view.warnings, ...entry.warnings];

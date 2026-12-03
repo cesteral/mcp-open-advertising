@@ -74,7 +74,7 @@ export async function createMcpServer(
       "DV360 campaign entity management via Display & Video 360 API. Supports CRUD operations on campaigns, insertion orders, line items, and targeting.",
     instructions:
       "DV360 campaign management server. Supports CRUD for campaigns, insertion orders, line items, and targeting via Display & Video 360 API. " +
-      "Use dv360_list_entities to discover entities, MCP Resources (entity-schema://{entityType}) for field details, " +
+      "Use dv360_list_entities to discover entities, MCP Resources (entity-schema://dv360/{entityType}) for field details, " +
       "and MCP Prompts (dv360_full_campaign_setup_workflow) for multi-step workflows.",
     tools: allTools,
     resources: allResources,

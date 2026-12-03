@@ -14,9 +14,10 @@ import { productionTools as allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "msads-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "msads-mcp", "msads");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "msads-mcp",
+  namespace: "msads",
   allTools,
   toolGroups: {
     account: ["msads_list_accounts"],
@@ -58,18 +59,18 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
   },
   commonWorkflows: ["campaign_setup", "async_reporting", "google_import"],
   discoveryFlow: [
-    "Read server-capabilities://msads-mcp/overview to choose a capability group.",
+    "Read server-capabilities://msads to choose a capability group.",
     "Call msads_list_accounts to discover accessible CustomerId/AccountId pairs.",
-    "Read entity-hierarchy://all and entity-schema://{entityType} before entity writes.",
-    "Read reporting-reference://all before report tools (Microsoft Advertising has no report schedules).",
-    "Use tool-examples://msads-mcp/all only when concrete payload examples are needed.",
+    "Read entity-hierarchy://msads and entity-schema://msads/{entityType} before entity writes.",
+    "Read reporting-reference://msads before report tools (Microsoft Advertising has no report schedules).",
+    "Use tool-examples://msads/all only when concrete payload examples are needed.",
   ],
   relatedResources: [
-    "entity-hierarchy://all",
-    "entity-schema://all",
-    "entity-examples://all",
-    "reporting-reference://all",
-    "tool-examples://msads-mcp/all",
+    "entity-hierarchy://msads",
+    "entity-schema://msads/all",
+    "entity-examples://msads/all",
+    "reporting-reference://msads",
+    "tool-examples://msads/all",
   ],
   startHere: "msads_list_accounts",
 });

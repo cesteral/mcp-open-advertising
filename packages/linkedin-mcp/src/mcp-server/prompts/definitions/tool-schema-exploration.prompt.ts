@@ -35,7 +35,7 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://linkedin/all\` | Entity relationships, API patterns, creation order |
+| \`entity-hierarchy://linkedin\` | Entity relationships, API patterns, creation order |
 | \`entity-schema://linkedin/adAccount\` | Ad Account fields |
 | \`entity-schema://linkedin/campaignGroup\` | Campaign Group fields |
 | \`entity-schema://linkedin/campaign\` | Campaign fields + targeting criteria |
@@ -100,7 +100,7 @@ Fetch these resources for detailed schema information:
 ## Recommended Exploration Order
 
 1. Start with \`linkedin_list_ad_accounts\` to find your account
-2. Fetch \`entity-hierarchy://linkedin/all\` for API patterns and URN formats
+2. Fetch \`entity-hierarchy://linkedin\` for API patterns and URN formats
 3. Fetch \`entity-schema://linkedin/{type}\` for field details
 4. Fetch \`entity-examples://linkedin/{type}\` for payload templates
 `;

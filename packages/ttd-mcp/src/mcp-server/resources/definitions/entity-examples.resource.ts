@@ -394,7 +394,7 @@ const ENTITY_TYPES = [
 ] as const;
 
 export const entityExampleResources: Resource[] = ENTITY_TYPES.map((entityType) => ({
-  uri: `entity-examples://${entityType}`,
+  uri: `entity-examples://ttd/${entityType}`,
   name: `TTD ${entityType} Examples`,
   description: `CRUD example payloads for TTD ${entityType} entities including create, list, update, and delete`,
   mimeType: "text/markdown",
@@ -402,7 +402,7 @@ export const entityExampleResources: Resource[] = ENTITY_TYPES.map((entityType) 
 }));
 
 export const entityExampleAllResource: Resource = {
-  uri: "entity-examples://all",
+  uri: "entity-examples://ttd/all",
   name: "TTD All Entity Examples",
   description: "Combined CRUD example payloads for all TTD entity types",
   mimeType: "text/markdown",

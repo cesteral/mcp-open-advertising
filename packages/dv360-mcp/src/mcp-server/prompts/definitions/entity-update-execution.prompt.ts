@@ -47,9 +47,9 @@ export function getEntityUpdateExecutionPromptMessage(args?: Record<string, stri
 Use this workflow to apply a safe, auditable update with minimal context overhead.
 
 ## Step 1: Fetch schema and field paths
-1. Read \`entity-schema://${entityType}\`
-2. Read \`entity-fields://${entityType}\`
-3. Optionally read \`entity-examples://${entityType}\`
+1. Read \`entity-schema://dv360/${entityType}\`
+2. Read \`entity-fields://dv360/${entityType}\`
+3. Optionally read \`entity-examples://dv360/${entityType}\`
 
 Do not construct payloads before this step.
 
@@ -60,7 +60,7 @@ Do not construct payloads before this step.
 
 ## Step 3: Build minimal update payload
 - Include only fields that change in \`data\`
-- Build \`updateMask\` using exact field paths from \`entity-fields://${entityType}\`
+- Build \`updateMask\` using exact field paths from \`entity-fields://dv360/${entityType}\`
 - Add a concise \`reason\` for auditability
 
 ## Step 4: Execute update
@@ -84,6 +84,6 @@ Call \`dv360_update_entity\` with:
 - Never use broad updateMask values
 - Never include unrelated fields in data
 - Prefer one small update over a large multi-field patch
-- If schema mismatch occurs, refetch \`entity-fields://${entityType}\` and retry
+- If schema mismatch occurs, refetch \`entity-fields://dv360/${entityType}\` and retry
 `;
 }

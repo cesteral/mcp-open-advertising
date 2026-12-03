@@ -215,8 +215,8 @@ Compare the returned values with what you set in Step 2.
 - [ ] Change verified by re-fetching the entity
 
 ## Related Resources
-- \`entity-schema://${entityType}\` — Full field reference for this entity type
+- \`entity-schema://gads/${entityType}\` — Full field reference for this entity type
 - \`entity-hierarchy://gads\` — Entity relationships and resource name patterns
-- \`gaql-reference://syntax\` — GAQL query syntax for reading current state
+- \`gaql-reference://gads\` — GAQL query syntax for reading current state
 `;
 }

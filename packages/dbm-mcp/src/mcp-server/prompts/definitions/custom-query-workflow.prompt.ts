@@ -50,7 +50,7 @@ Available types:
 - \`YOUTUBE\` - TrueView/YouTube-specific metrics
 - \`REACH\` - Reach and frequency metrics
 
-Fetch \`report-types://all\` for full details.
+Fetch \`report-types://dbm\` for full details.
 
 ---
 
@@ -65,7 +65,7 @@ Dimensions determine how results are broken down.
 - \`FILTER_DEVICE_TYPE\` - By device
 - \`FILTER_CREATIVE\` - By creative
 
-Fetch \`filter-types://all\` for the complete list of ${278} available filters.
+Fetch \`filter-types://dbm/all\` for the complete list of ${278} available filters.
 
 ---
 
@@ -80,7 +80,7 @@ Choose the metrics you want to measure.
 - \`METRIC_TOTAL_MEDIA_COST_ADVERTISER\` - Total spend
 - \`METRIC_TOTAL_CONVERSIONS\` - Total conversions
 
-Fetch \`metric-types://all\` for the complete list of ${100} available metrics.
+Fetch \`metric-types://dbm/all\` for the complete list of ${100} available metrics.
 
 ---
 
@@ -154,8 +154,8 @@ Example query for ${queryGoal}:
 
 | Error | Solution |
 |-------|----------|
-| "Unknown filter type" | Check spelling, fetch \`filter-types://all\` |
-| "Unknown metric type" | Check spelling, fetch \`metric-types://all\` |
+| "Unknown filter type" | Check spelling, fetch \`filter-types://dbm/all\` |
+| "Unknown metric type" | Check spelling, fetch \`metric-types://dbm/all\` |
 | "Report failed" | Check date range validity, reduce groupBys |
 | "No data returned" | Verify advertiser ID, check filters aren't too restrictive |
 

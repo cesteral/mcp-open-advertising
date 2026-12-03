@@ -16,7 +16,7 @@ import type { SdkContext } from "@cesteral/shared";
 
 const TOOL_NAME = "gads_gaql_search";
 const TOOL_TITLE = "Google Ads GAQL Search";
-const TOOL_DESCRIPTION = `Execute a Google Ads Query Language (GAQL) query against any Google Ads resource. Supports resource fields, segment fields, and metrics with SQL-like syntax. See \`gaql-reference://syntax\` resource for full reference.`;
+const TOOL_DESCRIPTION = `Execute a Google Ads Query Language (GAQL) query against any Google Ads resource. Supports resource fields, segment fields, and metrics with SQL-like syntax. See \`gaql-reference://gads\` resource for full reference.`;
 
 export const GAQLSearchInputSchema = z
   .object({

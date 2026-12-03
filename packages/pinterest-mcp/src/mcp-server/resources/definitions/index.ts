@@ -18,9 +18,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "pinterest-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "pinterest-mcp", "pinterest");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "pinterest-mcp",
+  namespace: "pinterest",
   toolGroups: {
     crud: [
       "pinterest_list_entities",

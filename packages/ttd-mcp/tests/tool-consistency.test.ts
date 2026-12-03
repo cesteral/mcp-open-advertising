@@ -56,7 +56,7 @@ describe("Tool consistency: prompt ↔ allTools", () => {
 describe("Tool consistency: server capabilities resource ↔ allTools", () => {
   const registeredNames = allTools.map((t) => t.name).filter((n) => !CONFORMANCE_TOOL_NAMES.has(n));
   const capabilitiesResource = allResources.find(
-    (resource) => resource.uri === "server-capabilities://ttd-mcp/overview"
+    (resource) => resource.uri === "server-capabilities://ttd"
   );
 
   it("registers the TTD capabilities overview resource", () => {

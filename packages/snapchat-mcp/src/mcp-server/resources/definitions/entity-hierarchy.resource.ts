@@ -192,7 +192,7 @@ The legacy \`objective\` attribute is auto-translated by Snap to the above (from
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://snapchat/all",
+  uri: "entity-hierarchy://snapchat",
   name: "Snapchat Entity Hierarchy",
   description:
     "Parent-child relationships between Snapchat Ads entities, API patterns, and creation ordering",

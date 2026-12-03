@@ -277,7 +277,7 @@ Available preset ranges:
  * Query examples resource definition
  */
 export const queryExamplesResource: Resource = {
-  uri: "query-examples://all",
+  uri: "query-examples://dbm",
   name: "Bid Manager Query Examples",
   description: "Curated example queries for common Bid Manager API use cases",
   mimeType: "text/markdown",

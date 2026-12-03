@@ -19,7 +19,7 @@ import { resourceCache } from "../utils/resource-cache.js";
 const RESOURCE_NAME = "DV360 Targeting Types";
 const RESOURCE_DESCRIPTION =
   "List of all available DV360 targeting types with descriptions and categories";
-const URI = "targeting-types://";
+const URI = "targeting-types://dv360";
 
 /**
  * Get supported parent types for a targeting type
@@ -77,7 +77,7 @@ async function readTargetingTypes(): Promise<string> {
       deleteTool: "dv360_delete_assigned_targeting",
       validateTool: "dv360_validate_targeting_config",
     },
-    schemaResource: "targeting-schema://{targetingType}",
+    schemaResource: "targeting-schema://dv360/{targetingType}",
     documentation:
       "https://developers.google.com/display-video/api/reference/rest/v4/TargetingType",
   };

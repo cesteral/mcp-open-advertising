@@ -37,7 +37,7 @@ const TOOL_DESCRIPTION =
   "Batch create up to 50 DV360 entities of the same type. " +
   "Runs creates in parallel batches of up to 5 (DV360 API has no native batch endpoint). " +
   "Failed items do not block the remaining batch — partial success is returned. " +
-  "Fetch entity-schema://{entityType} and entity-examples://{entityType} before calling.";
+  "Fetch entity-schema://dv360/{entityType} and entity-examples://dv360/{entityType} before calling.";
 
 const EFFECT_KIND = "entities_created";
 
@@ -49,7 +49,7 @@ export const BulkCreateEntitiesInputSchema = z
     entityType: z
       .enum(getCreatableEntityTypesDynamic() as [string, ...string[]])
       .describe(
-        "Type of entities to create. Fetch entity-schema://{entityType} for required fields."
+        "Type of entities to create. Fetch entity-schema://dv360/{entityType} for required fields."
       ),
     advertiserId: z
       .string()
@@ -193,7 +193,7 @@ export async function bulkCreateEntitiesLogic(
       ? {
           nextAction: buildNextAction({
             kind: "read-resource",
-            uri: `entity-schema://${input.entityType}`,
+            uri: `entity-schema://dv360/${input.entityType}`,
             purpose: "required fields and enum values before retrying the failed item",
           }),
         }

@@ -6,7 +6,7 @@
  *
  * Single source of truth for the per-entity enum field rules used by
  * `msads_validate_entity`. The same tables back the
- * `msads-field-rules://{entityType}` MCP resource so clients can discover
+ * `field-rules://msads/{entityType}` MCP resource so clients can discover
  * what to send before invoking write tools.
  *
  * Microsoft Advertising REST API v13 enum reference:

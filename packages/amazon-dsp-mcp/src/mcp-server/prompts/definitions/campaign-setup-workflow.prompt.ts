@@ -138,7 +138,7 @@ amazon_dsp_create_entity({
 })
 \`\`\`
 
-**Ad types:** AUDIO, COMPONENT, DISPLAY, THIRD_PARTY, VIDEO — each with one matching \`creative\` key (\`audioCreative\`, \`componentCreative\`, …). See \`entity-schema://amazonDsp/creative\`.
+**Ad types:** AUDIO, COMPONENT, DISPLAY, THIRD_PARTY, VIDEO — each with one matching \`creative\` key (\`audioCreative\`, \`componentCreative\`, …). See \`entity-schema://amazon_dsp/creative\`.
 
 ## Step 5: Verify & Activate
 

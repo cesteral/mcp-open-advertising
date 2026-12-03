@@ -296,8 +296,8 @@ Exclude existing customers or converters:
 ---
 
 ## Related Resources
-- \`targeting-reference://all\` — Full targeting spec structure reference
-- \`entity-schema://adSet\` — Ad set fields including targeting
-- \`entity-examples://adSet\` — Example ad set payloads with targeting
+- \`targeting-reference://meta\` — Full targeting spec structure reference
+- \`entity-schema://meta/adSet\` — Ad set fields including targeting
+- \`entity-examples://meta/adSet\` — Example ad set payloads with targeting
 `;
 }

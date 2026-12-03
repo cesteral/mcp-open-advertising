@@ -20,9 +20,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "tiktok-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "tiktok-mcp", "tiktok");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "tiktok-mcp",
+  namespace: "tiktok",
   allTools,
   toolGroups: {
     account: ["tiktok_list_advertisers"],
@@ -65,20 +66,20 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
   },
   commonWorkflows: ["campaign_setup", "async_reporting", "audience_targeting"],
   discoveryFlow: [
-    "Read server-capabilities://tiktok-mcp/overview to choose a capability group.",
+    "Read server-capabilities://tiktok to choose a capability group.",
     "Call tiktok_list_advertisers to confirm the session-bound advertiser account.",
-    "Read entity-hierarchy://all and entity-schema://{entityType} before entity writes.",
-    "Read reporting-reference://all before report tools.",
-    "Read targeting-reference://all before targeting search or audience estimation.",
-    "Use tool-examples://tiktok-mcp/all only when concrete payload examples are needed.",
+    "Read entity-hierarchy://tiktok and entity-schema://tiktok/{entityType} before entity writes.",
+    "Read reporting-reference://tiktok before report tools.",
+    "Read targeting-reference://tiktok before targeting search or audience estimation.",
+    "Use tool-examples://tiktok/all only when concrete payload examples are needed.",
   ],
   relatedResources: [
-    "entity-hierarchy://all",
-    "entity-schema://all",
-    "entity-examples://all",
-    "reporting-reference://all",
-    "targeting-reference://all",
-    "tool-examples://tiktok-mcp/all",
+    "entity-hierarchy://tiktok",
+    "entity-schema://tiktok/all",
+    "entity-examples://tiktok/all",
+    "reporting-reference://tiktok",
+    "targeting-reference://tiktok",
+    "tool-examples://tiktok/all",
   ],
   startHere: "tiktok_list_advertisers",
 });

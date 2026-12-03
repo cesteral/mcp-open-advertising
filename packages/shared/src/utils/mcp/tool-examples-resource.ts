@@ -9,6 +9,10 @@
  *
  * Also generates a server-capabilities overview resource for tool grouping
  * and workflow discovery.
+ *
+ * Every URI is namespaced by the server's tool-name prefix (`ttd`,
+ * `amazon_dsp`), the authority of every resource URI in the fleet (#235), so
+ * two servers connected to one client never publish the same URI.
  */
 
 import type { ToolDefinitionForFactory, ToolInputExample } from "./tool-handler-factory.js";
@@ -20,14 +24,15 @@ import type { StaticResourceDefinition } from "./resource-handler-factory.js";
  */
 export function createToolExamplesResource(
   tools: ToolDefinitionForFactory[],
-  serverName: string
+  serverName: string,
+  namespace: string
 ): StaticResourceDefinition | undefined {
   const toolsWithExamples = tools.filter((t) => t.inputExamples && t.inputExamples.length > 0);
 
   if (toolsWithExamples.length === 0) return undefined;
 
   return {
-    uri: `tool-examples://${serverName}/all`,
+    uri: `tool-examples://${namespace}/all`,
     name: `${serverName} Tool Examples`,
     description: `Input examples for all ${toolsWithExamples.length} tools with examples in ${serverName}`,
     mimeType: "text/markdown",
@@ -40,12 +45,13 @@ export function createToolExamplesResource(
  * Returns one resource per tool that has inputExamples.
  */
 export function createPerToolExampleResources(
-  tools: ToolDefinitionForFactory[]
+  tools: ToolDefinitionForFactory[],
+  namespace: string
 ): StaticResourceDefinition[] {
   return tools
     .filter((t) => t.inputExamples && t.inputExamples.length > 0)
     .map((tool) => ({
-      uri: `tool-examples://${tool.name}`,
+      uri: `tool-examples://${namespace}/${tool.name}`,
       name: `${tool.title ?? tool.name} Examples`,
       description: `Input examples for the ${tool.name} tool`,
       mimeType: "text/markdown",
@@ -65,6 +71,8 @@ export interface ToolGroup {
  */
 export interface ServerCapabilitiesConfig {
   serverName: string;
+  /** The server's tool-name prefix: the resource is `server-capabilities://{namespace}`. */
+  namespace: string;
   toolGroups: ToolGroup;
   commonWorkflows?: string[];
   discoveryFlow?: string[];
@@ -91,7 +99,7 @@ export function createServerCapabilitiesResource(
   const ungroupedTools = allToolNames.filter((name) => !groupedTools.has(name));
 
   return {
-    uri: `server-capabilities://${config.serverName}/overview`,
+    uri: `server-capabilities://${config.namespace}`,
     name: `${config.serverName} Capabilities Overview`,
     description: `Structured overview of tool groups, workflows, and entry points for ${config.serverName}`,
     mimeType: "application/json",

@@ -233,7 +233,7 @@ function formatMetricsCategoryMarkdown(category: string): string {
 
   let markdown = `# ${category} Metric Types
 
-This resource contains only \`${category}\` metrics from the full \`metric-types://all\` reference.
+This resource contains only \`${category}\` metrics from the full \`metric-types://dbm/all\` reference.
 
 | Metric | Display Name | Report Types | Data Type |
 |--------|--------------|--------------|----------|
@@ -247,7 +247,7 @@ This resource contains only \`${category}\` metrics from the full \`metric-types
   markdown += `
 ---
 
-Need the full catalog? Use \`metric-types://all\`.
+Need the full catalog? Use \`metric-types://dbm/all\`.
 `;
 
   cachedCategoryMarkdown.set(cacheKey, markdown);
@@ -258,7 +258,7 @@ Need the full catalog? Use \`metric-types://all\`.
  * Metric types resource definition
  */
 export const metricTypesResource: Resource = {
-  uri: "metric-types://all",
+  uri: "metric-types://dbm/all",
   name: "Bid Manager Metric Types",
   description: `Complete reference of all ${Object.keys(METRIC_METADATA).length} available Bid Manager API metrics with descriptions`,
   mimeType: "text/markdown",
@@ -269,7 +269,7 @@ export const metricTypesResource: Resource = {
 };
 
 export const metricTypeCategoryResources: Resource[] = METRIC_CATEGORIES.map((category) => ({
-  uri: `metric-types://category/${toCategorySlug(category)}`,
+  uri: `metric-types://dbm/category/${toCategorySlug(category)}`,
   name: `Bid Manager Metric Types (${category})`,
   description: `Metric reference for ${category} category`,
   mimeType: "text/markdown",

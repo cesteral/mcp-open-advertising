@@ -62,7 +62,7 @@ function buildAllSchemasMarkdown(): string {
 
 export const entitySchemaResources: Resource[] = AMAZON_DSP_CANONICAL_ENTITY_TYPES.map(
   (entityType) => ({
-    uri: `entity-schema://amazonDsp/${entityType}`,
+    uri: `entity-schema://amazon_dsp/${entityType}`,
     name: `Amazon DSP ${entityType} Schema`,
     description: `Field reference for Amazon DSP ${entityType} entity including required fields, optional fields, and read-only fields`,
     mimeType: "text/markdown",
@@ -71,7 +71,7 @@ export const entitySchemaResources: Resource[] = AMAZON_DSP_CANONICAL_ENTITY_TYP
 );
 
 export const entitySchemaAllResource: Resource = {
-  uri: "entity-schema://amazonDsp/all",
+  uri: "entity-schema://amazon_dsp/all",
   name: "Amazon DSP All Entity Schemas",
   description: "Combined field reference for all Amazon DSP entity types",
   mimeType: "text/markdown",

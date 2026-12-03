@@ -25,7 +25,7 @@ export interface Resource {
  * Resource template for dynamic resources
  */
 export interface ResourceTemplate {
-  /** URI template with placeholders (e.g., "entity-schema://{entityType}") */
+  /** URI template with placeholders (e.g., "metric-types://dbm/category/{category}") */
   uriTemplate: string;
   /** Human-readable name */
   name: string;

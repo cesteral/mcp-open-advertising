@@ -292,7 +292,7 @@ TTD reports are generated via the MyReports V3 API which provides **188 dimensio
 }
 
 export const reportReferenceResource: Resource = {
-  uri: "report-reference://all",
+  uri: "reporting-reference://ttd",
   name: "TTD Report Reference",
   description:
     "Available report dimensions, metrics, date ranges, and common report combinations for TTD MyReports API",

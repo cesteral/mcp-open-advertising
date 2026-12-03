@@ -17,6 +17,7 @@ function makeStore(
   let now = opts.startTime ?? 1_000_000;
   let counter = 0;
   const store = new ReportCsvStore({
+    namespace: "ttd",
     ttlMs: opts.ttlMs,
     maxEntries: opts.maxEntries,
     maxBytes: opts.maxBytes,
@@ -32,15 +33,16 @@ function makeStore(
 }
 
 describe("buildReportCsvUri / parseReportCsvUri", () => {
-  it("round-trips a resource id", () => {
-    const uri = buildReportCsvUri("abc-123");
-    expect(uri).toBe(`${REPORT_CSV_RESOURCE_SCHEME}://abc-123`);
-    expect(parseReportCsvUri(uri)).toBe("abc-123");
+  it("round-trips a namespace and resource id", () => {
+    const uri = buildReportCsvUri("ttd", "abc-123");
+    expect(uri).toBe(`${REPORT_CSV_RESOURCE_SCHEME}://ttd/abc-123`);
+    expect(parseReportCsvUri(uri)).toEqual({ namespace: "ttd", resourceId: "abc-123" });
   });
 
-  it("returns undefined for an unrelated URI", () => {
+  it("returns undefined for an unrelated or un-namespaced URI", () => {
     expect(parseReportCsvUri("http://example.com")).toBeUndefined();
-    expect(parseReportCsvUri("entity-schema://foo")).toBeUndefined();
+    expect(parseReportCsvUri("entity-schema://ttd/foo")).toBeUndefined();
+    expect(parseReportCsvUri(`${REPORT_CSV_RESOURCE_SCHEME}://abc-123`)).toBeUndefined();
   });
 });
 
@@ -60,8 +62,16 @@ describe("ReportCsvStore", () => {
   it("resolves entries by full URI", () => {
     const { store } = makeStore();
     store.store({ csv: "a,b\n1,2\n" });
-    expect(store.getByUri(buildReportCsvUri("id-1"))?.csv).toBe("a,b\n1,2\n");
+    expect(store.uriFor("id-1")).toBe("report-csv://ttd/id-1");
+    expect(store.getByUri(buildReportCsvUri("ttd", "id-1"))?.csv).toBe("a,b\n1,2\n");
     expect(store.getByUri("nonexistent://oops")).toBeUndefined();
+  });
+
+  it("resolves only URIs in its own namespace", () => {
+    const { store } = makeStore();
+    store.store({ csv: "a,b\n1,2\n" });
+    // Another server's store hands out the same id shape; its URI must not resolve here.
+    expect(store.getByUri(buildReportCsvUri("tiktok", "id-1"))).toBeUndefined();
   });
 
   it("expires entries after TTL", () => {
@@ -203,6 +213,7 @@ describe("ReportCsvStore — cross-instance mirroring", () => {
     const now = 1_000_000;
     const make = () =>
       new ReportCsvStore({
+        namespace: "ttd",
         ttlMs: opts.ttlMs,
         now: () => now,
         generateId: () => `id-${++counter}`,
@@ -256,7 +267,7 @@ describe("ReportCsvStore — cross-instance mirroring", () => {
     const entry = instanceA.store({ csv: "rows" });
     await instanceA.flushMirror();
 
-    const result = await instanceB.getRemoteByUri(buildReportCsvUri(entry.resourceId));
+    const result = await instanceB.getRemoteByUri(buildReportCsvUri("ttd", entry.resourceId));
     expect(result?.csv).toBe("rows");
   });
 
@@ -302,6 +313,7 @@ describe("ReportCsvStore — cross-instance mirroring", () => {
       }),
     });
     const store = new ReportCsvStore({
+      namespace: "ttd",
       now: () => 1_000_000,
       generateId: () => "id-1",
       mirror: {
@@ -318,6 +330,7 @@ describe("ReportCsvStore — cross-instance mirroring", () => {
 
   it("does not mirror or fall back when no bucket is configured", async () => {
     const store = new ReportCsvStore({
+      namespace: "ttd",
       now: () => 1_000_000,
       generateId: () => "id-1",
       mirror: { bucketResolver: () => undefined },
@@ -352,6 +365,7 @@ describe("ReportCsvStore — cross-instance mirroring", () => {
     } as any;
 
     const store = new ReportCsvStore({
+      namespace: "ttd",
       now: () => 1_000_000,
       generateId: () => "id-1",
       mirror: {

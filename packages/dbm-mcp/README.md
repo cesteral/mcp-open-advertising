@@ -71,7 +71,7 @@ Compose and execute a custom Bid Manager report with specified metrics, group-by
 
 **Parameters:**
 
-- `reportType` (string, default `STANDARD`): Report type (see `report-types://all`)
+- `reportType` (string, default `STANDARD`): Report type (see `report-types://dbm`)
 - `groupBys` (string[]): `FILTER_*` dimensions to group by
 - `metrics` (string[]): `METRIC_*` metrics to include
 - `filters` (object[], optional): `{ type, value }` filter conditions (e.g. `FILTER_ADVERTISER`)
@@ -93,9 +93,9 @@ Set via `MCP_AUTH_MODE` environment variable.
 
 - Tools with `outputSchema` provide full typed payloads in `structuredContent`; text output is intentionally summary-focused.
 - Use scoped resources when possible to reduce context size:
-  - `metric-types://category/{slug}`
-  - `filter-types://category/{slug}`
-- Full catalogs remain available at `metric-types://all` and `filter-types://all`.
+  - `metric-types://dbm/category/{slug}`
+  - `filter-types://dbm/category/{slug}`
+- Full catalogs remain available at `metric-types://dbm/all` and `filter-types://dbm/all`.
 
 ## Architecture
 

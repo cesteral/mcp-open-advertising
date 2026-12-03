@@ -95,7 +95,7 @@ Valid statuses: \`Available\`, \`Paused\`, \`Archived\`
 
 ### Step 1: Fetch Schema
 
-**Resource:** \`entity-schema://{entityType}\` and \`entity-examples://{entityType}\`
+**Resource:** \`entity-schema://ttd/{entityType}\` and \`entity-examples://ttd/{entityType}\`
 
 ### Step 2: Build and Execute
 

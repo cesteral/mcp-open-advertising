@@ -35,12 +35,12 @@ Creative types: DISPLAY, VIDEO, RICH_MEDIA, NATIVE, AUDIO
 Fetch the entity schema to understand required fields:
 
 \`\`\`
-entity-schema://creative
+entity-schema://dv360/creative
 \`\`\`
 
 Or check examples:
 \`\`\`
-entity-examples://creative
+entity-examples://dv360/creative
 \`\`\`
 
 ## Step 2: Create a Display Creative (HTML5 or Image)

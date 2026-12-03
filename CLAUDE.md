@@ -74,6 +74,10 @@ On-demand workflow guidance for complex multi-step operations. Located in `src/m
 
 **The fleet-wide prompts (`cross_platform_campaign_setup`, `cross_platform_performance_comparison`) have one source: `@cesteral/shared`'s `utils/mcp/cross-platform-prompts.ts`.** Every server imports them into its `promptRegistry`; never keep a local copy. They used to be copy-pasted into 12 servers and drifted into 6 variants of each, disagreeing about money units (#235). `scripts/lib/cross-platform-prompts.test.mjs` boots every server and fails if any renders text that differs from the shared module, if a package source defines either prompt name itself, or if a server stops registering them. Prompt and resource text may only name registered tools or prompts (`scripts/lib/prompt-tool-references.test.mjs`).
 
+### Resource URIs
+
+Every resource URI and template is namespaced by its server's tool prefix (registry `tool_prefix`): `{kind}://{prefix}` for a single document (`entity-hierarchy://ttd`), `{kind}://{prefix}/{item}` for a collection (`entity-schema://amazon_dsp/campaign`, `/all` for the aggregate). A client connected to several servers sees one flat resource space, so two servers must never publish the same URI (#235). `scripts/lib/resource-uri-namespacing.test.mjs` fails on an un-namespaced or shared URI, on a resource URI named in instructions, tool, prompt or resource text that no server serves, and on a `registry.json` resource the server does not serve. The shared helpers take the prefix: `createToolExamplesResource(tools, serverName, prefix)`, `createServerCapabilitiesResource({ namespace })`, and `ReportCsvStore({ namespace })` (set from `spillPlatform` by `createSessionBoundReportCsvStore`).
+
 ## Auth Mode Configuration
 
 Each server has its own `MCP_AUTH_MODE` enum; the canonical list is in each package's `src/config/index.ts`. Common rules:

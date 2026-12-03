@@ -21,7 +21,7 @@ import { resourceCache } from "../utils/resource-cache.js";
 
 const RESOURCE_NAME = "DV360 Targeting Schema";
 const RESOURCE_DESCRIPTION = "JSON Schema for specific targeting option detail types";
-const URI_TEMPLATE = "targeting-schema://{targetingType}";
+const URI_TEMPLATE = "targeting-schema://dv360/{targetingType}";
 
 /**
  * Get example payload for a targeting type
@@ -109,7 +109,7 @@ async function readTargetingSchema(params: Record<string, string>): Promise<stri
     });
   }
 
-  const cacheKey = `targeting-schema://${targetingType}`;
+  const cacheKey = `targeting-schema://dv360/${targetingType}`;
   const cached = resourceCache.get(cacheKey);
   if (cached) {
     return cached;
@@ -162,7 +162,7 @@ async function readTargetingSchema(params: Record<string, string>): Promise<stri
  */
 async function listTargetingSchemas(): Promise<TemplatedResourceListing[]> {
   return ALL_TARGETING_TYPES.map((targetingType) => ({
-    uri: `targeting-schema://${targetingType}`,
+    uri: `targeting-schema://dv360/${targetingType}`,
     name: `${targetingType} Schema`,
     description: TARGETING_TYPE_DESCRIPTIONS[targetingType],
     mimeType: "application/json",

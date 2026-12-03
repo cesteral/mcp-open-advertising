@@ -4,7 +4,7 @@
 import type { Resource } from "../types.js";
 
 export const targetingReferenceResource: Resource = {
-  uri: "targeting-reference://all",
+  uri: "targeting-reference://cm360",
   name: "CM360 Targeting Reference",
   description: "Targeting option types and patterns for CM360 ad serving",
   mimeType: "text/markdown",

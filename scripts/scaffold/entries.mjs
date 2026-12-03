@@ -77,7 +77,7 @@ export function buildRegistryEntry(opts, registry, tools) {
     documentation_url: opts.docsUrl,
     tools,
     // What the template registers (check:registry-runtime compares them live).
-    resources: [`tool-examples://${n.package}/all`, `server-capabilities://${n.package}/overview`],
+    resources: [`tool-examples://${n.key}/all`, `server-capabilities://${n.key}`],
     prompts: ["cross_platform_performance_comparison", "cross_platform_campaign_setup"],
     auth: { modes: [`${n.key}-bearer`, "jwt", "oauth", "none"] },
     tags: ["advertising", n.key, "campaign-management"],

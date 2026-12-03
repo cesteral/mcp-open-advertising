@@ -57,9 +57,9 @@ Pick one immediate action:
 | Reallocate budgets | Prompt: \`dv360_budget_reallocation_workflow\` |
 | Update entities safely | Prompt: \`dv360_entity_update_execution_workflow\` |
 | Set up custom bidding | Prompt: \`dv360_custom_bidding_workflow\` |
-| Understand entity fields | Resource: \`entity-schema://{entityType}\` |
-| See CRUD examples | Resource: \`entity-examples://{entityType}\` |
-| List updateMask field paths | Resource: \`entity-fields://{entityType}\` |
+| Understand entity fields | Resource: \`entity-schema://dv360/{entityType}\` |
+| See CRUD examples | Resource: \`entity-examples://dv360/{entityType}\` |
+| List updateMask field paths | Resource: \`entity-fields://dv360/{entityType}\` |
 
 ---
 
@@ -69,10 +69,10 @@ Prefer specific resources over aggregate ones:
 
 | Need | Fetch |
 |------|-------|
-| Line item fields | \`entity-schema://lineItem\` (not \`://all\`) |
-| IO examples | \`entity-examples://insertionOrder\` (not \`://all\`) |
-| Campaign fields | \`entity-fields://campaign\` |
-| Targeting options | \`entity-schema://assignedTargetingOption\` |
+| Line item fields | \`entity-schema://dv360/lineItem\` (not \`://all\`) |
+| IO examples | \`entity-examples://dv360/insertionOrder\` (not \`://all\`) |
+| Campaign fields | \`entity-fields://dv360/campaign\` |
+| Targeting options | \`entity-schema://dv360/assignedTargetingOption\` |
 
 Only use \`://all\` resources when you need a cross-entity view.
 

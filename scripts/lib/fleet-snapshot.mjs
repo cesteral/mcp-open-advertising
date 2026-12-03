@@ -90,11 +90,13 @@ async function snapshotCacheHints(pkg) {
 
 /**
  * Boots `pkg` once and returns:
- *   serverVersion  the `initialize` serverInfo (name, title, version, ...)
- *   capabilities   the server's advertised capabilities
- *   tools          every tool as the raw `tools/list` wire object
- *   prompts        [{ prompt, renders: [{ arguments, text }] }]
- *   resources      [{ uri, text }]
+ *   serverVersion      the `initialize` serverInfo (name, title, version, ...)
+ *   instructions       the `initialize` instructions string ("" when none)
+ *   capabilities       the server's advertised capabilities
+ *   tools              every tool as the raw `tools/list` wire object
+ *   prompts            [{ prompt, renders: [{ arguments, text }] }]
+ *   resources          [{ uri, text }]
+ *   resourceTemplates  every `resources/templates/list` uriTemplate
  *   cacheHints     the 2026-07-28 ttlMs / cacheScope per list method and resource read
  */
 export async function snapshotServer(pkg) {
@@ -112,6 +114,7 @@ export async function snapshotServer(pkg) {
     }
 
     const resources = [];
+    const resourceTemplates = [];
     if (capabilities.resources) {
       const listed = await client.request(
         { method: "resources/list", params: {} },
@@ -124,14 +127,22 @@ export async function snapshotServer(pkg) {
         );
         resources.push({ uri, text: (result.contents ?? []).map((c) => c.text ?? "").join("\n") });
       }
+      const templates = await client.request(
+        { method: "resources/templates/list", params: {} },
+        IDENTITY_SCHEMA
+      );
+      for (const { uriTemplate } of templates.resourceTemplates)
+        resourceTemplates.push(uriTemplate);
     }
 
     return {
       serverVersion: client.getServerVersion(),
+      instructions: client.getInstructions() ?? "",
       capabilities,
       tools,
       prompts,
       resources,
+      resourceTemplates,
       cacheHints,
     };
   });

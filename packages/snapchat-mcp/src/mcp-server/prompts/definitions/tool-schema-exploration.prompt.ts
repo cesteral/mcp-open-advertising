@@ -35,7 +35,7 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://snapchat/all\` | Entity relationships, API patterns, creation order |
+| \`entity-hierarchy://snapchat\` | Entity relationships, API patterns, creation order |
 | \`entity-schema://snapchat/campaign\` | Campaign fields |
 | \`entity-schema://snapchat/adGroup\` | Ad Group fields + targeting |
 | \`entity-schema://snapchat/ad\` | Ad fields |
@@ -92,7 +92,7 @@ Fetch these resources for detailed schema information:
 ## Recommended Exploration Order
 
 1. Start with \`snapchat_list_ad_accounts\` to find your account
-2. Fetch \`entity-hierarchy://snapchat/all\` for API patterns
+2. Fetch \`entity-hierarchy://snapchat\` for API patterns
 3. Fetch \`entity-schema://snapchat/{type}\` for field details
 4. Fetch \`entity-examples://snapchat/{type}\` for payload templates
 `;

@@ -322,8 +322,8 @@ describe("buildNextAction", () => {
         expectedStatus: "Completed",
       })
     ).toBe("Poll ttd_check_report_status using the reportId until status reaches 'Completed'.");
-    expect(buildNextAction({ kind: "read-resource", uri: "entity-schema://campaign" })).toBe(
-      "Read MCP resource entity-schema://campaign."
+    expect(buildNextAction({ kind: "read-resource", uri: "entity-schema://ttd/campaign" })).toBe(
+      "Read MCP resource entity-schema://ttd/campaign."
     );
     expect(buildNextAction({ kind: "renew-token" })).toMatch(/Renew the API token/);
     expect(buildNextAction({ kind: "retry-after", seconds: 30 })).toBe(

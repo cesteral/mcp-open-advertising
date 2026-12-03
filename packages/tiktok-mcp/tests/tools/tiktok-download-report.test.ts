@@ -15,7 +15,7 @@ vi.mock("../../src/services/session-services.js", async () => {
       delete: vi.fn(),
       getAuthContext: vi.fn(),
     },
-    reportCsvStore: new ReportCsvStore(),
+    reportCsvStore: new ReportCsvStore({ namespace: "tiktok" }),
   };
 });
 
@@ -155,7 +155,7 @@ describe("downloadReportLogic", () => {
     });
   });
 
-  it("persists rawCsv and returns a report-csv:// URI when storeRawCsv is true", async () => {
+  it("persists rawCsv and returns a report-csv://tiktok/ URI when storeRawCsv is true", async () => {
     mockDownloadReport.mockResolvedValueOnce({
       headers: ["date", "impressions"],
       rows: [["2026-03-01", "1000"]],

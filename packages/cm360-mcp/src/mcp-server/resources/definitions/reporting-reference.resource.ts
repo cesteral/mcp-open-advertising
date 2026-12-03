@@ -4,7 +4,7 @@
 import type { Resource } from "../types.js";
 
 export const reportingReferenceResource: Resource = {
-  uri: "reporting-reference://all",
+  uri: "reporting-reference://cm360",
   name: "CM360 Reporting Reference",
   description: "Report types, dimensions, metrics, and filters for CM360 async reporting",
   mimeType: "text/markdown",

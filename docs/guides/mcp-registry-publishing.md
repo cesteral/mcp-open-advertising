@@ -64,7 +64,7 @@ These checks compare each committed `server.json` against what the manifest gene
 
 ### Check capability resources
 
-For servers with large tool surfaces, keep `server-capabilities://{server}/overview` grouped by user workflow rather than by implementation file. The overview should list every registered tool exactly once where practical. Any tool left in `ungroupedTools` is a signal that the progressive-discovery surface needs maintenance.
+For servers with large tool surfaces, keep `server-capabilities://{prefix}` grouped by user workflow rather than by implementation file. The overview should list every registered tool exactly once where practical. Any tool left in `ungroupedTools` is a signal that the progressive-discovery surface needs maintenance.
 
 ### Validate JSON syntax
 

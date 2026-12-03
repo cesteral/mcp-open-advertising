@@ -47,7 +47,7 @@ export const DownloadReportInputSchema = z
       .default(false)
       .describe(
         "Persist the full CSV body in the in-process report-csv store and return " +
-          "a `report-csv://{id}` resource URI. Use when a downstream tool/user needs " +
+          "a `report-csv://tiktok/{id}` resource URI. Use when a downstream tool/user needs " +
           "the complete CSV but the model only needs a bounded preview. Entries " +
           "expire after 30 minutes. Sensitive token-like values are redacted before storage."
       ),

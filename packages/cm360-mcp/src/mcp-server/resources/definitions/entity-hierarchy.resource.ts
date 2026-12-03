@@ -100,7 +100,7 @@ Uses pageToken-based pagination.
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://all",
+  uri: "entity-hierarchy://cm360",
   name: "CM360 Entity Hierarchy",
   description:
     "Parent-child relationships between CM360 entities, API patterns, and creation ordering",

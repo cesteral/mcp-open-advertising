@@ -7,7 +7,7 @@
 import type { Resource } from "../types.js";
 
 export const targetingReferenceResource: Resource = {
-  uri: "targeting-reference://all",
+  uri: "targeting-reference://meta",
   name: "Meta Targeting Reference",
   description: "Targeting specification structure, search types, and patterns for Meta Ads",
   mimeType: "text/markdown",

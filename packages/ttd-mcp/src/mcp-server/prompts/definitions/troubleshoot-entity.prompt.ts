@@ -58,7 +58,7 @@ Entities require valid parents. Verify each level:
 
 | Error | Likely Cause | Fix |
 |-------|-------------|-----|
-| \`400 Bad Request\` | Missing required field | Check \`entity-schema://${entityType}\` for required fields |
+| \`400 Bad Request\` | Missing required field | Check \`entity-schema://ttd/${entityType}\` for required fields |
 | \`400\` on campaign create | \`StartDate\` in the past | Use a future start date |
 | \`400\` on ad group create | Missing \`RTBAttributes\` | Include \`BudgetSettings\` + \`BaseBidCPM\` |
 | \`400\` attaching creatives to an ad group | Invalid \`RTBAttributes.CreativeIds\` | Verify creatives exist first |
@@ -124,8 +124,8 @@ Input: { "reportName": "Delivery Check", "dateRange": "Yesterday", "dimensions":
 - Payloads with more than 25 fields consistently show higher latency (>20s). When updating, prefer smaller staged updates — only include fields that actually need to change alongside any required fields.
 
 ## Related Resources
-- \`entity-schema://${entityType}\` — Field reference for ${entityType}
-- \`entity-examples://${entityType}\` — CRUD examples
-- \`entity-hierarchy://all\` — Parent-child relationships
+- \`entity-schema://ttd/${entityType}\` — Field reference for ${entityType}
+- \`entity-examples://ttd/${entityType}\` — CRUD examples
+- \`entity-hierarchy://ttd\` — Parent-child relationships
 `;
 }

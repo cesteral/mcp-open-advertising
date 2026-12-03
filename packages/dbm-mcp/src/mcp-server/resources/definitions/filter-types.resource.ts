@@ -210,7 +210,7 @@ function formatFiltersCategoryMarkdown(category: string): string {
 
   let markdown = `# ${category} Filter Types
 
-This resource contains only \`${category}\` filters from the full \`filter-types://all\` reference.
+This resource contains only \`${category}\` filters from the full \`filter-types://dbm/all\` reference.
 
 | Filter | Display Name | Report Types | Usage |
 |--------|--------------|--------------|-------|
@@ -225,7 +225,7 @@ This resource contains only \`${category}\` filters from the full \`filter-types
   markdown += `
 ---
 
-Need the full catalog? Use \`filter-types://all\`.
+Need the full catalog? Use \`filter-types://dbm/all\`.
 `;
 
   cachedCategoryMarkdown.set(cacheKey, markdown);
@@ -236,7 +236,7 @@ Need the full catalog? Use \`filter-types://all\`.
  * Filter types resource definition
  */
 export const filterTypesResource: Resource = {
-  uri: "filter-types://all",
+  uri: "filter-types://dbm/all",
   name: "Bid Manager Filter/Dimension Types",
   description: `Complete reference of all ${Object.keys(FILTER_METADATA).length} available Bid Manager API filters and dimensions`,
   mimeType: "text/markdown",
@@ -247,7 +247,7 @@ export const filterTypesResource: Resource = {
 };
 
 export const filterTypeCategoryResources: Resource[] = FILTER_CATEGORIES.map((category) => ({
-  uri: `filter-types://category/${toCategorySlug(category)}`,
+  uri: `filter-types://dbm/category/${toCategorySlug(category)}`,
   name: `Bid Manager Filter Types (${category})`,
   description: `Filter/dimension reference for ${category} category`,
   mimeType: "text/markdown",

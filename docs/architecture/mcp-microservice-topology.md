@@ -49,37 +49,34 @@ At launch, this hosted-product mode is based on a **Cesteral-operated MCP fleet*
 
 - Keep workflow IDs portable and server-agnostic.
 
-### Current Resource URIs
+### Resource URIs
 
-Each server exposes its own resource URI patterns. These diverge by platform:
+A client connected to several servers sees one flat resource space, so every resource URI in the fleet is namespaced by the server that serves it (#235). The authority of the URI is the server's tool prefix (registry `tool_prefix`, the same prefix every tool name starts with):
 
-| Server           | Resource URIs                                                                                                          | Notes                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `dv360-mcp`      | `entity-schema://{entityType}`, `entity-fields://{entityType}`, `entity-examples://{entityType}`                       | Dynamic entity discovery via schema introspection |
-| `ttd-mcp`        | `entity-schema://{entityType}`, `entity-examples://{entityType}`, `entity-hierarchy://all`, `report-reference://all`   | Includes hierarchy and report reference resources |
-| `gads-mcp`       | `entity-schema://{entityType}`, `entity-examples://{entityType}`, `entity-hierarchy://gads`, `gaql-reference://syntax` | Includes GAQL reference and entity examples       |
-| `meta-mcp`       | `entity-schema://{entityType}`, `entity-examples://{entityType}`                                                       | Meta entity resources                             |
-| `linkedin-mcp`   | `entity-schema://{entityType}`, `entity-examples://{entityType}`                                                       | LinkedIn entity resources                         |
-| `tiktok-mcp`     | `entity-schema://{entityType}`, `entity-examples://{entityType}`                                                       | TikTok entity resources                           |
-| `cm360-mcp`      | Platform-specific entity and reference resources                                                                       | CM360 schemas and examples                        |
-| `sa360-mcp`      | Platform-specific entity and reporting resources                                                                       | SA360 query/reporting references                  |
-| `pinterest-mcp`  | `entity-schema://{entityType}`, `entity-examples://{entityType}`                                                       | Pinterest entity resources                        |
-| `snapchat-mcp`   | `entity-schema://{entityType}`, `entity-examples://{entityType}`                                                       | Snapchat entity resources                         |
-| `amazon-dsp-mcp` | `entity-schema://{entityType}`, `entity-examples://{entityType}`                                                       | Amazon DSP entity resources                       |
-| `msads-mcp`      | Platform-specific entity and reporting resources                                                                       | Microsoft Ads schemas and references              |
-| `dbm-mcp`        | `metric-types://`, `filter-types://`, `query-examples://all`, `report-types://all`, `compatibility-rules://all`        | Reporting-oriented — no entity-schema resources   |
+- `{kind}://{prefix}` for a single document: `entity-hierarchy://ttd`, `reporting-reference://tiktok`, `server-capabilities://meta`.
+- `{kind}://{prefix}/{item}` for a collection, with `/all` for the aggregate where one exists: `entity-schema://gads/campaign`, `entity-schema://gads/all`, `field-rules://msads/{entityType}`, `report-csv://amazon_dsp/{id}`.
 
-### Planned Namespaced URI Aliases
+A kind keeps the same shape on every server (`entity-schema` is always a collection, `entity-hierarchy` always a single document), so swapping the prefix is all it takes to read the same kind from another platform. There are no aliases and no un-namespaced URIs.
 
-For future multi-server disambiguation, namespaced URI aliases are planned but **not yet implemented** — only the unscoped URIs above are currently registered:
+| Server           | Resource URIs                                                                                                                                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dbm-mcp`        | `metric-types://dbm/{all,category/{category}}`, `filter-types://dbm/{all,category/{category}}`, `query-examples://dbm`, `report-types://dbm`, `compatibility-rules://dbm`                       |
+| `dv360-mcp`      | `entity-schema://dv360/{entityType}`, `entity-fields://dv360/{entityType}`, `entity-examples://dv360/{entityType}`, `targeting-types://dv360`, `targeting-schema://dv360/{targetingType}`       |
+| `ttd-mcp`        | `entity-schema://ttd/…`, `entity-examples://ttd/…`, `field-rules://ttd/{entityType}`, `entity-hierarchy://ttd`, `reporting-reference://ttd`, `graphql-reference://ttd`, `report-csv://ttd/{id}` |
+| `gads-mcp`       | `entity-schema://gads/…`, `entity-examples://gads/…`, `entity-hierarchy://gads`, `gaql-reference://gads`, `insights-reference://gads`                                                           |
+| `meta-mcp`       | `entity-schema://meta/…`, `entity-examples://meta/…`, `field-rules://meta/{entityType}`, `entity-hierarchy://meta`, `insights-reference://meta`, `targeting-reference://meta`                   |
+| `linkedin-mcp`   | `entity-schema://linkedin/…`, `entity-examples://linkedin/…`, `entity-hierarchy://linkedin`, `analytics-reference://linkedin`, `targeting-reference://linkedin`                                 |
+| `tiktok-mcp`     | `entity-schema://tiktok/…`, `entity-examples://tiktok/…`, `entity-hierarchy://tiktok`, `reporting-reference://tiktok`, `targeting-reference://tiktok`, `report-csv://tiktok/{id}`               |
+| `cm360-mcp`      | `entity-schema://cm360/…`, `entity-examples://cm360/…`, `entity-hierarchy://cm360`, `reporting-reference://cm360`, `targeting-reference://cm360`                                                |
+| `sa360-mcp`      | `entity-schema://sa360/…`, `entity-examples://sa360/…`, `entity-hierarchy://sa360`, `query-reference://sa360`, `conversion-reference://sa360`, `insights-reference://sa360`                     |
+| `pinterest-mcp`  | `entity-schema://pinterest/…`, `entity-examples://pinterest/…`, `entity-hierarchy://pinterest`, `reporting-reference://pinterest`, `report-csv://pinterest/{id}`                                |
+| `snapchat-mcp`   | `entity-schema://snapchat/…`, `entity-examples://snapchat/…`, `entity-hierarchy://snapchat`, `reporting-reference://snapchat`, `report-csv://snapchat/{id}`                                     |
+| `amazon-dsp-mcp` | `entity-schema://amazon_dsp/…`, `entity-examples://amazon_dsp/…`, `entity-hierarchy://amazon_dsp`, `reporting-reference://amazon_dsp`, `report-csv://amazon_dsp/{id}`                           |
+| `msads-mcp`      | `entity-schema://msads/…`, `entity-examples://msads/all`, `field-rules://msads/{entityType}`, `entity-hierarchy://msads`, `reporting-reference://msads`, `report-csv://msads/{id}`              |
 
-- `dv360:entity-schema://{entityType}`
-- `dv360:entity-fields://{entityType}`
-- `dv360:entity-examples://{entityType}`
-- `ttd:entity-schema://{entityType}`
-- `ttd:entity-examples://{entityType}`
-- `meta:entity-schema://{entityType}`
-- `meta:entity-examples://{entityType}`
+Every server also serves `server-capabilities://{prefix}`, and every server but dv360 `tool-examples://{prefix}/all`. `registry.json` lists each server's resources.
+
+`scripts/lib/resource-uri-namespacing.test.mjs` holds the scheme in CI: every URI and template a server registers has that server's tool prefix as its authority, no URI or template is registered by two servers, every resource URI named in instructions, tool descriptions, prompts or resource text is one some server serves, and every `registry.json` resource is one its server serves.
 
 ## Versioning and Compatibility
 
@@ -96,7 +93,7 @@ For future multi-server disambiguation, namespaced URI aliases are planned but *
 
 ### P1
 
-- 🚧 Not started — Add namespaced resource URI aliases while preserving legacy URIs.
+- ✅ Done (#235) — Every resource URI is namespaced by its server's tool prefix, renamed outright with no aliases; see [Resource URIs](#resource-uris).
 - 🚧 Not started — Standardize service compatibility metadata exposed to clients.
 - 🚧 Not started — Ensure per-service telemetry identity (`service.name`) and cross-server trace propagation conventions.
 

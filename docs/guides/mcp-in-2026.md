@@ -87,7 +87,7 @@ Remaining work is small and depends on external SEPs:
 
 ### 4. Progressive discovery: ship grouped capabilities next ✅ for tool search, ⬜ for capability groups
 
-`{platform}_search_tools` is wired into all servers (recent commits `27c16f29`, `c4ea6f50`, `b4a63ba2`, `653d6aaa`), backed by the shared `tool-search.ts` factory. `server-capabilities://{server}/overview` and on-demand `tool-examples://...` resources also exist. The next layer is grouped capability surfaces, because TTD alone is 52 tools and Meta is 27:
+`{platform}_search_tools` is wired into all servers (recent commits `27c16f29`, `c4ea6f50`, `b4a63ba2`, `653d6aaa`), backed by the shared `tool-search.ts` factory. `server-capabilities://{prefix}` and on-demand `tool-examples://...` resources also exist. The next layer is grouped capability surfaces, because TTD alone is 52 tools and Meta is 27:
 
 - grouped capability summaries — reporting, campaign setup, targeting, creative upload, bulk mutations, diagnostics — exposed as resources or as a `capability_groups://{server}` index
 - schema/resource lazy-loading only after a capability group is selected (the DV360 dynamic schema pattern is the local precedent)

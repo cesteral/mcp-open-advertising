@@ -44,7 +44,7 @@ This is a pure client-side check — it catches missing required fields and
 obvious type errors. The TTD API may still reject payloads for business-rule
 reasons (e.g., invalid pacing mode / budget combinations).
 
-Required-field tables, enum suggestions, and read-only field lists per entity type are also exposed as MCP resources. Valid values: see resource \`ttd-field-rules://{entityType}\`.`;
+Required-field tables, enum suggestions, and read-only field lists per entity type are also exposed as MCP resources. Valid values: see resource \`field-rules://ttd/{entityType}\`.`;
 
 // ---------------------------------------------------------------------------
 // Input / Output schemas
@@ -248,7 +248,7 @@ export async function validateEntityLogic(
     } else {
       nextAction = buildNextAction({
         kind: "read-resource",
-        uri: `ttd-field-rules://${entityType}`,
+        uri: `field-rules://ttd/${entityType}`,
         purpose: `the ${entityType} required-field reference`,
       });
     }

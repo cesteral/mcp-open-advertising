@@ -18,9 +18,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "snapchat-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "snapchat-mcp", "snapchat");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "snapchat-mcp",
+  namespace: "snapchat",
   toolGroups: {
     crud: [
       "snapchat_list_entities",

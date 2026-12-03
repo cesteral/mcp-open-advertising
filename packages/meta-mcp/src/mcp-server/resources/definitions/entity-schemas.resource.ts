@@ -126,7 +126,7 @@ const ENTITY_SCHEMAS: Record<MetaEntityType, string> = {
 };
 
 export const entitySchemaResources: Resource[] = getSupportedEntityTypes().map((entityType) => ({
-  uri: `entity-schema://${entityType}`,
+  uri: `entity-schema://meta/${entityType}`,
   name: `${getEntityConfig(entityType).displayName} Schema`,
   description: `Field schema for Meta ${getEntityConfig(entityType).displayName} entities`,
   mimeType: "text/markdown",
@@ -134,7 +134,7 @@ export const entitySchemaResources: Resource[] = getSupportedEntityTypes().map((
 }));
 
 export const entitySchemaAllResource: Resource = {
-  uri: "entity-schema://all",
+  uri: "entity-schema://meta/all",
   name: "All Meta Entity Schemas",
   description: "Combined schema reference for all Meta Ads entity types",
   mimeType: "text/markdown",

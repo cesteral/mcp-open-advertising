@@ -36,7 +36,7 @@ const TOOL_TITLE = "Create DV360 Assigned Targeting Option";
 
 const TOOL_DESCRIPTION = `Create a new assigned targeting option on a DV360 entity (Advertiser, Line Item, or Ad Group).
 
-**Important:** Fetch the targeting schema first using the MCP resource \`targeting-schema://{targetingType}\` to understand required fields.
+**Important:** Fetch the targeting schema first using the MCP resource \`targeting-schema://dv360/{targetingType}\` to understand required fields.
 
 **Example data payloads:**
 
@@ -60,7 +60,7 @@ For TARGETING_TYPE_GEO_REGION:
 }
 \`\`\`
 
-See MCP resource \`targeting-types://\` for all available targeting types.`;
+See MCP resource \`targeting-types://dv360\` for all available targeting types.`;
 
 /**
  * Input schema for create assigned targeting tool
@@ -80,7 +80,7 @@ export const CreateAssignedTargetingInputSchema = z
     data: z
       .record(z.string(), z.any())
       .describe(
-        "Targeting option data payload. Structure depends on targetingType. Fetch targeting-schema://{type} for schema details."
+        "Targeting option data payload. Structure depends on targetingType. Fetch targeting-schema://dv360/{type} for schema details."
       ),
     dry_run: z
       .boolean()

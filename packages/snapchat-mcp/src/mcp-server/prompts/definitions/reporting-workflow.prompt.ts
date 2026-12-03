@@ -121,6 +121,6 @@ snapchat_get_report({
 - Metrics are finalized 48 hours after the end of the day in the account's timezone
 - Very large requests can time out: prefer \`snapchat_submit_report\` and poll with \`snapchat_check_report_status\`
 - Fetch \`reporting-reference://snapchat\` for the full field list
-- Fetch \`entity-hierarchy://snapchat/all\` for entity relationships
+- Fetch \`entity-hierarchy://snapchat\` for entity relationships
 `;
 }

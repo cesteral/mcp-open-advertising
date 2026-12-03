@@ -206,7 +206,7 @@ Parameters:
 }
 \`\`\`
 
-Call it once per targeting type you want to inspect (\`targetingType\` is required; see \`targeting-types://\`). Targeting lives on line items (and advertisers / Demand Gen ad groups): DV360 v4 has no campaign or insertion-order assigned targeting, so for an IO or campaign inspect the targeting of its line items.
+Call it once per targeting type you want to inspect (\`targetingType\` is required; see \`targeting-types://dv360\`). Targeting lives on line items (and advertisers / Demand Gen ad groups): DV360 v4 has no campaign or insertion-order assigned targeting, so for an IO or campaign inspect the targeting of its line items.
 
 **Targeting red flags:**
 - [ ] **Geographic targeting** too narrow (single city vs. national)
@@ -426,8 +426,8 @@ After resolving the immediate underdelivery:
 - Document the root cause and fix for future reference
 
 **Need more context?** Fetch these resources:
-- \`entity-schema://${entityType}\` for full field documentation
-- \`entity-fields://${entityType}\` for available updateMask paths
-- \`targeting-types://\` for all available targeting types
+- \`entity-schema://dv360/${entityType}\` for full field documentation
+- \`entity-fields://dv360/${entityType}\` for available updateMask paths
+- \`targeting-types://dv360\` for all available targeting types
 `;
 }

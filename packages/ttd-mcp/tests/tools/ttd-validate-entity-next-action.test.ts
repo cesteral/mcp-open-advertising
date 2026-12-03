@@ -34,7 +34,7 @@ describe("ttd_validate_entity nextAction", () => {
 
     expect(result.valid).toBe(false);
     expect(result.nextAction).toBeDefined();
-    expect(result.nextAction).toMatch(/ttd-field-rules:\/\/campaign/);
+    expect(result.nextAction).toMatch(/field-rules:\/\/ttd\/campaign/);
   });
 });
 

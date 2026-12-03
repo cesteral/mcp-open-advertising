@@ -4,7 +4,7 @@
 import type { Resource } from "../types.js";
 
 export const reportingReferenceResource: Resource = {
-  uri: "msads://reporting-reference",
+  uri: "reporting-reference://msads",
   name: "Microsoft Ads Reporting Reference",
   description: "Report types, columns, and async reporting flow for Microsoft Advertising",
   mimeType: "text/markdown",

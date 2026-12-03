@@ -20,9 +20,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "ttd-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "ttd-mcp", "ttd");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "ttd-mcp",
+  namespace: "ttd",
   allTools,
   toolGroups: {
     context: ["ttd_get_context"],
@@ -91,19 +92,19 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
     "graphql_bulk_operations",
   ],
   discoveryFlow: [
-    "Read server-capabilities://ttd-mcp/overview to choose a capability group.",
-    "Read entity-hierarchy://all and entity-schema://{entityType} before entity writes.",
-    "Read report-reference://all before report or schedule tools.",
+    "Read server-capabilities://ttd to choose a capability group.",
+    "Read entity-hierarchy://ttd and entity-schema://ttd/{entityType} before entity writes.",
+    "Read reporting-reference://ttd before report or schedule tools.",
     "Read graphql-reference://ttd before GraphQL passthrough or bulk GraphQL tools.",
-    "Use tool-examples://ttd-mcp/all only when concrete payload examples are needed.",
+    "Use tool-examples://ttd/all only when concrete payload examples are needed.",
   ],
   relatedResources: [
-    "entity-hierarchy://all",
-    "entity-schema://all",
-    "entity-examples://all",
-    "report-reference://all",
+    "entity-hierarchy://ttd",
+    "entity-schema://ttd/all",
+    "entity-examples://ttd/all",
+    "reporting-reference://ttd",
     "graphql-reference://ttd",
-    "tool-examples://ttd-mcp/all",
+    "tool-examples://ttd/all",
   ],
   startHere: "ttd_get_context",
 });

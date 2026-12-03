@@ -61,7 +61,7 @@ export const sessionServiceStore = new SessionServiceStore<SessionServices>();
 
 /**
  * Per-process singleton for raw report CSV resources. Reads via
- * `report-csv://{id}` are not session-scoped at the MCP protocol level, so the
+ * `report-csv://pinterest/{id}` are not session-scoped at the MCP protocol level, so the
  * store is a module-level singleton. Sessions can opt into scoped cleanup by
  * passing their sessionId when storing.
  */

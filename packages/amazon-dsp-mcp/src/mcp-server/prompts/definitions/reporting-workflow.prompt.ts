@@ -100,8 +100,8 @@ amazon_dsp_get_report_breakdowns({
 
 ## Resource References
 
-- Fetch \`reporting-reference://amazonDsp\` for report types, per-type dimensions and sample metrics
-- Fetch \`entity-hierarchy://amazonDsp/all\` for entity relationships
+- Fetch \`reporting-reference://amazon_dsp\` for report types, per-type dimensions and sample metrics
+- Fetch \`entity-hierarchy://amazon_dsp\` for entity relationships
 
 ## Dimensions (\`CAMPAIGN\` type)
 

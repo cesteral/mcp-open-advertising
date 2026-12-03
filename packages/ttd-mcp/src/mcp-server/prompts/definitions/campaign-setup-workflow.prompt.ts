@@ -46,7 +46,7 @@ Input: { "entityType": "advertiser", "entityId": "${advertiserId}" }
 
 **Check**: Note the \`CurrencyCode\` — all budgets must use this currency.
 
-> Fetch \`entity-schema://advertiser\` for full field reference.
+> Fetch \`entity-schema://ttd/advertiser\` for full field reference.
 
 ---
 
@@ -70,7 +70,7 @@ Input: {
 
 **Save**: Note the returned \`CampaignId\` — you'll need it for ad groups.
 
-> Fetch \`entity-examples://campaign\` for more campaign creation patterns.
+> Fetch \`entity-examples://ttd/campaign\` for more campaign creation patterns.
 
 ### Common Gotchas
 - \`StartDate\` must be in the future
@@ -107,7 +107,7 @@ Input: {
 
 **Save**: Note the returned \`AdGroupId\`.
 
-> Fetch \`entity-schema://adGroup\` for targeting options (geo, audience, site).
+> Fetch \`entity-schema://ttd/adGroup\` for targeting options (geo, audience, site).
 
 ### Common Gotchas
 - \`RTBAttributes\` is **required** — must include \`BudgetSettings\` and \`BaseBidCPM\`
@@ -140,7 +140,7 @@ Input: {
 
 **Save**: Note the returned \`CreativeId\`.
 
-> Fetch \`entity-schema://creative\` for full field reference (Banner, Video, Native types).
+> Fetch \`entity-schema://ttd/creative\` for full field reference (Banner, Video, Native types).
 
 ---
 
@@ -228,9 +228,9 @@ Confirm everything was created correctly:
 - [ ] Hierarchy verified via list queries
 
 ## Related Resources
-- \`entity-hierarchy://all\` — Entity relationships and parent ID requirements (9 entity types)
-- \`entity-schema://{entityType}\` — Full field reference per entity type
-- \`entity-examples://{entityType}\` — CRUD payload examples
+- \`entity-hierarchy://ttd\` — Entity relationships and parent ID requirements (9 entity types)
+- \`entity-schema://ttd/{entityType}\` — Full field reference per entity type
+- \`entity-examples://ttd/{entityType}\` — CRUD payload examples
 
 ## Bulk Alternative
 For creating multiple campaigns or ad groups at once, use:

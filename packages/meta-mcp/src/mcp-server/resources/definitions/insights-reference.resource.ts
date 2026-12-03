@@ -7,7 +7,7 @@
 import type { Resource } from "../types.js";
 
 export const insightsReferenceResource: Resource = {
-  uri: "insights-reference://all",
+  uri: "insights-reference://meta",
   name: "Meta Insights Reference",
   description:
     "Metrics, breakdowns, date presets, and attribution windows for Meta Ads Insights API",

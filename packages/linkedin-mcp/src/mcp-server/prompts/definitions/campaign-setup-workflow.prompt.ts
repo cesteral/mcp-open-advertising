@@ -30,7 +30,7 @@ export function getLinkedInCampaignSetupWorkflowMessage(args?: Record<string, st
 ## Prerequisites
 - Ad Account URN: \`${adAccountUrn}\`
 - Verify account access: \`linkedin_list_ad_accounts\`
-- Check entity hierarchy: fetch resource \`entity-hierarchy://linkedin/all\`
+- Check entity hierarchy: fetch resource \`entity-hierarchy://linkedin\`
 
 ## Step 1: Create Campaign Group
 

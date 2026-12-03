@@ -230,7 +230,7 @@ describe("ttd_download_report storeRawCsv flag", () => {
     expect(result.rawCsvByteLength).toBeUndefined();
   });
 
-  it("returns a report-csv:// URI and byte length when storeRawCsv is true", async () => {
+  it("returns a report-csv://ttd/ URI and byte length when storeRawCsv is true", async () => {
     mockCsvResponse();
     const result = await downloadReportLogic(
       {

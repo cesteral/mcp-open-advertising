@@ -55,14 +55,14 @@ Pick one immediate action:
 
 ## Step 3: Fetch only targeted resources
 Prefer smallest resources first:
-- For filters: \`filter-types://category/{slug}\`
-- For metrics: \`metric-types://category/{slug}\`
+- For filters: \`filter-types://dbm/category/{slug}\`
+- For metrics: \`metric-types://dbm/category/{slug}\`
 - Use \`://all\` resources only when needed
-- For DV360 entities: \`entity-schema://{entityType}\`, \`entity-fields://{entityType}\`, \`entity-examples://{entityType}\`
+- For DV360 entities: \`entity-schema://dv360/{entityType}\`, \`entity-fields://dv360/{entityType}\`, \`entity-examples://dv360/{entityType}\`
 
 ## Step 4: Validate compatibility before execution
-- Confirm reportType/filter/metric compatibility via \`compatibility-rules://all\`
-- Confirm DV360 updateMask fields via \`entity-fields://{entityType}\`
+- Confirm reportType/filter/metric compatibility via \`compatibility-rules://dbm\`
+- Confirm DV360 updateMask fields via \`entity-fields://dv360/{entityType}\`
 
 ## Step 5: Execute one smallest-viable tool call
 Start with one call, inspect output, then iterate.

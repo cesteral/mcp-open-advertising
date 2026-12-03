@@ -163,9 +163,9 @@ Established field-rule resources:
 
 | Server    | URI template                       | Backed by                                                          |
 | --------- | ---------------------------------- | ------------------------------------------------------------------ |
-| ttd-mcp   | `ttd-field-rules://{entityType}`   | `packages/ttd-mcp/src/mcp-server/resources/utils/field-rules.ts`   |
-| meta-mcp  | `meta-field-rules://{entityType}`  | `packages/meta-mcp/src/mcp-server/resources/utils/field-rules.ts`  |
-| msads-mcp | `msads-field-rules://{entityType}` | `packages/msads-mcp/src/mcp-server/resources/utils/field-rules.ts` |
+| ttd-mcp   | `field-rules://ttd/{entityType}`   | `packages/ttd-mcp/src/mcp-server/resources/utils/field-rules.ts`   |
+| meta-mcp  | `field-rules://meta/{entityType}`  | `packages/meta-mcp/src/mcp-server/resources/utils/field-rules.ts`  |
+| msads-mcp | `field-rules://msads/{entityType}` | `packages/msads-mcp/src/mcp-server/resources/utils/field-rules.ts` |
 
 Each resource returns JSON `{ entityType, requiredOnCreate, optionalEnums?, readOnlyFields?, ... }` with `FieldRule[]` entries (`field`, `expectedType`, `hint?`, `suggestedValues?`). The same tables back the corresponding `{platform}_validate_entity` tool, so server-side validation and client-side discovery share a single source of truth.
 
@@ -181,7 +181,7 @@ Servers with 20+ tools expose a `{prefix}_search_tools` dispatcher that ranks th
 
 1. **Search** — call `{prefix}_search_tools({ query: "<what you want to do>" })` for narrowing.
 2. **Invoke** — call the matched tool with concrete arguments.
-3. **Recover** — on validation or lookup error, follow the structured `nextAction` hint in the error payload (often a `read-resource` directive pointing at an `entity-schema://` or enum resource).
+3. **Recover** — on validation or lookup error, follow the structured `nextAction` hint in the error payload (often a `read-resource` directive pointing at an `entity-schema://{prefix}/…` or enum resource).
 
 The search tool excludes itself from results. Returned items carry `name`, `title`, `description` (truncated to first paragraph), `score`, and `matchedTokens`. The full registry is still listable via the standard MCP `tools/list` request — search is a convenience, not a replacement.
 
@@ -196,7 +196,7 @@ The search tool excludes itself from results. Returned items carry `name`, `titl
 { "tool": "ttd_create_entity", "input": { "entityType": "campaign", "data": { ... } } }
 
 // 3. On validation error, response includes:
-//    { "nextAction": { "kind": "read-resource", "uri": "ttd-field-rules://campaign" } }
+//    { "nextAction": { "kind": "read-resource", "uri": "field-rules://ttd/campaign" } }
 //    Read that resource, fix the payload, retry.
 ```
 

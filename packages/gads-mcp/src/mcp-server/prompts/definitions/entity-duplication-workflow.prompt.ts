@@ -229,8 +229,8 @@ Review the new entity's name, status, and settings. Enable it when satisfied.
 - [ ] Duplicate enabled when ready
 
 ## Related Resources
-- \`entity-schema://${entityType}\` — Full field reference for this entity type
+- \`entity-schema://gads/${entityType}\` — Full field reference for this entity type
 - \`entity-hierarchy://gads\` — Entity parent-child relationships
-- \`entity-examples://${entityType}\` — Example create payloads
+- \`entity-examples://gads/${entityType}\` — Example create payloads
 `;
 }
