@@ -39,3 +39,4 @@ When you add a plan, put a `Status` line under the title and add it here. When i
 | [2026-03-15-production-readiness-audit.md](2026-03-15-production-readiness-audit.md)       | Production readiness audit of all servers                    |
 | [2026-05-15-amazon-dsp-live-test-findings.md](2026-05-15-amazon-dsp-live-test-findings.md) | Live run of amazon-dsp-mcp, before the Unified API migration |
 | [2026-06-11-dev-fleet-deploy-results.md](2026-06-11-dev-fleet-deploy-results.md)           | Outcome of the first dev fleet deploy                        |
+| [2026-12-02-meta-live-test-findings.md](2026-12-02-meta-live-test-findings.md)             | Live run of meta-mcp; evidence for its `verification.json`   |

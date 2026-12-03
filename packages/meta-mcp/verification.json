@@ -1,0 +1,87 @@
+{
+  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the manifest, so only they are listed.",
+  "package": "meta-mcp",
+  "$evidence": "The 2026-12-02 supervised live run against the Meta TEST ad account act_1738112704271503, recorded per tool in docs/plans/2026-12-02-meta-live-test-findings.md. No governed meta tool's definitionHash changed between the worktree commit the run used (af1b6e26, which includes #424) and v1.15.0 (1b49ea57); see that report's 'Definition hashes' section. A hash covers the definition, not the implementation: the campaign and ad set writes ran on Graph v26.0, before the v27.0 move in #431.",
+  "tools": {
+    "meta_get_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "915c4878ad2c60ed3262111c88aa3f5a813dc74b8899fb69a3f87df2f151cd38",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_get_entity row): campaign, ad set, ad and creative reads, and each TEST object after its write."
+    },
+    "meta_submit_report": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "3505acf049c0d0139187e5caaa7fb0588a1ed91c1deffc2add27919c849667d5",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_submit_report row): four async runs submitted, polled to Job Completed and downloaded."
+    },
+    "meta_create_entity": {
+      "status": "declared",
+      "note": "Live 2026-12-02 at 27e5b621…: campaign, ad set and creative created on TEST. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account and never ran, so the tool is not promoted."
+    },
+    "meta_update_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "bbb7f18df61647dd404f4e2925297d2316613b9e92e730ed6a7f30325b93db13",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_update_entity row): campaign rename and budget, ad set budget and bid on TEST. The results carry writeOutcome v1, so they came from the post-#424 definition."
+    },
+    "meta_adjust_bids": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "6b787fab1294b85180c368f0c7f70c95e4e1e7ae07c0917ed55f7205d7721e31",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_adjust_bids row): ad set 52600091462044 bid 500 to 600 on TEST."
+    },
+    "meta_duplicate_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "3eb3518a5058256bb71379403b1d40d63b8d8a680054cdb95ef2ee978aaa7270",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_duplicate_entity row): campaign 52600089752844 duplicated PAUSED as 52600092147244 on TEST. Campaign only."
+    },
+    "meta_bulk_create_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "9337688b14936e32d9c90ae194fbde46e91277cecea69bf349d7b9c4f0b13204",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_bulk_create_entities row): two campaigns created on TEST. Campaign only."
+    },
+    "meta_bulk_update_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "2cfede9e53e5efb67dc9449f34e2eb88337a0415489da4b10ce18b4556910239",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_bulk_update_entities row): two campaigns renamed on TEST. Campaign only."
+    },
+    "meta_bulk_update_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "4367b6f1873f13abdc57138c7521769d175fa61a1bea9402fa2a36bf289287de",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_bulk_update_status row): two campaigns set PAUSED on TEST. Campaign only."
+    },
+    "meta_manage_budget_schedule": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "ec40d92e1c616e26723e2237519da268eec895442f04944d795de483a6c0b1ab",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_manage_budget_schedule row): list, create (schedule 29224308920583815) and list again on a TEST campaign."
+    },
+    "meta_delete_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "3846e4e5555d0da77c9469d0276f2163e2828c629af143b40b9ee157c8c672e5",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_delete_entity row): TEST campaigns, ad sets and a creative deleted."
+    },
+    "meta_upload_video": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "9cfdc401dda4422ffadafd243c5d2eb03b9f324822fa2b0610e775a81bb4034f",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_upload_video row): video uploaded to TEST, status ready."
+    },
+    "meta_upload_image": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "8806509065b3ca59c5002489104f2b6c30bf4f82c1c83babba29143714ee931f",
+      "verifiedAt": "2026-12-02",
+      "evidence": "docs/plans/2026-12-02-meta-live-test-findings.md#governed-tools (meta_upload_image row): failed before the #433 base64 fix, then returned an image hash on TEST with it. #433 did not change the definition hash."
+    },
+    "meta_attach_creative": {
+      "status": "declared",
+      "note": "Not run on 2026-12-02: it needs an ad, and the TEST account has no payment method to create one."
+    }
+  }
+}
