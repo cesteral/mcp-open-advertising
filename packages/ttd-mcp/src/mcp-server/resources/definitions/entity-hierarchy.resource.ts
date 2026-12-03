@@ -154,7 +154,7 @@ List queries use POST to scoped query endpoints. Each endpoint is scoped to a pa
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://all",
+  uri: "entity-hierarchy://ttd",
   name: "TTD Entity Hierarchy",
   description:
     "Parent-child relationships between TTD entities, required parent IDs, and creation/deletion ordering",

@@ -54,7 +54,7 @@ function generateToolDescription(): string {
     "Update a DV360 entity using partial data plus updateMask. " +
     "adGroup update is only supported for Demand Gen ad groups. " +
     "Use updateMask as a comma-separated list of field paths to specify exactly which fields to update (e.g., 'entityStatus' or 'budget.budgetSegments'). " +
-    "Fetch entity-fields://{entityType} for the full field schema and entity-examples://{entityType} for common update patterns before calling." +
+    "Fetch entity-fields://dv360/{entityType} for the full field schema and entity-examples://dv360/{entityType} for common update patterns before calling." +
     examplesHint
   );
 }
@@ -86,7 +86,7 @@ const FullUpdateEntityInputSchema = z
 
 // Export simplified schema for MCP
 export const UpdateEntityInputSchema = createSimplifiedUpdateEntityInputSchema().describe(
-  "Update DV360 entity. Fetch entity-fields://{entityType} and entity-examples://{entityType} first."
+  "Update DV360 entity. Fetch entity-fields://dv360/{entityType} and entity-examples://dv360/{entityType} first."
 );
 
 export const UpdateEntityOutputSchema = z.object({

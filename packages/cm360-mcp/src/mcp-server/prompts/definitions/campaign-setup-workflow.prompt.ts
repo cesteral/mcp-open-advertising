@@ -28,7 +28,7 @@ export function getCampaignSetupWorkflowMessage(args?: Record<string, string>): 
 ## Prerequisites
 - Profile ID: ${profileId} (use \`cm360_list_user_profiles\` to discover)
 - Advertiser ID: ${advertiserId}
-- Fetch \`entity-hierarchy://all\` for entity relationships
+- Fetch \`entity-hierarchy://cm360\` for entity relationships
 
 ## Hierarchy
 \`\`\`

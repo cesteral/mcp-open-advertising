@@ -3,7 +3,7 @@ import { allResources } from "../../src/mcp-server/resources/definitions/index.j
 
 /**
  * Fleet review 2026-09, ttd GraphQL #14: the server-capabilities resource sent
- * agents to `graphql-reference://all`, a URI nothing registers (the GraphQL
+ * agents to `graphql-reference://ttd`, a URI nothing registers (the GraphQL
  * reference is `graphql-reference://ttd`). Every concrete `scheme://…` URI the
  * resources name must be one this server registers.
  */

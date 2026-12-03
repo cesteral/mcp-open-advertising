@@ -22,7 +22,7 @@ import { resourceCache } from "../utils/resource-cache.js";
 
 const RESOURCE_NAME = "DV360 Entity Fields";
 const RESOURCE_DESCRIPTION = "Flat list of all field paths for DV360 entity types";
-const URI_TEMPLATE = "entity-fields://{entityType}";
+const URI_TEMPLATE = "entity-fields://dv360/{entityType}";
 
 /**
  * Read entity fields resource
@@ -43,7 +43,7 @@ async function readEntityFields(params: Record<string, string>): Promise<string>
     });
   }
 
-  const cacheKey = `entity-fields://${entityType}`;
+  const cacheKey = `entity-fields://dv360/${entityType}`;
   const cached = resourceCache.get(cacheKey);
   if (cached) {
     return cached;
@@ -90,7 +90,7 @@ async function listEntityFields(): Promise<TemplatedResourceListing[]> {
   const entityTypes = getSupportedEntityTypesDynamic();
 
   return entityTypes.map((entityType) => ({
-    uri: `entity-fields://${entityType}`,
+    uri: `entity-fields://dv360/${entityType}`,
     name: `${entityType} Fields`,
     description: `Field paths for ${entityType} entity type`,
     mimeType: "application/json",

@@ -101,9 +101,9 @@ packages/dv360-mcp/src/mcp-server/prompts/
                           ↓
 ┌─────────────────────────────────────────────────────────────┐
 │ 2. RESOURCES (On-Demand Schema Details)                     │
-│    - entity-schema://{type}     → Full JSON Schema          │
-│    - entity-fields://{type}     → Field paths               │
-│    - entity-examples://{type}   → Example payloads          │
+│    - entity-schema://dv360/{type}   → Full JSON Schema      │
+│    - entity-fields://dv360/{type}   → Field paths           │
+│    - entity-examples://dv360/{type} → Example payloads      │
 │    Cost: 0KB unless fetched                                  │
 └─────────────────────────────────────────────────────────────┘
                           ↓
@@ -122,7 +122,7 @@ packages/dv360-mcp/src/mcp-server/prompts/
 
 1. Invoke prompt: `dv360_full_campaign_setup_workflow` with `advertiserId=12345`
 2. Receive workflow guide with 6 steps
-3. Fetch Resources: `entity-schema://campaign`, `entity-schema://insertionOrder`, etc.
+3. Fetch Resources: `entity-schema://dv360/campaign`, `entity-schema://dv360/insertionOrder`, etc.
 4. Follow workflow steps:
    - Call `create_entity` (Campaign) → Get campaignId
    - Call `create_entity` (Insertion Order) with campaignId → Get insertionOrderId

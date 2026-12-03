@@ -34,17 +34,17 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://all\` | Entity relationships, API patterns, creation order |
-| \`entity-schema://all\` | All entity field schemas |
-| \`entity-schema://campaign\` | Campaign fields |
-| \`entity-schema://adSet\` | Ad Set fields + targeting spec |
-| \`entity-schema://ad\` | Ad fields |
-| \`entity-schema://adCreative\` | Creative fields |
-| \`entity-schema://customAudience\` | Custom Audience fields |
-| \`entity-examples://all\` | All entity examples |
-| \`entity-examples://{type}\` | Examples for specific type |
-| \`insights-reference://all\` | Metrics, breakdowns, date presets |
-| \`targeting-reference://all\` | Targeting spec structure |
+| \`entity-hierarchy://meta\` | Entity relationships, API patterns, creation order |
+| \`entity-schema://meta/all\` | All entity field schemas |
+| \`entity-schema://meta/campaign\` | Campaign fields |
+| \`entity-schema://meta/adSet\` | Ad Set fields + targeting spec |
+| \`entity-schema://meta/ad\` | Ad fields |
+| \`entity-schema://meta/adCreative\` | Creative fields |
+| \`entity-schema://meta/customAudience\` | Custom Audience fields |
+| \`entity-examples://meta/all\` | All entity examples |
+| \`entity-examples://meta/{type}\` | Examples for specific type |
+| \`insights-reference://meta\` | Metrics, breakdowns, date presets |
+| \`targeting-reference://meta\` | Targeting spec structure |
 
 ## Tool Categories (28 tools)
 
@@ -109,8 +109,8 @@ Fetch these resources for detailed schema information:
 ## Recommended Exploration Order
 
 1. Start with \`meta_list_ad_accounts\` to find your account
-2. Fetch \`entity-hierarchy://all\` for API patterns
-3. Fetch \`entity-schema://{type}\` for field details
-4. Fetch \`entity-examples://{type}\` for payload templates
+2. Fetch \`entity-hierarchy://meta\` for API patterns
+3. Fetch \`entity-schema://meta/{type}\` for field details
+4. Fetch \`entity-examples://meta/{type}\` for payload templates
 `;
 }

@@ -5,7 +5,7 @@ import { allTools } from "../src/mcp-server/tools/index.js";
 describe("DBM capabilities overview", () => {
   const expectedToolNames = allTools.map((tool) => tool.name);
   const capabilitiesResource = allResources.find(
-    (resource) => resource.uri === "server-capabilities://dbm-mcp/overview"
+    (resource) => resource.uri === "server-capabilities://dbm"
   );
 
   it("registers the DBM capabilities overview resource", () => {

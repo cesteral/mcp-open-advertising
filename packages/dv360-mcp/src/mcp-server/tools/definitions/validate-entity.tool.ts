@@ -29,7 +29,7 @@ function generateToolDescription(): string {
 - **create**: Validates required fields are present (needs \`advertiserId\` for context)
 - **update**: Validates updateMask fields exist in data (needs \`updateMask\`, e.g. \`"entityStatus,displayName"\`)
 
-Use \`entity-schema://{entityType}\` to inspect the full schema before constructing payloads.`;
+Use \`entity-schema://dv360/{entityType}\` to inspect the full schema before constructing payloads.`;
 }
 
 const TOOL_DESCRIPTION = generateToolDescription();
@@ -229,7 +229,7 @@ export async function validateEntityLogic(
     } else {
       nextAction = buildNextAction({
         kind: "read-resource",
-        uri: `entity-schema://${input.entityType}`,
+        uri: `entity-schema://dv360/${input.entityType}`,
         purpose: `the full ${input.entityType} field reference`,
       });
     }

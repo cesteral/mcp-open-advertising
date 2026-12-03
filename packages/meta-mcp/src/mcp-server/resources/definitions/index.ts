@@ -20,9 +20,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "meta-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "meta-mcp", "meta");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "meta-mcp",
+  namespace: "meta",
   allTools,
   toolGroups: {
     account: ["meta_list_ad_accounts"],
@@ -60,20 +61,20 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
     "async_reporting",
   ],
   discoveryFlow: [
-    "Read server-capabilities://meta-mcp/overview to choose a capability group.",
+    "Read server-capabilities://meta to choose a capability group.",
     "Call meta_list_ad_accounts to discover accessible ad accounts.",
-    "Read entity-hierarchy://all and entity-schema://{entityType} before entity writes.",
-    "Read insights-reference://all before insights or async report tools.",
-    "Read targeting-reference://all before targeting search or audience estimation.",
-    "Use tool-examples://meta-mcp/all only when concrete payload examples are needed.",
+    "Read entity-hierarchy://meta and entity-schema://meta/{entityType} before entity writes.",
+    "Read insights-reference://meta before insights or async report tools.",
+    "Read targeting-reference://meta before targeting search or audience estimation.",
+    "Use tool-examples://meta/all only when concrete payload examples are needed.",
   ],
   relatedResources: [
-    "entity-hierarchy://all",
-    "entity-schema://all",
-    "entity-examples://all",
-    "insights-reference://all",
-    "targeting-reference://all",
-    "tool-examples://meta-mcp/all",
+    "entity-hierarchy://meta",
+    "entity-schema://meta/all",
+    "entity-examples://meta/all",
+    "insights-reference://meta",
+    "targeting-reference://meta",
+    "tool-examples://meta/all",
   ],
   startHere: "meta_list_ad_accounts",
 });

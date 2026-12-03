@@ -54,10 +54,10 @@ Pick one immediate action:
 | Create a campaign structure | Prompt: \`ttd_campaign_setup_workflow\` |
 | Generate a report | Prompt: \`ttd_report_generation_workflow\` |
 | Debug an entity issue | Prompt: \`ttd_troubleshoot_entity\` |
-| Understand entity fields | Resource: \`entity-schema://{entityType}\` |
-| See CRUD examples | Resource: \`entity-examples://{entityType}\` |
-| Learn entity relationships | Resource: \`entity-hierarchy://all\` |
-| Find report dimensions/metrics | Resource: \`report-reference://all\` |
+| Understand entity fields | Resource: \`entity-schema://ttd/{entityType}\` |
+| See CRUD examples | Resource: \`entity-examples://ttd/{entityType}\` |
+| Learn entity relationships | Resource: \`entity-hierarchy://ttd\` |
+| Find report dimensions/metrics | Resource: \`reporting-reference://ttd\` |
 
 ---
 
@@ -67,9 +67,9 @@ Prefer specific resources over aggregate ones:
 
 | Need | Fetch |
 |------|-------|
-| Campaign fields | \`entity-schema://campaign\` (not \`://all\`) |
-| Ad group examples | \`entity-examples://adGroup\` (not \`://all\`) |
-| Report metrics | \`report-reference://all\` (only one resource) |
+| Campaign fields | \`entity-schema://ttd/campaign\` (not \`://all\`) |
+| Ad group examples | \`entity-examples://ttd/adGroup\` (not \`://all\`) |
+| Report metrics | \`reporting-reference://ttd\` (only one resource) |
 
 Only use \`://all\` resources when you need a cross-entity view.
 

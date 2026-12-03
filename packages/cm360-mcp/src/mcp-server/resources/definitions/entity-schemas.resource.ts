@@ -106,7 +106,7 @@ const ENTITY_SCHEMAS: Record<CM360EntityType, string> = {
 };
 
 export const entitySchemaResources: Resource[] = getSupportedEntityTypes().map((entityType) => ({
-  uri: `entity-schema://${entityType}`,
+  uri: `entity-schema://cm360/${entityType}`,
   name: `${entityType} Schema`,
   description: `Field schema for CM360 ${entityType} entities`,
   mimeType: "text/markdown",
@@ -114,7 +114,7 @@ export const entitySchemaResources: Resource[] = getSupportedEntityTypes().map((
 }));
 
 export const entitySchemaAllResource: Resource = {
-  uri: "entity-schema://all",
+  uri: "entity-schema://cm360/all",
   name: "All CM360 Entity Schemas",
   description: "Combined schema reference for all CM360 entity types",
   mimeType: "text/markdown",

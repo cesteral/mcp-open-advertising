@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 /**
- * `meta-field-rules://{entityType}` — machine-readable validation rules per
+ * `field-rules://meta/{entityType}` — machine-readable validation rules per
  * Meta Ads entity type, exposed for LLM clients so they can discover required
  * fields and enum suggestions before calling create/update tools.
  *
@@ -19,7 +19,7 @@ import {
 import { getFieldRulesForEntity } from "../utils/field-rules.js";
 
 export const fieldRulesResource: TemplatedResourceDefinition = {
-  uriTemplate: "meta-field-rules://{entityType}",
+  uriTemplate: "field-rules://meta/{entityType}",
   name: "Meta Ads Field Rules",
   description:
     "Required-field rules, enum suggestions, and read-only field list for a Meta Ads entity type. " +
@@ -46,7 +46,7 @@ export const fieldRulesResource: TemplatedResourceDefinition = {
   },
   list: async () =>
     getSupportedEntityTypes().map((t) => ({
-      uri: `meta-field-rules://${t}`,
+      uri: `field-rules://meta/${t}`,
       name: `Meta Ads field rules — ${t}`,
       description: `Required + enum + read-only fields for Meta ${t}`,
       mimeType: "application/json",

@@ -16,7 +16,7 @@ describe("DV360 capabilities overview", () => {
     .map((tool) => tool.name)
     .filter((name) => !CONFORMANCE_TOOL_NAMES.has(name));
   const capabilitiesResource = allResources.find(
-    (resource) => resource.uri === "server-capabilities://dv360-mcp/overview"
+    (resource) => resource.uri === "server-capabilities://dv360"
   );
 
   it("registers the DV360 capabilities overview resource", () => {

@@ -136,10 +136,10 @@ This query is valid because:
 
 ## Related Resources
 
-- \`metric-types://all\` - Complete metric reference with report type compatibility
-- \`filter-types://all\` - Complete filter reference with report type compatibility
-- \`report-types://all\` - Report type reference with compatible metrics/filters lists
-- \`query-examples://all\` - Example queries for common use cases
+- \`metric-types://dbm/all\` - Complete metric reference with report type compatibility
+- \`filter-types://dbm/all\` - Complete filter reference with report type compatibility
+- \`report-types://dbm\` - Report type reference with compatible metrics/filters lists
+- \`query-examples://dbm\` - Example queries for common use cases
 `;
 }
 
@@ -147,7 +147,7 @@ This query is valid because:
  * Compatibility rules resource definition
  */
 export const compatibilityRulesResource: Resource = {
-  uri: "compatibility-rules://all",
+  uri: "compatibility-rules://dbm",
   name: "Bid Manager Compatibility Rules",
   description: "Detailed compatibility rules for metrics and filters across report types",
   mimeType: "text/markdown",

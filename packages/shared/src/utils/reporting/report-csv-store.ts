@@ -3,7 +3,9 @@
 
 /**
  * In-memory store for raw report CSV bodies, addressable as MCP resources via
- * `report-csv://{resourceId}`. Used by `*_download_report` tools when the
+ * `report-csv://{namespace}/{resourceId}`, where `namespace` is the server's
+ * tool-name prefix (#235: every resource URI in the fleet is namespaced, so two
+ * servers never publish the same template). Used by `*_download_report` tools when the
  * caller opts in via `storeRawCsv: true` — lets a model fetch only a bounded
  * preview while keeping the full CSV available to a downstream tool/user
  * without inflating the model's context.
@@ -28,15 +30,19 @@ const REPORT_CSV_DEFAULT_MAX_BYTES = 50 * 1024 * 1024; // 50 MB
 
 export const REPORT_CSV_RESOURCE_SCHEME = "report-csv";
 
-export function buildReportCsvUri(resourceId: string): string {
-  return `${REPORT_CSV_RESOURCE_SCHEME}://${resourceId}`;
+export function buildReportCsvUri(namespace: string, resourceId: string): string {
+  return `${REPORT_CSV_RESOURCE_SCHEME}://${namespace}/${resourceId}`;
 }
 
-export function parseReportCsvUri(uri: string): string | undefined {
+/** The namespace and resource id of a `report-csv://{namespace}/{resourceId}` URI. */
+export function parseReportCsvUri(
+  uri: string
+): { namespace: string; resourceId: string } | undefined {
   const prefix = `${REPORT_CSV_RESOURCE_SCHEME}://`;
   if (!uri.startsWith(prefix)) return undefined;
-  const id = uri.slice(prefix.length).split("/")[0];
-  return id && id.length > 0 ? id : undefined;
+  const [namespace, resourceId] = uri.slice(prefix.length).split("/");
+  if (!namespace || !resourceId) return undefined;
+  return { namespace, resourceId };
 }
 
 export interface ReportCsvEntry {
@@ -90,6 +96,12 @@ export interface ReportCsvMirrorOptions {
 }
 
 export interface ReportCsvStoreOptions {
+  /**
+   * The URI namespace: the server's tool-name prefix (`ttd`, `amazon_dsp`).
+   * The store builds `report-csv://{namespace}/{id}` and resolves only URIs in
+   * its own namespace.
+   */
+  namespace: string;
   ttlMs?: number;
   maxEntries?: number;
   maxBytes?: number;
@@ -139,6 +151,7 @@ function truncateToByteBudget(input: string, maxBytes: number): { text: string; 
 }
 
 export class ReportCsvStore {
+  readonly namespace: string;
   private readonly entries = new Map<string, ReportCsvEntry>();
   private readonly ttlMs: number;
   private readonly maxEntries: number;
@@ -149,7 +162,8 @@ export class ReportCsvStore {
   private readonly pendingMirrorWrites = new Set<Promise<void>>();
   private cachedBucket?: Promise<ReportCsvMirrorBucket>;
 
-  constructor(opts: ReportCsvStoreOptions = {}) {
+  constructor(opts: ReportCsvStoreOptions) {
+    this.namespace = opts.namespace;
     this.ttlMs = opts.ttlMs ?? REPORT_CSV_DEFAULT_TTL_MS;
     this.maxEntries = opts.maxEntries ?? REPORT_CSV_DEFAULT_MAX_ENTRIES;
     this.maxBytes = opts.maxBytes ?? REPORT_CSV_DEFAULT_MAX_BYTES;
@@ -220,9 +234,14 @@ export class ReportCsvStore {
     return this.fetchFromMirror(resourceId);
   }
 
+  /** The `report-csv://` URI of one of this store's entries. */
+  uriFor(resourceId: string): string {
+    return buildReportCsvUri(this.namespace, resourceId);
+  }
+
   /** Resolve by full URI, with cross-instance fallback. */
   async getRemoteByUri(uri: string): Promise<ReportCsvEntry | undefined> {
-    const id = parseReportCsvUri(uri);
+    const id = this.ownResourceId(uri);
     if (!id) return undefined;
     return this.getRemote(id);
   }
@@ -247,11 +266,17 @@ export class ReportCsvStore {
     return entry;
   }
 
-  /** Resolve by full URI (e.g. "report-csv://abc-123"). */
+  /** Resolve by full URI (e.g. "report-csv://ttd/abc-123"). */
   getByUri(uri: string): ReportCsvEntry | undefined {
-    const id = parseReportCsvUri(uri);
+    const id = this.ownResourceId(uri);
     if (!id) return undefined;
     return this.get(id);
+  }
+
+  /** The resource id of `uri`, or undefined when it is not in this store's namespace. */
+  private ownResourceId(uri: string): string | undefined {
+    const parsed = parseReportCsvUri(uri);
+    return parsed?.namespace === this.namespace ? parsed.resourceId : undefined;
   }
 
   list(): ReportCsvEntry[] {

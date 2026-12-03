@@ -5,7 +5,7 @@ import { productionTools } from "../src/mcp-server/tools/definitions/index.js";
 describe("MSAds capabilities overview", () => {
   const registeredNames = productionTools.map((tool: { name: string }) => tool.name);
   const capabilitiesResource = allResources.find(
-    (resource) => resource.uri === "server-capabilities://msads-mcp/overview"
+    (resource) => resource.uri === "server-capabilities://msads"
   );
 
   it("registers the MSAds capabilities overview resource", () => {

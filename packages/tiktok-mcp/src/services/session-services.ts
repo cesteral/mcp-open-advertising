@@ -67,7 +67,7 @@ export const sessionServiceStore = new SessionServiceStore<SessionServices>();
 /**
  * Per-process store for raw report CSV bodies that `tiktok_download_report`
  * persists on demand (via `storeRawCsv: true`). Served through the
- * `report-csv://{id}` MCP resource template. Entries expire after 30 minutes.
+ * `report-csv://tiktok/{id}` MCP resource template. Entries expire after 30 minutes.
  */
 export const reportCsvStore = createSessionBoundReportCsvStore({
   sessionServiceStore,

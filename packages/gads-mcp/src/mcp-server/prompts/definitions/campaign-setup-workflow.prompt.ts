@@ -240,8 +240,8 @@ Confirm everything was created correctly:
 
 ## Related Resources
 - \`entity-hierarchy://gads\` — Entity relationships and API patterns
-- \`entity-schema://{entityType}\` — Full field reference per entity type
-- \`gaql-reference://syntax\` — GAQL query syntax and common patterns
+- \`entity-schema://gads/{entityType}\` — Full field reference per entity type
+- \`gaql-reference://gads\` — GAQL query syntax and common patterns
 
 ## Bulk Alternative
 For creating multiple entities at once, use:

@@ -35,11 +35,10 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://tiktok/all\` | Entity relationships, API patterns, creation order |
+| \`entity-hierarchy://tiktok\` | Entity relationships, API patterns, creation order |
 | \`entity-schema://tiktok/campaign\` | Campaign fields |
 | \`entity-schema://tiktok/adGroup\` | Ad Group fields + targeting |
 | \`entity-schema://tiktok/ad\` | Ad fields |
-| \`entity-schema://tiktok/creative\` | Creative fields |
 | \`entity-examples://tiktok/all\` | All entity examples |
 | \`entity-examples://tiktok/{type}\` | Examples for specific type |
 | \`reporting-reference://tiktok\` | Metrics, dimensions, and breakdown options |
@@ -94,7 +93,7 @@ Fetch these resources for detailed schema information:
 ## Recommended Exploration Order
 
 1. Start with \`tiktok_list_advertisers\` to find your account
-2. Fetch \`entity-hierarchy://tiktok/all\` for API patterns
+2. Fetch \`entity-hierarchy://tiktok\` for API patterns
 3. Fetch \`entity-schema://tiktok/{type}\` for field details
 4. Fetch \`entity-examples://tiktok/{type}\` for payload templates
 `;

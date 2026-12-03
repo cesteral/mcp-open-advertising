@@ -38,40 +38,40 @@ function issue(
         code,
         value,
         path,
-        resourceUri: "report-types://all",
-        message: `Unknown report type: ${value}. Fetch report-types://all for valid options.`,
+        resourceUri: "report-types://dbm",
+        message: `Unknown report type: ${value}. Fetch report-types://dbm for valid options.`,
       };
     case "unknown_group_by":
       return {
         code,
         value,
         path,
-        resourceUri: "filter-types://all",
-        message: `Unknown filter type in groupBys: ${value}. Fetch filter-types://all for valid options.`,
+        resourceUri: "filter-types://dbm/all",
+        message: `Unknown filter type in groupBys: ${value}. Fetch filter-types://dbm/all for valid options.`,
       };
     case "unknown_metric":
       return {
         code,
         value,
         path,
-        resourceUri: "metric-types://all",
-        message: `Unknown metric type: ${value}. Fetch metric-types://all for valid options.`,
+        resourceUri: "metric-types://dbm/all",
+        message: `Unknown metric type: ${value}. Fetch metric-types://dbm/all for valid options.`,
       };
     case "unknown_filter":
       return {
         code,
         value,
         path,
-        resourceUri: "filter-types://all",
-        message: `Unknown filter type in filters: ${value}. Fetch filter-types://all for valid options.`,
+        resourceUri: "filter-types://dbm/all",
+        message: `Unknown filter type in filters: ${value}. Fetch filter-types://dbm/all for valid options.`,
       };
     case "unknown_date_range":
       return {
         code,
         value,
         path,
-        resourceUri: "report-types://all",
-        message: `Unknown date range preset: ${value}. Fetch report-types://all for valid options.`,
+        resourceUri: "report-types://dbm",
+        message: `Unknown date range preset: ${value}. Fetch report-types://dbm for valid options.`,
       };
   }
 }

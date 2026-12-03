@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import type { Logger } from "pino";
-import { buildReportCsvUri, REPORT_CSV_RESOURCE_SCHEME } from "./report-csv-store.js";
+import { REPORT_CSV_RESOURCE_SCHEME } from "./report-csv-store.js";
 import type { ReportCsvStore } from "./report-csv-store.js";
 import { REPORT_CSV_UNTRUSTED_MARKER, untrustedResourceMeta } from "../mcp/untrusted-content.js";
 import { JsonRpcErrorCode, McpError } from "../mcp-errors.js";
@@ -112,7 +112,7 @@ export interface RegisterReportCsvResourceOptions {
 }
 
 /**
- * Register a `report-csv://{id}` resource template on the given MCP server
+ * Register a `report-csv://{namespace}/{id}` resource template on the given MCP server
  * instance. Each server passes in its own `server`, `ResourceTemplate`
  * class, and per-process `ReportCsvStore`; everything else (listing format,
  * read handler, not-found error) is identical across platforms.
@@ -120,7 +120,7 @@ export interface RegisterReportCsvResourceOptions {
 export function registerReportCsvResource(opts: RegisterReportCsvResourceOptions): void {
   const { server, ResourceTemplate, store, platform, downloadToolName, logger, ownerKey } = opts;
 
-  const template = new ResourceTemplate(`${REPORT_CSV_RESOURCE_SCHEME}://{id}`, {
+  const template = new ResourceTemplate(`${REPORT_CSV_RESOURCE_SCHEME}://${store.namespace}/{id}`, {
     list: async (extra?: { sessionId?: string }) => {
       const callerSessionId = extra?.sessionId ?? ownerKey;
       return {
@@ -134,7 +134,7 @@ export function registerReportCsvResource(opts: RegisterReportCsvResourceOptions
           .list()
           .filter((entry) => entry.sessionId === undefined || entry.sessionId === callerSessionId)
           .map((entry) => ({
-            uri: buildReportCsvUri(entry.resourceId),
+            uri: store.uriFor(entry.resourceId),
             name: `${platform} report CSV ${entry.resourceId}`,
             description:
               `Stored ${platform} report CSV (${entry.byteLength} bytes` +

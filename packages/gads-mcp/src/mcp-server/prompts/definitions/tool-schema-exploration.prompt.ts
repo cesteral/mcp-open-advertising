@@ -54,10 +54,10 @@ Pick one immediate action:
 |------|-----------|
 | Create a campaign structure | Prompt: \`gads_campaign_setup_workflow\` |
 | Debug an entity issue | Prompt: \`gads_troubleshoot_entity\` |
-| Understand entity fields | Resource: \`entity-schema://{entityType}\` |
-| See CRUD examples | Resource: \`entity-examples://{entityType}\` |
+| Understand entity fields | Resource: \`entity-schema://gads/{entityType}\` |
+| See CRUD examples | Resource: \`entity-examples://gads/{entityType}\` |
 | Learn entity relationships | Resource: \`entity-hierarchy://gads\` |
-| Write GAQL queries | Resource: \`gaql-reference://syntax\` |
+| Write GAQL queries | Resource: \`gaql-reference://gads\` |
 
 ---
 
@@ -67,10 +67,10 @@ Prefer specific resources over aggregate ones:
 
 | Need | Fetch |
 |------|-------|
-| Campaign fields | \`entity-schema://campaign\` (not \`://all\`) |
-| Ad group examples | \`entity-examples://adGroup\` (not \`://all\`) |
-| Keyword examples | \`entity-examples://keyword\` |
-| GAQL syntax | \`gaql-reference://syntax\` |
+| Campaign fields | \`entity-schema://gads/campaign\` (not \`://all\`) |
+| Ad group examples | \`entity-examples://gads/adGroup\` (not \`://all\`) |
+| Keyword examples | \`entity-examples://gads/keyword\` |
+| GAQL syntax | \`gaql-reference://gads\` |
 | Available metrics & date ranges | \`insights-reference://gads\` |
 
 Only use \`://all\` resources when you need a cross-entity view.

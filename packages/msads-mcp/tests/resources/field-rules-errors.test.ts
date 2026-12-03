@@ -7,9 +7,9 @@ import { fieldRulesResource } from "../../src/mcp-server/resources/definitions/f
 
 // #248: a plain Error reaches a client as -32603 (internal error). The shared
 // resource factory turns NotFound into -32602.
-describe("msads-field-rules:// errors", () => {
+describe("field-rules://msads/ errors", () => {
   const read = async (variables: Record<string, string>) =>
-    fieldRulesResource.resolveContent(new URL("msads-field-rules://x"), variables);
+    fieldRulesResource.resolveContent(new URL("field-rules://msads/x"), variables);
 
   it("reports an unknown entity type as not found, naming the supported ones", async () => {
     await expect(read({ entityType: "nonsense" })).rejects.toMatchObject({

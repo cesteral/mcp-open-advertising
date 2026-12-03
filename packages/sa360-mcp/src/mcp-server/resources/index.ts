@@ -12,9 +12,10 @@ import { allTools } from "../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "./types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "sa360-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "sa360-mcp", "sa360");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "sa360-mcp",
+  namespace: "sa360",
   toolGroups: {
     read: [
       "sa360_gaql_search",

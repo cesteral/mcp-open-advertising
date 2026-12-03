@@ -10,9 +10,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "{{package}}");
+const toolExamplesResource = createToolExamplesResource(allTools, "{{package}}", "{{key}}");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "{{package}}",
+  namespace: "{{key}}",
   toolGroups: {
     crud: [
       "{{key}}_list_entities",

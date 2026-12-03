@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 /**
- * `msads-field-rules://{entityType}` — machine-readable validation rules per
+ * `field-rules://msads/{entityType}` — machine-readable validation rules per
  * Microsoft Ads entity type, exposed for LLM clients so they can discover
  * required enum values before calling create/update tools.
  *
@@ -19,7 +19,7 @@ import {
 import { getFieldRulesForEntity } from "../utils/field-rules.js";
 
 export const fieldRulesResource: TemplatedResourceDefinition = {
-  uriTemplate: "msads-field-rules://{entityType}",
+  uriTemplate: "field-rules://msads/{entityType}",
   name: "Microsoft Ads Field Rules",
   description:
     "Enum field rules per Microsoft Ads entity type. " +
@@ -46,7 +46,7 @@ export const fieldRulesResource: TemplatedResourceDefinition = {
   },
   list: async () =>
     getSupportedEntityTypes().map((t) => ({
-      uri: `msads-field-rules://${t}`,
+      uri: `field-rules://msads/${t}`,
       name: `Microsoft Ads field rules — ${t}`,
       description: `Enum field rules for Microsoft Ads ${t}`,
       mimeType: "application/json",

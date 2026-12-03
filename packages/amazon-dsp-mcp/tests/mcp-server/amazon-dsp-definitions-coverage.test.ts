@@ -205,13 +205,13 @@ describe("Amazon DSP MCP definitions coverage", () => {
 
   it("publishes contract-backed resources for new DSP entities and reporting v3", () => {
     const schemaResources = allResources.filter((resource) =>
-      resource.uri.startsWith("entity-schema://amazonDsp/")
+      resource.uri.startsWith("entity-schema://amazon_dsp/")
     );
     const hierarchyResource = allResources.find(
-      (resource) => resource.uri === "entity-hierarchy://amazonDsp/all"
+      (resource) => resource.uri === "entity-hierarchy://amazon_dsp"
     );
     const reportingResource = allResources.find(
-      (resource) => resource.uri === "reporting-reference://amazonDsp"
+      (resource) => resource.uri === "reporting-reference://amazon_dsp"
     );
 
     expect(schemaResources.some((resource) => resource.uri.endsWith("/target"))).toBe(true);

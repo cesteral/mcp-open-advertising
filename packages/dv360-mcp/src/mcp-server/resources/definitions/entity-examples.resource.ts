@@ -22,7 +22,7 @@ import { resourceCache } from "../utils/resource-cache.js";
 
 const RESOURCE_NAME = "DV360 Entity Examples";
 const RESOURCE_DESCRIPTION = "Curated examples of common operations for DV360 entity types";
-const URI_TEMPLATE = "entity-examples://{entityType}";
+const URI_TEMPLATE = "entity-examples://dv360/{entityType}";
 
 /**
  * Read entity examples resource
@@ -43,7 +43,7 @@ async function readEntityExamples(params: Record<string, string>): Promise<strin
     });
   }
 
-  const cacheKey = `entity-examples://${entityType}`;
+  const cacheKey = `entity-examples://dv360/${entityType}`;
   const cached = resourceCache.get(cacheKey);
   if (cached) {
     return cached;
@@ -99,7 +99,7 @@ async function listEntityExamples(): Promise<TemplatedResourceListing[]> {
   return entityTypesWithExamples.map((entityType) => {
     const examples = getEntityExamples(entityType);
     return {
-      uri: `entity-examples://${entityType}`,
+      uri: `entity-examples://dv360/${entityType}`,
       name: `${entityType} Examples`,
       description: `${examples.length} curated example${examples.length === 1 ? "" : "s"} for ${entityType}`,
       mimeType: "application/json",

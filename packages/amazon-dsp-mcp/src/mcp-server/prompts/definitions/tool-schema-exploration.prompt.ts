@@ -36,15 +36,15 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://amazonDsp/all\` | Entity relationships, Unified API paths, creation order |
-| \`entity-schema://amazonDsp/order\` | Order (Unified campaign) fields |
-| \`entity-schema://amazonDsp/lineItem\` | Line item (Unified ad group) fields + targeting settings |
-| \`entity-schema://amazonDsp/creative\` | Creative (Unified ad) fields |
-| \`entity-schema://amazonDsp/target\` | Target fields |
-| \`entity-schema://amazonDsp/creativeAssociation\` | Creative association (Unified ad association) fields |
-| \`entity-examples://amazonDsp/all\` | All entity examples |
-| \`entity-examples://amazonDsp/{type}\` | Examples for specific type |
-| \`reporting-reference://amazonDsp\` | Metrics, dimensions, and breakdown options |
+| \`entity-hierarchy://amazon_dsp\` | Entity relationships, Unified API paths, creation order |
+| \`entity-schema://amazon_dsp/order\` | Order (Unified campaign) fields |
+| \`entity-schema://amazon_dsp/lineItem\` | Line item (Unified ad group) fields + targeting settings |
+| \`entity-schema://amazon_dsp/creative\` | Creative (Unified ad) fields |
+| \`entity-schema://amazon_dsp/target\` | Target fields |
+| \`entity-schema://amazon_dsp/creativeAssociation\` | Creative association (Unified ad association) fields |
+| \`entity-examples://amazon_dsp/all\` | All entity examples |
+| \`entity-examples://amazon_dsp/{type}\` | Examples for specific type |
+| \`reporting-reference://amazon_dsp\` | Metrics, dimensions, and breakdown options |
 
 ## Tool Categories
 
@@ -94,8 +94,8 @@ Fetch these resources for detailed schema information:
 ## Recommended Exploration Order
 
 1. Start with \`amazon_dsp_list_advertisers\` to find the \`dspAdvertiserId\` (in an account's \`alternateIds\`) you pass as \`accountId\`
-2. Fetch \`entity-hierarchy://amazonDsp/all\` for API patterns
-3. Fetch \`entity-schema://amazonDsp/{type}\` for field details
-4. Fetch \`entity-examples://amazonDsp/{type}\` for payload templates
+2. Fetch \`entity-hierarchy://amazon_dsp\` for API patterns
+3. Fetch \`entity-schema://amazon_dsp/{type}\` for field details
+4. Fetch \`entity-examples://amazon_dsp/{type}\` for payload templates
 `;
 }

@@ -47,9 +47,9 @@ If you see "Unknown filter type" or "Unknown metric type":
 1. **Check spelling** - Filter/metric names are case-sensitive and exact
 2. **Verify availability** - Some filters/metrics only work with specific report types
 3. **Fetch references:**
-   - \`filter-types://all\` - All valid filter names
-   - \`metric-types://all\` - All valid metric names
-   - \`report-types://all\` - Report type compatibility
+   - \`filter-types://dbm/all\` - All valid filter names
+   - \`metric-types://dbm/all\` - All valid metric names
+   - \`report-types://dbm\` - Report type compatibility
 
 **Quick fix:** Set \`strictValidation: false\` to bypass validation and see API's native error
 
@@ -151,10 +151,10 @@ If the query succeeds but returns empty results:
 
 | Error | Cause | Solution |
 |-------|-------|----------|
-| "Unknown filter type: X" | Invalid filter name | Check \`filter-types://all\` |
-| "Unknown metric type: X" | Invalid metric name | Check \`metric-types://all\` |
+| "Unknown filter type: X" | Invalid filter name | Check \`filter-types://dbm/all\` |
+| "Unknown metric type: X" | Invalid metric name | Check \`metric-types://dbm/all\` |
 | "Unknown report type: X" | Invalid report type | Use STANDARD, YOUTUBE, etc. |
-| "Unknown date range preset" | Invalid preset | Check \`report-types://all\` |
+| "Unknown date range preset" | Invalid preset | Check \`report-types://dbm\` |
 | "Report timed out" | Query too large | Reduce groupBys or date range |
 | "No data available" | Empty results | Check filters, widen date range |
 | "Access denied" | Permission issue | Verify advertiser access |
@@ -187,6 +187,6 @@ If issues persist after troubleshooting:
 1. **Start simple** - Begin with few groupBys and expand
 2. **Use presets** - Date presets are more reliable than custom dates
 3. **Filter early** - Add specific filters to reduce data volume
-4. **Check examples** - Fetch \`query-examples://all\` for working templates
+4. **Check examples** - Fetch \`query-examples://dbm\` for working templates
 `;
 }

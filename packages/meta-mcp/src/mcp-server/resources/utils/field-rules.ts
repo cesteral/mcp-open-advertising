@@ -6,7 +6,7 @@
  *
  * Single source of truth for the per-entity required-field rules and
  * read-only fields used by `meta_validate_entity`. The same tables back the
- * `meta-field-rules://{entityType}` MCP resource so clients can discover what
+ * `field-rules://meta/{entityType}` MCP resource so clients can discover what
  * to send before invoking write tools.
  *
  * Meta Marketing API enum reference:

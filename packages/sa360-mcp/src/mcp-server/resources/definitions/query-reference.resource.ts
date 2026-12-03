@@ -4,7 +4,7 @@
 import type { Resource } from "../types.js";
 
 export const queryReferenceResource: Resource = {
-  uri: "query-reference://all",
+  uri: "query-reference://sa360",
   name: "SA360 Query Language Reference",
   description: "SA360 query language syntax, operators, segments, and best practices",
   mimeType: "text/markdown",

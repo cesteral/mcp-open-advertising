@@ -14,6 +14,7 @@ vi.mock("../../src/services/session-services.js", () => ({
   },
   reportCsvStore: {
     store: mockStoreCsv,
+    uriFor: (id: string) => `report-csv://pinterest/${id}`,
   },
 }));
 
@@ -164,7 +165,7 @@ describe("downloadReportLogic", () => {
       mimeType: "text/csv",
       sessionId: "test-session",
     });
-    expect(result.rawCsvResourceUri).toBe("report-csv://stored-id-1");
+    expect(result.rawCsvResourceUri).toBe("report-csv://pinterest/stored-id-1");
     expect(result.rawCsvByteLength).toBe(32);
   });
 

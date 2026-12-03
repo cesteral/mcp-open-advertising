@@ -18,9 +18,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "amazon-dsp-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "amazon-dsp-mcp", "amazon_dsp");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "amazon-dsp-mcp",
+  namespace: "amazon_dsp",
   toolGroups: {
     crud: [
       "amazon_dsp_list_entities",

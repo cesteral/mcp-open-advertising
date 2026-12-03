@@ -389,7 +389,7 @@ export async function adjustLineItemBidsLogic(
               })
             : buildNextAction({
                 kind: "read-resource",
-                uri: "entity-schema://lineItem",
+                uri: "entity-schema://dv360/lineItem",
                 purpose: "line item bidStrategy fields before retrying the failed adjustment",
               }),
       });

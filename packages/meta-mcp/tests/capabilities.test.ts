@@ -16,7 +16,7 @@ describe("Meta capabilities overview", () => {
     .map((tool) => tool.name)
     .filter((name) => !CONFORMANCE_TOOL_NAMES.has(name));
   const capabilitiesResource = allResources.find(
-    (resource) => resource.uri === "server-capabilities://meta-mcp/overview"
+    (resource) => resource.uri === "server-capabilities://meta"
   );
 
   it("registers the Meta capabilities overview resource", () => {

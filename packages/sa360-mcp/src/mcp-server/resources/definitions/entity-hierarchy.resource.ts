@@ -68,7 +68,7 @@ Customer (Manager Account)
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://all",
+  uri: "entity-hierarchy://sa360",
   name: "SA360 Entity Hierarchy",
   description: "Entity relationships, account structure, and tool summary for SA360",
   mimeType: "text/markdown",

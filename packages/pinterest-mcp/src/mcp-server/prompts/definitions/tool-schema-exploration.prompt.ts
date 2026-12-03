@@ -36,7 +36,7 @@ Fetch these resources for detailed schema information:
 
 | Resource URI | Content |
 |-------------|---------|
-| \`entity-hierarchy://pinterest/all\` | Entity relationships, API patterns, creation order |
+| \`entity-hierarchy://pinterest\` | Entity relationships, API patterns, creation order |
 | \`entity-schema://pinterest/campaign\` | Campaign fields |
 | \`entity-schema://pinterest/adGroup\` | Ad Group fields + targeting |
 | \`entity-schema://pinterest/ad\` | Ad fields |
@@ -98,7 +98,7 @@ Fetch these resources for detailed schema information:
 ## Recommended Exploration Order
 
 1. Start with \`pinterest_list_ad_accounts\` to find your account
-2. Fetch \`entity-hierarchy://pinterest/all\` for API patterns
+2. Fetch \`entity-hierarchy://pinterest\` for API patterns
 3. Fetch \`entity-schema://pinterest/{type}\` for field details
 4. Fetch \`entity-examples://pinterest/{type}\` for payload templates
 `;

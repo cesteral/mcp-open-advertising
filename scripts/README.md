@@ -79,7 +79,7 @@ A cold in-process boot of a server imports its whole `dist` graph, and every tes
 import { serverSnapshot, toolsOf } from "./fleet-snapshot-inject.mjs";
 
 toolsOf("meta-mcp"); // the raw tools/list wire objects, `cesteral` annotations intact
-serverSnapshot("meta-mcp"); // { serverVersion, capabilities, tools, prompts, resources }
+serverSnapshot("meta-mcp"); // { serverVersion, instructions, capabilities, tools, prompts, resources, resourceTemplates }
 ```
 
 - `prompts[].renders` holds each prompt rendered with its required arguments set to `"x"`, plus every argument set listed in `PROMPT_ARG_SETS` (`lib/fleet-snapshot.mjs`). A suite that needs a prompt rendered another way adds its argument set there; it does not boot a server.

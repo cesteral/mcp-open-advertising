@@ -73,9 +73,9 @@ export function getEntityDuplicationWorkflowPromptMessage(args?: Record<string, 
 Read the entity schema before constructing any payload:
 
 \`\`\`
-entity-schema://${entityType}
-entity-fields://${entityType}
-entity-examples://${entityType}
+entity-schema://dv360/${entityType}
+entity-fields://dv360/${entityType}
+entity-examples://dv360/${entityType}
 \`\`\`
 
 This tells you which fields are required, which are read-only (server-assigned), and which parent IDs are needed.
@@ -241,7 +241,7 @@ For duplicating many entities at once, consider the SDF (Structured Data Files) 
 2. Modify the CSV/JSON: clear ID columns, update display names, adjust parent references
 3. Upload the modified SDF using \`dv360_create_entity\` with an SDF payload
 
-This is faster for duplicating 10+ entities but requires understanding the SDF format. Fetch \`entity-schema://sdf\` for field reference.
+This is faster for duplicating 10+ entities but requires understanding the SDF format. Fetch \`entity-schema://dv360/sdf\` for field reference.
 
 ---
 
@@ -250,7 +250,7 @@ This is faster for duplicating 10+ entities but requires understanding the SDF f
 | Error | Cause | Fix |
 |-------|-------|-----|
 | \`INVALID_ARGUMENT: entityStatus\` | Campaign set to DRAFT, or IO / line item created as PAUSED or ACTIVE | Campaign: ENTITY_STATUS_PAUSED. IO / line item: ENTITY_STATUS_DRAFT |
-| \`REQUIRED field missing\` | Server-assigned field accidentally stripped | Re-read schema via \`entity-schema://${entityType}\` |
+| \`REQUIRED field missing\` | Server-assigned field accidentally stripped | Re-read schema via \`entity-schema://dv360/${entityType}\` |
 | \`PERMISSION_DENIED\` | Source entity in a different advertiser | Verify \`advertiserId\` matches source entity |
 | \`Duplicate displayName\` | Name collision with source | Add "[Copy]" prefix or unique suffix |
 | \`INVALID parent reference\` | Child still references source parent ID | Update parent ID field to new parent's ID |

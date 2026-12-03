@@ -16,7 +16,7 @@ describe("TikTok capabilities overview", () => {
     .map((tool) => tool.name)
     .filter((name) => !CONFORMANCE_TOOL_NAMES.has(name));
   const capabilitiesResource = allResources.find(
-    (resource) => resource.uri === "server-capabilities://tiktok-mcp/overview"
+    (resource) => resource.uri === "server-capabilities://tiktok"
   );
 
   it("registers the TikTok capabilities overview resource", () => {

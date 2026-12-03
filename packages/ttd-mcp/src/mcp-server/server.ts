@@ -92,7 +92,7 @@ export async function createMcpServer(
     instructions:
       "The Trade Desk campaign management and reporting server. Surfaces TTD's documented Platform API only (REST + GraphQL per TTD Foundations §1, §6). " +
       "Progressive discovery: (1) start with ttd_get_context to resolve partner/advertiser IDs for the current credentials, then ttd_list_entities for entity discovery; " +
-      "(2) before authoring writes, read MCP Resources entity-schema://all for field shapes, entity-hierarchy://all for parent/child rules, entity-examples://all for payload examples, graphql-reference://ttd for GraphQL passthrough, and report-reference://all for MyReports field semantics; " +
+      "(2) before authoring writes, read MCP Resources entity-schema://ttd/all for field shapes, entity-hierarchy://ttd for parent/child rules, entity-examples://ttd/all for payload examples, graphql-reference://ttd for GraphQL passthrough, and reporting-reference://ttd for MyReports field semantics; " +
       "(3) for multi-step flows use MCP Prompts: ttd_campaign_setup_workflow, ttd_targeting_discovery_workflow, ttd_entity_update_workflow, ttd_bulk_operations_workflow, ttd_entity_duplication_workflow. " +
       "For single-record writes use ttd_create_entity / ttd_update_entity (REST), and for batches the ttd_bulk_* tools. ttd_graphql_mutation_bulk has never been run against TTD and its jobs cannot be cancelled, so it runs against the TTD sandbox only unless the operator opts in.",
     tools: allTools,

@@ -76,16 +76,16 @@ Before creating entities, fetch their schemas using MCP Resources:
 
 \`\`\`
 Resource URIs:
-- entity-schema://campaign
-- entity-schema://insertionOrder
-- entity-schema://lineItem
-${includeTargeting ? "- entity-schema://assignedTargetingOption" : ""}
+- entity-schema://dv360/campaign
+- entity-schema://dv360/insertionOrder
+- entity-schema://dv360/lineItem
+${includeTargeting ? "- entity-schema://dv360/assignedTargetingOption" : ""}
 
 Entity Examples (for reference):
-- entity-examples://campaign
-- entity-examples://insertionOrder
-- entity-examples://lineItem
-${includeTargeting ? "- entity-examples://assignedTargetingOption" : ""}
+- entity-examples://dv360/campaign
+- entity-examples://dv360/insertionOrder
+- entity-examples://dv360/lineItem
+${includeTargeting ? "- entity-examples://dv360/assignedTargetingOption" : ""}
 \`\`\`
 
 **Action:** Fetch these resources to understand required fields for each entity type.
@@ -385,8 +385,8 @@ After successful campaign setup:
 - Monitor campaign delivery using the reporting MCP server (dbm-mcp)
 
 **Need more help?** Fetch these resources:
-- \`entity-schema://{entityType}\` for detailed field documentation
-- \`entity-examples://{entityType}\` for example payloads
-- \`entity-fields://{entityType}\` for available field paths (useful for updates)
+- \`entity-schema://dv360/{entityType}\` for detailed field documentation
+- \`entity-examples://dv360/{entityType}\` for example payloads
+- \`entity-fields://dv360/{entityType}\` for available field paths (useful for updates)
 `;
 }

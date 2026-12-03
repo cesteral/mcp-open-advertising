@@ -51,7 +51,7 @@ TTD targeting is configured at the **ad group level** via \`RTBAttributes\`. Key
 | **Deals** | PMP/private deals | \`DealId\` in ad group |
 | **Bid Modifiers** | Dimension-level adjustments | Bid lists attached to ad group |
 
-> Fetch \`entity-schema://adGroup\` for the full \`RTBAttributes\` targeting field reference.
+> Fetch \`entity-schema://ttd/adGroup\` for the full \`RTBAttributes\` targeting field reference.
 
 **What the tools cover.** \`ttd_create_entity\` and \`ttd_list_entities\` accept only the entity types \`advertiser\`, \`campaign\`, \`adGroup\`, \`creative\` and \`conversionTracker\`. Site lists, bid lists and deals are not among them:
 
@@ -228,8 +228,8 @@ Input: {
 
 ## Related Resources
 
-- \`entity-schema://adGroup\` — Full RTBAttributes targeting field reference
+- \`entity-schema://ttd/adGroup\` — Full RTBAttributes targeting field reference
 - \`graphql-reference://ttd\` — GraphQL query and mutation patterns
-- \`entity-examples://adGroup\` — Example ad groups with common targeting patterns
+- \`entity-examples://ttd/adGroup\` — Example ad groups with common targeting patterns
 `;
 }

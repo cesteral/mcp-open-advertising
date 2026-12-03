@@ -120,7 +120,7 @@ List endpoints are cursor-based:
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://pinterest/all",
+  uri: "entity-hierarchy://pinterest",
   name: "Pinterest Entity Hierarchy",
   description:
     "Parent-child relationships between Pinterest Ads entities, API patterns, and creation ordering",

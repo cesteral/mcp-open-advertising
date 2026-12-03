@@ -153,7 +153,7 @@ describe("createPlatformMcpServer", () => {
       baseOptions({
         templatedResources: [
           {
-            uriTemplate: "tiktok-field-rules://{entityType}",
+            uriTemplate: "field-rules://tiktok/{entityType}",
             name: "Field rules",
             description: "Rules",
             mimeType: "application/json",
@@ -161,7 +161,7 @@ describe("createPlatformMcpServer", () => {
           },
         ],
         reportCsv: {
-          store: new ReportCsvStore(),
+          store: new ReportCsvStore({ namespace: "tiktok" }),
           platformLabel: "TikTok",
           downloadToolName: "tiktok_download_report",
         },
@@ -171,7 +171,7 @@ describe("createPlatformMcpServer", () => {
     expect(order).toEqual([
       "tools",
       "resource:ref___static",
-      "resource:tiktok_field_rules____entityType_",
+      "resource:field_rules___tiktok__entityType_",
       "resource:report_csv_template",
       "prompt:prompt_one",
       "prompt:prompt_two",

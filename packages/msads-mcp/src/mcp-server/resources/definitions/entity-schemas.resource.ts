@@ -5,7 +5,7 @@ import type { Resource } from "../types.js";
 import { getSupportedEntityTypes, getEntityConfig } from "../../tools/utils/entity-mapping.js";
 
 export const entitySchemaAllResource: Resource = {
-  uri: "msads://entity-schemas",
+  uri: "entity-schema://msads/all",
   name: "Microsoft Ads Entity Schemas (All)",
   description: "Schema overview for all Microsoft Ads entity types",
   mimeType: "text/markdown",
@@ -22,7 +22,7 @@ export const entitySchemaAllResource: Resource = {
 function createEntitySchemaResource(entityType: string): Resource {
   const config = getEntityConfig(entityType as any);
   return {
-    uri: `msads://entity-schema/${entityType}`,
+    uri: `entity-schema://msads/${entityType}`,
     name: `Microsoft Ads ${config.displayName} Schema`,
     description: `Field schema for ${config.displayName} entities`,
     mimeType: "text/markdown",

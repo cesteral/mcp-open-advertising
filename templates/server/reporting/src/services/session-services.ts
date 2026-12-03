@@ -62,7 +62,7 @@ export const sessionServiceStore = new SessionServiceStore<SessionServices>();
 
 /**
  * Raw report CSVs stored on demand by `{{key}}_download_report`
- * (`storeRawCsv: true`) and served as `report-csv://{id}`.
+ * (`storeRawCsv: true`) and served as `report-csv://{{key}}/{id}`.
  */
 export const reportCsvStore = createSessionBoundReportCsvStore({
   sessionServiceStore,

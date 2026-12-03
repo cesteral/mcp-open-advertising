@@ -271,7 +271,7 @@ function getAllSchemasMarkdown(): string {
 }
 
 export const entitySchemaResources: Resource[] = ENTITY_TYPES.map((entityType) => ({
-  uri: `entity-schema://${entityType}`,
+  uri: `entity-schema://gads/${entityType}`,
   name: `Google Ads ${entityType} Schema`,
   description: `Field reference for Google Ads ${entityType} entities including required fields, types, and nested objects`,
   mimeType: "text/markdown",
@@ -279,7 +279,7 @@ export const entitySchemaResources: Resource[] = ENTITY_TYPES.map((entityType) =
 }));
 
 export const entitySchemaAllResource: Resource = {
-  uri: "entity-schema://all",
+  uri: "entity-schema://gads/all",
   name: "Google Ads All Entity Schemas",
   description: "Combined field reference for all Google Ads entity types",
   mimeType: "text/markdown",

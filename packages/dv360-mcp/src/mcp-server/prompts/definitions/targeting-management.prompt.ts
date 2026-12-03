@@ -50,7 +50,7 @@ Goal: \`${goal}\`
 
 Fetch the targeting types reference to understand what's available:
 
-**Resource:** \`targeting-types://\`
+**Resource:** \`targeting-types://dv360\`
 
 This returns all **50 targeting types** grouped by category:
 - **Audience**: age range, gender, household income, parental status, custom audiences
@@ -69,9 +69,9 @@ Each targeting type includes which parent entity types support it (advertiser, l
 
 Before creating a targeting option, fetch its schema:
 
-**Resource:** \`targeting-schema://{targetingType}\`
+**Resource:** \`targeting-schema://dv360/{targetingType}\`
 
-Example: \`targeting-schema://TARGETING_TYPE_GEO_REGION\`
+Example: \`targeting-schema://dv360/TARGETING_TYPE_GEO_REGION\`
 
 This returns:
 - JSON Schema with all fields and constraints
@@ -247,7 +247,7 @@ To remove a targeting option, you need the \`assignedTargetingOptionId\` from St
 - **Targeting inheritance**: advertiser-level targeting applies to all line items underneath. Check advertiser-level targeting before adding at Line Item level to avoid conflicts. (Campaign- and IO-level assigned targeting were removed from the v4 API.)
 - **Negative targeting**: Set \`negative: true\` in the detail object to exclude (not include) a targeting option.
 - **targetingOptionId vs channelId**: Geo regions and languages use \`targetingOptionId\` (a DV360-assigned ID). Channels use \`channelId\`. Check the schema for each type.
-- **Parent support varies**: Not all targeting types work on all parent types. The \`targeting-types://\` resource shows \`supportedParents\` for each type.
+- **Parent support varies**: Not all targeting types work on all parent types. The \`targeting-types://dv360\` resource shows \`supportedParents\` for each type.
 - **One option per create call**: Each \`dv360_create_assigned_targeting\` call creates one targeting option. For multiple options, call the tool repeatedly.
 `;
 }

@@ -188,7 +188,7 @@ function buildAllExamplesMarkdown(): string {
 
 export const entityExampleResources: Resource[] = AMAZON_DSP_CANONICAL_ENTITY_TYPES.map(
   (entityType) => ({
-    uri: `entity-examples://amazonDsp/${entityType}`,
+    uri: `entity-examples://amazon_dsp/${entityType}`,
     name: `Amazon DSP ${entityType} Examples`,
     description: `Example payloads for creating and updating Amazon DSP ${entityType} entities`,
     mimeType: "text/markdown",
@@ -199,7 +199,7 @@ export const entityExampleResources: Resource[] = AMAZON_DSP_CANONICAL_ENTITY_TY
 );
 
 export const entityExampleAllResource: Resource = {
-  uri: "entity-examples://amazonDsp/all",
+  uri: "entity-examples://amazon_dsp/all",
   name: "Amazon DSP All Entity Examples",
   description: "Combined example payloads for all Amazon DSP entity types",
   mimeType: "text/markdown",

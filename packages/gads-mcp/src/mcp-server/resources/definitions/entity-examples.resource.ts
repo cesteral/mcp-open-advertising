@@ -583,7 +583,7 @@ function getAllExamplesMarkdown(): string {
 const ENTITY_TYPES = ["campaign", "adGroup", "ad", "keyword", "campaignBudget", "asset"] as const;
 
 export const entityExampleResources: Resource[] = ENTITY_TYPES.map((entityType) => ({
-  uri: `entity-examples://${entityType}`,
+  uri: `entity-examples://gads/${entityType}`,
   name: `Google Ads ${entityType} Examples`,
   description: `CRUD example payloads for Google Ads ${entityType} entities including create, get, list, update, and remove`,
   mimeType: "text/markdown",
@@ -591,7 +591,7 @@ export const entityExampleResources: Resource[] = ENTITY_TYPES.map((entityType) 
 }));
 
 export const entityExampleAllResource: Resource = {
-  uri: "entity-examples://all",
+  uri: "entity-examples://gads/all",
   name: "Google Ads All Entity Examples",
   description: "Combined CRUD example payloads for all Google Ads entity types",
   mimeType: "text/markdown",

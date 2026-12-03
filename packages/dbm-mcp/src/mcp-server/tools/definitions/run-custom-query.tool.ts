@@ -20,12 +20,12 @@ const TOOL_TITLE = "Run Custom Query";
 const TOOL_DESCRIPTION = `Execute a custom Bid Manager API query with any combination of filters and metrics.
 
 For available options, fetch these MCP Resources:
-- filter-types://all - Complete list of ~280 filter/dimension types
-- filter-types://category/{slug} - Category-specific filter subsets (e.g. filter-types://category/time)
-- metric-types://all - Complete list of ~100 metric types
-- metric-types://category/{slug} - Category-specific metric subsets (e.g. metric-types://category/video)
-- report-types://all - Report types and date range presets
-- query-examples://all - Example queries for common use cases
+- filter-types://dbm/all - Complete list of ~280 filter/dimension types
+- filter-types://dbm/category/{slug} - Category-specific filter subsets (e.g. filter-types://dbm/category/time)
+- metric-types://dbm/all - Complete list of ~100 metric types
+- metric-types://dbm/category/{slug} - Category-specific metric subsets (e.g. metric-types://dbm/category/video)
+- report-types://dbm - Report types and date range presets
+- query-examples://dbm - Example queries for common use cases
 
 Common groupBys: FILTER_DATE, FILTER_MEDIA_PLAN, FILTER_LINE_ITEM, FILTER_DEVICE_TYPE
 Common metrics: METRIC_IMPRESSIONS, METRIC_CLICKS, METRIC_CTR, METRIC_TOTAL_MEDIA_COST_ADVERTISER`;
@@ -40,21 +40,21 @@ export const RunCustomQueryInputSchema = z
       .string()
       .default("STANDARD")
       .describe(
-        "Report type: STANDARD (default), FLOODLIGHT, YOUTUBE, GRP, REACH, UNIQUE_REACH_AUDIENCE, INVENTORY_AVAILABILITY. See report-types://all"
+        "Report type: STANDARD (default), FLOODLIGHT, YOUTUBE, GRP, REACH, UNIQUE_REACH_AUDIENCE, INVENTORY_AVAILABILITY. See report-types://dbm"
       ),
 
     groupBys: z
       .array(z.string())
       .min(1)
       .describe(
-        "Dimensions to group results by (e.g., FILTER_DATE, FILTER_MEDIA_PLAN, FILTER_LINE_ITEM). See filter-types://all"
+        "Dimensions to group results by (e.g., FILTER_DATE, FILTER_MEDIA_PLAN, FILTER_LINE_ITEM). See filter-types://dbm/all"
       ),
 
     metrics: z
       .array(z.string())
       .min(1)
       .describe(
-        "Metrics to include (e.g., METRIC_IMPRESSIONS, METRIC_CLICKS, METRIC_CTR). See metric-types://all"
+        "Metrics to include (e.g., METRIC_IMPRESSIONS, METRIC_CLICKS, METRIC_CTR). See metric-types://dbm/all"
       ),
 
     filters: z

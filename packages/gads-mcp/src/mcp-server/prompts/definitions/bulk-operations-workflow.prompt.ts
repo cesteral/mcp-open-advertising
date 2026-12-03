@@ -101,7 +101,7 @@ The most powerful bulk tool — execute mixed operations in a single call.
 
 ### Step 1: Fetch Schemas
 
-**Resource:** \`entity-schema://{entityType}\` and \`entity-examples://{entityType}\`
+**Resource:** \`entity-schema://gads/{entityType}\` and \`entity-examples://gads/{entityType}\`
 
 ### Step 2: Build Operations
 

@@ -19,7 +19,7 @@
 //
 // THE ONE TENANT-SCOPED RESOURCE IS NOT IN THAT DIRECTORY
 //
-// `report-csv://{id}` reaches tenant data — it serves spilled report bodies. It
+// `report-csv://{prefix}/{id}` reaches tenant data — it serves spilled report bodies. It
 // is registered by `report-csv-resource.ts`, takes `extra?: { sessionId }`, and
 // already rejects a read whose entry belongs to another session
 // (`entry.sessionId !== callerSessionId`). That binding is pinned by #184's

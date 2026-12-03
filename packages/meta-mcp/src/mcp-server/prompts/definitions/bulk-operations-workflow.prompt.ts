@@ -97,7 +97,7 @@ Check results for \`successful\` and \`failed\` arrays with per-item status.
 
 ### Step 1: Fetch Schema
 
-**Resource:** \`entity-schema://{entityType}\` and \`entity-examples://{entityType}\`
+**Resource:** \`entity-schema://meta/{entityType}\` and \`entity-examples://meta/{entityType}\`
 
 ### Step 2: Build Payloads
 

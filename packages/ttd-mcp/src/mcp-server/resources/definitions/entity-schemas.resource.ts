@@ -324,7 +324,7 @@ const ENTITY_TYPES = [
 ] as const;
 
 export const entitySchemaResources: Resource[] = ENTITY_TYPES.map((entityType) => ({
-  uri: `entity-schema://${entityType}`,
+  uri: `entity-schema://ttd/${entityType}`,
   name: `TTD ${entityType} Schema`,
   description: `Field reference for TTD ${entityType} entities including required fields, types, and nested objects`,
   mimeType: "text/markdown",
@@ -332,7 +332,7 @@ export const entitySchemaResources: Resource[] = ENTITY_TYPES.map((entityType) =
 }));
 
 export const entitySchemaAllResource: Resource = {
-  uri: "entity-schema://all",
+  uri: "entity-schema://ttd/all",
   name: "TTD All Entity Schemas",
   description: "Combined field reference for all TTD entity types",
   mimeType: "text/markdown",

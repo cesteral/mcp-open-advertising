@@ -74,7 +74,7 @@ describe("prompt update guidance", () => {
  *
  * Found while fixing "ad": ttd_campaign_setup_workflow and
  * ttd_targeting_discovery_workflow also sent siteList, bidList and deal to
- * ttd_create_entity / ttd_list_entities, and pointed at entity-schema://
+ * ttd_create_entity / ttd_list_entities, and pointed at entity-schema://ttd/
  * resources for them that are not registered. Bid lists now go through
  * ttd_manage_bid_list; no tool manages site lists or deals.
  */
@@ -114,8 +114,11 @@ describe("prompt resource references", () => {
     const registered = new Set(allResources.map((r) => r.uri));
     const schemes = [...new Set([...registered].map((uri) => uri.split("://")[0]))];
     expect(schemes.length).toBeGreaterThan(0);
-    // Concrete URIs only: `entity-schema://{entityType}` templates are skipped.
-    const uriPattern = new RegExp(`\\b(?:${schemes.join("|")})://[A-Za-z]+\\b`, "g");
+    // Concrete URIs only: `entity-schema://ttd/{entityType}` templates are skipped.
+    const uriPattern = new RegExp(
+      `\\b(?:${schemes.join("|")})://[a-z_]+(?:/[A-Za-z]+)?(?![\\w/{])`,
+      "g"
+    );
 
     const unknown: string[] = [];
     for (const [name, def] of promptRegistry) {

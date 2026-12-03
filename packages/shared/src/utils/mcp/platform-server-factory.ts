@@ -139,7 +139,8 @@ export interface PlatformMcpServerOptions<TServer extends PlatformMcpServerLike>
   dropSessionOnAuthError?: boolean;
 
   /**
-   * Register the `report-csv://{id}` template. Only servers whose
+   * Register the `report-csv://{namespace}/{id}` template (the namespace is
+   * the store's). Only servers whose
    * `*_download_report` tool offers `storeRawCsv` set this.
    */
   reportCsv?: {

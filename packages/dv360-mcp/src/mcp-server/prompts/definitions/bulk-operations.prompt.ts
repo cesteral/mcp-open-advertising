@@ -106,7 +106,7 @@ Create multiple entities of the same type in one call.
 
 ### Step 1: Fetch Schema
 
-**Resource:** \`entity-schema://{entityType}\` and \`entity-examples://{entityType}\`
+**Resource:** \`entity-schema://dv360/{entityType}\` and \`entity-examples://dv360/{entityType}\`
 
 ### Step 2: Build Payloads
 
@@ -191,7 +191,7 @@ Update multiple entities with updateMask discipline.
 
 ### Step 1: Fetch Field Paths
 
-**Resource:** \`entity-fields://{entityType}\`
+**Resource:** \`entity-fields://dv360/{entityType}\`
 
 This returns all valid field paths for the \`updateMask\` parameter.
 

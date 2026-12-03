@@ -137,7 +137,10 @@ Beyond raw tool calls, every server ships:
 - **MCP Resources** — structured, addressable context (schemas, field catalogs,
   examples, enums) fetched on demand instead of bloating every tool schema.
   Present on all 13 servers. DV360 uses these to keep its >1 MB discriminated
-  unions off the wire (`entity-schema://`, `entity-fields://`, `entity-examples://`).
+  unions off the wire (`entity-schema://dv360/{entityType}`, `entity-fields://dv360/…`,
+  `entity-examples://dv360/…`). Every resource URI carries its server's tool prefix
+  (`{kind}://{prefix}[/{item}]`), so a client connected to several servers never
+  sees one URI for two servers' content.
 - **Tool discovery** — a `<platform>_search_tools` tool that lets an agent
   search the server's own catalog by intent instead of paging the full list.
   On 10 of the 13 servers (all except the small `gads-mcp` and `sa360-mcp` /

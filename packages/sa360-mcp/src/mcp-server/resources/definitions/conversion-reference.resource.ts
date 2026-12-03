@@ -4,7 +4,7 @@
 import type { Resource } from "../types.js";
 
 export const conversionReferenceResource: Resource = {
-  uri: "conversion-reference://all",
+  uri: "conversion-reference://sa360",
   name: "SA360 Conversion Upload Reference",
   description: "Conversion payload structure, validation rules, and v2 API format for SA360",
   mimeType: "text/markdown",

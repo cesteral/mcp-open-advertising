@@ -17,13 +17,15 @@ import type { SessionDeleteHook } from "../transport/session-store.js";
  *
  * `spillPlatform` must be the slug the download tool passes to `spillCsvToGcs`
  * (the `ReportingPlatform` value, e.g. `"amazon_dsp"`): it is the object-path
- * prefix the sweep deletes under.
+ * prefix the sweep deletes under. It is also the store's URI namespace
+ * (`report-csv://amazon_dsp/{id}`): both are the server's tool-name prefix.
  */
 export function createSessionBoundReportCsvStore(opts: {
   sessionServiceStore: { onDelete(hook: SessionDeleteHook): unknown };
   spillPlatform: string;
 }): ReportCsvStore {
   const store = new ReportCsvStore({
+    namespace: opts.spillPlatform,
     mirror: { bucketResolver: () => process.env.REPORT_SPILL_BUCKET },
   });
 

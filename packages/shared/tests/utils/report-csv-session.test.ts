@@ -21,6 +21,7 @@ describe("createSessionBoundReportCsvStore", () => {
       sessionServiceStore,
       spillPlatform: "amazon_dsp",
     });
+    expect(store.namespace).toBe("amazon_dsp");
     sessionServiceStore.set("s1", {});
     sessionServiceStore.set("s2", {});
     const mine = store.store({ csv: "a,b\n1,2", sessionId: "s1" });

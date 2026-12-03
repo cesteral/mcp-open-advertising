@@ -72,8 +72,8 @@ meta_get_insights_breakdowns({
 
 ## Resource References
 
-- Fetch \`insights-reference://all\` for full metrics and breakdowns list
-- Fetch \`entity-hierarchy://all\` for entity relationships
+- Fetch \`insights-reference://meta\` for full metrics and breakdowns list
+- Fetch \`entity-hierarchy://meta\` for entity relationships
 
 ## Tips
 

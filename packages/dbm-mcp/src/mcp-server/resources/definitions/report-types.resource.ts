@@ -175,7 +175,7 @@ Date ranges can be specified either as a preset or with custom dates.
 Each report type supports a specific set of metrics. Using incompatible metrics will result in an API error.
 
 ### STANDARD Report Metrics (${getMetricsForReportType("STANDARD").length} metrics)
-Most general metrics are available. See \`metric-types://all\` for the full list.
+Most general metrics are available. See \`metric-types://dbm/all\` for the full list.
 
 ### YOUTUBE Report Metrics (${getMetricsForReportType("YOUTUBE").length} metrics)
 Includes TrueView-specific metrics:
@@ -193,17 +193,17 @@ ${getMetricsForReportType("REACH").join("\n")}
 \`\`\`
 
 ### GRP Report Metrics (${getMetricsForReportType("GRP").length} metrics)
-Includes GRP-specific metrics. See \`metric-types://all\` for details.
+Includes GRP-specific metrics. See \`metric-types://dbm/all\` for details.
 
 ### FLOODLIGHT Report Metrics (${getMetricsForReportType("FLOODLIGHT").length} metrics)
-Includes Floodlight conversion metrics. See \`metric-types://all\` for details.
+Includes Floodlight conversion metrics. See \`metric-types://dbm/all\` for details.
 
 ---
 
 ## Compatible Filters by Report Type
 
 ### STANDARD Report Filters (${getFiltersForReportType("STANDARD").length} filters)
-Most general filters are available. See \`filter-types://all\` for the full list.
+Most general filters are available. See \`filter-types://dbm/all\` for the full list.
 
 ### YOUTUBE Report Filters (${getFiltersForReportType("YOUTUBE").length} filters)
 Includes TrueView-specific filters:
@@ -221,7 +221,7 @@ Includes Nielsen-specific filters:
 ${
   getFiltersForReportType("GRP")
     .filter((f) => f.includes("NIELSEN"))
-    .join("\n") || "See filter-types://all for details"
+    .join("\n") || "See filter-types://dbm/all for details"
 }
 \`\`\`
 
@@ -230,9 +230,9 @@ ${
 ## Additional Resources
 
 For complete lists, fetch these MCP Resources:
-- \`metric-types://all\` - All metrics with report type compatibility
-- \`filter-types://all\` - All filters with report type compatibility
-- \`compatibility-rules://all\` - Detailed compatibility rules and warnings
+- \`metric-types://dbm/all\` - All metrics with report type compatibility
+- \`filter-types://dbm/all\` - All filters with report type compatibility
+- \`compatibility-rules://dbm\` - Detailed compatibility rules and warnings
 `;
 
   return markdown;
@@ -242,7 +242,7 @@ For complete lists, fetch these MCP Resources:
  * Report types resource definition
  */
 export const reportTypesResource: Resource = {
-  uri: "report-types://all",
+  uri: "report-types://dbm",
   name: "Bid Manager Report Types",
   description:
     "Complete reference of all available Bid Manager API report types and date range presets",

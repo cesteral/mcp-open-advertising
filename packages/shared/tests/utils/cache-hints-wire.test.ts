@@ -101,7 +101,7 @@ function platformServer(withReportCsv: boolean, store: ReportCsvStore) {
 
 describe("cache hints (#248)", () => {
   it("advertises the catalogs and static resources as public with a long TTL", async () => {
-    const call = modernCaller(platformServer(false, new ReportCsvStore()));
+    const call = modernCaller(platformServer(false, new ReportCsvStore({ namespace: "ttd" })));
     for (const method of [
       "tools/list",
       "prompts/list",
@@ -119,12 +119,12 @@ describe("cache hints (#248)", () => {
   });
 
   it("never serves report-csv:// as public, and caps its TTL at the entry's expiry", async () => {
-    const store = new ReportCsvStore();
+    const store = new ReportCsvStore({ namespace: "ttd" });
     const entry = store.store({ csv: "a\n1\n" });
     const call = modernCaller(platformServer(true, store));
 
     const sent = Date.now();
-    const read = await call("resources/read", { uri: `report-csv://${entry.resourceId}` });
+    const read = await call("resources/read", { uri: `report-csv://ttd/${entry.resourceId}` });
     expect(read.cacheScope).toBe("private");
     expect(read.ttlMs as number).toBeGreaterThanOrEqual(0);
     expect(read.ttlMs as number).toBeLessThanOrEqual(entry.expiresAt - sent);
@@ -134,7 +134,7 @@ describe("cache hints (#248)", () => {
   });
 
   it("keeps report-csv:// private even if a server-wide read policy were public", async () => {
-    const store = new ReportCsvStore();
+    const store = new ReportCsvStore({ namespace: "ttd" });
     const entry = store.store({ csv: "a\n1\n" });
     const call = modernCaller(async () => {
       const server = new McpServer(
@@ -151,7 +151,7 @@ describe("cache hints (#248)", () => {
       });
       return server;
     });
-    const read = await call("resources/read", { uri: `report-csv://${entry.resourceId}` });
+    const read = await call("resources/read", { uri: `report-csv://ttd/${entry.resourceId}` });
     expect(read.cacheScope).toBe("private");
   });
 });

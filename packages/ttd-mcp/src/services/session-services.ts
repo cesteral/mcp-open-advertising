@@ -50,7 +50,7 @@ export const sessionServiceStore = new SessionServiceStore<SessionServices>();
 /**
  * Per-process store for raw report CSV bodies that `ttd_download_report`
  * persists on demand (via `storeRawCsv: true`). Served through the
- * `report-csv://{id}` MCP resource template. Entries expire after 30 minutes
+ * `report-csv://ttd/{id}` MCP resource template. Entries expire after 30 minutes
  * (see ReportCsvStore default TTL).
  */
 export const reportCsvStore = createSessionBoundReportCsvStore({

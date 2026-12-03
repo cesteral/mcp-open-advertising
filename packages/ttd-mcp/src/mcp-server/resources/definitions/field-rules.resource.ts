@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 /**
- * `ttd-field-rules://{entityType}` — machine-readable validation rules per
+ * `field-rules://ttd/{entityType}` — machine-readable validation rules per
  * TTD entity type, exposed for LLM clients so they can discover required
  * fields and enum suggestions before calling create/update tools.
  *
@@ -19,7 +19,7 @@ import {
 import { getFieldRulesForEntity } from "../utils/field-rules.js";
 
 export const fieldRulesResource: TemplatedResourceDefinition = {
-  uriTemplate: "ttd-field-rules://{entityType}",
+  uriTemplate: "field-rules://ttd/{entityType}",
   name: "TTD Field Rules",
   description:
     "Required-field rules, enum suggestions, and read-only field list for a TTD entity type. " +
@@ -46,7 +46,7 @@ export const fieldRulesResource: TemplatedResourceDefinition = {
   },
   list: async () =>
     getSupportedEntityTypes().map((t) => ({
-      uri: `ttd-field-rules://${t}`,
+      uri: `field-rules://ttd/${t}`,
       name: `TTD field rules — ${t}`,
       description: `Required + enum + read-only fields for TTD ${t}`,
       mimeType: "application/json",

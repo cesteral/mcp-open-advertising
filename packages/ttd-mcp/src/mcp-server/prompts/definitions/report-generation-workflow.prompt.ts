@@ -47,7 +47,7 @@ Before building a report, decide what question you're answering:
 | Video completion | \`CampaignName\`, \`AdGroupName\` | \`VideoStarted\`, \`VideoCompleted\`, \`VCR\` |
 | Conversion analysis | \`CampaignName\` | \`TotalConversions\`, \`eCPA\`, \`ConversionRate\` |
 
-> Fetch \`report-reference://all\` for the complete list of dimensions and metrics.
+> Fetch \`reporting-reference://ttd\` for the complete list of dimensions and metrics.
 
 ---
 
@@ -169,7 +169,7 @@ Compare daily \`TotalCost\` against \`Budget.Amount / flight_days\` from the cam
 - Combine with entity tools: fetch campaign budget via \`ttd_get_entity\`, then run a report to check pacing
 
 ## Related Resources
-- \`report-reference://all\` — Full list of dimensions, metrics, and date ranges
-- \`entity-schema://campaign\` — Campaign fields for budget/pacing context
+- \`reporting-reference://ttd\` — Full list of dimensions, metrics, and date ranges
+- \`entity-schema://ttd/campaign\` — Campaign fields for budget/pacing context
 `;
 }

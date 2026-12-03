@@ -7,7 +7,7 @@
  * Extracts common MCP resource registration boilerplate into reusable handlers.
  * - registerStaticResourcesFromDefinitions: fixed-URI resources.
  * - registerTemplatedResourcesFromDefinitions: parameterized URI templates
- *   (e.g. `entity-schema://{type}`). The consumer owns the MCP SDK dependency
+ *   (e.g. `entity-schema://ttd/{entityType}`). The consumer owns the MCP SDK dependency
  *   and supplies a `templateBuilder` (typically `(t, o) => new ResourceTemplate(t, o)`).
  */
 
@@ -144,7 +144,7 @@ export interface TemplatedResourceListing {
 }
 
 /**
- * Templated resource definition — URI template like `entity-schema://{type}`
+ * Templated resource definition — URI template like `entity-schema://ttd/{entityType}`
  * plus a content resolver that receives the parsed variables.
  */
 export interface TemplatedResourceDefinition {
@@ -221,13 +221,13 @@ export interface RegisterTemplatedResourcesOptions {
  *   server,
  *   templateBuilder: (t, o) => new ResourceTemplate(t, o),
  *   resources: [{
- *     uriTemplate: "ttd-field-rules://{entityType}",
+ *     uriTemplate: "field-rules://ttd/{entityType}",
  *     name: "TTD Field Rules",
  *     description: "Per-entity required fields and enum suggestions",
  *     mimeType: "application/json",
  *     resolveContent: (_uri, vars) => JSON.stringify(getRules(vars.entityType as string)),
  *     list: async () => entityTypes.map((t) => ({
- *       uri: `ttd-field-rules://${t}`, name: `TTD field rules for ${t}`,
+ *       uri: `field-rules://ttd/${t}`, name: `TTD field rules for ${t}`,
  *     })),
  *   }],
  *   logger,

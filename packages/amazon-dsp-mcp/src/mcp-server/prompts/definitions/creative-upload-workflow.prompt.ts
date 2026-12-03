@@ -77,7 +77,7 @@ amazon_dsp_create_entity({
 })
 \`\`\`
 
-For the full field set (call-to-actions, tracking URLs, streaming TV settings, display and component ads) fetch \`entity-schema://amazonDsp/creative\` and \`entity-examples://amazonDsp/creative\`.
+For the full field set (call-to-actions, tracking URLs, streaming TV settings, display and component ads) fetch \`entity-schema://amazon_dsp/creative\` and \`entity-examples://amazon_dsp/creative\`.
 
 ---
 

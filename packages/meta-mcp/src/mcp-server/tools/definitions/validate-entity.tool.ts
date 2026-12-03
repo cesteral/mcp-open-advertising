@@ -29,7 +29,7 @@ This is a pure client-side check — it will catch missing required fields and
 obvious type errors, but the Meta API may still reject payloads for
 business-rule reasons (e.g., invalid objective/optimization_goal combinations).
 
-Required-field tables, enum suggestions, and read-only field lists per entity type are also exposed as MCP resources. Valid values: see resource \`meta-field-rules://{entityType}\`.`,
+Required-field tables, enum suggestions, and read-only field lists per entity type are also exposed as MCP resources. Valid values: see resource \`field-rules://meta/{entityType}\`.`,
   entityTypeEnum: getEntityTypeEnum() as readonly [MetaEntityType, ...MetaEntityType[]],
   rulesByEntity: REQUIRED_FIELDS_CREATE,
   readOnlyFields: READ_ONLY_FIELDS,

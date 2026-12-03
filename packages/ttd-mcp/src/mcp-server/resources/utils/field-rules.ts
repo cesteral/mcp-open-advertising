@@ -6,7 +6,7 @@
  *
  * Single source of truth for the per-entity required-field rules, optional
  * enum-typed fields, and read-only fields used by `ttd_validate_entity`. The
- * same tables back the `ttd-field-rules://{entityType}` MCP resource so
+ * same tables back the `field-rules://ttd/{entityType}` MCP resource so
  * clients can discover what to send before invoking write tools.
  *
  * TTD REST API enum reference:

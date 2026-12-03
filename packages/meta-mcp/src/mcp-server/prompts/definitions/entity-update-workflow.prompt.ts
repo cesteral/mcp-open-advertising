@@ -54,7 +54,7 @@ Before updating, always read the entity's current configuration:
 
 Review the current values to understand what you're changing. Save the current state mentally for rollback reference.
 
-**Resource reference:** Fetch \`entity-schema://${entityType}\` for the full field schema and \`entity-examples://${entityType}\` for common update patterns.
+**Resource reference:** Fetch \`entity-schema://meta/${entityType}\` for the full field schema and \`entity-examples://meta/${entityType}\` for common update patterns.
 
 ---
 

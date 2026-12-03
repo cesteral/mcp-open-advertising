@@ -20,9 +20,10 @@ import { allTools } from "../../tools/definitions/index.js";
 import { createToolExamplesResource, createServerCapabilitiesResource } from "@cesteral/shared";
 import type { Resource } from "../types.js";
 
-const toolExamplesResource = createToolExamplesResource(allTools, "cm360-mcp");
+const toolExamplesResource = createToolExamplesResource(allTools, "cm360-mcp", "cm360");
 const serverCapabilitiesResource = createServerCapabilitiesResource({
   serverName: "cm360-mcp",
+  namespace: "cm360",
   toolGroups: {
     crud: [
       "cm360_list_entities",

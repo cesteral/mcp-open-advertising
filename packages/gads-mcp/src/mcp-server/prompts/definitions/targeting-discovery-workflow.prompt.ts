@@ -230,8 +230,8 @@ Day values: \`MONDAY\`, \`TUESDAY\`, \`WEDNESDAY\`, \`THURSDAY\`, \`FRIDAY\`, \`
 - [ ] Action plan created based on segment insights
 
 ## Related Resources
-- \`gaql-reference://syntax\` — Full GAQL syntax and field reference
+- \`gaql-reference://gads\` — Full GAQL syntax and field reference
 - \`entity-hierarchy://gads\` — Entity relationships and targeting structure
-- \`entity-schema://keyword\` — Keyword entity field reference
+- \`entity-schema://gads/keyword\` — Keyword entity field reference
 `;
 }

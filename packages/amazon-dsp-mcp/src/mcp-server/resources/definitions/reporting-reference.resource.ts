@@ -53,7 +53,7 @@ ${AMAZON_DSP_REPORTING_CONTRACT.notes.map((note) => `- ${note}`).join("\n")}
 }
 
 export const reportingReferenceResource: Resource = {
-  uri: "reporting-reference://amazonDsp",
+  uri: "reporting-reference://amazon_dsp",
   name: "Amazon DSP Reporting Reference",
   description:
     "Available dimensions, metrics, report types, and example configurations for Amazon DSP reporting",

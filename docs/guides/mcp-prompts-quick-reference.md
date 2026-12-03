@@ -238,7 +238,7 @@ MCP Prompts are **on-demand workflow guides** that AI agents can invoke when the
   - Example: "Get a single entity" - just use `get_entity` tool
 
 - **Reference documentation** - Use MCP Resources instead
-  - Example: "What fields does Campaign have?" → `entity-schema://campaign`
+  - Example: "What fields does Campaign have?" → `entity-schema://dv360/campaign`
 
 - **Operations AI can figure out** from tool descriptions alone
   - Example: "List all campaigns" - obvious from `list_entities` tool

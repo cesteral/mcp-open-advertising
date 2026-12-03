@@ -115,7 +115,7 @@ Uses cursor-based pagination (\`after\` parameter).
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://all",
+  uri: "entity-hierarchy://meta",
   name: "Meta Entity Hierarchy",
   description:
     "Parent-child relationships between Meta Ads entities, API patterns, and creation ordering",

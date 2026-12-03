@@ -162,7 +162,7 @@ Do not put \`country\` or \`location_spec\` in \`lookalike_spec\`: Meta rejects 
 };
 
 export const entityExampleResources: Resource[] = getSupportedEntityTypes().map((entityType) => ({
-  uri: `entity-examples://${entityType}`,
+  uri: `entity-examples://meta/${entityType}`,
   name: `${getEntityConfig(entityType).displayName} Examples`,
   description: `Example payloads for Meta ${getEntityConfig(entityType).displayName} operations`,
   mimeType: "text/markdown",
@@ -170,7 +170,7 @@ export const entityExampleResources: Resource[] = getSupportedEntityTypes().map(
 }));
 
 export const entityExampleAllResource: Resource = {
-  uri: "entity-examples://all",
+  uri: "entity-examples://meta/all",
   name: "All Meta Entity Examples",
   description: "Combined examples for all Meta Ads entity types",
   mimeType: "text/markdown",

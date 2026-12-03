@@ -89,10 +89,10 @@ export function addIdValidationIssues(
 
   const requiredText = requiredIds.map((idField) => `\`${idField}\``).join(", ");
   const missingText = missing.map((idField) => `\`${idField}\``).join(", ");
-  const resourceUri = `entity-schema://${entityType}`;
+  const resourceUri = `entity-schema://dv360/${entityType}`;
   const hint =
     operation === "update"
-      ? `Fetch \`entity-fields://${entityType}\` to verify update mask paths.`
+      ? `Fetch \`entity-fields://dv360/${entityType}\` to verify update mask paths.`
       : `Fetch \`${resourceUri}\` for full field requirements.`;
 
   ctx.addIssue({

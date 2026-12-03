@@ -13,7 +13,7 @@ vi.mock("../../src/services/session-services.js", async () => {
       delete: vi.fn(),
       getAuthContext: vi.fn(),
     },
-    reportCsvStore: new ReportCsvStore(),
+    reportCsvStore: new ReportCsvStore({ namespace: "amazon_dsp" }),
   };
 });
 
@@ -144,7 +144,7 @@ describe("downloadReportLogic", () => {
     );
   });
 
-  it("persists rawCsv and returns a report-csv:// URI when storeRawCsv is true", async () => {
+  it("persists rawCsv and returns a report-csv://amazon_dsp/ URI when storeRawCsv is true", async () => {
     mockDownloadReport.mockResolvedValueOnce({
       headers: ["advertiser"],
       rows: [["adv-1"]],

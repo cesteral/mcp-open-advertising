@@ -91,12 +91,12 @@ ${pathRows}
 - Writes answer a 207 multi-status \`{ success: [{ index, <item> }], error: [{ index, errors: [...] }] }\`.
 - \`state\` on update is ENABLED | PAUSED only. Removal: Unified delete for targets and ad associations; orders and line items fall back to the LEGACY archive call; ads cannot be removed.
 - Targets cannot be read or updated one at a time (no targetId query filter, no update operation).
-- Amazon DSP reporting uses DSP reports v3: \`POST /accounts/{accountId}/dsp/reports\` and \`GET /accounts/{accountId}/dsp/reports/{reportId}\`, where \`accountId\` is the DSP advertiser ID (see \`reporting-reference://amazonDsp\`).
+- Amazon DSP reporting uses DSP reports v3: \`POST /accounts/{accountId}/dsp/reports\` and \`GET /accounts/{accountId}/dsp/reports/{reportId}\`, where \`accountId\` is the DSP advertiser ID (see \`reporting-reference://amazon_dsp\`).
 `;
 }
 
 export const entityHierarchyResource: Resource = {
-  uri: "entity-hierarchy://amazonDsp/all",
+  uri: "entity-hierarchy://amazon_dsp",
   name: "Amazon DSP Entity Hierarchy",
   description:
     "Parent-child relationships between Amazon DSP entities, Unified API paths, and creation ordering",

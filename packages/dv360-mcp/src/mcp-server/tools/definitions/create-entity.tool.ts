@@ -39,7 +39,7 @@ const TOOL_TITLE = "Create DV360 Entity";
  * Generate dynamic description that includes entity hierarchy information
  */
 function generateToolDescription(): string {
-  return "Create a DV360 entity. The payload is checked against the entity type's generated v4 schema before anything is sent; DV360 validates it again on create. adGroup create is only supported for Demand Gen ad groups. Use entity-schema://{entityType} and entity-examples://{entityType} before calling.";
+  return "Create a DV360 entity. The payload is checked against the entity type's generated v4 schema before anything is sent; DV360 validates it again on create. adGroup create is only supported for Demand Gen ad groups. Use entity-schema://dv360/{entityType} and entity-examples://dv360/{entityType} before calling.";
 }
 
 const TOOL_DESCRIPTION = generateToolDescription();
@@ -165,7 +165,7 @@ const FullCreateEntityInputSchema = createInputSchema();
 
 // Simplified schema for MCP tool registration (avoids stdio overflow)
 export const CreateEntityInputSchema = createSimplifiedCreateEntityInputSchema().describe(
-  "Create DV360 entity. Fetch entity-schema://{entityType} and entity-examples://{entityType} first."
+  "Create DV360 entity. Fetch entity-schema://dv360/{entityType} and entity-examples://dv360/{entityType} first."
 );
 
 /**
