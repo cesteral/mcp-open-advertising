@@ -2,7 +2,7 @@
 
 > **Status:** Point-in-time report (2026-12-02). `packages/meta-mcp/verification.json` cites it as the evidence for its `live-verified` entries. Written on 2026-12-03 from the session's recorded tool results, the worktree's checkout history, PRs #429, #432 and #433, and the owner's notes; the owner should confirm it.
 
-Every meta-mcp tool was run by a supervised Claude Code session against the live Graph API, except three paths that the test account could not run (see [Not run](#not-run)). The server ran from source (`tsx packages/meta-mcp/src/index.ts`) in a worktree. The defects found were fixed in [#429](https://github.com/cesteral/cesteral-mcp-servers/pull/429) (merge `32d66424`) and [#433](https://github.com/cesteral/cesteral-mcp-servers/pull/433) (merge `7426c465`). The confirmation-form change from the same run is [#432](https://github.com/cesteral/cesteral-mcp-servers/pull/432) (merge `63bae640`). All three shipped in v1.15.0 (`1b49ea57`).
+Every meta-mcp tool was run by a supervised Claude Code session against the live Graph API, except three paths that the test account could not run (see [Not run](#not-run)). The server ran from source (`tsx packages/meta-mcp/src/index.ts`) in a worktree. The defects found were fixed in [#429](https://github.com/cesteral/mcp-open-advertising/pull/429) (merge `32d66424`) and [#433](https://github.com/cesteral/mcp-open-advertising/pull/433) (merge `7426c465`). The confirmation-form change from the same run is [#432](https://github.com/cesteral/mcp-open-advertising/pull/432) (merge `63bae640`). All three shipped in v1.15.0 (`1b49ea57`).
 
 **Accounts.** Every write went to the Meta TEST ad account `act_1738112704271503`. Everything was created `PAUSED`, writes were dry-run first, and only objects created in the test were updated or deleted. The read tools also ran, read-only, against real client accounts. Those accounts are not named here.
 
@@ -64,7 +64,7 @@ These tools have no `cesteral` annotation, so they have no manifest entry or led
 
 ## Fixes
 
-- [#429](https://github.com/cesteral/cesteral-mcp-servers/pull/429):
+- [#429](https://github.com/cesteral/mcp-open-advertising/pull/429):
   - `meta_search_targeting` interest lookups now send JSON arrays.
   - Search types Graph refused are removed.
   - `meta_download_report` no longer points to an offset.
@@ -73,8 +73,8 @@ These tools have no `cesteral` annotation, so they have no manifest entry or led
   - The create dry run reports `accountId`.
   - Creative and custom audience dry runs no longer fail.
   - Graph error messages include `error_user_title` and `error_user_msg`.
-- [#432](https://github.com/cesteral/cesteral-mcp-servers/pull/432): a reversible write is confirmed with Accept alone. An irreversible one needs the box ticked, and the instruction is on the first line.
-- [#433](https://github.com/cesteral/cesteral-mcp-servers/pull/433): `meta_upload_image` sends `bytes` as base64 in a form-encoded POST.
+- [#432](https://github.com/cesteral/mcp-open-advertising/pull/432): a reversible write is confirmed with Accept alone. An irreversible one needs the box ticked, and the instruction is on the first line.
+- [#433](https://github.com/cesteral/mcp-open-advertising/pull/433): `meta_upload_image` sends `bytes` as base64 in a form-encoded POST.
 
 ## Cleanup
 
