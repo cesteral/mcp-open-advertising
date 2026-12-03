@@ -24,6 +24,7 @@ export * from "./mcp/pacing-tool-factory.js";
 export * from "./mcp/platform-server-factory.js";
 export * from "./mcp/resource-handler-factory.js";
 export * from "./mcp/schema-size-guard.js";
+export * from "./mcp/serving-era.js";
 export * from "./mcp/tool-examples-resource.js";
 export * from "./mcp/tool-handler-factory.js";
 export * from "./mcp/tool-search.js";

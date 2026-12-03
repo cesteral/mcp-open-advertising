@@ -20,6 +20,7 @@
 import { serveStdio, type ServeStdioOptions } from "@modelcontextprotocol/server/stdio";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { Logger } from "pino";
+import { runInServingEra } from "../mcp/serving-era.js";
 
 /** The fixed session id of a stdio connection (one process, one client). */
 export const STDIO_SESSION_ID = "stdio";
@@ -45,7 +46,9 @@ export function serveStdioServer(
   const handle = serveStdio(
     (ctx) => {
       logger.debug({ era: ctx.era }, "Building MCP server instance for stdio connection");
-      return createServer(STDIO_SESSION_ID);
+      // The instance is built for the negotiated era: a modern one declares
+      // no MCP Logging (serving-era.ts, #241).
+      return runInServingEra(ctx.era, () => createServer(STDIO_SESSION_ID));
     },
     {
       ...options,

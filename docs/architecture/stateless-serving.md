@@ -55,6 +55,17 @@ No tool takes a session-scoped argument today, so no new handle had to be minted
 
 Stdio is served by `serveStdioServer` (`@cesteral/shared`, `utils/transport/stdio-server.ts`), called by `bootstrapMcpServer`: the SDK's `serveStdio` picks the era from the opening message (`server/discover` → 2026-07-28, `initialize` → 2025) and pins one instance for the connection. No server has its own stdio code. The env-credential session (`setupStdioSession`, session id `stdio`) is built once before serving; every instance the factory makes (a `server/discover` probe is discarded on fallback) resolves it from the session store. Test: `packages/shared/tests/utils/stdio-server.test.ts` (linked in-memory transport, raw JSON-RPC).
 
+## Per-era capabilities: no MCP Logging on 2026-07-28
+
+2026-07-28 deprecates MCP Logging (SEP-2577: it still works, new implementations should not add it). The fleet declares and sends it on the 2025 era only (#241 item 6):
+
+- **Era detection.** The SDK builds one server instance per era and pins it: `createMcpHandler` and `serveStdio` hand their factory `ctx.era` (`modern` / `legacy`). A server's `createMcpServer(logger, sessionId, gcsBucket)` takes no era, so the transport that knows it runs the factory inside `runInServingEra(era, …)` (`utils/mcp/serving-era.ts`, an `AsyncLocalStorage`): `serveModern` with `"modern"`, `serveStdioServer` with the negotiated `ctx.era`. `createPlatformMcpServer` reads `currentServingEra()` (or an explicit `era` option). Outside any scope the era is `legacy`, so the sessionful 2025 path and every direct caller (tooling, tests) are unchanged.
+- **Capability.** A modern instance declares no `logging` capability (`server/discover` lists none); a 2025-era instance still declares `logging: {}` at `initialize`.
+- **Notifications.** The tool wrapper sends no `notifications/message` for a request that carries the `_meta` envelope, even one with `io.modelcontextprotocol/logLevel`. Without the capability the SDK's `mcpReq.log` is a no-op too, so either half alone suppresses it. The same start / success / failure events still go to Pino, the OTel tool span and the InteractionLogger on both eras.
+- **2025 era.** Byte for byte unchanged: the start / success / failure messages, `logging/setLevel` and the request-scoped routing (`related-request-wire.test.ts`).
+
+Tests: `modern-log-level-wire.test.ts` (no messages on a modern call at any `logLevel`; a modern `createPlatformMcpServer` instance advertises no `logging`), `modern-stateless-transport.test.ts` and `stdio-server.test.ts` (each transport builds in the right era), `platform-server-factory.test.ts`. No tool's `definitionHash` and nothing on the server card moves: the card's `capabilities` block never listed logging.
+
 ## Rejections made before routing
 
 The DNS-rebinding 403 and the body-limit 413 happen before the request is classified. On a 2026-07-28 POST they are JSON-RPC error bodies (`-32005` / `-32600`, `rejectBeforeRouting` in the transport factory); a 2025-era request keeps its plain `{ error }` body. The 403 classifies with the SDK's `isLegacyRequest`; the 413 cannot (its body is over the limit and partly read), so it goes by headers: `Mcp-Method` present, or an `MCP-Protocol-Version` the 2025 path does not accept.

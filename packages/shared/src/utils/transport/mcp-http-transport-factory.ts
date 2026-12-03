@@ -27,6 +27,7 @@ import {
   UNTRUSTED_CONTENT_DECLARATION,
   type UntrustedPathReporting,
 } from "../mcp/untrusted-content.js";
+import { runInServingEra } from "../mcp/serving-era.js";
 import { buildOperationalEnvelope, type TerminalOperation } from "./operational-envelope.js";
 import { resolveInteractionLogMode } from "../observability/interaction-logger.js";
 import type { RateLimiter } from "../http/rate-limiter.js";
@@ -606,8 +607,11 @@ export function createMcpHttpTransport(
       return modernRejection(c, rejected.status, rejected.code, rejected.message, rejected.data);
     }
 
-    // One server per request; it closes with the exchange.
-    const server = await platformConfig.createMcpServer(logger, key, config.gcsBucketName);
+    // One server per request; it closes with the exchange. Built as a modern
+    // instance, so it declares no MCP Logging (serving-era.ts, #241).
+    const server = await runInServingEra("modern", () =>
+      platformConfig.createMcpServer(logger, key, config.gcsBucketName)
+    );
 
     // Scope check runs once the server's tools are registered (see 2025 path).
     const missingScope = await missingScopeFor(c);

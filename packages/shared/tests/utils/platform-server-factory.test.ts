@@ -23,6 +23,7 @@ import {
   buildListCacheHints,
   createPlatformMcpServer,
 } from "../../src/utils/mcp/platform-server-factory.js";
+import { runInServingEra } from "../../src/utils/mcp/serving-era.js";
 import { registerToolsFromDefinitions } from "../../src/utils/mcp/tool-handler-factory.js";
 import { InteractionLogger } from "../../src/utils/observability/interaction-logger.js";
 import { ReportCsvStore } from "../../src/utils/reporting/report-csv-store.js";
@@ -146,6 +147,25 @@ describe("createPlatformMcpServer", () => {
       instructions: "Some instructions",
       cacheHints: buildListCacheHints(false),
     });
+  });
+
+  it("declares no logging capability on a 2026-07-28 instance (#241, SEP-2577)", async () => {
+    const explicit = (await createPlatformMcpServer(
+      baseOptions({ era: "modern", extraCapabilities: { completions: {} } })
+    )) as unknown as FakeMcpServer;
+    expect(explicit.options).toMatchObject({ capabilities: { completions: {} } });
+    expect(explicit.options.capabilities).not.toHaveProperty("logging");
+
+    // The transports set the era around the server's own createMcpServer.
+    const scoped = (await runInServingEra("modern", () =>
+      createPlatformMcpServer(baseOptions())
+    )) as unknown as FakeMcpServer;
+    expect(scoped.options.capabilities).toEqual({});
+
+    const legacy = (await runInServingEra("legacy", () =>
+      createPlatformMcpServer(baseOptions())
+    )) as unknown as FakeMcpServer;
+    expect(legacy.options.capabilities).toEqual({ logging: {} });
   });
 
   it("registers tools, static resources, templated resources, report-csv, then prompts", async () => {

@@ -496,12 +496,18 @@ type LoggingMessageParams = { level: string; logger?: string; data?: unknown };
  *
  * Without a context (unit-test fakes that invoke the handler directly) it falls
  * back to `server.sendLoggingMessage`.
+ *
+ * A 2026-07-28 request (one with the `_meta` envelope) gets nothing: MCP
+ * Logging is deprecated there (SEP-2577), and the fleet's modern instances do
+ * not declare it (`platform-server-factory.ts`). The same events go to Pino,
+ * the OTel tool span and the InteractionLogger on both eras (#241).
  */
 async function sendRelatedLoggingMessage(
   server: McpServerLike,
   ctx: ToolCallContext | undefined,
   params: LoggingMessageParams
 ): Promise<void> {
+  if (ctx?.mcpReq?.envelope) return;
   const log = ctx?.mcpReq?.log;
   if (typeof log !== "function") return server.sendLoggingMessage(params);
   return log(params.level, params.data, params.logger);

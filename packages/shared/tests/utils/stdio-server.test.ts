@@ -18,6 +18,7 @@ import {
 } from "@modelcontextprotocol/server";
 import type { JSONRPCMessage } from "@modelcontextprotocol/server";
 import { serveStdioServer, STDIO_SESSION_ID } from "../../src/utils/transport/stdio-server.js";
+import { currentServingEra, type McpServingEra } from "../../src/utils/mcp/serving-era.js";
 
 const MODERN = "2026-07-28";
 const logger = { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: vi.fn() } as never;
@@ -25,9 +26,11 @@ const logger = { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: vi.fn() } 
 function harness() {
   const [wire, client] = InMemoryTransport.createLinkedPair();
   const sessionIds: string[] = [];
+  const eras: McpServingEra[] = [];
   const handle = serveStdioServer(
     async (sessionId) => {
       sessionIds.push(sessionId);
+      eras.push(currentServingEra());
       const server = new McpServer({ name: "stdio-test", version: "1.0.0" });
       server.registerTool("ping_tool", { description: "ping" }, async () => ({
         content: [{ type: "text", text: "pong" }],
@@ -47,7 +50,7 @@ function harness() {
     }
     throw new Error(`no reply to ${id}`);
   };
-  return { client, handle, sessionIds, reply };
+  return { client, handle, sessionIds, eras, reply };
 }
 
 describe("serveStdioServer", () => {
@@ -70,6 +73,9 @@ describe("serveStdioServer", () => {
     expect(res.error).toBeUndefined();
     expect(JSON.stringify(res.result)).toContain(MODERN);
     expect(h.sessionIds.every((s) => s === STDIO_SESSION_ID)).toBe(true);
+    // The factory runs in the negotiated era (#241).
+    expect(h.eras).toContain("modern");
+    expect(h.eras).not.toContain("legacy");
     await h.handle.close();
   });
 
@@ -94,6 +100,7 @@ describe("serveStdioServer", () => {
     const list = await h.reply(2);
     expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual(["ping_tool"]);
     expect(h.sessionIds.every((s) => s === STDIO_SESSION_ID)).toBe(true);
+    expect(h.eras.at(-1)).toBe("legacy");
     await h.handle.close();
   });
 });
