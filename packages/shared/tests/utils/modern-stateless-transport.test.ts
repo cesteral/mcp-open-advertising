@@ -32,6 +32,7 @@ import {
   SUPPORTED_PROTOCOL_VERSIONS,
 } from "../../src/utils/transport/mcp-transport-helpers.js";
 import { registerToolScopes } from "../../src/auth/tool-scopes.js";
+import { currentServingEra, type McpServingEra } from "../../src/utils/mcp/serving-era.js";
 import type { AuthStrategy, AuthResult } from "../../src/auth/auth-strategy.js";
 
 const MODERN = "2026-07-28";
@@ -64,6 +65,7 @@ function fakeAuthStrategy(authType: string): AuthStrategy {
 function makeHarness(opts: { authMode?: string; host?: string } = {}) {
   const logger = pino({ level: "silent" });
   const store = new SessionServiceStore<{ svc: string }>(1000);
+  const eras: McpServingEra[] = [];
   const createSessionForAuth = vi.fn(async (authResult: AuthResult, key: string) => {
     store.set(key, { svc: authResult.authInfo.clientId }, authResult.credentialFingerprint);
     return { services: {} };
@@ -77,7 +79,13 @@ function makeHarness(opts: { authMode?: string; host?: string } = {}) {
     createSessionForAuth:
       createSessionForAuth as unknown as TransportFactoryConfig["createSessionForAuth"],
     createMcpServer: (async (_log: unknown, key: string) => {
-      const server = new McpServer({ name: "probe", version: "0.0.0" }, { capabilities: {} });
+      // Mirrors createPlatformMcpServer: logging on the 2025 era only (#241).
+      const era = currentServingEra();
+      eras.push(era);
+      const server = new McpServer(
+        { name: "probe", version: "0.0.0" },
+        { capabilities: era === "legacy" ? { logging: {} } : {} }
+      );
       server.registerTool(
         "probe_whoami",
         { description: "returns the services owner", inputSchema: z.object({}) },
@@ -98,7 +106,7 @@ function makeHarness(opts: { authMode?: string; host?: string } = {}) {
     mcpStatefulSessionTimeoutMs: 60_000,
   };
   const { app, shutdown } = createMcpHttpTransport(config, logger, platformConfig);
-  return { app, store, createSessionForAuth, shutdown };
+  return { app, store, createSessionForAuth, shutdown, eras };
 }
 
 const meta = (extra: Record<string, unknown> = {}) => ({
@@ -179,6 +187,10 @@ describe("2026-07-28 stateless serving (#243)", () => {
     expect(res.status).toBe(200);
     const body = await readJsonRpc(res);
     expect(JSON.stringify(body.result)).toContain(MODERN);
+    // Built as a modern instance: no deprecated MCP Logging declared (#241).
+    expect(active.eras).toEqual(["modern"]);
+    expect(body.result.capabilities).toBeDefined();
+    expect(body.result.capabilities).not.toHaveProperty("logging");
   });
 
   it("keys services on the credential, not on a session id", async () => {
@@ -386,6 +398,9 @@ describe("2026-07-28 stateless serving (#243)", () => {
       }),
     });
     expect(init.status).toBe(200);
+    // Built as a 2025-era instance: MCP Logging still declared (#241).
+    expect(active.eras).toEqual(["legacy"]);
+    expect((await readJsonRpc(init.clone())).result.capabilities).toHaveProperty("logging");
     const sid = init.headers.get("mcp-session-id");
     expect(sid && isValidSessionId(sid)).toBe(true);
 

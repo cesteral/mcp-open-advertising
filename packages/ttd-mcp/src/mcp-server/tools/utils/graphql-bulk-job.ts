@@ -227,12 +227,21 @@ export function describePayloadErrors(errors: unknown[]): string {
 
 /**
  * `ttd_graphql_mutation_bulk` input cap. TTD allows up to 1000 inputs per job
- * (its Bulk operations page). This server caps lower on purpose: the tool has
- * never been run against TTD (#231), and a submitted job cannot be cancelled, so
- * the cap bounds how many writes one not-yet-exercised call can start. Raise it
- * once a sandbox run has confirmed the request shape.
+ * (its Bulk operations page). This server caps far lower on purpose (#231): the
+ * tool has never been run against TTD, the `mutationVariables` shape is
+ * unconfirmed, and a submitted job cannot be cancelled or rolled back, so the
+ * cap bounds how many writes one not-yet-exercised call can start to a number
+ * a person can check and repair by hand. Raise it once a live run has confirmed
+ * the request shape.
  */
-export const MAX_MUTATION_BULK_INPUTS = 100;
+export const MAX_MUTATION_BULK_INPUTS = 25;
+
+/** Why a call over MAX_MUTATION_BULK_INPUTS is refused; the schema's `.max()` message. */
+export const MUTATION_BULK_INPUT_CAP_MESSAGE =
+  `ttd_graphql_mutation_bulk takes at most ${MAX_MUTATION_BULK_INPUTS} inputs per call ` +
+  "(TTD allows 1000). The cap is deliberately low until the tool has been run against TTD: " +
+  "its request shape is unconfirmed and a submitted mutation job cannot be cancelled or " +
+  `rolled back (#231). Split the inputs into calls of at most ${MAX_MUTATION_BULK_INPUTS}.`;
 
 /** TTD's documented bulk mutation-string limit, in GraphQL lexical tokens. */
 export const MAX_BULK_MUTATION_TOKENS = 15_000;
@@ -416,4 +425,22 @@ export function inspectBulkMutation(source: string): { operations: number; varia
     }
   }
   return { operations, variables };
+}
+
+/** TTD's bulk-job submission fields, which only the dedicated bulk tools may send. */
+const BULK_JOB_SUBMISSION_FIELDS = new Set(["createMutationBulk", "createQueryBulk"]);
+
+/**
+ * The bulk-job submission fields (`createMutationBulk`, `createQueryBulk`) a
+ * GraphQL document names, outside strings and comments. `ttd_graphql_query`
+ * refuses such a document: sent through the passthrough, a bulk mutation job
+ * would skip the sandbox gate and input cap of `ttd_graphql_mutation_bulk`
+ * (#231), and a query job the checks of `ttd_graphql_query_bulk`.
+ */
+export function bulkJobSubmissionFields(source: string): string[] {
+  const found = new Set<string>();
+  for (const t of tokenizeGraphql(source)) {
+    if (t.kind === "name" && BULK_JOB_SUBMISSION_FIELDS.has(t.text)) found.add(t.text);
+  }
+  return [...found];
 }

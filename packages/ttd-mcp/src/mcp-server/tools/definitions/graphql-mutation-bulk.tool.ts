@@ -26,6 +26,7 @@ import type {
 import {
   MAX_BULK_MUTATION_TOKENS,
   MAX_MUTATION_BULK_INPUTS,
+  MUTATION_BULK_INPUT_CAP_MESSAGE,
   MUTATION_BULK_PRODUCTION_OPT_IN,
   MUTATION_ERROR_SELECTION,
   countGraphqlLexicalTokens,
@@ -44,7 +45,7 @@ Runs one mutation once per entry of \`inputs\` as an async bulk job, and returns
 \`mutation\` must be **one** mutation operation that declares **exactly one variable**, for example \`$input\`. Each \`inputs\` entry is that variable's value: the tool sends it to TTD as one element of \`mutationVariables\`, a JSON string of \`{ "<variable name>": <entry> }\`. Pass the input object itself, not the wrapper.
 
 ### ⚠️ Sandbox only by default
-TTD documents \`createMutationBulk\`, but this server has never submitted one to TTD, and a submitted job cannot be cancelled. So this tool **runs against the TTD sandbox only** (\`TTD_USE_SANDBOX=true\`). Against production it refuses, and its dry run reports \`wouldSucceed: false\`, unless the operator sets \`${MUTATION_BULK_PRODUCTION_OPT_IN}=true\`. It is capped at ${MAX_MUTATION_BULK_INPUTS} inputs (TTD allows 1000) for the same reason.
+TTD documents \`createMutationBulk\`, but this server has never submitted one to TTD, and a submitted job cannot be cancelled. So this tool **runs against the TTD sandbox only** (\`TTD_USE_SANDBOX=true\`). Against production it refuses, and its dry run reports \`wouldSucceed: false\`, unless the operator sets \`${MUTATION_BULK_PRODUCTION_OPT_IN}=true\`. It is capped at ${MAX_MUTATION_BULK_INPUTS} inputs per call (TTD allows 1000) for the same reason: split larger sets into several calls.
 
 ### ⚠️ Not cancellable, no rollback
 A mutation job cannot be cancelled once it starts (\`cancelBulkJob\` is for query jobs). A job can end **PARTIAL_SUCCESS**: some inputs were applied and some failed, and applied writes are not rolled back, so re-submitting the full input set applies them again. Before retrying, read \`mutationGqlErrors\` from \`ttd_graphql_bulk_job\`: each entry names the failed input by \`index\`. Re-submit only those.
@@ -112,7 +113,7 @@ export const GraphqlMutationBulkInputSchema = z
     inputs: z
       .array(z.record(z.string(), z.any()))
       .min(1)
-      .max(MAX_MUTATION_BULK_INPUTS)
+      .max(MAX_MUTATION_BULK_INPUTS, MUTATION_BULK_INPUT_CAP_MESSAGE)
       .describe(`Array of input objects, one per entity (max ${MAX_MUTATION_BULK_INPUTS})`),
     dry_run: z
       .boolean()

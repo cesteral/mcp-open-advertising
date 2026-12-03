@@ -36,6 +36,7 @@ import type {
 } from "../reporting/report-csv-resource.js";
 import type { ReportCsvStore } from "../reporting/report-csv-store.js";
 import { buildServerInfo, type ServerInfo } from "../transport/server-card-builder.js";
+import { currentServingEra, type McpServingEra } from "./serving-era.js";
 import {
   registerPromptsFromDefinitions,
   type McpServerPromptLike,
@@ -101,8 +102,16 @@ export interface PlatformMcpServerOptions<TServer extends PlatformMcpServerLike>
   version: string;
   description: string;
   instructions: string;
-  /** Capabilities beyond the `logging` capability every server advertises. */
+  /**
+   * Capabilities beyond the factory's own. A 2025-era instance also declares
+   * `logging`; a 2026-07-28 one does not (SEP-2577 deprecates it, #241).
+   */
   extraCapabilities?: Record<string, unknown>;
+  /**
+   * The protocol era this instance serves. Defaults to `currentServingEra()`,
+   * which the transports set around the factory call (`serving-era.ts`).
+   */
+  era?: McpServingEra;
 
   tools: ToolDefinitionForFactory[];
   /** Fixed-URI resources. */
@@ -238,11 +247,20 @@ export async function createPlatformMcpServer<TServer extends PlatformMcpServerL
   opts: PlatformMcpServerOptions<TServer>
 ): Promise<TServer> {
   const { sdk, logger, sessionId, packageName, sessionServiceStore, reportCsv } = opts;
+  const era = opts.era ?? currentServingEra();
 
   const server = new sdk.McpServer(
     buildServerInfo(packageName, { version: opts.version, description: opts.description }),
     {
-      capabilities: { logging: {}, ...opts.extraCapabilities },
+      // MCP Logging is deprecated in 2026-07-28 (SEP-2577): a modern instance
+      // neither declares it nor sends `notifications/message` (the SDK's
+      // `mcpReq.log` is a no-op without the capability, and the tool wrapper
+      // skips it on a modern request). Tool calls still reach Pino, OTel spans
+      // and the InteractionLogger. A 2025-era instance is unchanged (#241).
+      capabilities:
+        era === "legacy"
+          ? { logging: {}, ...opts.extraCapabilities }
+          : { ...opts.extraCapabilities },
       instructions: opts.instructions,
       cacheHints: buildListCacheHints(Boolean(reportCsv)),
     }

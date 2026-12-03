@@ -21,7 +21,11 @@ import type {
   DispatchedCapability,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
-import { QUERY_BULK_ERROR_SELECTION, describePayloadErrors } from "../utils/graphql-bulk-job.js";
+import {
+  QUERY_BULK_ERROR_SELECTION,
+  describePayloadErrors,
+  inspectBulkMutation,
+} from "../utils/graphql-bulk-job.js";
 
 const TOOL_NAME = "ttd_graphql_query_bulk";
 const TOOL_TITLE = "TTD GraphQL Query Bulk";
@@ -82,6 +86,20 @@ export const GraphqlQueryBulkInputSchema = z
       .describe(
         "When true, validates the bulk job request and returns an EffectDryRunResult under `dryRun` (expected effect = a bulk query job over N variable sets) without submitting the job. No job is created."
       ),
+  })
+  .superRefine((data, ctx) => {
+    // A query job is for queries. A mutation submitted here would run once per
+    // variable set with none of ttd_graphql_mutation_bulk's guards (#231).
+    if (inspectBulkMutation(data.query).operations > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["query"],
+        message:
+          "ttd_graphql_query_bulk runs queries only; this document defines a mutation. Bulk " +
+          "mutations go through ttd_graphql_mutation_bulk, which is sandbox-only and capped " +
+          "because a mutation job has never been run against TTD and cannot be cancelled (#231).",
+      });
+    }
   })
   .describe("Parameters for submitting a bulk GraphQL query job");
 
