@@ -11,6 +11,7 @@ import {
   JsonRpcErrorCode,
   attachWriteFailureOutcome,
   attachWriteOutcome,
+  bulkRowOutcomeOfFailure,
   classifyUpstreamWriteError,
   fallbackWriteOutcome,
   refusedBeforeDispatch,
@@ -225,5 +226,28 @@ describe("classifyUpstreamWriteError — earlier attempt may have applied", () =
     );
     expect(outcome.state).toBe("unknown");
     expect(outcome.reason).toContain("503");
+  });
+});
+
+describe("bulkRowOutcomeOfFailure", () => {
+  const rejection = { definitiveRejection: () => true };
+  it("is refused before dispatch and for a definitive upstream 4xx", () => {
+    expect(bulkRowOutcomeOfFailure(new Error("bad id"), { dispatched: false })).toBe("refused");
+    expect(bulkRowOutcomeOfFailure(upstream(400), { dispatched: true, upstream: rejection })).toBe(
+      "refused"
+    );
+  });
+  it("is unknown for a timeout, a 5xx, an unrecognized 4xx and a re-sent write", () => {
+    expect(bulkRowOutcomeOfFailure(new Error("timeout"), { dispatched: true })).toBe("unknown");
+    expect(bulkRowOutcomeOfFailure(upstream(503), { dispatched: true, upstream: rejection })).toBe(
+      "unknown"
+    );
+    expect(bulkRowOutcomeOfFailure(upstream(400), { dispatched: true })).toBe("unknown");
+    expect(
+      bulkRowOutcomeOfFailure(upstream(404, { earlierAttemptMayHaveApplied: true }), {
+        dispatched: true,
+        upstream: rejection,
+      })
+    ).toBe("unknown");
   });
 });
