@@ -139,7 +139,7 @@
   },
   "meta-mcp": {
     "meta_adjust_bids": "45751233d538dca897c1ad6053c04f3eb8b0edf665711a4bb59ff4ebd718a8a7",
-    "meta_attach_creative": "8309389691fb278d766a347b30864726a4950153adc86a85d760fae2442ff42d",
+    "meta_attach_creative": "72db9ed8c6a745821e1bf0b3d9285d7749baea6c8865c3176795fc8cb7bc7295",
     "meta_bulk_create_entities": "5aa02424c94b8b3f5763647d00275a587a624cdf3ff66474b05509faba302ca3",
     "meta_bulk_update_entities": "8d28f7516fc71c3d7a9e92a523762ba28533dabf66d0ac61c97cdea2c150dee0",
     "meta_bulk_update_status": "58151a4c9e11ef6fc5c01973c7a61398c0aff22ba9e981abee60baf36a35db97",
@@ -147,7 +147,7 @@
     "meta_create_entity": "f4e1c2bd3f5314fd56fffa98c50bd35e1851fe965ca787c65aae3614af9e379c",
     "meta_delete_entity": "2e86f6713fc61f8db43603f3a6dac3b4575eb8c1ab925b66992285e9e3f93b8d",
     "meta_download_report": "a0692e2e8c7cbf8579f414911c95d7c72ae236d63f6edc650c60058fd7709e5a",
-    "meta_duplicate_entity": "3eb3518a5058256bb71379403b1d40d63b8d8a680054cdb95ef2ee978aaa7270",
+    "meta_duplicate_entity": "0ae4e34e05e395f8e2b1a4bf02aebae0b1c4e340efa944f3e2a30c9c6b3c74d9",
     "meta_get_ad_preview": "fbadd89444a15c1b15af014080ab2a6ea614e8bdf726062c69f8bac043a16b25",
     "meta_get_available_metrics": "8211a916f341afd398d7822f527df058550a467004d5152b3e9b11f9ff8952ba",
     "meta_get_delivery_estimate": "d7fa19a63d74798896071d7eba03ce991e717f8ef43a29400f046bc428621ac5",

@@ -235,14 +235,6 @@
     },
     {
       "package": "meta-mcp",
-      "tool": "meta_attach_creative"
-    },
-    {
-      "package": "meta-mcp",
-      "tool": "meta_duplicate_entity"
-    },
-    {
-      "package": "meta-mcp",
       "tool": "meta_manage_budget_schedule"
     },
     {

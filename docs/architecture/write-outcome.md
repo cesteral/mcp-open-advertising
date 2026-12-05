@@ -1,6 +1,6 @@
 # Write outcome (#422)
 
-A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code (cesteral-governance-layer#3481, the contract and the owner ruling; #3479, the sandbox proof). Declared so far: `meta_update_entity`, `meta_create_entity`, `meta_delete_entity`, `meta_bulk_create_entities`, `meta_bulk_update_entities`, `meta_bulk_update_status` and `meta_adjust_bids`. The tools that do not yet are listed in `scripts/lib/write-outcome-exceptions.json`, which may only shrink.
+A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code (cesteral-governance-layer#3481, the contract and the owner ruling; #3479, the sandbox proof). Declared so far: `meta_update_entity`, `meta_create_entity`, `meta_delete_entity`, `meta_duplicate_entity`, `meta_attach_creative`, `meta_bulk_create_entities`, `meta_bulk_update_entities`, `meta_bulk_update_status` and `meta_adjust_bids`. The tools that do not yet are listed in `scripts/lib/write-outcome-exceptions.json`, which may only shrink.
 
 ## The field
 

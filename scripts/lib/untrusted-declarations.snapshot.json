@@ -569,7 +569,7 @@
       "contentBlocks": [0]
     },
     "meta_attach_creative": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "meta_bulk_create_entities": {
@@ -607,7 +607,7 @@
       "contentBlocks": [0]
     },
     "meta_duplicate_entity": {
-      "structuredPaths": ["$.result", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.result", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_get_ad_preview": {
