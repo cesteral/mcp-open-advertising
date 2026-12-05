@@ -15,6 +15,12 @@ package owns _the shape of what gets governed_:
     — the loose shape governance parses untrusted tool lists with, so it can
     apply contract-promise checks (`requiresValidation`, …) as specific
     admission reason codes rather than a generic parse failure.
+- **Validation-only controls** — `validationOnlyControls` on a write annotation
+  (2.5.0): switches the tool passes through to the platform that ask it to check
+  the write and not make it (Meta's `execution_options: ["validate_only"]`),
+  each by its path in the arguments (`"*"` = every array element) and, for a
+  list, the value that turns it on. `validationOnlyControlIsOn` is the reference
+  reading; a governance consumer refuses a call that turns one on.
 - **Canonical enums** — `CESTERAL_WRITE_OPERATIONS` / `writeOperationSchema`
   and `canonicalEntityKindSchema` / `CanonicalEntityKind`.
 - **`contractId` derivation** — `deriveContractId`, `safeDeriveContractId`,

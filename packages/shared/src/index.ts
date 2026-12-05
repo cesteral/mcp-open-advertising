@@ -29,6 +29,7 @@ export type {
   CesteralEffectWriteToolAnnotations,
   CesteralReadToolAnnotations,
   CesteralWriteOperation,
+  ValidationOnlyControl,
 } from "./types/cesteral-annotations.js";
 export {
   isEntityWrite,
