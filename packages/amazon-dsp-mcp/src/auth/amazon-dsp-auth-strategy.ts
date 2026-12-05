@@ -28,6 +28,7 @@ import {
   parseAmazonDspRefreshCredentialsFromHeaders,
   getAmazonDspProfileIdFromHeaders,
   getAmazonDspCredentialFingerprint,
+  getAmazonDspRefreshCredentialFingerprint,
 } from "./amazon-dsp-auth-adapter.js";
 
 export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
@@ -60,8 +61,7 @@ export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
 
     return {
       adapter,
-      // Fingerprint based on app ID + advertiser (stable, not the rotating token)
-      fingerprint: getAmazonDspCredentialFingerprint(refreshCreds.appId, profileId),
+      fingerprint: getAmazonDspRefreshCredentialFingerprint(refreshCreds, profileId),
       userId: adapter.userId,
       authFlow: "refresh-token",
       logContext: { profileId, clientId },
@@ -92,7 +92,7 @@ export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parseAmazonDspRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
     const profileId = getAmazonDspProfileIdFromHeaders(headers);
-    return getAmazonDspCredentialFingerprint(refreshCreds.appId, profileId);
+    return getAmazonDspRefreshCredentialFingerprint(refreshCreds, profileId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {

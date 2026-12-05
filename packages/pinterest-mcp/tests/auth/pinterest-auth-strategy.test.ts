@@ -278,4 +278,51 @@ describe("PinterestBearerAuthStrategy", () => {
       expect(fp1).not.toBe(fp2);
     });
   });
+
+  // The app id is public, and the fingerprint alone keys a 2026-07-28
+  // principal between full verifications: an id-only fingerprint let any
+  // caller with the app id ride the last-authenticated user's services.
+  describe("app-credential fingerprint binds every secret", () => {
+    const creds = (overrides: Record<string, string> = {}) => ({
+      "x-pinterest-app-id": "shared-public-app-id",
+      "x-pinterest-app-secret": "the-real-secret",
+      "x-pinterest-refresh-token": "the-real-grant",
+      "x-pinterest-advertiser-id": "1234567890",
+      ...overrides,
+    });
+
+    it("changes with the app secret", async () => {
+      const strategy = new PinterestBearerAuthStrategy(
+        "https://business-api.pinterest.com",
+        mockLogger
+      );
+      const real = await strategy.getCredentialFingerprint(creds());
+      const forged = await strategy.getCredentialFingerprint(
+        creds({ "x-pinterest-app-secret": "guessed-secret" })
+      );
+      expect(forged).not.toBe(real);
+    });
+
+    it("changes with the user's grant", async () => {
+      const strategy = new PinterestBearerAuthStrategy(
+        "https://business-api.pinterest.com",
+        mockLogger
+      );
+      const real = await strategy.getCredentialFingerprint(creds());
+      const other = await strategy.getCredentialFingerprint(
+        creds({ "x-pinterest-refresh-token": "another-users-grant" })
+      );
+      expect(other).not.toBe(real);
+    });
+
+    it("is stable for the same credentials", async () => {
+      const strategy = new PinterestBearerAuthStrategy(
+        "https://business-api.pinterest.com",
+        mockLogger
+      );
+      expect(await strategy.getCredentialFingerprint(creds())).toBe(
+        await strategy.getCredentialFingerprint(creds())
+      );
+    });
+  });
 });

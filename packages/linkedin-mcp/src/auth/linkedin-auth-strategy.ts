@@ -21,6 +21,7 @@ import {
   parseLinkedInTokenFromHeaders,
   parseLinkedInRefreshCredentialsFromHeaders,
   getLinkedInCredentialFingerprint,
+  getLinkedInRefreshCredentialFingerprint,
 } from "./linkedin-auth-adapter.js";
 
 export class LinkedInBearerAuthStrategy extends BearerAuthStrategyBase {
@@ -46,8 +47,7 @@ export class LinkedInBearerAuthStrategy extends BearerAuthStrategyBase {
 
     return {
       adapter,
-      // Fingerprint based on client ID (stable, not the rotating token)
-      fingerprint: getLinkedInCredentialFingerprint(refreshCreds.clientId),
+      fingerprint: getLinkedInRefreshCredentialFingerprint(refreshCreds),
       userId: adapter.personId,
       authFlow: "refresh-token",
       logContext: { personId: adapter.personId },
@@ -75,7 +75,7 @@ export class LinkedInBearerAuthStrategy extends BearerAuthStrategyBase {
   ): string | undefined {
     const refreshCreds = parseLinkedInRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
-    return getLinkedInCredentialFingerprint(refreshCreds.clientId);
+    return getLinkedInRefreshCredentialFingerprint(refreshCreds);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {

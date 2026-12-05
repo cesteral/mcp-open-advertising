@@ -25,6 +25,7 @@ import {
   parsePinterestRefreshCredentialsFromHeaders,
   getPinterestAdvertiserIdFromHeaders,
   getPinterestCredentialFingerprint,
+  getPinterestRefreshCredentialFingerprint,
 } from "./pinterest-auth-adapter.js";
 
 export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
@@ -50,8 +51,7 @@ export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
 
     return {
       adapter,
-      // Fingerprint based on app ID + advertiser (stable, not the rotating token)
-      fingerprint: getPinterestCredentialFingerprint(refreshCreds.appId, adAccountId),
+      fingerprint: getPinterestRefreshCredentialFingerprint(refreshCreds, adAccountId),
       userId: adapter.userId,
       authFlow: "refresh-token",
       logContext: { adAccountId },
@@ -81,7 +81,7 @@ export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parsePinterestRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
     const adAccountId = getPinterestAdvertiserIdFromHeaders(headers);
-    return getPinterestCredentialFingerprint(refreshCreds.appId, adAccountId);
+    return getPinterestRefreshCredentialFingerprint(refreshCreds, adAccountId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {

@@ -203,4 +203,42 @@ describe("TikTokBearerAuthStrategy", () => {
       expect(fp1).not.toBe(fp2);
     });
   });
+
+  // The app id is public, and the fingerprint alone keys a 2026-07-28
+  // principal between full verifications: an id-only fingerprint let any
+  // caller with the app id ride the last-authenticated user's services.
+  describe("app-credential fingerprint binds every secret", () => {
+    const creds = (overrides: Record<string, string> = {}) => ({
+      "x-tiktok-app-id": "shared-public-app-id",
+      "x-tiktok-app-secret": "the-real-secret",
+      "x-tiktok-refresh-token": "the-real-grant",
+      "x-tiktok-advertiser-id": "1234567890",
+      ...overrides,
+    });
+
+    it("changes with the app secret", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const forged = await strategy.getCredentialFingerprint(
+        creds({ "x-tiktok-app-secret": "guessed-secret" })
+      );
+      expect(forged).not.toBe(real);
+    });
+
+    it("changes with the user's grant", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const other = await strategy.getCredentialFingerprint(
+        creds({ "x-tiktok-refresh-token": "another-users-grant" })
+      );
+      expect(other).not.toBe(real);
+    });
+
+    it("is stable for the same credentials", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      expect(await strategy.getCredentialFingerprint(creds())).toBe(
+        await strategy.getCredentialFingerprint(creds())
+      );
+    });
+  });
 });

@@ -19,6 +19,7 @@
 import {
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -281,4 +282,23 @@ export function getTikTokAdvertiserIdFromHeaders(
  */
 export function getTikTokCredentialFingerprint(accessToken: string, advertiserId: string): string {
   return fingerprintCredentials(accessToken, advertiserId);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the app secret and the refresh token, not just the public app id:
+ * see `fingerprintAppCredentials`.
+ */
+export function getTikTokRefreshCredentialFingerprint(
+  credentials: TikTokRefreshCredentials,
+  advertiserId: string
+): string {
+  return fingerprintAppCredentials(
+    {
+      appId: credentials.appId,
+      appSecret: credentials.appSecret,
+      userGrant: credentials.refreshToken,
+    },
+    advertiserId
+  );
 }

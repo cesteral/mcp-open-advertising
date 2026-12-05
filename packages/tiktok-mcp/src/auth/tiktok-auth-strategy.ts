@@ -26,6 +26,7 @@ import {
   parseTikTokRefreshCredentialsFromHeaders,
   getTikTokAdvertiserIdFromHeaders,
   getTikTokCredentialFingerprint,
+  getTikTokRefreshCredentialFingerprint,
 } from "./tiktok-auth-adapter.js";
 
 export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
@@ -57,8 +58,7 @@ export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
 
     return {
       adapter,
-      // Fingerprint based on app ID + advertiser (stable, not the rotating token)
-      fingerprint: getTikTokCredentialFingerprint(refreshCreds.appId, advertiserId),
+      fingerprint: getTikTokRefreshCredentialFingerprint(refreshCreds, advertiserId),
       userId: adapter.userId,
       authFlow: "refresh-token",
       logContext: { advertiserId },
@@ -93,7 +93,7 @@ export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parseTikTokRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
     const advertiserId = getTikTokAdvertiserIdFromHeaders(headers);
-    return getTikTokCredentialFingerprint(refreshCreds.appId, advertiserId);
+    return getTikTokRefreshCredentialFingerprint(refreshCreds, advertiserId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {

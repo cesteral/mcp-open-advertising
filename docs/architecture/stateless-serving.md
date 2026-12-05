@@ -17,6 +17,8 @@ The modern era has no session, so the services holding an authenticated upstream
 
 `principalSessionKey(fingerprint) = "principal-" + sha256("cesteral-principal-v1:" + fingerprint)[0..32]`
 
+Because the fingerprint is the whole key, and between full verifications (the five-minute revalidation age) the only check a known principal gets, **a fingerprint must cover every secret the caller presents**, never only a public id. Google credentials hash the private key or client secret and refresh token; the bearer servers' app-credential flows use `fingerprintAppCredentials` (app id, app secret, user grant, account). An id-only fingerprint let any caller with the app id ride the last-authenticated user's services.
+
 (`none` mode, no fingerprint, maps to `principal-anonymous`.) The key never crosses the wire and can never equal a legacy session id (those are exactly 64 hex chars; `isValidSessionId` rejects it). It is passed wherever a `sessionId` was passed: `createSessionForAuth`, `createMcpServer(logger, key, bucket)`, the per-server `SessionServiceStore`. So per-session service stores, `resolveSessionServices`, the auth-context resolver and the `onDelete` hooks work unchanged, with principal semantics.
 
 Per modern request, in order (`serveModern`):
