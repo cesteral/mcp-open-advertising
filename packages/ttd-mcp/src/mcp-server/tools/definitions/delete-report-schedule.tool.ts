@@ -10,6 +10,7 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   NO_UNTRUSTED_CONTENT,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   McpTextContent,
@@ -168,17 +169,15 @@ export function deleteReportScheduleResponseFormatter(
   result: DeleteReportScheduleOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: deleting report schedule ${result.scheduleId} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). Nothing was deleted.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `deleting report schedule ${result.scheduleId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

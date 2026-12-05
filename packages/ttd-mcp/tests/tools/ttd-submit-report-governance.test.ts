@@ -115,7 +115,10 @@ describe("ttd_submit_report governance contract (effect class)", () => {
         },
       },
     } as any);
-    expect(content[0].text).toContain("Dry run: submitting a templated report would succeed");
+    expect(content[0].text).toContain(
+      "Preview complete. No changes were sent.\nPreviewed: submitting a templated report."
+    );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("Report submitted:");
   });
 });

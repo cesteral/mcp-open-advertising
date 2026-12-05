@@ -13,6 +13,7 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   NO_UNTRUSTED_CONTENT,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   McpTextContent,
@@ -325,13 +326,17 @@ export function graphqlMutationBulkResponseFormatter(
   result: GraphqlMutationBulkOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationSource, expectedEffectSource } = result.dryRun;
     const n = result.dryRun.expectedEffect?.summary.inputs ?? 0;
-    const reasons = result.dryRun.validationErrors.map((e) => `\n- ${e.message}`).join("");
     return [
       {
         type: "text" as const,
-        text: `Dry run: bulk mutation job over ${n} input(s) ${wouldSucceed ? "would be submitted" : "would be REFUSED"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}).${reasons}\n\nNo job was submitted and no entities were mutated.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `bulk mutation job over ${n} input(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+          outcome: { pass: "would be submitted", fail: "would be REFUSED" },
+        }),
       },
     ];
   }

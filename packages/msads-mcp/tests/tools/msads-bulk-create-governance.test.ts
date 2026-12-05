@@ -132,7 +132,10 @@ describe("msads_bulk_create_entities governance contract (effect class)", () => 
         },
       },
     } as any);
-    expect(content[0].text).toContain("Dry run: bulk-creating 2 adGroup(s) would succeed");
+    expect(content[0].text).toContain(
+      "Preview complete. No changes were sent.\nPreviewed: bulk-creating 2 adGroup(s)."
+    );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("Bulk created");
   });
 

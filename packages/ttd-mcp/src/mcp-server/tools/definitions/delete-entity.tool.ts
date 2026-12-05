@@ -17,6 +17,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 
 const logger = createLogger("ttd-delete-entity");
@@ -192,11 +193,15 @@ export async function deleteEntityLogic(
 
 export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const outcome = result.dryRun.wouldSucceed ? "would succeed" : "would FAIL";
     return [
       {
         type: "text" as const,
-        text: `Dry-run: archiving ${result.entityType} ${result.entityId} ${outcome}.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `archiving ${result.entityType} ${result.entityId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

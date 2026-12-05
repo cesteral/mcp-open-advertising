@@ -17,6 +17,7 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   UNKNOWN_CURRENCY,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -178,11 +179,15 @@ export async function deleteEntityLogic(
 
 export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const outcome = result.dryRun.wouldSucceed ? "would succeed" : "would FAIL";
     return [
       {
         type: "text" as const,
-        text: `Dry-run: deleting ${result.entityType} ${result.entityId} ${outcome}.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Meta",
+          subject: `deleting ${result.entityType} ${result.entityId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

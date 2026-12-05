@@ -149,8 +149,9 @@ describe("ttd report-template + execution governance contract (effect class)", (
         },
       } as any);
       expect(content[0].text).toContain(
-        'Dry run: creating report template "My Template" would succeed'
+        'Preview complete. No changes were sent.\nPreviewed: creating report template "My Template".'
       );
+      expect(content[0].text).toContain("Outcome: would succeed.");
       expect(content[0].text).not.toContain("created successfully");
     });
   });

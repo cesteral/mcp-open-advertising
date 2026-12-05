@@ -123,7 +123,10 @@ describe("msads report-schedule tools (Microsoft Advertising has no report sched
           expectedEffectSource: "none",
         },
       } as any);
-      expect(content[0].text).toContain("Dry run: creating a report schedule would FAIL");
+      expect(content[0].text).toContain(
+        "Preview complete. No changes were sent.\nPreviewed: creating a report schedule."
+      );
+      expect(content[0].text).toContain("Outcome: would FAIL.");
       expect(content[0].text).not.toContain("Scheduled report created:");
     });
   });
@@ -177,8 +180,9 @@ describe("msads report-schedule tools (Microsoft Advertising has no report sched
         },
       } as any);
       expect(content[0].text).toContain(
-        "Dry run: delete request for report schedule sch-1 would FAIL"
+        "Preview complete. No changes were sent.\nPreviewed: delete request for report schedule sch-1."
       );
+      expect(content[0].text).toContain("Outcome: would FAIL.");
       expect(content[0].text).toContain("nothing would be deleted");
     });
   });

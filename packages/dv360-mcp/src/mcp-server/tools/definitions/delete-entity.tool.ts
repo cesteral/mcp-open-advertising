@@ -23,6 +23,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 
 const logger = createLogger("dv360-delete-entity");
@@ -194,6 +195,19 @@ export async function deleteEntityLogic(
 }
 
 export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTextContent[] {
+  if (result.dryRun) {
+    return [
+      {
+        type: "text" as const,
+        text: formatPreviewMessage({
+          platform: "DV360",
+          subject: `deleting ${result.dispatchedCapability.canonicalEntityKind ?? "the entity"}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
+      },
+    ];
+  }
   if (!result.confirmed) {
     return [
       {

@@ -13,6 +13,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -207,17 +208,15 @@ function buildUploadEffectDryRun(mediaUrl: string): EffectDryRunResult {
 
 export function uploadVideoResponseFormatter(result: UploadVideoOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: uploading a hosted ${ASSET_TYPE} creative ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). Nothing was uploaded or created.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.uploadedAt}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `uploading a hosted ${ASSET_TYPE} creative`,
+          dryRun: result.dryRun,
+          timestamp: result.uploadedAt,
+        }),
       },
     ];
   }

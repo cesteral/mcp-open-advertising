@@ -24,6 +24,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 
 const TOOL_NAME = "dv360_adjust_line_item_bids";
@@ -471,18 +472,16 @@ export function adjustLineItemBidsResponseFormatter(
   result: AdjustLineItemBidsOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const n = result.dryRun.expectedEffect?.summary.requested ?? result.totalRequested;
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: adjusting bids on ${n} line item(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "DV360",
+          subject: `adjusting bids on ${n} line item(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

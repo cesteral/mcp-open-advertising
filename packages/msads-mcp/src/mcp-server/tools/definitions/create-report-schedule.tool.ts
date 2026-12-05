@@ -10,6 +10,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -190,17 +191,16 @@ export function createReportScheduleResponseFormatter(
   result: CreateReportScheduleOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: creating a report schedule ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). Microsoft Advertising has no report schedules; no schedule was created.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Microsoft Advertising",
+          subject: `creating a report schedule`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+          details: "\nMicrosoft Advertising has no report schedules; no schedule would be created.",
+        }),
       },
     ];
   }

@@ -12,6 +12,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -176,17 +177,15 @@ function buildEffectDryRun(input: DeleteEntityInput): EffectDryRunResult {
 
 export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: deleting ${result.entityType} ${result.entityId} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). The entity was NOT deleted.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "CM360",
+          subject: `deleting ${result.entityType} ${result.entityId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

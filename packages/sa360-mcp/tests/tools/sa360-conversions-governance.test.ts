@@ -327,7 +327,10 @@ describe("sa360 conversions governance contract (effect class)", () => {
           },
         },
       } as any);
-      expect(content[0].text).toContain("Dry run: inserting 1 conversion(s) would succeed");
+      expect(content[0].text).toContain(
+        "Preview complete. No changes were sent.\nPreviewed: inserting 1 conversion(s)."
+      );
+      expect(content[0].text).toContain("Outcome: would succeed.");
       expect(content[0].text).not.toContain("Accepted 1");
     });
   });

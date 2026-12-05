@@ -12,6 +12,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   McpTextContent,
@@ -232,11 +233,15 @@ function buildBidListEffectDryRun(operation: BidListInput["operation"]): EffectD
 
 export function bidListResponseFormatter(result: BidListOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationSource, expectedEffectSource } = result.dryRun;
     return [
       {
         type: "text" as const,
-        text: `Dry run: bid-list ${result.operation} ${wouldSucceed ? "would succeed" : "would FAIL"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bid list was changed.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `bid-list ${result.operation}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

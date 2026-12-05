@@ -12,6 +12,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
@@ -146,15 +147,15 @@ export function createCommitmentResponseFormatter(
   result: CreateCommitmentOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedStateSource } = result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errorLines = validationErrors.length
-      ? "\n" + validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n")
-      : "";
     return [
       {
         type: "text" as const,
-        text: `Dry run: commitment create ${verdict} (validation: ${validationSource}, expected-state: ${expectedStateSource}). No commitment was created.${errorLines}\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Amazon DSP",
+          subject: `creating a commitment`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

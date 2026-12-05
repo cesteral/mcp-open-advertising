@@ -8,7 +8,7 @@ import {
   snapchatBulkCost,
   snapchatBulkCapacityDryRunErrors,
 } from "../utils/bulk-capacity.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, formatPreviewMessage } from "@cesteral/shared";
 import {
   elicitBidChangeConfirmation,
   assertGovernedEffectDryRun,
@@ -241,18 +241,16 @@ function buildAdjustBidsEffectDryRun(
 
 export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const n = result.dryRun.expectedEffect?.summary.requested ?? result.totalRequested;
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: adjusting bids on ${n} ad squad(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Snapchat",
+          subject: `adjusting bids on ${n} ad squad(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

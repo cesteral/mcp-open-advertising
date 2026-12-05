@@ -11,6 +11,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   McpTextContent,
@@ -201,13 +202,15 @@ function buildArchiveEffectDryRun(
 
 export function archiveEntitiesResponseFormatter(result: ArchiveOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const errs = validationErrors.map((e) => `\n  - [${e.code}] ${e.message}`).join("");
     return [
       {
         type: "text" as const,
-        text: `Dry run: archiving ${result.totalRequested} ${result.entityType}(s) ${wouldSucceed ? "would succeed" : "would FAIL"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). Nothing was archived.${errs}\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `archiving ${result.totalRequested} ${result.entityType}(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

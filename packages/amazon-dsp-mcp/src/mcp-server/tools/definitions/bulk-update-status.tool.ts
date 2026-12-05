@@ -9,7 +9,7 @@ import {
   withBulkCapacityError,
   ONE_WRITE_PER_ITEM,
 } from "../utils/bulk-capacity.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, formatPreviewMessage } from "@cesteral/shared";
 import { getUpdatableEntityTypeEnum, type AmazonDspEntityType } from "../utils/entity-mapping.js";
 import { AccountIdSchema } from "../utils/account-id.js";
 import {
@@ -236,19 +236,17 @@ export function bulkUpdateStatusResponseFormatter(
   result: BulkUpdateStatusOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const n = result.dryRun.expectedEffect?.summary.requested ?? 0;
     const status = result.dryRun.expectedEffect?.summary.target_status ?? "?";
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Amazon DSP",
+          subject: `bulk status change of ${String(n)} entity(s) to ${String(status)}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

@@ -10,6 +10,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -144,17 +145,17 @@ export function deleteReportScheduleResponseFormatter(
   result: DeleteReportScheduleOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource } = result.dryRun;
-    const verdict = wouldSucceed ? "is well-formed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: delete request for report schedule ${result.scheduleId} ${verdict} (validation: ${validationSource}). ` +
-          `Microsoft Advertising has no report schedules, so nothing would be deleted.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Microsoft Advertising",
+          subject: `delete request for report schedule ${result.scheduleId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+          outcome: { pass: "the request is well-formed", fail: "would FAIL" },
+          details: "\nMicrosoft Advertising has no report schedules, so nothing would be deleted.",
+        }),
       },
     ];
   }

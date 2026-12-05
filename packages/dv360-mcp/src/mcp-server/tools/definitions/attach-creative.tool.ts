@@ -11,6 +11,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -341,17 +342,15 @@ function isHttpUrl(value: string): boolean {
 
 export function attachCreativeResponseFormatter(result: AttachCreativeOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: attaching the creative to line item ${result.lineItemId} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). Nothing was created or changed.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.attachedAt}`,
+        text: formatPreviewMessage({
+          platform: "DV360",
+          subject: `attaching the creative to line item ${result.lineItemId}`,
+          dryRun: result.dryRun,
+          timestamp: result.attachedAt,
+        }),
       },
     ];
   }

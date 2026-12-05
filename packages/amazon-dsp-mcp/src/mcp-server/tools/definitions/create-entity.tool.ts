@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, formatPreviewMessage } from "@cesteral/shared";
 import { getCreatableEntityTypeEnum, type AmazonDspEntityType } from "../utils/entity-mapping.js";
 import {
   runAmazonDspCreateDryRun,
@@ -165,15 +165,15 @@ export async function createEntityLogic(
 
 export function createEntityResponseFormatter(result: CreateEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedStateSource } = result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errorLines = validationErrors.length
-      ? "\n" + validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n")
-      : "";
     return [
       {
         type: "text" as const,
-        text: `Dry run: creating ${result.entityType} ${verdict} (validation: ${validationSource}, expected-state: ${expectedStateSource}). No entity was created.${errorLines}\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Amazon DSP",
+          subject: `creating ${result.entityType}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

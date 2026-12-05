@@ -15,6 +15,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -348,19 +349,17 @@ function buildBulkEffectDryRun(input: BulkMutateInput): EffectDryRunResult {
 
 export function bulkMutateResponseFormatter(result: BulkMutateOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const n = result.dryRun.expectedEffect?.summary.requested ?? 0;
     const kind = result.dryRun.expectedEffect?.summary.entity_kind ?? "entity";
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: bulk mutation of ${String(n)} ${String(kind)} operation(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were mutated.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Google Ads",
+          subject: `bulk mutation of ${String(n)} ${String(kind)} operation(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

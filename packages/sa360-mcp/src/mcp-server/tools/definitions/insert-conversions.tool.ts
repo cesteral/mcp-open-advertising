@@ -11,6 +11,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -292,18 +293,16 @@ export function insertConversionsResponseFormatter(
   result: InsertConversionsOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const count = result.dryRun.expectedEffect?.summary.requested_count ?? 0;
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: inserting ${String(count)} conversion(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No conversions were inserted.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "SA360",
+          subject: `inserting ${String(count)} conversion(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

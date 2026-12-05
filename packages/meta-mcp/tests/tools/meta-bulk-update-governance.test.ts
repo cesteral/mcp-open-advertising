@@ -123,7 +123,10 @@ describe("meta_bulk_update_entities governance contract (effect class)", () => {
         },
       },
     } as any);
-    expect(content[0].text).toContain("Dry run: bulk-updating 2 adSet(s) would succeed");
+    expect(content[0].text).toContain(
+      "Preview complete. No changes were sent.\nPreviewed: bulk-updating 2 adSet(s)."
+    );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("Bulk update:");
   });
 });

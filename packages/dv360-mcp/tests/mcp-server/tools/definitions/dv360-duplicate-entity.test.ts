@@ -157,7 +157,10 @@ describe("dv360_duplicate_entity governance contract", () => {
         expectedStateSource: "server_symbolic_apply",
       } as any,
     });
-    expect(content[0].text).toContain("Dry run: duplicating insertionOrder would succeed");
+    expect(content[0].text).toContain(
+      "Preview complete. No changes were sent.\nPreviewed: duplicating insertionOrder."
+    );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("duplicated successfully");
   });
 

@@ -8,7 +8,7 @@ import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import { runGAdsCreateDryRun, resolveGAdsCreateCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { McpError, JsonRpcErrorCode, formatPreviewMessage } from "@cesteral/shared";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -135,15 +135,15 @@ export async function createEntityLogic(
 
 export function createEntityResponseFormatter(result: CreateEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const outcome = result.dryRun.wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = result.dryRun.validationErrors.map((e) => e.message).join("; ");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry-run: creating entity ${outcome}.` +
-          (errs ? `\nValidation: ${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Google Ads",
+          subject: `creating entity`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

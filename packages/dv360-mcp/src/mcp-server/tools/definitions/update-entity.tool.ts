@@ -30,6 +30,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 
 const logger = createLogger("dv360-update-entity");
@@ -297,6 +298,19 @@ export function updateEntityResponseFormatter(
   result: UpdateEntityOutput,
   input?: UpdateEntityInput
 ): McpTextContent[] {
+  if (result.dryRun) {
+    return [
+      {
+        type: "text" as const,
+        text: formatPreviewMessage({
+          platform: "DV360",
+          subject: `updating ${input?.entityType ?? result.dispatchedCapability.canonicalEntityKind ?? "the entity"}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
+      },
+    ];
+  }
   let responseText = "Entity updated successfully:\n" + JSON.stringify(result.entity, null, 2);
 
   // Add helpful note if this matches a known pattern

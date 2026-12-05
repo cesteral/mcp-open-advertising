@@ -212,7 +212,10 @@ describe("meta_duplicate_entity governance contract", () => {
         expectedStateSource: "server_symbolic_apply",
       } as any,
     });
-    expect(content[0].text).toContain("Dry run: duplicating campaign would succeed");
+    expect(content[0].text).toContain(
+      "Preview complete. No changes were sent.\nPreviewed: duplicating campaign."
+    );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("duplicated successfully");
   });
 });

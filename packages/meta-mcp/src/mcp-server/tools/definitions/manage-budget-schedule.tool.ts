@@ -11,6 +11,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -247,11 +248,15 @@ export function manageBudgetScheduleResponseFormatter(
   result: ManageBudgetScheduleOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationSource, expectedEffectSource } = result.dryRun;
     return [
       {
         type: "text" as const,
-        text: `Dry run: budget schedule ${result.operation} on campaign ${result.campaignId} ${wouldSucceed ? "would succeed" : "would FAIL"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No budget schedule was created.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Meta",
+          subject: `budget schedule ${result.operation} on campaign ${result.campaignId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

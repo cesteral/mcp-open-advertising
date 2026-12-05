@@ -114,7 +114,10 @@ describe("snapchat_adjust_bids governance contract (effect class)", () => {
         },
       },
     } as any);
-    expect(content[0].text).toContain("Dry run: adjusting bids on 1 ad squad(s) would succeed");
+    expect(content[0].text).toContain(
+      "Preview complete. No changes were sent.\nPreviewed: adjusting bids on 1 ad squad(s)."
+    );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("succeeded,");
   });
 });

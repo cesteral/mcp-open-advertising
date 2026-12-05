@@ -9,7 +9,7 @@ import {
   withBulkCapacityError,
   READ_THEN_WRITE_PER_ITEM,
 } from "../utils/bulk-capacity.js";
-import { assertAccountScope } from "@cesteral/shared";
+import { assertAccountScope, formatPreviewMessage } from "@cesteral/shared";
 import { AccountIdSchema } from "../utils/account-id.js";
 import {
   elicitBidChangeConfirmation,
@@ -240,18 +240,16 @@ function buildAdjustBidsEffectDryRun(
 
 export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const n = result.dryRun.expectedEffect?.summary.requested ?? result.totalRequested;
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: adjusting bids on ${n} line item(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Amazon DSP",
+          subject: `adjusting bids on ${n} line item(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }
