@@ -9,7 +9,12 @@ import {
   resolvePinterestCreateCapability,
   symbolicValidate,
 } from "../utils/dry-run.js";
-import { McpError, JsonRpcErrorCode, assertAccountScope } from "@cesteral/shared";
+import {
+  McpError,
+  JsonRpcErrorCode,
+  assertAccountScope,
+  formatPreviewMessage,
+} from "@cesteral/shared";
 import { BILLABLE_EVENTS, ENTITY_STATUSES, OBJECTIVE_TYPES } from "../utils/pinterest-fields.js";
 import {
   resolvePinterestCurrency,
@@ -159,15 +164,15 @@ export async function createEntityLogic(
 
 export function createEntityResponseFormatter(result: CreateEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const outcome = result.dryRun.wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = result.dryRun.validationErrors.map((e) => e.message).join("; ");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry-run: creating ${result.entityType} ${outcome}.` +
-          (errs ? `\nValidation: ${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Pinterest",
+          subject: `creating ${result.entityType}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

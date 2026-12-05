@@ -20,6 +20,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type { McpTextContent, RequestContext } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
@@ -185,15 +186,15 @@ export async function updateEntityLogic(
 
 export function updateEntityResponseFormatter(result: UpdateEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedStateSource } = result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errorLines = validationErrors.length
-      ? "\n" + validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n")
-      : "";
     return [
       {
         type: "text" as const,
-        text: `Dry run: mutation ${verdict} (validation: ${validationSource}, expected-state: ${expectedStateSource}). The entity was NOT modified.${errorLines}\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `updating ${result.dispatchedCapability.canonicalEntityKind ?? "the entity"}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

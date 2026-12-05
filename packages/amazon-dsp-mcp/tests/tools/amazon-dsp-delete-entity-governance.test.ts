@@ -131,7 +131,10 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
         },
       },
     } as any);
-    expect(content[0].text).toContain("Dry run: removing 2 order(s) would succeed");
+    expect(content[0].text).toContain(
+      "Preview complete. No changes were sent.\nPreviewed: removing 2 order(s)."
+    );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("deletions:");
   });
 });

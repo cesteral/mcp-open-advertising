@@ -17,6 +17,7 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -269,19 +270,17 @@ export function bulkUpdateStatusResponseFormatter(
   result: BulkUpdateStatusOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const n = result.dryRun.expectedEffect?.summary.requested ?? 0;
     const status = result.dryRun.expectedEffect?.summary.target_status ?? "?";
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Snapchat",
+          subject: `bulk status change of ${String(n)} entity(s) to ${String(status)}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

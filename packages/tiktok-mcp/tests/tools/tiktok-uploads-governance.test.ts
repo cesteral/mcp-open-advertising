@@ -140,7 +140,10 @@ describe("tiktok uploads governance contract (effect class)", () => {
           expectedEffect: { effectKind: "asset_uploaded", summary: { asset_type: "image" } },
         },
       } as any);
-      expect(content[0].text).toContain("Dry run: uploading an image would succeed");
+      expect(content[0].text).toContain(
+        "Preview complete. No changes were sent.\nPreviewed: uploading an image."
+      );
+      expect(content[0].text).toContain("Outcome: would succeed.");
       expect(content[0].text).not.toContain("Image uploaded to TikTok");
     });
   });
@@ -206,7 +209,10 @@ describe("tiktok uploads governance contract (effect class)", () => {
           expectedEffect: { effectKind: "asset_uploaded", summary: { asset_type: "video" } },
         },
       } as any);
-      expect(content[0].text).toContain("Dry run: uploading a video would succeed");
+      expect(content[0].text).toContain(
+        "Preview complete. No changes were sent.\nPreviewed: uploading a video."
+      );
+      expect(content[0].text).toContain("Outcome: would succeed.");
       expect(content[0].text).not.toContain("Video uploaded to TikTok");
     });
   });

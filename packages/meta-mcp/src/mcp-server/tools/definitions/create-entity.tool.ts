@@ -22,6 +22,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -162,16 +163,16 @@ export async function createEntityLogic(
 
 export function createEntityResponseFormatter(result: CreateEntityOutput): McpTextContent[] {
   if (result.dryRun) {
-    const outcome = result.dryRun.wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = result.dryRun.validationErrors.map((e) => e.message).join("; ");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry-run: creating ${result.entityType} ${outcome}.` +
-          (errs ? `\nValidation: ${errs}` : "") +
-          formatMetaWarnings(metaWarningsOf(result)) +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Meta",
+          subject: `creating ${result.entityType}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+          details: formatMetaWarnings(metaWarningsOf(result)),
+        }),
       },
     ];
   }

@@ -11,6 +11,7 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   NO_UNTRUSTED_CONTENT,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   McpTextContent,
@@ -257,12 +258,16 @@ export function graphqlQueryBulkResponseFormatter(
   result: GraphqlQueryBulkOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationSource, expectedEffectSource } = result.dryRun;
     const n = result.dryRun.expectedEffect?.summary.variable_sets ?? 0;
     return [
       {
         type: "text" as const,
-        text: `Dry run: bulk query job over ${n} variable set(s) ${wouldSucceed ? "would succeed" : "would FAIL"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No job was submitted.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `bulk query job over ${n} variable set(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

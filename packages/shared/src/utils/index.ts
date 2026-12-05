@@ -17,6 +17,7 @@ export * from "./mcp/cross-platform-skills.js";
 export * from "./mcp/elicitation-helpers.js";
 export * from "./mcp/terminal-values.js";
 export * from "./mcp/governed-dry-run.js";
+export * from "./mcp/preview-message.js";
 export * from "./mcp/pagination.js";
 export * from "./mcp/prompt-handler-factory.js";
 export * from "./mcp/raw-tool-args.js";

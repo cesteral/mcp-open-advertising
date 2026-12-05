@@ -13,6 +13,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -185,17 +186,15 @@ function buildUploadEffectDryRun(mediaUrl: string): EffectDryRunResult {
 
 export function uploadVideoResponseFormatter(result: UploadVideoOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: uploading a ${ASSET_TYPE} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No asset was uploaded.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.uploadedAt}`,
+        text: formatPreviewMessage({
+          platform: "LinkedIn",
+          subject: `uploading a ${ASSET_TYPE}`,
+          dryRun: result.dryRun,
+          timestamp: result.uploadedAt,
+        }),
       },
     ];
   }

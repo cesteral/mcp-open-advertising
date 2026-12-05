@@ -14,6 +14,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -304,18 +305,16 @@ function buildAdjustBidsEffectDryRun(
 
 export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const n = result.dryRun.expectedEffect?.summary.requested ?? result.totalRequested;
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: adjusting bids on ${n} ad set(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Meta",
+          subject: `adjusting bids on ${n} ad set(s)`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

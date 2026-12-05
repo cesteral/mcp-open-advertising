@@ -187,8 +187,9 @@ describe("gads_bulk_mutate governance contract (effect class)", () => {
       },
     } as any);
     expect(content[0].text).toContain(
-      "Dry run: bulk mutation of 2 campaign operation(s) would succeed"
+      "Preview complete. No changes were sent.\nPreviewed: bulk mutation of 2 campaign operation(s)."
     );
+    expect(content[0].text).toContain("Outcome: would succeed.");
     expect(content[0].text).not.toContain("Bulk mutate completed");
   });
 });

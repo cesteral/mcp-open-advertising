@@ -197,7 +197,7 @@ describe("removeEntityLogic governance contract", () => {
     expect(result.dryRun?.expectedStateSource).toBe("none");
   });
 
-  it("formatter shows a dry-run message, not a false removal success", () => {
+  it("formatter shows a preview message, not a false removal success", () => {
     const content = removeEntityResponseFormatter({
       confirmed: true,
       mutateResult: {},
@@ -212,7 +212,12 @@ describe("removeEntityLogic governance contract", () => {
       },
       dispatchedCapability: { operation: "delete", canonicalEntityKind: "campaign" },
     } as any);
-    expect((content[0] as any).text).toMatch(/dry-run/i);
-    expect((content[0] as any).text).not.toMatch(/removed/i);
+    const text = (content[0] as any).text as string;
+    expect(text.startsWith("Preview complete. No changes were sent.\n")).toBe(true);
+    expect(text).toContain("Previewed: removing campaign 456.");
+    // validateOnly ran, so the text may say Google Ads validated the request.
+    expect(text).toContain("Checked: Google Ads validated the request without applying it.");
+    expect(text).not.toMatch(/dry[- ]run/i);
+    expect(text).not.toMatch(/removed/i);
   });
 });

@@ -117,7 +117,10 @@ describe("ttd report-schedule governance contract (effect class)", () => {
           },
         },
       } as any);
-      expect(content[0].text).toContain("Dry run: creating a report schedule would succeed");
+      expect(content[0].text).toContain(
+        "Preview complete. No changes were sent.\nPreviewed: creating a report schedule."
+      );
+      expect(content[0].text).toContain("Outcome: would succeed.");
       expect(content[0].text).not.toContain("Report schedule created:");
     });
   });
@@ -226,7 +229,10 @@ describe("ttd report-schedule governance contract (effect class)", () => {
           },
         },
       } as any);
-      expect(content[0].text).toContain("Dry run: deleting report schedule sched-1 would succeed");
+      expect(content[0].text).toContain(
+        "Preview complete. No changes were sent.\nPreviewed: deleting report schedule sched-1."
+      );
+      expect(content[0].text).toContain("Outcome: would succeed.");
       expect(content[0].text).not.toContain("Report schedule deleted:");
     });
   });

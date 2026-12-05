@@ -20,6 +20,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -221,11 +222,15 @@ export function createAssignedTargetingResponseFormatter(
   result: CreateAssignedTargetingOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationSource, expectedEffectSource } = result.dryRun;
     return [
       {
         type: "text" as const,
-        text: `Dry run: creating ${result.targetingType} targeting on ${result.parentType} ${wouldSucceed ? "would succeed" : "would FAIL"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). Nothing was created.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "DV360",
+          subject: `creating ${result.targetingType} targeting on ${result.parentType}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

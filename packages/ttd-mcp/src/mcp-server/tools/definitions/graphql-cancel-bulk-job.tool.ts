@@ -12,6 +12,7 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   NO_UNTRUSTED_CONTENT,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   McpTextContent,
@@ -233,11 +234,15 @@ export function graphqlCancelBulkJobResponseFormatter(
   result: GraphqlCancelBulkJobOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationSource, expectedEffectSource } = result.dryRun;
     return [
       {
         type: "text" as const,
-        text: `Dry run: cancelling bulk job ${result.jobId} ${wouldSucceed ? "would succeed" : "would FAIL"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). The job was not cancelled.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `cancelling bulk job ${result.jobId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

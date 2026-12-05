@@ -20,6 +20,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import { createLogger, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
 import type {
@@ -254,11 +255,15 @@ export function deleteAssignedTargetingResponseFormatter(
   result: DeleteAssignedTargetingOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationSource, expectedEffectSource } = result.dryRun;
     return [
       {
         type: "text" as const,
-        text: `Dry run: deleting ${result.targetingType} targeting option ${result.deletedTargetingOptionId} ${wouldSucceed ? "would succeed" : "would FAIL"} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). Nothing was deleted.\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "DV360",
+          subject: `deleting ${result.targetingType} targeting option ${result.deletedTargetingOptionId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

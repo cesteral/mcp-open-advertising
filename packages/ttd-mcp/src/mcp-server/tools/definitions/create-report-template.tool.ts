@@ -8,6 +8,7 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   McpTextContent,
@@ -273,18 +274,16 @@ export function createReportTemplateResponseFormatter(
   result: CreateReportTemplateOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
-      result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n");
     const name = result.dryRun.expectedEffect?.summary.template_name ?? "template";
     return [
       {
         type: "text" as const,
-        text:
-          `Dry run: creating report template "${String(name)}" ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No template was created.` +
-          (errs ? `\n${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "The Trade Desk",
+          subject: `creating report template "${String(name)}"`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

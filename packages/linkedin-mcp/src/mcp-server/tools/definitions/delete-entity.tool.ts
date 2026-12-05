@@ -12,6 +12,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -176,6 +177,19 @@ export async function deleteEntityLogic(
 }
 
 export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTextContent[] {
+  if (result.dryRun) {
+    return [
+      {
+        type: "text" as const,
+        text: formatPreviewMessage({
+          platform: "LinkedIn",
+          subject: `deleting ${result.entityType} ${result.entityUrn}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
+      },
+    ];
+  }
   if (!result.confirmed) {
     return [
       {

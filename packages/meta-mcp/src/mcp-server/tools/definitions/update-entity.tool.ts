@@ -35,6 +35,7 @@ import {
   markUpstreamRecords,
   sanitizeOperationId,
   type UpstreamWriteErrorOptions,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import { isMetaDefinitiveRejectionCode } from "../../../services/meta/meta-graph-api-client.js";
 import type {
@@ -259,6 +260,20 @@ export async function updateEntityLogic(
 }
 
 export function updateEntityResponseFormatter(result: UpdateEntityOutput): McpTextContent[] {
+  if (result.dryRun) {
+    return [
+      {
+        type: "text" as const,
+        text: formatPreviewMessage({
+          platform: "Meta",
+          subject: `updating ${result.entityType ?? "entity"} ${result.entityId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+          details: formatMetaWarnings(metaWarningsOf(result)),
+        }),
+      },
+    ];
+  }
   const status = result.success ? "updated successfully" : "update returned unexpected response";
   const entityLabel = result.entityType ?? "Entity";
   return [

@@ -10,6 +10,7 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -147,15 +148,15 @@ export function createSmartPlusEntityResponseFormatter(
   result: CreateSmartPlusEntityOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const outcome = result.dryRun.wouldSucceed ? "would succeed" : "would FAIL";
-    const errs = result.dryRun.validationErrors.map((e) => e.message).join("; ");
     return [
       {
         type: "text" as const,
-        text:
-          `Dry-run: creating Upgraded Smart+ ${result.entityType} ${outcome}.` +
-          (errs ? `\nValidation: ${errs}` : "") +
-          `\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "TikTok",
+          subject: `creating Upgraded Smart+ ${result.entityType}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }

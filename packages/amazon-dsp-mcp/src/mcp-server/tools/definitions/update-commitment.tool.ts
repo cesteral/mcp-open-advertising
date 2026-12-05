@@ -13,6 +13,7 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  formatPreviewMessage,
 } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
@@ -207,15 +208,15 @@ export function updateCommitmentResponseFormatter(
   result: UpdateCommitmentOutput
 ): McpTextContent[] {
   if (result.dryRun) {
-    const { wouldSucceed, validationErrors, validationSource, expectedStateSource } = result.dryRun;
-    const verdict = wouldSucceed ? "would succeed" : "would FAIL";
-    const errorLines = validationErrors.length
-      ? "\n" + validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n")
-      : "";
     return [
       {
         type: "text" as const,
-        text: `Dry run: commitment update ${verdict} (validation: ${validationSource}, expected-state: ${expectedStateSource}). The commitment was NOT modified.${errorLines}\n\nTimestamp: ${result.timestamp}`,
+        text: formatPreviewMessage({
+          platform: "Amazon DSP",
+          subject: `updating commitment ${result.commitmentId}`,
+          dryRun: result.dryRun,
+          timestamp: result.timestamp,
+        }),
       },
     ];
   }
