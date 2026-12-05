@@ -951,7 +951,17 @@ export function createMcpHttpTransport(
           recordAuthValidation(config.mcpAuthMode, "failure");
           return unauthorized(c, { error: message, hint: platformConfig.authErrorHint });
         }
-        return c.json({ error: "Session not found or expired" }, 404);
+        // A JSON-RPC error object: the MCP spec has a client re-initialize on a
+        // 404 for a session id it sent, and a governance-layer client only
+        // recognises this shape (#448). -32001 is JsonRpcErrorCode.NotFound.
+        return c.json(
+          {
+            jsonrpc: "2.0",
+            error: { code: -32001, message: "Session not found or expired" },
+            id: null,
+          },
+          404
+        );
       }
 
       if (providedSessionId) {

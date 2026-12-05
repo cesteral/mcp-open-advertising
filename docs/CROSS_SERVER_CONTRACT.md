@@ -200,6 +200,10 @@ The search tool excludes itself from results. Returned items carry `name`, `titl
 //    Read that resource, fix the payload, retry.
 ```
 
+## Idempotency key
+
+A write tool may declare `cesteral.acceptsIdempotencyKey: true` (optional boolean, default `false`; `@cesteral/contract-schema` 2.5.0). The declaration means: **deduplicate on the `Idempotency-Key` header and replay the stored result.** A repeated key returns the result the first call stored, without a second write. A caller may resend a write whose answer was lost only when the tool declares it; for every other tool a lost answer is an unknown outcome. No tool declares it today, so nothing reads the header yet: a tool must implement the deduplication before it sets the flag. The flag is not part of the executable args, so it never enters an `actionHash`.
+
 ## Bulk Result Conventions
 
 Every tool that writes several items in one call returns the same three keys, so a client reads one shape: `*_bulk_create_entities`, `*_bulk_update_entities`, `*_bulk_update_status`, `*_adjust_bids` (dv360: `dv360_adjust_line_item_bids`), `ttd_archive_entities`, `ttd_bulk_manage_bid_lists`, and `delete_entity` on the servers whose input is `entityIds[]` (amazon-dsp, msads, pinterest, snapchat, tiktok). `scripts/lib/fleet-naming-shape.test.mjs` enforces it from the fleet snapshot.
