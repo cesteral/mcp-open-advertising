@@ -43,11 +43,15 @@ import {
 } from "./write-operation.js";
 import { schemaVersionSchema, slugSchema } from "./slug.js";
 import { WRITE_OUTCOME_VERSION } from "./write-outcome.js";
+import {
+  validationOnlyControlSchema,
+  type ValidationOnlyControl,
+} from "./validation-only-control.js";
 
 // Re-exported so consumers can import the canonical operation set / kind set
 // alongside the annotation types from one module.
 export { CESTERAL_WRITE_OPERATIONS, type CesteralWriteOperation };
-export type { CanonicalEntityKind };
+export type { CanonicalEntityKind, ValidationOnlyControl };
 
 // =============================================================================
 // AUTHORING TYPES (strict — MCP-server `satisfies` contract)
@@ -138,6 +142,15 @@ interface CesteralWriteToolAnnotationsBase extends CesteralToolAnnotationsBase {
    * is `unknown` to the caller.
    */
   writeOutcomeVersion?: typeof WRITE_OUTCOME_VERSION;
+
+  /**
+   * Switches this tool passes through to the platform that ask it to check
+   * the write and not make it (Meta's `execution_options: ["validate_only"]`),
+   * each by its path in the arguments; see `validation-only-control.ts`. A
+   * governance consumer refuses a call that turns one on. Absent means the
+   * tool passes none through.
+   */
+  validationOnlyControls?: ValidationOnlyControl[];
 }
 
 /**
@@ -327,6 +340,8 @@ const writeBaseFields = {
   executableArgsExclude: z.array(z.string()).optional(),
   /** Opt-in to the versioned write outcome (see `write-outcome.ts`). */
   writeOutcomeVersion: z.literal(WRITE_OUTCOME_VERSION).optional(),
+  /** Validation-only switches the tool passes through (see `validation-only-control.ts`). */
+  validationOnlyControls: z.array(validationOnlyControlSchema).max(32).optional(),
   // `supportsDryRun` / `supportsBeforeAfterSnapshot` are NOT shared here: each
   // write arm pins them to arm-specific values (entity → `true`/`true`; effect →
   // optional/`false`) so the schema enforces the authoring contract's promise
@@ -417,6 +432,7 @@ interface CesteralParsedWriteAnnotationBase extends CesteralParsedAnnotationBase
   operation: CesteralWriteOperation[];
   executableArgsExclude?: string[];
   writeOutcomeVersion?: typeof WRITE_OUTCOME_VERSION;
+  validationOnlyControls?: ValidationOnlyControl[];
   // `supportsDryRun` / `supportsBeforeAfterSnapshot` live on each arm below with
   // arm-specific values — kept in exact lockstep with the schema shapes (the
   // `z.ZodType<CesteralAnnotation>` export assignments fail to typecheck on drift).

@@ -140,11 +140,11 @@
   "meta-mcp": {
     "meta_adjust_bids": "6b787fab1294b85180c368f0c7f70c95e4e1e7ae07c0917ed55f7205d7721e31",
     "meta_attach_creative": "8309389691fb278d766a347b30864726a4950153adc86a85d760fae2442ff42d",
-    "meta_bulk_create_entities": "9337688b14936e32d9c90ae194fbde46e91277cecea69bf349d7b9c4f0b13204",
-    "meta_bulk_update_entities": "2cfede9e53e5efb67dc9449f34e2eb88337a0415489da4b10ce18b4556910239",
+    "meta_bulk_create_entities": "bd4172ab221e068a5206a9269381883af1e5d18fa33e8fd832dd2180f19f770b",
+    "meta_bulk_update_entities": "fe78f0425d047d10bb92ab5531f9989765442500b0bb0a903b786481ed5dab50",
     "meta_bulk_update_status": "4367b6f1873f13abdc57138c7521769d175fa61a1bea9402fa2a36bf289287de",
     "meta_check_report_status": "dbb1788c371ec7169f3119b9b0f4595cb82ac4fbc856d84dcb812920b13f2731",
-    "meta_create_entity": "27e5b621f7bb78d1b0fc4ec258d3cb71356667d7d4c8565ddd5ce204ad0b17f4",
+    "meta_create_entity": "3555e9b4ad3d095dffce068befb9bf26fdf270c9cca2ea58d11cdb47742f6ca1",
     "meta_delete_entity": "3846e4e5555d0da77c9469d0276f2163e2828c629af143b40b9ee157c8c672e5",
     "meta_download_report": "a0692e2e8c7cbf8579f414911c95d7c72ae236d63f6edc650c60058fd7709e5a",
     "meta_duplicate_entity": "3eb3518a5058256bb71379403b1d40d63b8d8a680054cdb95ef2ee978aaa7270",
@@ -162,7 +162,7 @@
     "meta_search_targeting": "587aad56ba4a9e0df9aa8973990e345bfe71c5d782a688f80bb952e44e0afa4e",
     "meta_search_tools": "95d64ba7d203b55ac5b47a4000dd3f970f7057d0477c81aab9fdd1dbd9a0fbdd",
     "meta_submit_report": "3505acf049c0d0139187e5caaa7fb0588a1ed91c1deffc2add27919c849667d5",
-    "meta_update_entity": "bbb7f18df61647dd404f4e2925297d2316613b9e92e730ed6a7f30325b93db13",
+    "meta_update_entity": "f2ea287e503acecd6d8d0d715574650fcb36215eea763cc770cf68b75190883e",
     "meta_upload_image": "8806509065b3ca59c5002489104f2b6c30bf4f82c1c83babba29143714ee931f",
     "meta_upload_video": "9cfdc401dda4422ffadafd243c5d2eb03b9f324822fa2b0610e775a81bb4034f",
     "meta_validate_entity": "a034ac8a278ac8acaf7b58c618467c33380a5b407081bea4992e1a53859dd3bb"
