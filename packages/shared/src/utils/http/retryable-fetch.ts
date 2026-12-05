@@ -175,6 +175,20 @@ const DEFAULT_INITIAL_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_BACKOFF_MS = 10_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+/** Methods that cannot change anything upstream. Every other method is a write. */
+const READ_ONLY_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * `McpError.data` marker: an EARLIER attempt of this write method was answered
+ * with something other than a clean rejection (a 5xx, a retried body-level
+ * error, a retryable 2xx envelope error), so it may have been applied, and the
+ * answer that ended the call (a 404 on a re-sent DELETE, a 409 on a re-sent
+ * create-like PUT) describes the state AFTER it, not a refusal. Carries the
+ * earlier attempt's status. A write tool's outcome classifier reads it and
+ * reports `unknown` (see `classifyUpstreamWriteError`).
+ */
+export const EARLIER_ATTEMPT_MAY_HAVE_APPLIED = "earlierAttemptMayHaveApplied";
+
 function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
@@ -419,6 +433,18 @@ export async function executeWithRetry(
 
   const method = fetchOptions?.method ?? "GET";
   const requestBodyRedacted = truncateBody(fetchOptions?.body as unknown);
+  const isWrite = !READ_ONLY_METHODS.has(method.toUpperCase());
+  // Status of the first attempt of a write that was re-sent although the
+  // platform did not clearly reject it (anything but a 429, which the platform
+  // answers without processing). Absent until such a re-send is decided.
+  let earlierAmbiguousStatus: number | undefined;
+  const markEarlier = (error: McpError): void => {
+    if (earlierAmbiguousStatus === undefined || !error.data) return;
+    Object.assign(error.data as Record<string, unknown>, {
+      [EARLIER_ATTEMPT_MAY_HAVE_APPLIED]: true,
+      earlierAttemptStatus: earlierAmbiguousStatus,
+    });
+  };
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const headers = await getHeaders();
@@ -543,6 +569,7 @@ export async function executeWithRetry(
             attempt < maxRetries
           ) {
             lastError = envelopeError;
+            if (isWrite) earlierAmbiguousStatus ??= response.status;
             const delayMs = calculateBackoff(attempt, initialBackoffMs, maxBackoffMs, response);
             logger.warn(
               {
@@ -558,6 +585,7 @@ export async function executeWithRetry(
             await sleep(delayMs);
             continue;
           }
+          if (envelopeError instanceof McpError) markEarlier(envelopeError);
           throw envelopeError;
         }
       }
@@ -650,6 +678,7 @@ export async function executeWithRetry(
       statusRetryable &&
       (options.retryNonIdempotent === true || isMethodSafeToResend(response.status, method));
 
+    markEarlier(mcpError);
     if (!retryable || attempt >= maxRetries) {
       throw mcpError;
     }
@@ -663,6 +692,7 @@ export async function executeWithRetry(
     }
 
     lastError = mcpError;
+    if (isWrite && response.status !== 429) earlierAmbiguousStatus ??= response.status;
 
     const delayMs =
       requiredDelayMs !== undefined

@@ -475,3 +475,42 @@ describe("executeWithRetry — method-aware default 5xx retry (review C3)", () =
     expect(calls()).toBe(1);
   });
 });
+
+describe("executeWithRetry — earlier attempt may have applied", () => {
+  const seq = (...statuses: number[]): FetchWithTimeoutFn => {
+    let i = 0;
+    return async () => new Response("{}", { status: statuses[Math.min(i++, statuses.length - 1)] });
+  };
+  const run = (method: string, fetchFn: FetchWithTimeoutFn) =>
+    executeWithRetry(
+      { ...baseConfig, maxRetries: 2 },
+      {
+        url: "https://api.example.com/x",
+        fetchOptions: { method },
+        logger,
+        getHeaders: async () => ({}),
+        fetchFn,
+      }
+    ).catch((e: McpError) => e);
+
+  it("marks a 404 that follows a 503 on a re-sent DELETE", async () => {
+    const e = (await run("DELETE", seq(503, 404))) as McpError;
+    expect(e.data).toMatchObject({
+      httpStatus: 404,
+      earlierAttemptMayHaveApplied: true,
+      earlierAttemptStatus: 503,
+    });
+  });
+
+  it("does not mark a 404 on a first attempt, a read, or after a 429", async () => {
+    expect(((await run("DELETE", seq(404))) as McpError).data).not.toHaveProperty(
+      "earlierAttemptMayHaveApplied"
+    );
+    expect(((await run("GET", seq(503, 404))) as McpError).data).not.toHaveProperty(
+      "earlierAttemptMayHaveApplied"
+    );
+    expect(((await run("DELETE", seq(429, 404))) as McpError).data).not.toHaveProperty(
+      "earlierAttemptMayHaveApplied"
+    );
+  });
+});
