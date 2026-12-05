@@ -107,7 +107,7 @@ This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foun
 | \`ttd_update_entity\` | Update an entity (PUT) | Write |
 | \`ttd_delete_entity\` | Delete an entity | Write |
 | \`ttd_duplicate_entity\` | Duplicate an entity (clone via read + create) | Write |
-| \`ttd_validate_entity\` | Dry-run entity validation | Read/Write |
+| \`ttd_validate_entity\` | Client-side entity validation (no API call) | Read/Write |
 | \`ttd_upload_video\` | Upload + host a video creative on TTD | Write |
 
 ### Reporting
