@@ -28,6 +28,7 @@ import {
   getSnapchatAdvertiserIdFromHeaders,
   getSnapchatOrgIdFromHeaders,
   getSnapchatCredentialFingerprint,
+  getSnapchatRefreshCredentialFingerprint,
 } from "./snapchat-auth-adapter.js";
 
 export class SnapchatBearerAuthStrategy extends BearerAuthStrategyBase {
@@ -54,8 +55,7 @@ export class SnapchatBearerAuthStrategy extends BearerAuthStrategyBase {
 
     return {
       adapter,
-      // Fingerprint based on app ID + advertiser (stable, not the rotating token)
-      fingerprint: getSnapchatCredentialFingerprint(refreshCreds.appId, adAccountId),
+      fingerprint: getSnapchatRefreshCredentialFingerprint(refreshCreds, adAccountId),
       userId: adapter.userId,
       authFlow: "refresh-token",
       logContext: { adAccountId, orgId },
@@ -86,7 +86,7 @@ export class SnapchatBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parseSnapchatRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
     const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers);
-    return getSnapchatCredentialFingerprint(refreshCreds.appId, adAccountId);
+    return getSnapchatRefreshCredentialFingerprint(refreshCreds, adAccountId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {

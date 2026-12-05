@@ -19,6 +19,7 @@
 import {
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -345,4 +346,23 @@ export function getSnapchatOrgIdFromHeaders(
  */
 export function getSnapchatCredentialFingerprint(accessToken: string, adAccountId: string): string {
   return fingerprintCredentials(accessToken, adAccountId);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the app secret and the refresh token, not just the public app id:
+ * see `fingerprintAppCredentials`.
+ */
+export function getSnapchatRefreshCredentialFingerprint(
+  credentials: SnapchatRefreshCredentials,
+  adAccountId: string
+): string {
+  return fingerprintAppCredentials(
+    {
+      appId: credentials.appId,
+      appSecret: credentials.appSecret,
+      userGrant: credentials.refreshToken,
+    },
+    adAccountId
+  );
 }

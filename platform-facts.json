@@ -545,7 +545,7 @@
       "verifyBy": "2027-05-15",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/auth/linkedin-auth-adapter.ts:57"],
+      "codeRefs": ["packages/linkedin-mcp/src/auth/linkedin-auth-adapter.ts:58"],
       "note": "Replaces linkedin.me_stays_unversioned (#210). A member with no ad account role gets 200 with no rows: the token is accepted and the session carries no person URN. The page documents no paging parameters for this finder; none are sent. Not exercised against a live account."
     },
     {

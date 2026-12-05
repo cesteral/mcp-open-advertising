@@ -20,6 +20,7 @@ import {
   classifyOAuth2RefreshFailure,
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -282,4 +283,23 @@ export function getAmazonDspProfileIdFromHeaders(
  */
 export function getAmazonDspCredentialFingerprint(accessToken: string, profileId: string): string {
   return fingerprintCredentials(accessToken, profileId);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the app secret and the refresh token, not just the public app id:
+ * see `fingerprintAppCredentials`.
+ */
+export function getAmazonDspRefreshCredentialFingerprint(
+  credentials: AmazonDspRefreshCredentials,
+  profileId: string
+): string {
+  return fingerprintAppCredentials(
+    {
+      appId: credentials.appId,
+      appSecret: credentials.appSecret,
+      userGrant: credentials.refreshToken,
+    },
+    profileId
+  );
 }

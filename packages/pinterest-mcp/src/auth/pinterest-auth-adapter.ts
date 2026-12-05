@@ -17,6 +17,7 @@
 import {
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   mapHttpStatusToJsonRpc,
@@ -318,4 +319,23 @@ export function getPinterestCredentialFingerprint(
   adAccountId: string
 ): string {
   return fingerprintCredentials(accessToken, adAccountId);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the app secret and the refresh token, not just the public app id:
+ * see `fingerprintAppCredentials`.
+ */
+export function getPinterestRefreshCredentialFingerprint(
+  credentials: PinterestRefreshCredentials,
+  adAccountId: string
+): string {
+  return fingerprintAppCredentials(
+    {
+      appId: credentials.appId,
+      appSecret: credentials.appSecret,
+      userGrant: credentials.refreshToken,
+    },
+    adAccountId
+  );
 }
