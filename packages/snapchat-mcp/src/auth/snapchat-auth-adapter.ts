@@ -17,6 +17,7 @@
  */
 
 import {
+  AuthConfigError,
   extractHeader,
   fetchWithTimeout,
   fingerprintCredentials,
@@ -321,10 +322,7 @@ export function getSnapchatAdvertiserIdFromHeaders(
   const adAccountId = extractHeader(headers, "x-snapchat-advertiser-id");
 
   if (!adAccountId) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
-      "Missing required X-Snapchat-Advertiser-Id header"
-    );
+    throw new AuthConfigError("X-Snapchat-Advertiser-Id");
   }
 
   return adAccountId;

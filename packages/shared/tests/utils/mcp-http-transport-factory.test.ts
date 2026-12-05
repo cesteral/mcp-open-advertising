@@ -30,6 +30,7 @@ import {
 import { SessionServiceStore } from "../../src/utils/transport/session-store.js";
 import { registerToolScopes } from "../../src/auth/tool-scopes.js";
 import type { AuthStrategy, AuthResult } from "../../src/auth/auth-strategy.js";
+import { AuthConfigError } from "../../src/auth/auth-config-error.js";
 
 // 64 hex chars — matches the isValidSessionId pattern /^[a-f0-9-]{20,100}$/i.
 const VICTIM_SID = "a1b2c3d4".repeat(8);
@@ -49,6 +50,7 @@ function fakeAuthStrategy(authType = "fake"): AuthStrategy {
   };
   return {
     async verify(headers): Promise<AuthResult> {
+      if (headers["x-fake-missing-setting"]) throw new AuthConfigError("X-Fake-Account");
       const f = fp(headers);
       if (!f) throw new Error("no credentials");
       return {
@@ -176,6 +178,32 @@ describe("createMcpHttpTransport — auth & session binding", () => {
     const body = await res.json();
     expect(body.hint).toBe("provide X-Fake-Cred");
     expect(active.createSessionForAuth).not.toHaveBeenCalled();
+  });
+
+  it("answers a missing non-secret setting with 400 InvalidRequest, not 401 (#445)", async () => {
+    active = makeHarness();
+    const res = await post(active.app, { "x-fake-cred": "alice", "x-fake-missing-setting": "1" });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("www-authenticate")).toBeNull();
+    const body = await res.json();
+    expect(body).toMatchObject({
+      jsonrpc: "2.0",
+      code: -32600,
+      error: "Missing required X-Fake-Account header",
+      header: "X-Fake-Account",
+      id: null,
+    });
+    expect(body.hint).toMatch(/X-Fake-Account/);
+    expect(active.createSessionForAuth).not.toHaveBeenCalled();
+  });
+
+  it("answers a missing setting on an unknown session id with 400 too", async () => {
+    active = makeHarness();
+    const res = await post(active.app, {
+      "mcp-session-id": NEW_SID,
+      "x-fake-missing-setting": "1",
+    });
+    expect(res.status).toBe(400);
   });
 
   it("omits WWW-Authenticate on a 401 for a custom-header auth mode", async () => {

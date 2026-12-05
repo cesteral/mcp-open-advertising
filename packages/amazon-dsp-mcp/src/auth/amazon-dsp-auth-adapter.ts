@@ -17,6 +17,7 @@
  */
 
 import {
+  AuthConfigError,
   classifyOAuth2RefreshFailure,
   extractHeader,
   fetchWithTimeout,
@@ -267,8 +268,8 @@ export function getAmazonDspProfileIdFromHeaders(
     extractHeader(headers, "Amazon-Advertising-API-Scope");
 
   if (!profileId) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
+    throw new AuthConfigError(
+      "Amazon-Advertising-API-Scope",
       "Missing required Amazon-Advertising-API-Scope header (DSP entity ID / profile ID). " +
         "Also ensure Amazon-Advertising-API-ClientId header is set."
     );

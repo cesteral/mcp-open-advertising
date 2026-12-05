@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import {
+  AuthConfigError,
   extractHeader,
   fetchWithTimeout,
   fingerprintCredentials,
@@ -115,7 +116,7 @@ export function getMsAdsDeveloperTokenFromHeaders(
 ): string {
   const token = extractHeader(headers, "x-msads-developer-token");
   if (!token) {
-    throw new Error("Missing required X-MSAds-Developer-Token header");
+    throw new AuthConfigError("X-MSAds-Developer-Token");
   }
   return token;
 }
@@ -128,7 +129,7 @@ export function getMsAdsCustomerIdFromHeaders(
 ): string {
   const id = extractHeader(headers, "x-msads-customer-id");
   if (!id) {
-    throw new Error("Missing required X-MSAds-Customer-Id header");
+    throw new AuthConfigError("X-MSAds-Customer-Id");
   }
   return id;
 }
@@ -141,7 +142,7 @@ export function getMsAdsAccountIdFromHeaders(
 ): string {
   const id = extractHeader(headers, "x-msads-account-id");
   if (!id) {
-    throw new Error("Missing required X-MSAds-Account-Id header");
+    throw new AuthConfigError("X-MSAds-Account-Id");
   }
   return id;
 }

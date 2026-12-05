@@ -15,6 +15,7 @@
  */
 
 import {
+  AuthConfigError,
   extractHeader,
   fetchWithTimeout,
   fingerprintCredentials,
@@ -301,10 +302,7 @@ export function getPinterestAdvertiserIdFromHeaders(
     extractHeader(headers, PINTEREST_ADVERTISER_ID_HEADER);
 
   if (!adAccountId) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
-      `Missing required ${PINTEREST_ADVERTISER_ID_HEADER} header`
-    );
+    throw new AuthConfigError(PINTEREST_ADVERTISER_ID_HEADER);
   }
 
   return adAccountId;

@@ -57,6 +57,7 @@ import {
   principalSessionKey,
 } from "./mcp-transport-helpers.js";
 import { JsonRpcErrorCode } from "../mcp-errors.js";
+import { AuthConfigError } from "../../auth/auth-config-error.js";
 import type { AuthStrategy, AuthResult, SessionAuthContext } from "../../auth/auth-strategy.js";
 import type { SessionServiceStoreLike } from "./mcp-transport-helpers.js";
 import {
@@ -334,6 +335,29 @@ export function createMcpHttpTransport(
     const challenge = wwwAuthenticateChallenge(config.mcpAuthMode, c.req.url);
     if (challenge) c.header("WWW-Authenticate", challenge);
     return c.json(body, 401);
+  };
+
+  // A missing or malformed NON-SECRET header (advertiser id, customer id,
+  // developer token, account scope) is a configuration problem, not a rejected
+  // credential: 400 with a JSON-RPC InvalidRequest code, so a caller does not
+  // read it as a dead credential and try a refresh (#445). `error` and `hint`
+  // stay the same fields the 401 body carries.
+  const authFailure = (c: Context, error: unknown): Response => {
+    if (error instanceof AuthConfigError) {
+      return c.json(
+        {
+          jsonrpc: "2.0",
+          code: JsonRpcErrorCode.InvalidRequest,
+          error: error.message,
+          hint: `Set the ${error.header} header on this connection.`,
+          header: error.header,
+          id: null,
+        },
+        400
+      );
+    }
+    const message = error instanceof Error ? error.message : "Authentication failed";
+    return unauthorized(c, { error: message, hint: platformConfig.authErrorHint });
   };
 
   // Scope step-up (#246, SEP-2350): a scoped jwt token calling a tool its
@@ -947,9 +971,8 @@ export function createMcpHttpTransport(
           const auth = await authStrategy.verify(extractHeadersMap(c.req.raw.headers));
           recordAuthValidation(auth.authInfo.authType, "success");
         } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : "Authentication failed";
           recordAuthValidation(config.mcpAuthMode, "failure");
-          return unauthorized(c, { error: message, hint: platformConfig.authErrorHint });
+          return authFailure(c, error);
         }
         return c.json({ error: "Session not found or expired" }, 404);
       }
@@ -1016,10 +1039,7 @@ export function createMcpHttpTransport(
           const message = error instanceof Error ? error.message : "Authentication failed";
           recordAuthValidation(config.mcpAuthMode, "failure");
           logger.warn({ error: message }, "Authentication failed");
-          return unauthorized(c, {
-            error: message,
-            hint: platformConfig.authErrorHint,
-          });
+          return authFailure(c, error);
         }
 
         sessionId = generateSessionId();

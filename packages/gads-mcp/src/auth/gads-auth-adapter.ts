@@ -19,6 +19,7 @@
  */
 
 import {
+  AuthConfigError,
   classifyOAuth2RefreshFailure,
   extractHeader,
   fetchWithTimeout,
@@ -151,7 +152,10 @@ export function parseGAdsCredentialsFromHeaders(
   const loginCustomerId = extractHeader(headers, "x-gads-login-customer-id");
 
   if (!developerToken) {
-    throw new Error("Missing required header: X-GAds-Developer-Token");
+    throw new AuthConfigError(
+      "X-GAds-Developer-Token",
+      "Missing required header: X-GAds-Developer-Token"
+    );
   }
 
   if (!clientId) {
