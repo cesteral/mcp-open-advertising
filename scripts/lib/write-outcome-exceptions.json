@@ -235,31 +235,7 @@
     },
     {
       "package": "meta-mcp",
-      "tool": "meta_adjust_bids"
-    },
-    {
-      "package": "meta-mcp",
       "tool": "meta_attach_creative"
-    },
-    {
-      "package": "meta-mcp",
-      "tool": "meta_bulk_create_entities"
-    },
-    {
-      "package": "meta-mcp",
-      "tool": "meta_bulk_update_entities"
-    },
-    {
-      "package": "meta-mcp",
-      "tool": "meta_bulk_update_status"
-    },
-    {
-      "package": "meta-mcp",
-      "tool": "meta_create_entity"
-    },
-    {
-      "package": "meta-mcp",
-      "tool": "meta_delete_entity"
     },
     {
       "package": "meta-mcp",

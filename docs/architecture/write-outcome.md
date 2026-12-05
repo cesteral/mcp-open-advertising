@@ -1,6 +1,6 @@
 # Write outcome (#422)
 
-A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code (cesteral-governance-layer#3481, the contract and the owner ruling; #3479, the sandbox proof). Today one tool declares it: `meta_update_entity`.
+A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code (cesteral-governance-layer#3481, the contract and the owner ruling; #3479, the sandbox proof). Declared so far: `meta_update_entity`, `meta_create_entity`, `meta_delete_entity`, `meta_bulk_create_entities`, `meta_bulk_update_entities`, `meta_bulk_update_status` and `meta_adjust_bids`. The tools that do not yet are listed in `scripts/lib/write-outcome-exceptions.json`, which may only shrink.
 
 ## The field
 
@@ -36,7 +36,7 @@ The rules live in `classifyUpstreamWriteError` (`packages/shared/src/utils/mcp/w
 
 Before the request, a check that refuses (input validation, an unconfirmed irreversible change) is `refused` with `pre_dispatch` evidence. `ConfirmationRequired` is the factory's signal to ask the client a question, not a failure, and is never marked.
 
-### Meta (`meta_update_entity`)
+### Meta (every declared Meta write)
 
 - Only a Graph error object whose `error.code` (in `data.metaCode`) is in the explicit set of documented definitive codes is a rejection: validation 100, session and token 102 and 190, permission 10 and 200-299, and the call-limit throttles Graph answers instead of running the call (4, 17, 32, 613, 80000-80014). `isMetaDefinitiveRejectionCode` is that set, and the client's retry guard uses the same one. Any other 4xx is `unknown`: a proxy's plain text, a code outside the set, 341 (Meta documents it as possible downtime or throttling), or 1 and 2.
 - Graph codes 1 and 2 are generic service failures ([Meta's error guide](https://developers.facebook.com/docs/graph-api/guides/error-handling)) and 341 may be downtime: they do not establish whether the write applied, so `unknown` whatever the status. `MetaGraphApiClient` re-sends a non-GET only after an attempt Graph answered with a code in the definitive set. A proxy's plain-text 429, or a 429 with any other code, is never retried, so a later definitive answer cannot stand in for an unresolved first attempt.
@@ -55,3 +55,13 @@ Before the request, a check that refuses (input validation, an unconfirmed irrev
 Bulk tools state the outcome per row (`outcome` on each `results[]` entry, `bulkRowOutcomeOfFailure` in shared; see the Bulk Result Conventions in CROSS_SERVER_CONTRACT.md). The ratchet `scripts/lib/write-outcome-declaration.test.mjs` requires every `kind: write` tool to declare `writeOutcomeVersion` or be in `write-outcome-exceptions.json`, which may only shrink.
 
 Not covered: automatic replay of an `unknown` write (a separate decision, per tool, with a test that proves one upstream write).
+
+## Bulk tools
+
+A bulk tool declares the version too. Each `results[]` row states `outcome` (`applied`, `refused`, `unknown`; `bulkRowOutcomeOfFailure`, and for Meta `metaRowFailureOutcome`), and the batch states one `writeOutcome`:
+
+- every row applied: `applied`;
+- a check before any request (validation, capacity, a declined or unanswerable confirmation): `refused` with `pre_dispatch` evidence;
+- anything else: `unknown`. A batch with a row that may have landed never reads as "nothing changed"; the rows say which ones. A batch whose rows were all definitively rejected is also `unknown` at the batch level, because the evidence is per row.
+
+Rows run concurrently, so no row takes an operation id from the shared request recorder. `adjust_bids` reads each ad set before it updates it: a failed read is a `refused` row (nothing was sent), a failed update is classified like any other write.

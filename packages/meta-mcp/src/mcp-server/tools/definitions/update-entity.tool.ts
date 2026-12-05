@@ -34,9 +34,8 @@ import {
   recordedUpstreamTraceId,
   markUpstreamRecords,
   sanitizeOperationId,
-  type UpstreamWriteErrorOptions,
 } from "@cesteral/shared";
-import { isMetaDefinitiveRejectionCode } from "../../../services/meta/meta-graph-api-client.js";
+import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -49,27 +48,6 @@ const TOOL_NAME = "meta_update_entity";
 const TERMINAL_STATUS_VALUES = terminalStatusValuesFor(TOOL_NAME);
 const TOOL_TITLE = "Update Meta Ads Entity";
 
-/**
- * How a failed Graph write reads for the write outcome (#422).
- *
- * - Only a Graph error object with a code in the documented definitive set
- *   (`isMetaDefinitiveRejectionCode`, the same set the client's retry guard
- *   uses) is a refusal. A 4xx with anything else in it is unknown: a proxy's
- *   plain-text 400, a generic code (1, 2), a code Meta documents as possible
- *   downtime (341), or one the set does not list.
- * - The Graph `fbtrace_id` of an error, or the `x-fb-trace-id` header of the
- *   write's own answer, is the operation id.
- */
-function metaWriteOutcomeOptions(sinceRecord: number): UpstreamWriteErrorOptions {
-  return {
-    definitiveRejection: (data) =>
-      typeof data.metaCode === "number" && isMetaDefinitiveRejectionCode(data.metaCode),
-    platformCode: (data) => (typeof data.metaCode === "number" ? data.metaCode : undefined),
-    operationId: (data) => (typeof data.fbtraceId === "string" ? data.fbtraceId : undefined),
-    operationIdHeader: "x-fb-trace-id",
-    sinceRecord,
-  };
-}
 const TOOL_DESCRIPTION = `Update an existing Meta Ads entity.
 
 **Supported entity types:** ${getEntityTypeEnum().join(", ")}
