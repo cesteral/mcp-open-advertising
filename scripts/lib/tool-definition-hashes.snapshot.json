@@ -30,9 +30,9 @@
     "amazon_dsp_validate_entity": "a85c7cbc086ec652e481d3c31c1784e730656622a4cdd21b6e978bcba4c4fcba"
   },
   "cm360-mcp": {
-    "cm360_bulk_create_entities": "1a4517fbc625530910266417a22b0df87daf6cf0fe45fd4448f4b981c1da78c6",
-    "cm360_bulk_update_entities": "5ccb5f399ad2fcfc4aa27981aadfa9b0f6a6075190b1e438c9b31e0c28341084",
-    "cm360_bulk_update_status": "80ef5af7c378f14b18ba001baebc58c100aad73485de9809cd8799365fbfb010",
+    "cm360_bulk_create_entities": "d052f1b7fd51921268235ef1ad1a1311935ef79787109f5f14c1cd48cb89b452",
+    "cm360_bulk_update_entities": "448eadc330d53b6cb5f172384094e6ed3d29f7bf70b4453ef4d3a885a2a6a1e3",
+    "cm360_bulk_update_status": "6e54d6b7dfc73aa82bdba3ac85076539e99a73808ca7743960b08940d2019d1b",
     "cm360_check_report_status": "3c82f60edc50a467fb18b628331998ad2e6434c29af292151cbafc565b22fe97",
     "cm360_create_entity": "83b73a0cee8cd6e0dec1bfd4fc10b18ac22677bc606ae8739f59efdb3904abb5",
     "cm360_create_report_schedule": "9931bb23e1c2b5bca5190ac2fa2b8637d70a459ae5efba8e941e33b42d51455a",
