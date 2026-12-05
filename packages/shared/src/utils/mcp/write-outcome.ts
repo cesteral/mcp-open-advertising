@@ -26,6 +26,7 @@ import { WRITE_OUTCOME_VERSION, writeOutcomeSchema } from "@cesteral/contract-sc
 import type { WriteOutcome } from "@cesteral/contract-schema";
 import { McpError } from "../mcp-errors.js";
 import { ConfirmationRequired } from "./confirmation-rounds.js";
+import { EARLIER_ATTEMPT_MAY_HAVE_APPLIED } from "../http/retryable-fetch.js";
 import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
 
 export { WRITE_OUTCOME_VERSION, writeOutcomeSchema };
@@ -118,6 +119,10 @@ export function sanitizeOperationId(value: unknown): string | undefined {
  *   included: the platform did not process it). `refused`, with the
  *   status, the platform's code and its (already redacted, bounded) error body
  *   as evidence.
+ * - An earlier attempt of the same write was answered ambiguously (a 5xx) and
+ *   the call re-sent it (`earlierAttemptMayHaveApplied` on the error): `unknown`
+ *   whatever the final status, since a 404 or 409 may be the first attempt's
+ *   effect.
  * - No answer (a timeout or network error, which `executeWithRetry` rethrows as
  *   a plain `Error`), a 5xx, a 408, an `ambiguous` platform code, or a 4xx that
  *   is not a recognized `definitiveRejection` (a proxy's plain-text 400, an HTML
@@ -145,6 +150,15 @@ export function classifyUpstreamWriteError(
   if (httpStatus === undefined) {
     return writeOutcomeUnknown(
       "No upstream answer: the request may have been applied (timeout, network error, or a failure before the answer was read)",
+      operationId
+    );
+  }
+  if (data?.[EARLIER_ATTEMPT_MAY_HAVE_APPLIED] === true) {
+    // An earlier attempt of this write was answered ambiguously and the call
+    // re-sent it; this answer (a 404 on a re-sent DELETE, say) describes the
+    // state after that attempt, so it does not show the write did not happen.
+    return writeOutcomeUnknown(
+      `Upstream answered ${httpStatus} to a re-sent request after an earlier attempt answered ${String(data.earlierAttemptStatus ?? "ambiguously")}: the earlier attempt may have been applied`,
       operationId
     );
   }

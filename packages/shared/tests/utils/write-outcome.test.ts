@@ -216,3 +216,14 @@ describe("installWriteOutcomeBackstop", () => {
     expect(installWriteOutcomeBackstop({}, new Set(["w"]))).toBe(false);
   });
 });
+
+describe("classifyUpstreamWriteError — earlier attempt may have applied", () => {
+  it("is unknown for a 404 that followed an ambiguous 503, even for a definitive rejection", () => {
+    const outcome = classifyUpstreamWriteError(
+      upstream(404, { earlierAttemptMayHaveApplied: true, earlierAttemptStatus: 503, code: 100 }),
+      { definitiveRejection: () => true }
+    );
+    expect(outcome.state).toBe("unknown");
+    expect(outcome.reason).toContain("503");
+  });
+});
