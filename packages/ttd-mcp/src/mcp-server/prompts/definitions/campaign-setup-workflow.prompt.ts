@@ -193,13 +193,12 @@ Input: {
 No tool here creates site lists, and \`ttd_create_entity\` does not accept \`siteList\`. Use an existing \`SiteListId\` (ask the user) in the ad group's \`RTBAttributes\`.
 
 ### Bid Lists (for dimensional bid adjustments)
-Bid lists are not a \`ttd_create_entity\` type. Create one with \`ttd_manage_bid_list\`, which calls TTD's GraphQL \`bidListCreate\`. \`data\` is a \`BidListCreateInput\` object, not the retired REST shape (\`BidListName\`, \`BidListEntries\`). This server does not document that input's fields; take them from TTD's GraphQL schema documentation. Preview it first:
+Bid lists are not a \`ttd_create_entity\` type. Create one with \`ttd_manage_bid_list\`, which calls TTD's GraphQL \`bidListCreate\`. \`data\` is a \`BidListCreateInput\` object, not the retired REST shape (\`BidListName\`, \`BidListEntries\`). This server does not document that input's fields; take them from TTD's GraphQL schema documentation. Preview change first, then create it:
 \`\`\`
 Tool: ttd_manage_bid_list
 Input: {
   "operation": "create",
-  "data": { /* BidListCreateInput for advertiser ${advertiserId} */ },
-  "dry_run": true
+  "data": { /* BidListCreateInput for advertiser ${advertiserId} */ }
 }
 \`\`\`
 
