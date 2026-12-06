@@ -1,8 +1,8 @@
 # @cesteral/contract-schema
 
 The canonical **governance-contract surface** for the Cesteral MCP ecosystem —
-the single source of truth shared by the MCP servers (`mcp-open-advertising`)
-and the governance layer (`cesteral-intelligence`).
+the single source of truth shared by the MCP servers in this repository and
+the downstream governance layer (Cesteral Intelligence).
 
 Where `@cesteral/contract-hash` owns _how a tool definition is hashed_, this
 package owns _the shape of what gets governed_:
@@ -22,6 +22,8 @@ package owns _the shape of what gets governed_:
 - **Governed response shapes** — `dryRunResultSchema`,
   `normalizedEntitySnapshotSchema`, `dispatchedCapabilitySchema`,
   `effectDryRunResultSchema`, and their TS mirrors.
+- **Write outcome** — `writeOutcomeSchema` / `WRITE_OUTCOME_VERSION`: whether a
+  write was applied, refused with evidence, or is unknown.
 - **Release attestation manifest** — `cesteralManifestSchema`. An entry may carry an
   optional `hashAlg` naming the canonicalization its `definitionHash` was computed under
   (`HASH_ALGS` / `hashAlgSchema`; absent means `cesteral-c14n-v1`). The algorithms live in
@@ -43,3 +45,10 @@ if (parsed.success) {
 Each TS authoring type and its Zod validation mirror are pinned together by
 the package's type-tests — the two faces cannot silently drift, and any value
 satisfying an authoring type is guaranteed to parse under the schema.
+
+`CROSS_REPO_ANNOTATION_PARITY_GOLDEN` and `CROSS_REPO_WRITE_PROMISE_REJECTION_VECTORS`
+pin the schema's accept/reject behaviour, so the governance layer can check that
+the version it installed parses annotations exactly as this one does.
+
+The package ships ESM and CommonJS builds, and takes `zod` (3.25+ or 4) as a peer
+dependency.

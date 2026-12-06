@@ -1016,7 +1016,7 @@ describe("tiktok_adjust_bids → adgroup/get/ then adgroup/update/ {bid_price} p
   });
 });
 
-describe("tiktok_duplicate_entity refuses (no copy endpoint in the SDK)", () => {
+describe("tiktok_duplicate_entity refuses (no TikTok copy endpoint is wrapped)", () => {
   it("sends nothing", async () => {
     await expect(
       duplicateEntityLogic(

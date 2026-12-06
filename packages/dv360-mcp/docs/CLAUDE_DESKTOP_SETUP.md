@@ -126,21 +126,8 @@ cat service-account.json | base64
 
 5. **Verify the connection:**
    - Open Claude Desktop
-   - Look for the tools icon (🔨) in the text input area
-   - Click it to see available MCP tools
-   - You should see 8 dv360-mcp tools listed
-
-## Available Tools in Claude Desktop
-
-Once connected, you'll have access to these tools:
-
-1. `dv360_list_entities` - List entities (campaigns, line items, etc.)
-2. `dv360_get_entity` - Get a specific entity
-3. `dv360_create_entity` - Create new entities
-4. `dv360_update_entity` - Update existing entities
-5. `dv360_delete_entity` - Delete entities
-6. `dv360_adjust_line_item_bids` - Batch update bids
-7. `dv360_bulk_update_status` - Batch update status
+   - Open the tools / connectors menu in the chat input
+   - You should see the 27 dv360-mcp tools listed (the full list is in the [README](../README.md#mcp-tools))
 
 ## Testing in Claude Desktop
 
@@ -178,36 +165,27 @@ Try these prompts to test the integration:
    ls -la packages/dv360-mcp/dist/index.js
    ```
 
-3. **Test the server locally:**
+3. **Test the server locally in stdio mode:**
    ```bash
    cd packages/dv360-mcp
-   node dist/index.js
-   # Should show: "[config] Loaded .env..." or service account file loading
-   # Then: "Starting in stdio mode..."
+   MCP_TRANSPORT_MODE=stdio DV360_SERVICE_ACCOUNT_FILE=/path/to/service-account.json node dist/index.js
+   # Logs (on stderr) should include "Loading service account from file (stdio mode)"
+   # and "Starting in stdio mode"
    # Press Ctrl+C to exit
    ```
+   Run from an interactive terminal without `MCP_TRANSPORT_MODE=stdio`, the server starts in HTTP mode instead.
 
 ### Authentication Errors
 
-**Error: "DV360 service account credentials not configured"**
+**Warning: "No DV360 service account credentials found in env vars"**
 
-Check the logs to verify credentials are being loaded:
+The server started without `DV360_SERVICE_ACCOUNT_FILE` or `DV360_SERVICE_ACCOUNT_JSON`. Check the log:
 
 ```bash
-grep "SERVICE_ACCOUNT" ~/Library/Logs/Claude/mcp-server-dv360-mcp-local.log
+grep -i "service account" ~/Library/Logs/Claude/mcp-server-dv360-mcp-local.log
 ```
 
-Should show:
-
-```
-[config] DV360_SERVICE_ACCOUNT_JSON present: true, length: 3164
-```
-
-Or for file-based credentials:
-
-```
-Loading service account from file
-```
+With file-based credentials it should show `Loading service account from file (stdio mode)`. A JSON that cannot be parsed fails with `Failed to parse DV360 service account credentials`.
 
 **If credentials are not loaded:**
 
@@ -232,9 +210,9 @@ The dv360-mcp server supports two transport modes:
 | Mode      | Use Case                         | How to Run           |
 | --------- | -------------------------------- | -------------------- |
 | **Stdio** | Claude Desktop local development | `node dist/index.js` |
-| **HTTP**  | Production (Cloud Run), testing  | `pnpm run dev:http`  |
+| **HTTP**  | Hosted deployments, testing      | `pnpm run dev:http`  |
 
-**Claude Desktop uses stdio mode** automatically when you specify a `command` in the config. All logs go to stderr, keeping the MCP protocol on stdout clean.
+The server picks stdio when its stdin is not a terminal, which is the case when Claude Desktop launches it from a `command` in the config; `MCP_TRANSPORT_MODE=stdio|http` forces either mode. In stdio mode all logs go to stderr, keeping the MCP protocol on stdout clean.
 
 ## Security Best Practices
 
@@ -253,6 +231,6 @@ The dv360-mcp server supports two transport modes:
 
 ## Additional Resources
 
-- [Claude Desktop MCP Documentation](https://docs.claude.com/docs/model-context-protocol)
+- [Model Context Protocol documentation](https://modelcontextprotocol.io/)
 - [dv360-mcp README](../README.md)
 - [Service Account Setup Guide](./SERVICE_ACCOUNT_SETUP.md)

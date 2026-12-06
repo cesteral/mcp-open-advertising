@@ -12,5 +12,5 @@ TikTok's What's New page (v1.3) says that from 2027-01-01 `/campaign/create/`, `
 - **`request_id`** is required by campaign and ad group create (not ad create) and is TikTok's idempotency key. The service generates one per call, so the HTTP client's retries reuse it; a caller-supplied one is kept.
 - **Legacy get returns Smart+ entities, legacy create/update cannot touch them** (compatibility guide, doc id 1854112742370306). That is why the update, status and get tools exist as well as create. `tiktok_get_entity` finds a campaign or ad group but its ad filter is the legacy `ad_ids`, so use the Smart+ get for ads.
 - **Smart+ status is `operation_status`** (`ENABLE` / `DISABLE` / `DELETE`; ads also `FROZEN`), not the legacy `CAMPAIGN_STATUS_*` `status`, and a campaign's default budget mode is `BUDGET_MODE_DYNAMIC_DAILY_BUDGET`; `smart-plus-snapshot.ts` normalizes both.
-- **Account allowlist.** Campaign management needs the ad account allowlisted by TikTok; many fields are separately allowlist-only. Reads and reporting need none. Nothing here has been run against a live account.
+- **Account allowlist.** Campaign management needs the ad account allowlisted by TikTok; many fields are separately allowlist-only. Reads and reporting need none.
 - **No Smart+ duplicate.** `/smart_plus/campaign/copy/task/create|check/` exist but are not wrapped.

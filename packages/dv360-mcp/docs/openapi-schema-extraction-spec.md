@@ -1,11 +1,14 @@
 # OpenAPI Schema Extraction Specification
 
 > [!NOTE]
-> **Status: Implemented (dv360-mcp only).** The schema extraction system described here
-> is fully built and integrated into the dv360-mcp build pipeline. See
-> `packages/dv360-mcp/scripts/` for implementation and
-> `packages/dv360-mcp/config/schema-extraction.config.ts` for configuration.
-> Extension to other servers is not yet planned.
+> **Status: Implemented (dv360-mcp only).** This is the design document; where the
+> code differs, the code wins. See `packages/dv360-mcp/scripts/` for the implementation
+> and `packages/dv360-mcp/config/schema-extraction.config.ts` for configuration.
+> Differences from the design below: generation runs on demand (`pnpm run generate:schemas`),
+> not as a `prebuild` step, because it fetches the live Discovery document; drift is
+> reported by the weekly `.github/workflows/codegen-drift.yml` job rather than by an
+> auto-PR workflow; and the live smoke tests in §9.4 were not built.
+> Extension to other servers is not planned.
 
 ## Overview
 
@@ -1011,26 +1014,20 @@ The build fails when new lossy conversions appear without an accompanying allowl
 
 ### 7.1 NPM Scripts
 
+As implemented in `packages/dv360-mcp/package.json` (generation is not wired into `build`):
+
 ```json
 {
   "scripts": {
-    "prebuild": "pnpm run generate:schemas",
     "build": "tsc --build",
-
+    "clean": "rm -rf dist *.tsbuildinfo .tmp-specs",
     "generate:schemas": "tsx scripts/generate-schemas.ts",
-    "generate:schemas:watch": "tsx watch scripts/generate-schemas.ts",
-
-    "fetch:discovery": "tsx scripts/fetch-discovery.ts",
-    "convert:openapi": "tsx scripts/convert-to-openapi.ts",
-    "codegen:types": "openapi-typescript .tmp-specs/minimal-openapi.yaml -o src/generated/schemas/types.ts",
-    "codegen:zod": "openapi-zod-client .tmp-specs/minimal-openapi.yaml -o src/generated/schemas/zod.ts",
-
-    "clean:generated": "rm -rf src/generated",
-    "clean:specs": "rm -rf .tmp-specs",
-    "clean": "pnpm run clean:generated && pnpm run clean:specs && rm -rf dist"
+    "generate:schemas:watch": "tsx watch scripts/generate-schemas.ts"
   }
 }
 ```
+
+The pipeline steps (fetch, convert, extract, generate) live in `scripts/lib/` and run inside `generate:schemas`; they have no scripts of their own.
 
 ### 7.2 Main Generation Script
 
@@ -1124,67 +1121,7 @@ main();
 
 ### 7.4 CI/CD Integration
 
-```yaml
-# .github/workflows/update-schemas.yml
-
-name: Update API Schemas
-
-on:
-  schedule:
-    # Run weekly on Monday at 9 AM UTC
-    - cron: "0 9 * * 1"
-  workflow_dispatch:
-
-jobs:
-  update-schemas:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-
-      - uses: pnpm/action-setup@v2
-        with:
-          version: 8
-
-      - uses: actions/setup-node@v3
-        with:
-          node-version: 20
-          cache: "pnpm"
-
-      - name: Install dependencies
-        run: pnpm install
-
-      - name: Generate schemas
-        run: |
-          cd packages/dv360-mcp
-          pnpm run generate:schemas
-
-      - name: Check for changes
-        id: changes
-        run: |
-          git diff --quiet src/generated/ || echo "changed=true" >> $GITHUB_OUTPUT
-
-      - name: Create Pull Request
-        if: steps.changes.outputs.changed == 'true'
-        uses: peter-evans/create-pull-request@v5
-        with:
-          commit-message: "chore(dv360): update generated schemas from API v4"
-          title: "Update DV360 API schemas"
-          body: |
-            ## Auto-generated Schema Update
-
-            This PR updates the generated TypeScript types and Zod schemas based on the latest DV360 API Discovery Document.
-
-            **Changes:**
-            - Updated schemas from DV360 API v4
-            - Extracted on: ${{ github.run_id }}
-
-            **Review Checklist:**
-            - [ ] Check extraction report for new/removed schemas
-            - [ ] Verify no breaking changes to existing types
-            - [ ] Run tests to ensure compatibility
-          branch: update-dv360-schemas
-          delete-branch: true
-```
+Not implemented as designed (an auto-PR workflow). Instead, the scheduled `.github/workflows/codegen-drift.yml` runs `pnpm run check:dv360-codegen-drift` weekly: it regenerates from the live Discovery document and reports when the result differs from the committed schemas, using `src/generated/schemas/discovery-revision.json` to tell an upstream change from a hand edit. A second weekly job, `pnpm run check:dv360-api-version-watch`, reports when to move off the targeted API version. Regeneration itself is a manual `pnpm run generate:schemas` in a normal PR. See [ARCHITECTURE.md](./ARCHITECTURE.md#generated-schemas).
 
 ---
 
@@ -1694,6 +1631,8 @@ async function generateAllVersions() {
 
 ### 9.4 Live Response Smoke Tests
 
+> **Not implemented.** This section is a proposal; no such tests exist in the repository. Generated schemas are checked by the codegen tests in `packages/dv360-mcp/tests/scripts/` and by the weekly drift check (§7.4).
+
 ```typescript
 // __tests__/live/dv360-smoke.test.ts
 
@@ -1733,7 +1672,7 @@ describe("DV360 live contract", () => {
 });
 ```
 
-These smoke tests execute nightly in CI against recorded HTTP fixtures (falling back to live DV360 when the cassette expires). They ensure that any upstream shape changes surface immediately as validation failures, closing the feedback loop between schema generation and real-world payloads.
+As proposed, these smoke tests would run against recorded HTTP fixtures (falling back to live DV360 when the cassette expires). They would ensure that any upstream shape changes surface immediately as validation failures, closing the feedback loop between schema generation and real-world payloads.
 
 ---
 
@@ -1979,20 +1918,19 @@ These smoke tests execute nightly in CI against recorded HTTP fixtures (falling 
 ### Alignment with Objectives
 
 - ✅ **Minimize repository size** — Automated operation discovery scopes extraction to only the resources we actually touch, while conversion diagnostics prevent unexpected schema bloat.
-- ✅ **Maintain type safety** — The explicit Discovery → OpenAPI mapping plus nightly live smoke tests prove that generated validators continue to reflect real payloads.
+- ✅ **Maintain type safety** — The explicit Discovery → OpenAPI mapping and the weekly drift check keep generated validators aligned with the published API (the live smoke tests of §9.4 were not built).
 - ✅ **Automate dependencies** — Recursive extraction remains intact, and auto-discovered operations ensure new DV360 endpoints under existing resources are captured without manual updates.
 - ✅ **Enable flexibility** — Configuration now supports explicit, resource-based, or telemetry-driven operation selection, making it easy to tailor coverage per environment.
-- ✅ **Provide observability** — Conversion and extraction reports, along with recorded live-test artifacts, supply actionable metadata whenever the upstream API shifts.
+- ✅ **Provide observability** — Conversion and extraction reports supply actionable metadata whenever the upstream API shifts.
 
 ### Residual Risks & Mitigations
 
 - **New DV360 resources outside tracked scopes** — Mitigated by weekly review of conversion reports and low-friction addition of new resource scopes.
 - **Lossy conversions** — Build now fails on previously unseen lossy transformations, forcing explicit remediation instead of silent drift.
-- **Credential churn for live tests** — Use short-lived service accounts in CI and fall back to recorded fixtures to limit external dependencies.
 
 ### Conclusion
 
-With the above safeguards, this iteration provides an automated, test-backed loop from Discovery documents to runtime validation. It eliminates manual operation curation, documents the conversion contract, and validates generated schemas against real DV360 traffic, making it the most robust and efficient approach for keeping MCP server types current with Display & Video 360 v4.
+With the above safeguards, this iteration provides an automated, test-backed loop from Discovery documents to runtime validation. It eliminates manual operation curation and documents the conversion contract, making it the most robust and efficient approach for keeping MCP server types current with Display & Video 360 v4.
 
 ---
 
@@ -2088,7 +2026,7 @@ With the above safeguards, this iteration provides an automated, test-backed loo
 - **Version:** 1.1.0
 - **Last Updated:** 2025-01-16
 - **Author:** Cesteral Engineering
-- **Status:** Draft
+- **Status:** Implemented (see the note at the top for differences)
 - **Related Documents:**
   - [DV360 API Reference](https://developers.google.com/display-video/api/reference/rest)
   - [OpenAPI 3.0 Specification](https://spec.openapis.org/oas/v3.0.0)

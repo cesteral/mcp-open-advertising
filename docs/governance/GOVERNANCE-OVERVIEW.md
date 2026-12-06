@@ -10,9 +10,10 @@ This directory defines governance standards for MCP workflows and telemetry acro
 
 ## Governance Documents
 
-- `docs/governance/telemetry-governance.md` — telemetry contract (partially implemented)
-- `docs/guides/adding-a-new-server.md`
-- `docs/guides/platform-mapping.md`
+- [telemetry-governance.md](telemetry-governance.md) — the tool span and metric contract every server emits
+- [decision-token-rollout-and-rotation.md](decision-token-rollout-and-rotation.md) — decision-token modes, rollout and secret rotation
+- [adding-a-new-server.md](../guides/adding-a-new-server.md)
+- [platform-mapping.md](../guides/platform-mapping.md)
 
 ## Operating Model
 
@@ -33,8 +34,7 @@ This directory defines governance standards for MCP workflows and telemetry acro
 
 ## Required CI Gates
 
-- Package typecheck/build checks
-- `pnpm run test`
+- `.github/workflows/ci.yml` on every pull request; run it locally with `pnpm ci:local`
 
 ## New Platform Rule
 
