@@ -15,7 +15,6 @@
  */
 
 import {
-  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintAppCredentials,
@@ -294,19 +293,17 @@ export const PINTEREST_ADVERTISER_ID_HEADER = "X-Pinterest-Advertiser-Id";
 /**
  * Extract Pinterest advertiser ID from HTTP headers.
  * Expects `X-Pinterest-Advertiser-Id: <id>` header.
+ * Absent means the session is opened without an account (#447): the caller
+ * can list the accounts its grant reaches, and only account-free tools run.
  */
 export function getPinterestAdvertiserIdFromHeaders(
   headers: Record<string, string | string[] | undefined>
-): string {
+): string | undefined {
   const adAccountId =
     extractHeader(headers, PINTEREST_ADVERTISER_ID_HEADER.toLowerCase()) ??
     extractHeader(headers, PINTEREST_ADVERTISER_ID_HEADER);
 
-  if (!adAccountId) {
-    throw authSettingError(`Missing required ${PINTEREST_ADVERTISER_ID_HEADER} header`);
-  }
-
-  return adAccountId;
+  return adAccountId || undefined;
 }
 
 /**

@@ -18,7 +18,6 @@
 
 import {
   classifyOAuth2RefreshFailure,
-  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintAppCredentials,
@@ -260,22 +259,17 @@ export function parseAmazonDspTokenFromHeaders(
 /**
  * Extract Amazon DSP profile ID from HTTP headers.
  * Expects `Amazon-Advertising-API-Scope: <profileId>` header (real Amazon DSP header).
+ * Absent means the session is opened without an account (#447): the caller
+ * can list the accounts its grant reaches, and only account-free tools run.
  */
 export function getAmazonDspProfileIdFromHeaders(
   headers: Record<string, string | string[] | undefined>
-): string {
+): string | undefined {
   const profileId =
     extractHeader(headers, "amazon-advertising-api-scope") ??
     extractHeader(headers, "Amazon-Advertising-API-Scope");
 
-  if (!profileId) {
-    throw authSettingError(
-      "Missing required Amazon-Advertising-API-Scope header (DSP entity ID / profile ID). " +
-        "Also ensure Amazon-Advertising-API-ClientId header is set."
-    );
-  }
-
-  return profileId;
+  return profileId || undefined;
 }
 
 /**

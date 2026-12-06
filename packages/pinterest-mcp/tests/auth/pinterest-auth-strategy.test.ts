@@ -66,14 +66,24 @@ describe("PinterestBearerAuthStrategy", () => {
       );
     });
 
-    it("throws when X-Pinterest-Advertiser-Id header is missing", async () => {
+    // #447: a credential without an account opens an account-unbound session,
+    // so the client can list the ad accounts its grant reaches.
+    it("opens an account-unbound session when X-Pinterest-Advertiser-Id is missing", async () => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ username: "testadvertiser", account_type: "BUSINESS" }),
+      } as unknown as Response);
       const strategy = new PinterestBearerAuthStrategy(
         "https://business-api.pinterest.com",
         mockLogger
       );
-      await expect(strategy.verify({ authorization: "Bearer test-token" })).rejects.toThrow(
-        "Missing required X-Pinterest-Advertiser-Id header"
-      );
+      const result = await strategy.verify({ authorization: "Bearer test-token" });
+      expect(result.accountUnbound).toBe(true);
+      const bound = await strategy.getCredentialFingerprint({
+        authorization: "Bearer test-token",
+        "x-pinterest-advertiser-id": "1234567890",
+      });
+      expect(result.credentialFingerprint).not.toBe(bound);
     });
 
     it("throws on invalid token (HTTP 401)", async () => {
