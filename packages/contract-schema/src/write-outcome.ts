@@ -2,8 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 /**
- * The first-party MCP write outcome (cesteral/cesteral-governance-layer#3481,
- * cesteral/mcp-open-advertising#422).
+ * The first-party MCP write outcome (cesteral/mcp-open-advertising#422).
  *
  * A write tool that declares `writeOutcomeVersion` on its `cesteral.*`
  * annotation states what the write did, on every success and every error

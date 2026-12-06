@@ -120,8 +120,7 @@ resource "google_storage_bucket" "gcs_persistence" {
   # Interaction logs hold tool-call parameters and upstream error bodies, which
   # can include free text supplied by end users, so they are treated as personal
   # data. The age-based delete bounds how long a record is kept: 28 days leaves
-  # room for lifecycle lag, which Cloud Storage gives no deadline for
-  # (issue cesteral/cesteral-governance-layer#855).
+  # room for lifecycle lag, which Cloud Storage gives no deadline for.
   lifecycle_rule {
     condition { age = 28 }
     action { type = "Delete" }
@@ -378,7 +377,7 @@ module "monitoring" {
 # ── Fleet load balancer (custom domain) ──────────────────────────────────────
 # Serves every MCP server under one host: https://<fleet_domain>/<platform>/mcp.
 # The per-service path prefix is the service name minus the "-mcp" suffix,
-# matching the platform slugs the cesteral-intelligence connection templates
+# matching the platform slugs the Cesteral Intelligence connection templates
 # already use. Tokens minted for https://<fleet_domain> are accepted by every
 # service via custom_audiences (local.fleet_custom_audiences, wired into every
 # mcp-service module call).

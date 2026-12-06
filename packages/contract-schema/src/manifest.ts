@@ -44,7 +44,7 @@ export interface CesteralManifestTool {
    * parses manifests that carry it (zod strips unknown keys). `manifestVersion`
    * deliberately stays `1` for the same reason: bumping it to 2 would make every
    * older consumer reject the whole manifest and drop every tool out of
-   * `attested` until the governance repo upgraded — a much worse outcome than
+   * `attested` until the downstream governance layer upgraded — a much worse outcome than
    * an ignored field. Absent means `declared`.
    */
   verification?: CesteralToolVerification;

@@ -13,8 +13,7 @@
  * exponent 2 under-states it 100x, with no error on either side.
  *
  * The table is the governance layer's, entry for entry
- * (cesteral-governance-layer `lib/utils/currency-exponent.ts`,
- * `ISO_4217_NON_DEFAULT_EXPONENTS`). `tests/utils/minor-units.test.ts` pins the
+ * (`ISO_4217_NON_DEFAULT_EXPONENTS`). `tests/utils/minor-units.test.ts` pins the
  * two as equal; change both together.
  */
 

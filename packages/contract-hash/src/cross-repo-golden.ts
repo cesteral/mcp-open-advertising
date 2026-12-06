@@ -9,7 +9,7 @@ import type { HashAlg, HashableToolDefinition } from "./index.js";
  * This is the one canonical {fixture → expectedDefinitionHash} pair that pins
  * `computeDefinitionHash` parity across the seam between this repo
  * (mcp-open-advertising, which generates manifests) and the governance consumer
- * (cesteral-governance-layer, which verifies them and promotes matching tools to
+ * (the downstream governance layer, which verifies them and promotes matching tools to
  * `attested`). Governance promotes a cached tool only when its `definitionHash`
  * matches a hash blessed by a verified upstream manifest, so a silent change to
  * the algorithm on either side would stop every tool reaching `attested`.
