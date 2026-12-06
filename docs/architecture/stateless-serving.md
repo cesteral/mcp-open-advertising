@@ -23,7 +23,7 @@ Because the fingerprint is the whole key, and between full verifications (the fi
 
 Per modern request, in order (`serveModern`):
 
-1. **Authenticate.** `getCredentialFingerprint` (cheap) or `verify`. Failure: HTTP 401 with a JSON-RPC error body and the same `WWW-Authenticate` challenge as the 2025 path. Runs before the SDK ladder, so an unauthenticated caller learns nothing, not even a version error.
+1. **Authenticate.** `getCredentialFingerprint` (cheap) or `verify`. Failure: HTTP 401 with a JSON-RPC error body and the same `WWW-Authenticate` challenge as the 2025 path; a missing or malformed connection setting (`authSettingError`, #445) is HTTP 400 with `-32600` and no challenge. Runs before the SDK ladder, so an unauthenticated caller learns nothing, not even a version error.
 2. **Ensure services for the key.** Held: `validateSessionReuse` re-applies the shared five-minute non-sliding revalidation age (#374), then touch. Not held: capacity check (503), `verify`, `createSessionForAuth`, `setAuthContext`, single-flight per key so concurrent first requests build once.
 3. **Build the per-request server** and run the scope check (#246, same rule, JSON-RPC 403 body).
 4. **Hand it to `modernHandler.fetch`** through an `AsyncLocalStorage` slot read by the handler's factory.

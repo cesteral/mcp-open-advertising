@@ -56,7 +56,7 @@ import {
   SessionManager,
   principalSessionKey,
 } from "./mcp-transport-helpers.js";
-import { JsonRpcErrorCode } from "../mcp-errors.js";
+import { JsonRpcErrorCode, isAuthSettingError } from "../mcp-errors.js";
 import type { AuthStrategy, AuthResult, SessionAuthContext } from "../../auth/auth-strategy.js";
 import type { SessionServiceStoreLike } from "./mcp-transport-helpers.js";
 import {
@@ -336,6 +336,29 @@ export function createMcpHttpTransport(
     return c.json(body, 401);
   };
 
+  // A failed `verify` on the 2025 path: 400 for a missing or malformed
+  // connection setting (an account id, a developer token: `authSettingError`),
+  // 401 with a challenge for a missing or rejected credential (#445).
+  const authFailure = (c: Context, error: unknown): Response => {
+    const message = error instanceof Error ? error.message : "Authentication failed";
+    if (isAuthSettingError(error)) {
+      return c.json({ error: message, hint: platformConfig.authErrorHint }, 400);
+    }
+    return unauthorized(c, { error: message, hint: platformConfig.authErrorHint });
+  };
+
+  /** The same split on the 2026-07-28 path, as a JSON-RPC rejection. */
+  const modernAuthFailure = (error: unknown): ModernRejection => {
+    const message = error instanceof Error ? error.message : "Authentication failed";
+    const setting = isAuthSettingError(error);
+    return {
+      status: setting ? 400 : 401,
+      code: setting ? JsonRpcErrorCode.InvalidRequest : JsonRpcErrorCode.Unauthorized,
+      message,
+      data: { hint: platformConfig.authErrorHint },
+    };
+  };
+
   // Scope step-up (#246, SEP-2350): a scoped jwt token calling a tool its
   // scopes do not cover gets HTTP 403 + WWW-Authenticate, not an in-band tool
   // error, so a client can re-authorize for the named scope.
@@ -520,14 +543,8 @@ export function createMcpHttpTransport(
         try {
           authResult = await authStrategy.verify(headers);
         } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : "Authentication failed";
           recordAuthValidation(config.mcpAuthMode, "failure");
-          return {
-            status: 401,
-            code: JsonRpcErrorCode.Unauthorized,
-            message,
-            data: { hint: platformConfig.authErrorHint },
-          };
+          return modernAuthFailure(error);
         }
       }
       recordAuthValidation(authResult.authInfo.authType, "success");
@@ -574,11 +591,15 @@ export function createMcpHttpTransport(
         fingerprint = verified.credentialFingerprint;
       }
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Authentication failed";
       recordAuthValidation(config.mcpAuthMode, "failure");
-      return modernRejection(c, 401, JsonRpcErrorCode.Unauthorized, message, {
-        hint: platformConfig.authErrorHint,
-      });
+      const rejection = modernAuthFailure(error);
+      return modernRejection(
+        c,
+        rejection.status,
+        rejection.code,
+        rejection.message,
+        rejection.data
+      );
     }
 
     const key = principalSessionKey(fingerprint);
@@ -947,9 +968,8 @@ export function createMcpHttpTransport(
           const auth = await authStrategy.verify(extractHeadersMap(c.req.raw.headers));
           recordAuthValidation(auth.authInfo.authType, "success");
         } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : "Authentication failed";
           recordAuthValidation(config.mcpAuthMode, "failure");
-          return unauthorized(c, { error: message, hint: platformConfig.authErrorHint });
+          return authFailure(c, error);
         }
         return c.json({ error: "Session not found or expired" }, 404);
       }
@@ -1013,13 +1033,12 @@ export function createMcpHttpTransport(
           authResult = await authStrategy.verify(headers);
           recordAuthValidation(authResult.authInfo.authType, "success");
         } catch (error: unknown) {
-          const message = error instanceof Error ? error.message : "Authentication failed";
           recordAuthValidation(config.mcpAuthMode, "failure");
-          logger.warn({ error: message }, "Authentication failed");
-          return unauthorized(c, {
-            error: message,
-            hint: platformConfig.authErrorHint,
-          });
+          logger.warn(
+            { error: error instanceof Error ? error.message : "Authentication failed" },
+            "Authentication failed"
+          );
+          return authFailure(c, error);
         }
 
         sessionId = generateSessionId();
