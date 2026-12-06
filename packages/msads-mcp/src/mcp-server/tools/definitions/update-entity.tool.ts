@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { assertMsAdsAccountScope } from "../utils/account-scope.js";
+import { assertAccountScope } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   entityContextReadParams,
@@ -150,7 +150,12 @@ export async function updateEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<UpdateEntityOutput> {
-  assertMsAdsAccountScope(sdkContext, input.accountId);
+  // The body names an account; the session header pins one. They must match.
+  assertAccountScope(
+    input.accountId,
+    resolveSessionServices(sdkContext).boundAccountId,
+    "accountId"
+  );
   const { msadsService } = resolveSessionServices(sdkContext);
 
   // The (operation, entityKind) this call resolves to — derived from the

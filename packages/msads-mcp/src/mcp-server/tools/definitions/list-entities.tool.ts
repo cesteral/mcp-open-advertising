@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { assertMsAdsAccountScope } from "../utils/account-scope.js";
+import { assertAccountScope } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type MsAdsEntityType } from "../utils/entity-mapping.js";
 import type { RequestContext, McpTextContent, SdkContext } from "@cesteral/shared";
@@ -66,7 +66,12 @@ export async function listEntitiesLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<ListEntitiesOutput> {
-  assertMsAdsAccountScope(sdkContext, input.accountId);
+  // The body names an account; the session header pins one. They must match.
+  assertAccountScope(
+    input.accountId,
+    resolveSessionServices(sdkContext).boundAccountId,
+    "accountId"
+  );
   const { msadsService } = resolveSessionServices(sdkContext);
 
   const { entities: rawEntities } = await msadsService.listEntities(
