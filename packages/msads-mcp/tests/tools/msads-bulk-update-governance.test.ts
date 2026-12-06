@@ -48,7 +48,7 @@ describe("msads_bulk_update_entities governance contract (effect class)", () => 
         { index: 1, entityId: "456", success: true },
       ]),
     };
-    mockResolveSessionServices.mockReturnValue({ msadsService: svc });
+    mockResolveSessionServices.mockReturnValue({ boundAccountId: "789", msadsService: svc });
     mockElicit.mockResolvedValue(true);
   });
 
