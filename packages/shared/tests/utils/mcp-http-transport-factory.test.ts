@@ -64,6 +64,8 @@ function fakeAuthStrategy(authType = "fake"): AuthStrategy {
           scopes: headers["x-fake-scope"] ? String(headers["x-fake-scope"]).split(" ") : [],
         },
         credentialFingerprint: f,
+        // A credential without its account header (#447).
+        ...(headers["x-fake-unbound"] ? { accountUnbound: true } : {}),
       };
     },
     async getCredentialFingerprint(headers) {
@@ -210,6 +212,14 @@ describe("createMcpHttpTransport — auth & session binding", () => {
       hint: "provide X-Fake-Cred",
     });
     expect(active.createSessionForAuth).not.toHaveBeenCalled();
+  });
+
+  it("stores an account-unbound verification on the new session (#447)", async () => {
+    active = makeHarness();
+    await post(active.app, { "x-fake-cred": "alice", "x-fake-unbound": "1" });
+    expect(active.createSessionForAuth).toHaveBeenCalledTimes(1);
+    const sessionId = active.createSessionForAuth.mock.calls[0]![1] as string;
+    expect(active.store.getAuthContext(sessionId)?.accountUnbound).toBe(true);
   });
 
   it("answers a missing setting on an unknown session id with 400 too (#445)", async () => {

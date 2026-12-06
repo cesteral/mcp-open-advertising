@@ -67,6 +67,25 @@ describe("MsAdsHttpClient", () => {
     expect(headers.CustomerAccountId).toBe("acct-456");
   });
 
+  // #447: a session opened without an account sends no CustomerAccountId, so a
+  // customer-level call (Accounts/Search) is not scoped to an empty account.
+  // basis: MicrosoftDocs/Advertising bingads-13/customer-management-service/includes/
+  // request-header-rest.md lists only Authorization and DeveloperToken; CustomerAccountId
+  // is a campaign-management-service header ("required for most service operations").
+  it("omits CustomerAccountId when the session has no account", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ Accounts: [] }) } as Response);
+    const unbound = new MsAdsHttpClient(
+      { ...createMockAdapter(), accountId: "" },
+      "https://clientcenter.api.bingads.microsoft.com/CustomerManagement/v13",
+      mockLogger
+    );
+    await unbound.post("/Accounts/Search", { Predicates: [] });
+    const [, , , opts] = mockFetch.mock.calls[0]!;
+    const headers = opts?.headers as Record<string, string>;
+    expect(headers.CustomerId).toBe("cust-123");
+    expect(headers).not.toHaveProperty("CustomerAccountId");
+  });
+
   it("sends GET requests with query params", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

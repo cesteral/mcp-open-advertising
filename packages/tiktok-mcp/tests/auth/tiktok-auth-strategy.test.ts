@@ -71,11 +71,28 @@ describe("TikTokBearerAuthStrategy", () => {
       );
     });
 
-    it("throws when X-TikTok-Advertiser-Id header is missing", async () => {
+    // #447: a credential without an account opens an account-unbound session.
+    it("opens an account-unbound session when X-TikTok-Advertiser-Id is missing", async () => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, message: "OK", data: { display_name: "Test" } }),
+      } as unknown as Response);
       const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
-      await expect(strategy.verify({ authorization: "Bearer test-token" })).rejects.toThrow(
-        "Missing required X-TikTok-Advertiser-Id header"
-      );
+      const result = await strategy.verify({ authorization: "Bearer test-token" });
+      expect(result.accountUnbound).toBe(true);
+    });
+
+    it("binds the session to the advertiser when the header is present", async () => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, message: "OK", data: { display_name: "Test" } }),
+      } as unknown as Response);
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const result = await strategy.verify({
+        authorization: "Bearer test-token",
+        "x-tiktok-advertiser-id": "1234567890",
+      });
+      expect(result.accountUnbound).toBeUndefined();
     });
 
     it("throws on invalid token (TikTok code != 0)", async () => {

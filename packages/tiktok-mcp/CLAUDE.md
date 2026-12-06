@@ -2,7 +2,7 @@
 
 Platform notes for this package: quirks that are easy to forget when editing it. Repo-wide conventions are in the [root CLAUDE.md](../../CLAUDE.md).
 
-`X-TikTok-Advertiser-Id` header in HTTP mode; image/video upload supported.
+`X-TikTok-Advertiser-Id` header in HTTP mode (without it the session opens account-unbound and only `tiktok_search_tools` runs: TikTok has no account-free listing yet, since enumerating advertisers needs the app id and secret, #447); image/video upload supported.
 
 ## Upgraded Smart+ (create path from 2027-01-01)
 

@@ -220,10 +220,9 @@ describe("getPinterestAdvertiserIdFromHeaders", () => {
     expect(id).toBe("1234567890");
   });
 
-  it("throws when header is missing", () => {
-    expect(() => getPinterestAdvertiserIdFromHeaders({})).toThrow(
-      "Missing required X-Pinterest-Advertiser-Id header"
-    );
+  // #447: an absent account header opens an account-unbound session.
+  it("returns undefined when header is missing", () => {
+    expect(getPinterestAdvertiserIdFromHeaders({})).toBeUndefined();
   });
 });
 

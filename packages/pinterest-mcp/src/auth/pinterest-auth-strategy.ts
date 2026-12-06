@@ -45,7 +45,7 @@ export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parsePinterestRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return null;
 
-    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers);
+    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers) ?? "";
     const adapter = new PinterestRefreshTokenAdapter(refreshCreds, adAccountId, this.baseUrl);
     await adapter.validate();
 
@@ -54,6 +54,8 @@ export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
       fingerprint: getPinterestRefreshCredentialFingerprint(refreshCreds, adAccountId),
       userId: adapter.userId,
       authFlow: "refresh-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: adAccountId === "",
       logContext: { adAccountId },
     };
   }
@@ -62,7 +64,7 @@ export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
     headers: Record<string, string | string[] | undefined>
   ): Promise<BearerAdapterResult> {
     const token = parsePinterestTokenFromHeaders(headers);
-    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers);
+    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers) ?? "";
     const adapter = new PinterestAccessTokenAdapter(token, adAccountId, this.baseUrl);
     await adapter.validate();
 
@@ -71,6 +73,8 @@ export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
       fingerprint: getPinterestCredentialFingerprint(token, adAccountId),
       userId: adapter.userId,
       authFlow: "static-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: adAccountId === "",
       logContext: { adAccountId },
     };
   }
@@ -80,13 +84,13 @@ export class PinterestBearerAuthStrategy extends BearerAuthStrategyBase {
   ): string | undefined {
     const refreshCreds = parsePinterestRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
-    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers);
+    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers) ?? "";
     return getPinterestRefreshCredentialFingerprint(refreshCreds, adAccountId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {
     const token = parsePinterestTokenFromHeaders(headers);
-    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers);
+    const adAccountId = getPinterestAdvertiserIdFromHeaders(headers) ?? "";
     return getPinterestCredentialFingerprint(token, adAccountId);
   }
 }
