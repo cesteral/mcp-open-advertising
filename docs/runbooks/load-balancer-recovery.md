@@ -56,14 +56,19 @@ gcloud auth login
 export GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)
 cd terraform
 terraform init -backend-config="backend-${ENV}.conf" -reconfigure
-terraform plan -var-file="${ENV}.tfvars" -out=recovery.plan
-terraform show recovery.plan      # review before applying
-terraform apply recovery.plan
+terraform plan -var-file="${ENV}.tfvars" -out=recovery.tfplan
+terraform show recovery.tfplan    # review before applying
+terraform apply recovery.tfplan
+rm recovery.tfplan
 ```
 
 Check before applying that the plan creates load-balancer, monitoring and networking
 resources only, and touches no Cloud Run service or secret. Applying the saved plan
 file applies exactly what you reviewed.
+
+A saved plan can hold sensitive values in cleartext. Keep the `.tfplan` suffix,
+which `terraform/.gitignore` ignores (`*tfplan*`), or write the plan outside the
+checkout, and delete it once applied.
 
 ### Traps
 
@@ -108,18 +113,47 @@ gcloud compute ssl-certificates describe mcp-fleet-cert \
   --format='value(managed.status,managed.domainStatus)'
 ```
 
-If it is still failing after about 90 minutes, force fresh validation by replacing
-the certificate. `-replace` is added to a normal plan, so the plan also contains any
-other pending change; save it and review it before applying, and check that the
-certificate (and whatever references it) is the only thing that changes:
+If it is still failing after about 90 minutes, replace the certificate in stages.
+Do not `terraform apply -replace` it in place: the HTTPS proxy references it as its
+only certificate, Google Cloud refuses to delete a certificate a proxy still uses,
+and the managed certificate has a fixed name, so Terraform cannot create the new
+one first. Follow Google's procedure,
+[replace an existing SSL certificate](https://docs.cloud.google.com/load-balancing/docs/ssl-certificates/google-managed-certs#replace-an-existing-ssl-certificate),
+which in `terraform/modules/fleet-lb/main.tf` takes two reviewed applies:
 
-```bash
-terraform plan -var-file="${ENV}.tfvars" \
-  -replace='module.fleet_lb[0].google_compute_managed_ssl_certificate.fleet' \
-  -out=cert-replace.plan
-terraform show cert-replace.plan  # review before applying
-terraform apply cert-replace.plan
-```
+1. **Add the replacement beside the current one.** Add a second
+   `google_compute_managed_ssl_certificate` resource with a different `name` (for
+   example `mcp-fleet-cert-2`) and the same `managed.domains`, and list both in the
+   HTTPS proxy's `ssl_certificates`. Plan, review and apply:
+
+   ```bash
+   terraform plan -var-file="${ENV}.tfvars" -out=cert-add.tfplan
+   terraform show cert-add.tfplan    # only the new certificate and the proxy change
+   terraform apply cert-add.tfplan
+   rm cert-add.tfplan
+   ```
+
+2. **Wait until the replacement is `ACTIVE`.** The old certificate keeps serving
+   meanwhile.
+
+   ```bash
+   gcloud compute ssl-certificates describe mcp-fleet-cert-2 \
+     --global --project="$PROJECT_ID" \
+     --format='value(managed.status,managed.domainStatus)'
+   ```
+
+3. **Retire the old certificate.** Remove it from `ssl_certificates` and delete its
+   resource block (point the module's `certificate_id` output at the new one).
+   Terraform updates the proxy before deleting the certificate it no longer uses:
+
+   ```bash
+   terraform plan -var-file="${ENV}.tfvars" -out=cert-retire.tfplan
+   terraform show cert-retire.tfplan # the proxy update and the old certificate's delete only
+   terraform apply cert-retire.tfplan
+   rm cert-retire.tfplan
+   ```
+
+Commit the module change so state and code agree, or the drift check will flag it.
 
 Finally, check every server path returns 403 (see above):
 
