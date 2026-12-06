@@ -3,6 +3,11 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import {
+  PaginationOutputSchema,
+  buildPaginationOutput,
+  formatPaginationHint,
+} from "@cesteral/shared";
 import type { RequestContext, McpTextContent, SdkContext } from "@cesteral/shared";
 
 const TOOL_NAME = "msads_list_accounts";
@@ -11,7 +16,14 @@ const TOOL_DESCRIPTION = `List accessible Microsoft Advertising accounts for the
 
 Uses the Customer Management API SearchAccounts operation.
 
-Microsoft Advertising requires at least one predicate for SearchAccounts.`;
+Microsoft Advertising requires at least one predicate for SearchAccounts. To list the accounts
+of one customer, use \`{ Field: "CustomerId", Operator: "Equals", Value: "<customer id>" }\`.
+
+Returns up to 100 accounts per call. When \`pagination.hasMore\` is true, call again with
+\`cursor\` set to \`pagination.nextCursor\` for the next page; a list that stops at the first
+page hides accounts. A result of exactly 100 accounts reports another page, which can be empty.`;
+
+const PAGE_SIZE = 100;
 
 const PredicateSchema = z.object({
   Field: z
@@ -24,6 +36,11 @@ const PredicateSchema = z.object({
 
 export const ListAccountsInputSchema = z
   .object({
+    cursor: z
+      .string()
+      .regex(/^\d+$/, "cursor must be the page index a previous response returned")
+      .optional()
+      .describe("Page index from a previous response's `pagination.nextCursor`. Omit for page 0."),
     predicates: z
       .array(PredicateSchema)
       .min(1)
@@ -48,6 +65,7 @@ export const ListAccountsOutputSchema = z
   .object({
     accounts: z.array(z.record(z.string(), z.any())),
     count: z.number(),
+    pagination: PaginationOutputSchema,
     timestamp: z.string().datetime(),
   })
   .describe("Account list result");
@@ -61,13 +79,14 @@ export async function listAccountsLogic(
   sdkContext?: SdkContext
 ): Promise<ListAccountsOutput> {
   const { msadsCustomerService } = resolveSessionServices(sdkContext);
+  const pageIndex = input.cursor ? Number(input.cursor) : 0;
 
   const result = (await msadsCustomerService.executeReadOperation(
     "/Accounts/Search",
     {
       Predicates: input.predicates,
       Ordering: null,
-      PageInfo: { Index: 0, Size: 100 },
+      PageInfo: { Index: pageIndex, Size: PAGE_SIZE },
     },
     context
   )) as Record<string, unknown>;
@@ -77,6 +96,12 @@ export async function listAccountsLogic(
   return {
     accounts,
     count: accounts.length,
+    // SearchAccounts reports no total, so a full page means there may be more.
+    pagination: buildPaginationOutput({
+      nextCursor: accounts.length >= PAGE_SIZE ? String(pageIndex + 1) : null,
+      pageSize: accounts.length,
+      nextPageInputKey: "cursor",
+    }),
     timestamp: new Date().toISOString(),
   };
 }
@@ -91,7 +116,7 @@ export function listAccountsResponseFormatter(result: ListAccountsOutput): McpTe
   return [
     {
       type: "text" as const,
-      text: `${summary}${accounts}\n\nTimestamp: ${result.timestamp}`,
+      text: `${summary}${accounts}${formatPaginationHint(result.pagination)}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }
@@ -119,8 +144,6 @@ export const listAccountsTool = {
   logic: listAccountsLogic,
   responseFormatter: listAccountsResponseFormatter,
   // accounts are raw account records (names, numbers), printed in block 0.
-  // Lists the accounts the grant reaches, so it runs before one is chosen (#447).
-  accountFree: true,
   untrustedContent: {
     structuredPaths: ["$.accounts"],
     contentBlocks: [0],

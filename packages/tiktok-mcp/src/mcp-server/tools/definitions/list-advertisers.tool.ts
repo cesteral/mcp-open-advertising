@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 
@@ -40,6 +41,16 @@ export async function listAdvertisersLogic(
   // account-scope-audit-exempt: the input schema has no advertiser parameter to
   // compare against — the tool only ever reads the session-bound advertiser.
   const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
+
+  // TikTok cannot enumerate advertisers without the app id and secret (#447),
+  // so in a session opened without an advertiser there is nothing to list.
+  if (!boundAdvertiserId) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidRequest,
+      `${TOOL_NAME} needs an ad account, and this session was opened without one: TikTok cannot list the advertisers a token reaches without the app id and secret.`,
+      { reason: "account_not_selected" }
+    );
+  }
 
   const result = (await tiktokService.listAdvertisers([boundAdvertiserId], context)) as {
     list?: unknown[];

@@ -150,8 +150,6 @@ export const listAdvertisersTool = {
   ],
   logic: listAdvertisersLogic,
   responseFormatter: listAdvertisersResponseFormatter,
-  // Lists the accounts the grant reaches, so it runs before one is chosen (#447).
-  accountFree: true,
   untrustedContent: {
     structuredPaths: ["$.advertiserAccounts"],
     contentBlocks: [0],

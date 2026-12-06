@@ -32,6 +32,18 @@ export const ACCOUNT_LISTING_TOOLS: ReadonlySet<string> = new Set([
   "tiktok_list_advertisers",
 ]);
 
+/**
+ * The tools an account-unbound session (opened without the account header,
+ * #447/#453) may run: the account-listing tools above, and each server's
+ * `*_search_tools` (it reads only the server's own registry). One list serves
+ * the allowlist exemption and the unbound-session gate, so a tool cannot be
+ * exempt from one and not the other. A listing tool that cannot answer without
+ * a bound account (TikTok's) refuses in its own logic.
+ */
+export function isAccountFreeTool(toolName: string): boolean {
+  return ACCOUNT_LISTING_TOOLS.has(toolName) || toolName.endsWith("_search_tools");
+}
+
 /** What one account id may look like: ids, `act_` ids, URNs, `customers/123`, `123-456-7890`. */
 const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_:.\-/]*$/;
 
