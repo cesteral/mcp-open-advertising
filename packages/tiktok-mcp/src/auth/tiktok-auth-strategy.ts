@@ -47,7 +47,7 @@ export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parseTikTokRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return null;
 
-    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers);
+    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers) ?? "";
     const adapter = new TikTokRefreshTokenAdapter(
       refreshCreds,
       advertiserId,
@@ -61,6 +61,8 @@ export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
       fingerprint: getTikTokRefreshCredentialFingerprint(refreshCreds, advertiserId),
       userId: adapter.userId,
       authFlow: "refresh-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: advertiserId === "",
       logContext: { advertiserId },
     };
   }
@@ -69,7 +71,7 @@ export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
     headers: Record<string, string | string[] | undefined>
   ): Promise<BearerAdapterResult> {
     const token = parseTikTokTokenFromHeaders(headers);
-    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers);
+    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers) ?? "";
     const adapter = new TikTokAccessTokenAdapter(
       token,
       advertiserId,
@@ -83,6 +85,8 @@ export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
       fingerprint: getTikTokCredentialFingerprint(token, advertiserId),
       userId: adapter.userId,
       authFlow: "static-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: advertiserId === "",
       logContext: { advertiserId },
     };
   }
@@ -92,13 +96,13 @@ export class TikTokBearerAuthStrategy extends BearerAuthStrategyBase {
   ): string | undefined {
     const refreshCreds = parseTikTokRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
-    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers);
+    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers) ?? "";
     return getTikTokRefreshCredentialFingerprint(refreshCreds, advertiserId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {
     const token = parseTikTokTokenFromHeaders(headers);
-    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers);
+    const advertiserId = getTikTokAdvertiserIdFromHeaders(headers) ?? "";
     return getTikTokCredentialFingerprint(token, advertiserId);
   }
 }

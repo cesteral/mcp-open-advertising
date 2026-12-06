@@ -197,7 +197,11 @@ export class MsAdsHttpClient {
             Authorization: `Bearer ${accessToken}`,
             DeveloperToken: this.authAdapter.developerToken,
             CustomerId: this.authAdapter.customerId,
-            CustomerAccountId: this.authAdapter.accountId,
+            // Absent in an account-unbound session (#447), where only customer-level
+            // listing runs.
+            ...(this.authAdapter.accountId
+              ? { CustomerAccountId: this.authAdapter.accountId }
+              : {}),
             "Content-Type": "application/json",
           };
         },

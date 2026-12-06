@@ -469,6 +469,7 @@ async function takeWidenedCredential(
     authInfo: next.authInfo,
     credentialFingerprint: requestFingerprint,
     allowedAdvertisers: next.allowedAdvertisers,
+    accountUnbound: next.accountUnbound,
   });
   sessionServiceStore.setValidatedAt?.(sessionId, Date.now());
   return next;

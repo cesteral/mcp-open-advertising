@@ -54,7 +54,7 @@ export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parseAmazonDspRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return null;
 
-    const profileId = getAmazonDspProfileIdFromHeaders(headers);
+    const profileId = getAmazonDspProfileIdFromHeaders(headers) ?? "";
     const clientId = this.getClientIdFromHeaders(headers) ?? refreshCreds.appId;
     const adapter = new AmazonDspRefreshTokenAdapter(refreshCreds, profileId, this.baseUrl);
     await adapter.validate();
@@ -64,6 +64,8 @@ export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
       fingerprint: getAmazonDspRefreshCredentialFingerprint(refreshCreds, profileId),
       userId: adapter.userId,
       authFlow: "refresh-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: profileId === "",
       logContext: { profileId, clientId },
     };
   }
@@ -72,7 +74,7 @@ export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
     headers: Record<string, string | string[] | undefined>
   ): Promise<BearerAdapterResult> {
     const token = parseAmazonDspTokenFromHeaders(headers);
-    const profileId = getAmazonDspProfileIdFromHeaders(headers);
+    const profileId = getAmazonDspProfileIdFromHeaders(headers) ?? "";
     const clientId = this.getClientIdFromHeaders(headers);
     const adapter = new AmazonDspAccessTokenAdapter(token, profileId, this.baseUrl, clientId);
     await adapter.validate();
@@ -82,6 +84,8 @@ export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
       fingerprint: getAmazonDspCredentialFingerprint(token, profileId),
       userId: adapter.userId,
       authFlow: "static-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: profileId === "",
       logContext: { profileId, clientId },
     };
   }
@@ -91,13 +95,13 @@ export class AmazonDspBearerAuthStrategy extends BearerAuthStrategyBase {
   ): string | undefined {
     const refreshCreds = parseAmazonDspRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
-    const profileId = getAmazonDspProfileIdFromHeaders(headers);
+    const profileId = getAmazonDspProfileIdFromHeaders(headers) ?? "";
     return getAmazonDspRefreshCredentialFingerprint(refreshCreds, profileId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {
     const token = parseAmazonDspTokenFromHeaders(headers);
-    const profileId = getAmazonDspProfileIdFromHeaders(headers);
+    const profileId = getAmazonDspProfileIdFromHeaders(headers) ?? "";
     return getAmazonDspCredentialFingerprint(token, profileId);
   }
 }

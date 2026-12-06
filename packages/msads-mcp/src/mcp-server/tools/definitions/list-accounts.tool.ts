@@ -119,6 +119,8 @@ export const listAccountsTool = {
   logic: listAccountsLogic,
   responseFormatter: listAccountsResponseFormatter,
   // accounts are raw account records (names, numbers), printed in block 0.
+  // Lists the accounts the grant reaches, so it runs before one is chosen (#447).
+  accountFree: true,
   untrustedContent: {
     structuredPaths: ["$.accounts"],
     contentBlocks: [0],
