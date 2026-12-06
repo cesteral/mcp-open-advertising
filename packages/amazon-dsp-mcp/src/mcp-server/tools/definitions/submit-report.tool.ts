@@ -280,7 +280,7 @@ export const submitReportTool = {
     {
       label: "Daily order-level CAMPAIGN report, last 7 days",
       input: {
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         datePreset: "LAST_7_DAYS",
         type: "CAMPAIGN",
         dimensions: ["ORDER"],

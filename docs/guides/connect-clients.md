@@ -11,7 +11,7 @@ The per-server credentials and copy-paste configs are in the [client configurati
 | **stdio via npx** (start here) | You want the server on your own machine, with your own credentials | Node.js 26 (the version this repo requires and tests; the published packages declare no minimum), the platform credentials |
 | **Self-hosted HTTP**           | You run the server yourself and share one instance                 | A clone of this repo, a running server                                                                                     |
 
-The hosted Cesteral fleet at `mcp.cesteral.com` is not a path for outside users: it sits behind Google Cloud IAM and expects an identity token that these clients cannot send as a static header.
+Cesteral's hosted fleet is reached through Cesteral Intelligence, not by connecting these clients to it directly.
 
 ## 1. Choose servers and set credentials
 
@@ -77,7 +77,7 @@ Run a server from a clone of this repo:
 
 ```bash
 pnpm install
-pnpm --filter @cesteral/meta-mcp build
+pnpm --filter "@cesteral/meta-mcp..." build   # the server and the packages it depends on
 ./scripts/dev-server.sh meta-mcp
 ```
 

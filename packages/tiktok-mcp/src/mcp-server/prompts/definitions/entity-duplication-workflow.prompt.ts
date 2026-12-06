@@ -12,7 +12,7 @@ import type { Prompt } from "@modelcontextprotocol/server";
 export const tiktokEntityDuplicationWorkflowPrompt: Prompt = {
   name: "tiktok_entity_duplication_workflow",
   description:
-    "Step-by-step guide for duplicating TikTok Ads campaigns, ad groups, and ads client-side (get + create; TikTok has no copy endpoint) — covers A/B testing, scaling, and common patterns.",
+    "Step-by-step guide for duplicating TikTok Ads campaigns, ad groups, and ads client-side (get + create; this server wraps no TikTok copy endpoint) — covers A/B testing, scaling, and common patterns.",
   arguments: [
     {
       name: "entityType",
@@ -47,8 +47,9 @@ Advertiser ID: \`${advertiserId}\`
 
 ## Overview
 
-TikTok Marketing API v1.3 has **no copy/duplicate endpoint** for campaigns, ad groups or ads,
-so \`tiktok_duplicate_entity\` always returns an error. Duplicate client-side instead: read the
+This server wraps **no TikTok copy endpoint**: TikTok's asynchronous campaign copy task is not
+implemented yet, and the API has no copy endpoint for ad groups or ads, so
+\`tiktok_duplicate_entity\` always returns an error. Duplicate client-side instead: read the
 source with \`tiktok_get_entity\`, then create a new entity with \`tiktok_create_entity\` using the
 fields you want to carry over.
 

@@ -616,7 +616,7 @@ describe("tool-handler-factory authorization", () => {
     // Profile scoping is enforced by `assertAccountScope` instead, which
     // compares the caller-supplied profile against the SESSION-BOUND one.
     // If this test ever starts failing because profileId was added to
-    // SCOPED_ID_KEYS, read docs/AUTHORIZATION_MODELS.md before "fixing" it.
+    // SCOPED_ID_KEYS, read this comment again before "fixing" it.
     const tool = {
       name: "amazon_tool",
       description: "Amazon DSP scoped tool",

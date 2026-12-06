@@ -11,8 +11,7 @@ import type { BulkCapacityBucket, RateLimiter } from "@cesteral/shared";
  *
  * basis: DV360 counts requests per advertiser per project (300/min, 150 writes)
  * and per project (1,500/min, 700 writes), per
- * developers.google.com/display-video/api/limits as quoted in
- * docs/reviews/2026-09-fleet-review/_quotas-google.md (corroboration only;
+ * developers.google.com/display-video/api/limits (corroboration only;
  * platform-facts `dv360.rate_limit_default` stays `unverified`). The
  * per-advertiser key predates this module and is unchanged.
  *

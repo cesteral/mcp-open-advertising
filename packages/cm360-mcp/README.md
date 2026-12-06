@@ -3,7 +3,6 @@
 **Campaign Manager 360 MCP Server** -- Ad serving, trafficking, and Floodlight conversion management via CM360 API v5.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](../../LICENSE.md)
-[![MCP](https://img.shields.io/badge/MCP-2025--11--25-green)](https://modelcontextprotocol.io/)
 
 ---
 
@@ -17,7 +16,7 @@ CM360 complements the existing Google stack in this monorepo:
 - **dv360-mcp** -- DV360 campaign management (DV360 API v4)
 - **cm360-mcp** -- Ad serving & trafficking (CM360 API v5)
 
-**API**: CM360 Reporting API v5 (`https://dfareporting.googleapis.com/dfareporting/v5`)
+**API**: Campaign Manager 360 API v5 (`https://dfareporting.googleapis.com/dfareporting/v5`)
 **Auth**: Google OAuth2 via `GoogleAuthAdapter` (same pattern as dbm-mcp/dv360-mcp)
 **Port**: 3008
 
@@ -27,8 +26,8 @@ CM360 complements the existing Google stack in this monorepo:
 
 ### Prerequisites
 
-- Node.js >= 20
-- pnpm >= 8
+- Node.js >= 26
+- pnpm >= 10
 - Google Cloud service account with CM360 API access (scopes: `dfareporting` for reporting, `dfatrafficking` for entity CRUD)
 
 ### 1. Install & Build
@@ -93,13 +92,14 @@ curl -X POST http://localhost:3008/mcp \
 
 ### HTTP Mode (Streamable HTTP Transport)
 
-Three auth modes, configured via `MCP_AUTH_MODE`:
+Four auth modes, configured via `MCP_AUTH_MODE`:
 
-| Mode             | Header                                             | Use Case                              |
-| ---------------- | -------------------------------------------------- | ------------------------------------- |
-| `google-headers` | `X-Cesteral-Google-Auth-Type` + credential headers | Production (per-session Google creds) |
-| `jwt`            | `Authorization: Bearer <jwt>`                      | Centralized or governed deployments   |
-| `none`           | _(no auth)_                                        | Local development                     |
+| Mode             | Header                                             | Use Case                                          |
+| ---------------- | -------------------------------------------------- | ------------------------------------------------- |
+| `google-headers` | `X-Cesteral-Google-Auth-Type` + credential headers | Production (per-session Google creds)             |
+| `jwt`            | `Authorization: Bearer <jwt>`                      | HS256 shared-secret JWT, service-to-service       |
+| `oauth`          | `Authorization: Bearer <token>`                    | Access token from an external OAuth server (JWKS) |
+| `none`           | _(no auth)_                                        | Local development                                 |
 
 **Google Headers mode** -- clients pass Google OAuth2 credentials via HTTP headers on each session:
 
@@ -218,6 +218,22 @@ No native batch API: bulk tools make one call per item (two per entity for statu
 
 ---
 
+## MCP Resources and Prompts
+
+| Resource URI                                                          | Contents                             |
+| --------------------------------------------------------------------- | ------------------------------------ |
+| `entity-hierarchy://cm360`                                            | Entity relationships                 |
+| `entity-schema://cm360/all`, `entity-schema://cm360/{entityType}`     | Entity field schemas                 |
+| `entity-examples://cm360/all`, `entity-examples://cm360/{entityType}` | Example payloads                     |
+| `reporting-reference://cm360`                                         | Report types, dimensions and metrics |
+| `targeting-reference://cm360`                                         | Targeting types                      |
+| `tool-examples://cm360/all`                                           | Example arguments for every tool     |
+| `server-capabilities://cm360`                                         | What this server supports            |
+
+Prompts: `cm360_campaign_setup_workflow`, `cm360_reporting_workflow`, `cm360_troubleshoot_entity`, `cm360_tool_schema_exploration`, `cm360_bulk_operations_workflow`, `cm360_entity_update_workflow`, `cm360_targeting_discovery_workflow`, `cm360_floodlight_workflow`, plus the fleet-wide `cross_platform_performance_comparison` and `cross_platform_campaign_setup`.
+
+---
+
 ## Example Workflows
 
 ### Discover Profiles and List Campaigns
@@ -284,21 +300,22 @@ No native batch API: bulk tools make one call per item (two per entity for statu
 
 ### Environment Variables
 
-| Variable                          | Required | Default                                               | Description                                |
-| --------------------------------- | -------- | ----------------------------------------------------- | ------------------------------------------ |
-| `CM360_MCP_PORT`                  | No       | `3008`                                                | HTTP server port                           |
-| `CM360_MCP_HOST`                  | No       | `0.0.0.0`                                             | HTTP server host                           |
-| `MCP_AUTH_MODE`                   | No       | `google-headers`                                      | Auth mode: `google-headers`, `jwt`, `none` |
-| `MCP_AUTH_SECRET_KEY`             | If jwt   | --                                                    | JWT signing secret                         |
-| `CM360_API_BASE_URL`              | No       | `https://dfareporting.googleapis.com/dfareporting/v5` | CM360 API base URL                         |
-| `CM360_RATE_LIMIT_PER_MINUTE`     | No       | `5`                                                   | API rate limit (requests/min per user)     |
-| `CM360_SERVICE_ACCOUNT_FILE`      | Stdio    | --                                                    | Path to service account JSON               |
-| `CM360_SERVICE_ACCOUNT_JSON`      | Stdio    | --                                                    | Base64-encoded service account JSON        |
-| `MCP_STATEFUL_SESSION_TIMEOUT_MS` | No       | `3600000`                                             | Session timeout (ms)                       |
-| `MCP_ALLOWED_ORIGINS`             | No       | --                                                    | CORS allowed origins (comma-separated)     |
-| `OTEL_ENABLED`                    | No       | `false`                                               | Enable OpenTelemetry                       |
-| `OTEL_SERVICE_NAME`               | No       | `cm360-mcp`                                           | OTEL service name                          |
-| `LOG_LEVEL`                       | No       | `info`                                                | Log level                                  |
+| Variable                          | Required | Default                                               | Description                                   |
+| --------------------------------- | -------- | ----------------------------------------------------- | --------------------------------------------- |
+| `CM360_MCP_PORT`                  | No       | `3008`                                                | HTTP server port                              |
+| `CM360_MCP_HOST`                  | No       | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`)    | HTTP bind address (`MCP_HTTP_HOST` overrides) |
+| `MCP_AUTH_MODE`                   | No       | `google-headers`                                      | `google-headers`, `jwt`, `oauth`, `none`      |
+| `MCP_AUTH_SECRET_KEY`             | If jwt   | --                                                    | JWT signing secret                            |
+| `CM360_API_BASE_URL`              | No       | `https://dfareporting.googleapis.com/dfareporting/v5` | CM360 API base URL                            |
+| `CM360_RATE_LIMIT_PER_MINUTE`     | No       | `5`                                                   | API rate limit (requests/min per user)        |
+| `CM360_SERVICE_ACCOUNT_FILE`      | Stdio    | --                                                    | Path to service account JSON                  |
+| `CM360_SERVICE_ACCOUNT_JSON`      | Stdio    | --                                                    | Base64-encoded service account JSON           |
+| `MCP_STATEFUL_SESSION_TIMEOUT_MS` | No       | `3600000`                                             | Session timeout (ms)                          |
+| `MCP_ALLOWED_ORIGINS`             | No       | --                                                    | Allowed `Origin` values (comma-separated)     |
+| `MCP_ALLOWED_HOSTS`               | No       | --                                                    | Allowed `Host` values (DNS-rebinding guard)   |
+| `OTEL_ENABLED`                    | No       | `false`                                               | Enable OpenTelemetry                          |
+| `OTEL_SERVICE_NAME`               | No       | `cm360-mcp`                                           | OTEL service name                             |
+| `LOG_LEVEL`                       | No       | `info`                                                | Log level                                     |
 
 ### Rate Limiting
 
@@ -369,16 +386,7 @@ packages/cm360-mcp/
 
 ### HTTP (Self-hosted)
 
-```json
-{
-  "mcpServers": {
-    "cesteral-cm360": {
-      "url": "https://cm360.your-domain.com/mcp",
-      "apiKey": "your-api-key"
-    }
-  }
-}
-```
+Point the client at `https://<your-host>/mcp` and send the credentials your `MCP_AUTH_MODE` expects (the `X-Cesteral-Google-*` headers above, or a Bearer token in `jwt` / `oauth` mode). Per-client examples are in the [client config reference](../../docs/guides/client-config-reference.md).
 
 ---
 
@@ -400,8 +408,6 @@ pnpm run dev:http
 # Lint
 pnpm run lint
 ```
-
----
 
 ---
 

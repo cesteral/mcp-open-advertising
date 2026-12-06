@@ -5,7 +5,7 @@
   "tools": {
     "amazon_dsp_submit_report": {
       "status": "declared",
-      "note": "Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download) per docs/plans/2026-05-15-amazon-dsp-live-test-findings.md. Unbound: no definitionHash recorded."
+      "note": "Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download). Unbound: no definitionHash recorded."
     },
     "amazon_dsp_check_report_status": {
       "status": "declared",

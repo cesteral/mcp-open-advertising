@@ -9,7 +9,7 @@ How `dbm-mcp` is put together and why. For the repo-wide server pattern (tool de
 ```text
 src/
 ├── index.ts                      # entry point; stdio credentials from env, or HTTP transport
-├── config/                       # env parsing (MCP_AUTH_MODE: google-headers | jwt | none, REPORT_* settings)
+├── config/                       # env parsing (MCP_AUTH_MODE: google-headers | jwt | oauth | none, REPORT_* settings)
 ├── generated/                    # Zod schemas and metadata generated from data/bid-manager-reference.json (committed)
 ├── mcp-server/
 │   ├── server.ts
@@ -17,7 +17,7 @@ src/
 │   ├── tools/definitions/        # one *.tool.ts per tool; index.ts exports allTools
 │   ├── tools/utils/              # query-validation.ts, resolve-session.ts
 │   ├── resources/definitions/    # filter-types, metric-types, report-types, compatibility-rules, query-examples
-│   └── prompts/definitions/      # four workflow prompts
+│   └── prompts/definitions/      # four workflow prompts (the two cross-platform prompts come from @cesteral/shared)
 ├── services/
 │   ├── session-services.ts       # per-session BidManagerService
 │   └── bid-manager/              # BidManagerService, auth-bridge, report-parser, report-timing, retry-policy
@@ -28,7 +28,7 @@ scripts/generate-types.ts         # data/ → src/generated/
 
 ## Tools
 
-Six tools, all read-only: `dbm_get_campaign_delivery`, `dbm_get_performance_metrics`, `dbm_get_historical_metrics`, `dbm_get_pacing_status` (prebuilt reports), and `dbm_run_custom_query` (any valid Bid Manager query).
+Six tools, all read-only: `dbm_get_campaign_delivery`, `dbm_get_performance_metrics`, `dbm_get_historical_metrics`, `dbm_get_pacing_status` (prebuilt reports), `dbm_run_custom_query` (any valid Bid Manager query), and the `dbm_search_tools` discovery tool.
 
 ## How a report runs
 

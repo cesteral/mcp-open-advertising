@@ -73,8 +73,9 @@ export async function duplicateEntityLogic(
   _context: RequestContext,
   _sdkContext?: SdkContext
 ): Promise<DuplicateEntityOutput> {
-  // TikTok's official v1.3 SDK has no copy endpoint for any entity type, so
-  // both the dry-run and the execute path refuse. A dry-run that reported
+  // Not implemented: TikTok's asynchronous campaign copy task is not wrapped
+  // yet, and the official v1.3 SDK has no copy endpoint for ad groups or ads,
+  // so both the dry-run and the execute path refuse. A dry-run that reported
   // "would succeed" for a call that can only fail would mislead governance.
   throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
 }

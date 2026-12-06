@@ -811,8 +811,7 @@ describe("media uploads (multipart)", () => {
   // token total is read off `consume` itself, so these fail on that code for
   // the bypass and not merely for the key.
   // basis: Meta scores a write call 3 points and a read 1, per ad account
-  // (rate-limiting page, mirrored in docs/reviews/2026-09-fleet-review/
-  // _quotas-social.md §1 — corroboration only); an upload creates an AdImage /
+  // (rate-limiting page, as mirrored by third parties — corroboration only); an upload creates an AdImage /
   // AdVideo in the account (AdAccount.json apis[POST adimages|advideos]).
   describe("uploads draw limiter tokens per Graph call", () => {
     let consume: ReturnType<typeof vi.spyOn>;

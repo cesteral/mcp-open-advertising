@@ -46,19 +46,17 @@ max_instances         = 1 # Pinned to 1 (sessions are per instance) until statel
 cpu_limit             = "1"
 memory_limit          = "512Mi"
 cpu_always_allocated  = false
-allow_unauthenticated = false # Cloud Run IAM required; the governance app presents a Google ID token
-# The governance app (cesteral-intelligence) calls the fleet with a Cloud Run ID
-# token minted via Vercel WIF for the governance-invoker SA. Grant that SA
-# roles/run.invoker on every service. Cross-project member is valid (SA lives in
-# the cesteral-governance project). Source the SA email from the governance
-# identity stack: `terraform output governance_invoker_email`.
+allow_unauthenticated = false # Cloud Run IAM required; callers present a Google ID token
+# The service account your caller (e.g. a governance layer) uses to mint Cloud
+# Run ID tokens. It is granted roles/run.invoker on every service; a
+# cross-project member is valid.
 #
-# ORDERING: apply the governance identity stack (cesteral-intelligence/terraform)
-# BEFORE this one — the IAM grant below fails at apply time if the SA doesn't
+# ORDERING: create the invoker service account (e.g. your governance layer's)
+# BEFORE applying this — the IAM grant below fails at apply time if the SA doesn't
 # exist yet. Until then, deploy with allow_unauthenticated = true and an empty
 # authorized_invokers list. deploy.sh's health gate handles either mode (it
 # falls back to the deployer's identity token on 401/403).
-authorized_invokers = ["serviceAccount:governance-invoker@cesteral-governance.iam.gserviceaccount.com"]
+authorized_invokers = ["serviceAccount:<invoker-sa>@<invoker-project>.iam.gserviceaccount.com"]
 
 # MCP Server configuration
 log_level             = "debug" # More verbose logging in dev

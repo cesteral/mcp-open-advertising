@@ -8,7 +8,7 @@ One-time bootstrap for deploying the MCP fleet to a **fresh GCP project**
 ## Prerequisites (your machine)
 
 - `gcloud` authenticated as a project owner/editor of the target project
-- `docker` (builds 13 images locally), `terraform >= 1.5`
+- `docker` (builds one image per deployable server locally), `terraform >= 1.5`
 - `export GCP_PROJECT_DEV=<project-id>` (or `GCP_PROJECT_PROD` for prod)
 
 ## 1. Bootstrap the project
@@ -26,10 +26,6 @@ SA, not the legacy `…@cloudbuild` one — without the grant the first
 `gcloud builds submit` 403s reading its own source); and enables the project
 APIs. The registry must exist before `deploy.sh` can push images, so don't
 skip this even though terraform also manages APIs now.
-
-> Re-running on a project bootstrapped before June 2026 is how you pick up the
-> `serviceusage.serviceUsageAdmin` grant added for `enable_required_apis`, and
-> (June 2026) the `cloudbuild.builds.builder` grant on the Compute Engine SA.
 
 ## 2. Create the local config files (gitignored)
 
@@ -86,7 +82,7 @@ services**, including the governance layer. Pick one:
 ## 3. Deploy
 
 ```bash
-./scripts/deploy.sh <env>            # build + push 13 images, then terraform
+./scripts/deploy.sh <env>            # build + push the images, then terraform
 ./scripts/deploy.sh <env> --plan-only  # dry-run the terraform side
 ```
 
@@ -98,7 +94,7 @@ Notes on what the script now handles for you:
   apply would fail with 409 already-exists).
 - **API enablement**: the first apply enables the runtime APIs
   (`run.googleapis.com` etc., `enable_required_apis = true` by default) and
-  creates the 13 runtime service accounts.
+  creates one runtime service account per service.
 - **Health checks**: after apply, each service's `/health` is polled; a
   failing service is rolled back to its previous revision automatically.
 
@@ -114,7 +110,7 @@ gcloud run services logs tail meta-mcp --region=europe-west2 \
 
 Healthy: `ok: true` with `definitionHashVerified: true`. Expected noise before
 the mint side attaches tokens: `MISSING_TOKEN` (warn-mode, non-blocking).
-Any steady `*_MISMATCH` is a cross-repo parity regression — see
+Any steady `*_MISMATCH` is a parity regression between the governance layer and the servers — see
 [decision-token-rollout-and-rotation.md](../governance/decision-token-rollout-and-rotation.md)
 before staging any contract to enforce.
 

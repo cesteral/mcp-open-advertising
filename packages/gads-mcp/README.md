@@ -4,7 +4,7 @@ Google Ads MCP Server - Campaign entity management and reporting via Google Ads 
 
 ## Purpose
 
-Management and reporting server for Google Ads. Provides full CRUD operations on Google Ads campaign entities (campaigns, ad groups, ads, keywords, assets, budgets) and arbitrary GAQL query execution. Designed for AI agents to manage Google Ads campaigns programmatically through the Model Context Protocol.
+Management and reporting server for Google Ads. Provides CRUD on Google Ads campaign entities (campaigns, ad groups, ads, keywords, assets, budgets), bulk mutate, campaign duplication, image and video asset upload, and arbitrary GAQL query execution through the Model Context Protocol.
 
 ## Choose Your Path
 
@@ -21,11 +21,14 @@ Management and reporting server for Google Ads. Provides full CRUD operations on
 - **OAuth2 refresh token auth** using `X-GAds-*` headers (developer token, client ID, client secret, refresh token)
 - **OpenTelemetry** instrumentation for traces and metrics
 - **Rate limiting** via shared `RateLimiter` class
-- **MCP protocol** with Streamable HTTP transport (Hono)
+- **MCP protocol** with Streamable HTTP (Hono) and stdio transports
 - **Structured output** with `outputSchema` on all tools
 - **GAQL query support** for flexible read operations
+- **Dry-run previews**: every write tool takes `dry_run` and returns the planned change without sending it
 
 ## MCP Tools
+
+20 tools.
 
 ### Read Tools
 
@@ -78,14 +81,25 @@ Get performance insights for Google Ads entities using preset parameters. Conven
 - `customerId` (string): Google Ads customer ID
 - `entityType` (string): Entity type (`campaign`, `adGroup`, `ad`, `keyword`)
 - `entityId` (string, optional): Filter to a specific entity
-- `dateRange` (string): Date range preset (`TODAY`, `YESTERDAY`, `LAST_7_DAYS`, `LAST_30_DAYS`, `THIS_MONTH`, `LAST_MONTH`, `LAST_90_DAYS`)
+- `dateRange` (string): Date range preset (`TODAY`, `YESTERDAY`, `LAST_7_DAYS`, `LAST_30_DAYS`, `THIS_MONTH`, `LAST_MONTH`, `LAST_90_DAYS`), or instead:
+- `startDate` / `endDate` (string): Custom date range (YYYY-MM-DD), both required together
 - `metrics` (string[], optional): Custom metrics (defaults to impressions, clicks, cost_micros, conversions, ctr, average_cpc)
-- `limit` (number, optional): _Deprecated._ Use `maxRows` instead.
+- `includeComputedMetrics` (boolean, optional): Add derived CPA, ROAS, CPM (default false)
 - `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params — `mode` is `"summary"` (default) or `"rows"`; `columns` projects to selected columns; `offset` paginates; `maxRows` caps page size (default 10/50; hard cap 200).
+
+#### 6. `gads_get_ad_preview`
+
+Preview information for an ad (type, final URLs, resource name).
+
+**Parameters:** `customerId`, `adId`
+
+#### 7. `gads_get_pacing_status`
+
+Client-side pacing calculation from budget, spend and flight dates you supply (no API call).
 
 ### Write Tools
 
-#### 6. `gads_create_entity`
+#### 8. `gads_create_entity`
 
 Create a new Google Ads entity via the :mutate API.
 
@@ -95,7 +109,7 @@ Create a new Google Ads entity via the :mutate API.
 - `customerId` (string): Google Ads customer ID
 - `data` (object): Entity data fields
 
-#### 7. `gads_update_entity`
+#### 9. `gads_update_entity`
 
 Update an existing entity with updateMask discipline.
 
@@ -107,7 +121,7 @@ Update an existing entity with updateMask discipline.
 - `data` (object): Fields to update
 - `updateMask` (string): Comma-separated list of fields to update
 
-#### 8. `gads_remove_entity`
+#### 10. `gads_remove_entity`
 
 Remove an entity via the :mutate API (sets status to REMOVED).
 
@@ -117,7 +131,7 @@ Remove an entity via the :mutate API (sets status to REMOVED).
 - `customerId` (string): Google Ads customer ID
 - `entityId` (string): The entity ID
 
-#### 9. `gads_bulk_mutate`
+#### 11. `gads_bulk_mutate`
 
 Execute multiple create/update/remove operations in a single API call.
 
@@ -128,7 +142,7 @@ Execute multiple create/update/remove operations in a single API call.
 - `operations` (array): Array of mutate operation objects
 - `partialFailure` (boolean, optional): Allow partial success (default: false)
 
-#### 10. `gads_bulk_update_status`
+#### 12. `gads_bulk_update_status`
 
 Batch update statuses for multiple entities.
 
@@ -139,7 +153,7 @@ Batch update statuses for multiple entities.
 - `entityIds` (string[]): Entity IDs to update (max 100)
 - `status` (string): `ENABLED`, `PAUSED`, or `REMOVED`
 
-#### 11. `gads_adjust_bids`
+#### 13. `gads_adjust_bids`
 
 Batch adjust ad group bids with safe read-modify-write pattern.
 
@@ -149,9 +163,41 @@ Batch adjust ad group bids with safe read-modify-write pattern.
 - `adjustments` (array): Array of bid adjustments (max 50), each with `adGroupId` and optional `cpcBidMicros`/`cpmBidMicros`
 - `reason` (string, optional): Reason for the bid adjustment (for audit trail)
 
+#### 14. `gads_bulk_create_entities`
+
+Create up to 50 entities of one type in a single API call.
+
+**Parameters:** `entityType`, `customerId`, `items` (array)
+
+#### 15. `gads_duplicate_entity`
+
+Copy a campaign (GAQL read + create; there is no native copy). The copy is always created `PAUSED`; adjustments the copy needed are listed in `copyAdjustments`.
+
+**Parameters:** `entityType` (`campaign`), `customerId`, `entityId`, `options` (optional overrides such as a new name or `endDateTime`)
+
+#### 16. `gads_upload_image`
+
+Create an image asset from a public URL.
+
+**Parameters:** `customerId`, `name`, `mediaUrl`
+
+#### 17. `gads_upload_video`
+
+Create a video asset from a YouTube video ID.
+
+**Parameters:** `customerId`, `name`, `youtubeVideoId`
+
+#### 18. `gads_attach_creative`
+
+Create one `PAUSED` image ad in an ad group from an image asset uploaded with `gads_upload_image`.
+
+**Parameters:** `customerId`, `adGroupId`, `name`, `imageAssetResourceName`, `finalUrl`
+
+Every write tool also takes `dry_run` (default `false`).
+
 ### Validate Tools
 
-#### 12. `gads_validate_entity`
+#### 19. `gads_validate_entity`
 
 Dry-run validate an entity payload via the Google Ads API with `validateOnly: true`.
 
@@ -163,6 +209,26 @@ Dry-run validate an entity payload via the Google Ads API with `validateOnly: tr
 - `data` (object): Entity data to validate
 - `entityId` (string, optional): Required for update mode
 - `updateMask` (string, optional): Required for update mode
+
+### Discovery
+
+#### 20. `gads_search_tools`
+
+Search this server's tools by keyword (`query`).
+
+## MCP Resources and Prompts
+
+| Resource URI                                                        | Contents                          |
+| ------------------------------------------------------------------- | --------------------------------- |
+| `entity-hierarchy://gads`                                           | Entity relationships              |
+| `entity-schema://gads/all`, `entity-schema://gads/{entityType}`     | Entity field schemas              |
+| `entity-examples://gads/all`, `entity-examples://gads/{entityType}` | Example payloads                  |
+| `gaql-reference://gads`                                             | GAQL syntax, resources and fields |
+| `insights-reference://gads`                                         | Metrics, segments and date ranges |
+| `tool-examples://gads/all`                                          | Example arguments for every tool  |
+| `server-capabilities://gads`                                        | What this server supports         |
+
+Prompts: `gads_campaign_setup_workflow`, `gads_tool_schema_exploration`, `gads_troubleshoot_entity`, `gads_gaql_reporting_workflow`, `gads_bulk_operations_workflow`, `gads_entity_update_workflow`, `gads_entity_duplication_workflow`, `gads_targeting_discovery_workflow`, `gads_creative_upload_workflow`, plus the fleet-wide `cross_platform_performance_comparison` and `cross_platform_campaign_setup`.
 
 ## Supported Entity Types
 
@@ -177,11 +243,16 @@ Dry-run validate an entity payload via the Google Ads API with `validateOnly: tr
 
 **Entity Hierarchy:** Customer > Campaign Budget > Campaign > Ad Group > Ad / Keyword
 
-## Current Status
+## Authentication Modes
 
-**Phase: Production-Ready**
+| Mode                     | Header                        | Description                                       |
+| ------------------------ | ----------------------------- | ------------------------------------------------- |
+| `gads-headers` (default) | `X-GAds-*`                    | Google Ads credentials via request headers        |
+| `jwt`                    | `Authorization: Bearer <JWT>` | HS256 shared-secret JWT (`MCP_AUTH_SECRET_KEY`)   |
+| `oauth`                  | `Authorization: Bearer <JWT>` | Access token from an external OAuth server (JWKS) |
+| `none`                   | —                             | No authentication (development only)              |
 
-All tools are implemented against the Google Ads REST API v26, with request shapes checked against Google's Discovery document in hermetic tests. No tool has been exercised against a live account (every tool is at `declared` verification). `googleAds:search` never sends `pageSize` (v26 rejects it with `PAGE_SIZE_NOT_SUPPORTED`); results are bounded client-side and paged with `pageToken`.
+`gads-headers` reads `X-GAds-Developer-Token`, `X-GAds-Client-Id`, `X-GAds-Client-Secret`, `X-GAds-Refresh-Token` and, optionally, `X-GAds-Login-Customer-Id`. In `jwt`, `oauth`, `none` and stdio mode the server uses the `GADS_*` environment credentials below.
 
 ## Development
 
@@ -208,12 +279,15 @@ pnpm run test
 ## Environment Variables
 
 - `GADS_MCP_PORT`: Server port (default: 3004)
+- `GADS_MCP_HOST`: Server host (default: `127.0.0.1`, or `0.0.0.0` when `NODE_ENV=production`; `MCP_HTTP_HOST` overrides)
+- `GADS_API_BASE_URL`: API base URL (default: `https://googleads.googleapis.com/v26`)
+- `GADS_RATE_LIMIT_PER_MINUTE`: Requests per minute, per process (default: 10)
 - `GADS_DEVELOPER_TOKEN`: Google Ads developer token (required for stdio mode)
 - `GADS_CLIENT_ID`: OAuth2 client ID (required for stdio mode)
 - `GADS_CLIENT_SECRET`: OAuth2 client secret (required for stdio mode)
 - `GADS_REFRESH_TOKEN`: OAuth2 refresh token (required for stdio mode)
 - `GADS_LOGIN_CUSTOMER_ID`: Manager account ID (optional, for stdio mode)
-- `MCP_AUTH_MODE`: Authentication mode - `gads-headers` (default), `jwt`, or `none`
+- `MCP_AUTH_MODE`: Authentication mode - `gads-headers` (default), `jwt`, `oauth`, or `none`
 - `MCP_AUTH_SECRET_KEY`: Required when `MCP_AUTH_MODE=jwt`
 
 ## Architecture
@@ -224,7 +298,7 @@ pnpm run test
 - **`GAdsService`** - GAQL queries, account listing, and generic CRUD via :mutate API
 - **`GAdsRefreshTokenAuthAdapter`** - OAuth2 token caching with mutex for concurrent requests
 - **`GAdsHeadersAuthStrategy`** - Reads credentials from request headers
-- **`SessionServiceStore`** - Per-session service instances keyed by session ID
+- **`SessionServiceStore`** - Per-session service instances
 
 ### Key Gotchas
 
@@ -234,10 +308,11 @@ pnpm run test
 - `REMOVED` status is permanent — equivalent to delete
 - `gads_validate_entity` calls the real API with `validateOnly: true` (not client-side only)
 - Composite IDs for ads: `{adGroupId}~{adId}`, for keywords: `{adGroupId}~{criterionId}`
+- `googleAds:search` never sends `pageSize` (v26 rejects it with `PAGE_SIZE_NOT_SUPPORTED`); results are bounded client-side and paged with `pageToken`
 
 ### Transport
 
-- **Streamable HTTP**: MCP protocol via Hono + the MCP SDK's web-standard transport
+- **Streamable HTTP**: MCP protocol via Hono + the MCP SDK's web-standard transport at `/mcp`
 - **Health check**: `/health` endpoint
 
 ## Contributing

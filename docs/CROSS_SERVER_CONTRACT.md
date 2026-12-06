@@ -1,6 +1,6 @@
 # Cross-Server Contract
 
-**Last Updated:** 2026-11-13
+**Last Updated:** 2026-12-06
 
 Standards that all MCP servers in this repository should follow for consistent AI agent orchestration.
 
@@ -24,7 +24,7 @@ Standards that all MCP servers in this repository should follow for consistent A
 
 ## Required Tool Categories
 
-What a server must ship depends on its `type` in `registry.json` (`management`, `reporting` or `reporting_conversions`). `scripts/lib/contract-tiers.mjs` checks every server against its tier on each PR; the tiers were decided in [the platform-key and contract decision record](plans/2026-10-11-platform-keys-and-contract-decisions.md).
+What a server must ship depends on its `type` in `registry.json` (`management`, `reporting` or `reporting_conversions`). `scripts/lib/contract-tiers.mjs` checks every server against its tier on each PR.
 
 | Requirement                                                                                               | `management` | `reporting` | `reporting_conversions` |
 | --------------------------------------------------------------------------------------------------------- | ------------ | ----------- | ----------------------- |
@@ -89,7 +89,7 @@ Each name follows its platform's own API vocabulary, so these are intentional �
 
 ### Targeting-discovery pagination
 
-The targeting-discovery reads (`get_targeting_options` / `list_targeting_options`) paginate **only where the underlying platform endpoint actually pages** — pagination is never shimmed onto a non-paging endpoint. Where a tool pages it uses the canonical shared pagination contract (`pagination: PaginationOutputSchema` in the output; caller feeds `pagination.nextCursor` back via the `nextPageInputKey`). The `{prefix}_search_targeting` sibling reads (linkedin, meta, msads, pinterest, tiktok) follow the same rule.
+The targeting-discovery reads (`get_targeting_options` / `list_targeting_options`) paginate **only where the underlying platform endpoint actually pages** — pagination is never shimmed onto a non-paging endpoint. Where a tool pages it uses the canonical shared pagination contract (`pagination: PaginationOutputSchema` in the output; caller feeds `pagination.nextCursor` back via the `nextPageInputKey`). The `{prefix}_search_targeting` sibling reads (linkedin, meta, msads, pinterest, snapchat, tiktok) follow the same rule.
 
 | Tool                              | Pages? | Input key   | Mechanism                                                                                                                                                                                                                                   |
 | --------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -122,7 +122,7 @@ The three non-paging platform reads (meta, pinterest, tiktok) are documented as 
 
 ### gads — video assets reference YouTube (no file upload here)
 
-`gads_upload_image` uploads raw bytes (→ `ImageAsset`). A Google Ads video asset is a `YouTubeVideoAsset` that _references_ a video already hosted on YouTube, so `gads_upload_video` takes a **YouTube video ID** (not a file / not a URL) and creates the `YOUTUBE_VIDEO` asset via `assets:mutate`. Callers must host the video on YouTube first. Google Ads does have a binary path to YouTube — YouTubeVideoUploadService (`youTubeVideoUploads:create`, `googleads.media.upload` in v25 Discovery) — but no tool here wraps it (gads #9). DV360 (a separate Google product) uploads bytes through its own asset API.
+`gads_upload_image` uploads raw bytes (→ `ImageAsset`). A Google Ads video asset is a `YouTubeVideoAsset` that _references_ a video already hosted on YouTube, so `gads_upload_video` takes a **YouTube video ID** (not a file / not a URL) and creates the `YOUTUBE_VIDEO` asset via `assets:mutate`. Callers must host the video on YouTube first. Google Ads does have a binary path to YouTube — YouTubeVideoUploadService (`youTubeVideoUploads:create`, `googleads.media.upload` in v25 Discovery) — but no tool here wraps it. DV360 (a separate Google product) uploads bytes through its own asset API.
 
 ### ttd — hosted video upload (three-step)
 
@@ -138,7 +138,7 @@ Every tool definition object passed to `registerToolsFromDefinitions()` must inc
 
 - `name` — Tool name following `{prefix}_{action}` pattern
 - `description` — Tool description (>10 chars)
-- `inputSchema` — A `z.ZodTypeAny` instance; the factory calls `.parse()` on it for input validation
+- `inputSchema` — A `z.object` (optionally with `.superRefine`), never a top-level `z.discriminatedUnion` / `z.union`, which the SDK would publish as an empty input schema (`scripts/lib/input-schema-wire.test.mjs`); the factory calls `.parse()` on it for input validation
 - `logic` — Async handler function `(input, context, sdkContext?) => Promise<any>`
 
 These fields are strongly recommended and present in all current tool definitions:
@@ -169,13 +169,11 @@ Established field-rule resources:
 
 Each resource returns JSON `{ entityType, requiredOnCreate, optionalEnums?, readOnlyFields?, ... }` with `FieldRule[]` entries (`field`, `expectedType`, `hint?`, `suggestedValues?`). The same tables back the corresponding `{platform}_validate_entity` tool, so server-side validation and client-side discovery share a single source of truth.
 
-When adding a new templated resource, register it via `registerTemplatedResourcesFromDefinitions()` from `@cesteral/shared` (see `packages/ttd-mcp/src/mcp-server/server.ts` for the canonical wiring). Provide a `list` callback so clients can enumerate concrete URIs through the standard MCP `resources/list` flow.
+When adding a new templated resource, pass it in the `templatedResources` list a server's `server.ts` hands to `createPlatformMcpServer()` (see `packages/ttd-mcp/src/mcp-server/server.ts`), which registers it with `registerTemplatedResourcesFromDefinitions()`. Provide a `list` callback so clients can enumerate concrete URIs through the standard MCP `resources/list` flow.
 
 ## Tool Discovery Flow
 
-Servers with 20+ tools expose a `{prefix}_search_tools` dispatcher that ranks the server's own registry against a natural-language query. Use it to land on the right tool in one round-trip instead of paging through the full inventory.
-
-**Servers exposing the search tool (10):** ttd, meta, dv360, msads, tiktok, pinterest, snapchat, amazon-dsp, cm360, linkedin. The three smallest servers omit it — gads (18 tools), sa360 (17), and reporting-only dbm (6) are under the 20-tool threshold.
+Every server exposes a `{prefix}_search_tools` dispatcher (built with `createToolSearchTool` from `@cesteral/shared`) that ranks the server's own registry against a natural-language query. Use it to land on the right tool in one round-trip instead of paging through the full inventory.
 
 **Recommended discovery flow:**
 

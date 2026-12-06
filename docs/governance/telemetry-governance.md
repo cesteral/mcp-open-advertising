@@ -1,53 +1,40 @@
 # Telemetry Governance
 
-This document defines the shared telemetry contract for MCP tool execution across all platform packages.
+This document defines the shared telemetry contract for MCP tool execution across all platform packages. Every server gets it from `@cesteral/shared` (`registerToolsFromDefinitions()` in `utils/mcp/tool-handler-factory.ts`, `utils/observability/telemetry.ts` and `utils/observability/metrics.ts`); a package does not emit it itself.
 
 ---
 
-## What's Live Today
+## Tool Spans
 
-### Required Span Naming
+- Span name: `tool.{toolName}`
+- Attributes:
+  - `mcp.tool.name`
+  - `mcp.platform`
+  - `mcp.server.package`
+  - `mcp.workflow.id` (when the tool is in the server's workflow-id map)
+  - `mcp.tool.execution.success`
+  - `mcp.tool.execution.latency_ms` (on success)
+  - `mcp.tool.error_class` (the JSON-RPC error code, on an `McpError` failure)
 
-- Tool execution span: `tool.{toolName}`
+A W3C `traceparent` (with `tracestate`) in a `tools/call` request's `_meta` parents the tool span; `baggage` is not read.
 
-### Required Tool Span Attributes ✅
+## Metrics
 
-- `mcp.platform`
-- `mcp.server.package`
-- `mcp.workflow.id`
-- `mcp.tool.name`
-- `mcp.tool.execution.success`
-- `mcp.tool.execution.latency_ms`
-- `mcp.tool.retry_count`
-- `mcp.tool.error_class` (if failed)
+| Metric                                             | Type      | Labels                |
+| -------------------------------------------------- | --------- | --------------------- |
+| `mcp.tool.execution.count`                         | Counter   | `tool_name`, `status` |
+| `mcp.tool.execution.duration_ms`                   | Histogram | `tool_name`, `status` |
+| `mcp.session.active`                               | Gauge     |                       |
+| `mcp.auth.validation.count`                        | Counter   | `auth_type`, `result` |
+| `mcp.rate_limit.hit.count`                         | Counter   | `key_pattern`         |
+| `mcp.governance.decision_token.verification.count` | Counter   | `reason_code`, `mode` |
 
-### Live Metric Conventions ✅
-
-- Counter: `mcp.tool.execution.count`
-- Histogram: `mcp.tool.execution.duration_ms`
-- Histogram: `mcp.workflow.call_depth`
-
-### Minimal Cross-Package Event Schema
-
-- `platform`
-- `serverPackage`
-- `workflowId`
-- `toolName`
-- `latencyMs`
-- `retryCount`
-- `errorClass`
-- `wasRecoverable`
-- `resourceFetchCount`
-- `redundantCallSignals`
+Tool calls and failures are also persisted as JSONL interaction records; see [observability.md](../guides/observability.md).
 
 ---
 
-## Adoption Requirements
+## Rules for Changes
 
-Each package must:
-
-1. Emit required span attributes for every tool call.
-2. Expose dashboards for avoidable failures and call depth.
-3. Document package-specific telemetry extensions in package docs.
-
-All metric labels must use snake_case.
+1. New span attributes and metrics are added in `@cesteral/shared`, so every server emits them; a package documents any package-specific extension in its own README.
+2. Metric labels use snake_case.
+3. Never put credentials, tokens or caller-supplied free text in an attribute or label.

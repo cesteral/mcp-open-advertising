@@ -10,19 +10,23 @@ All MCP server packages depend on this package via pnpm workspace protocol (`wor
 
 ### Authentication (`/auth`)
 
-| Module                         | Key Exports                                                                                                        | Purpose                                                                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `auth-strategy.ts`             | `AuthStrategy`, `AuthInfo`, `AuthResult`, `createAuthStrategy()`                                                   | Pluggable auth strategy factory (`google-headers`, `jwt`, `none`)                                                        |
-| `bearer-auth-strategy-base.ts` | `BearerAuthStrategyBase`                                                                                           | Abstract base for platform-specific bearer auth (Meta, LinkedIn, TikTok, Pinterest, Snapchat, Amazon DSP, Microsoft Ads) |
-| `google-auth.ts`               | `GoogleAuthAdapter`, `ServiceAccountAuthAdapter`, `OAuth2RefreshTokenAuthAdapter`, `parseCredentialsFromHeaders()` | Google OAuth2/SA token management with caching                                                                           |
-| `jwt.ts`                       | `verifyJwt()`, `createJwt()`, `extractBearerToken()`, `decodeJwtPayload()`                                         | JWT verification (requires `sub`, `exp`, `iat`) and creation via `jose`; unverified decoding for inspection only         |
+| Module                           | Key Exports                                                                                                        | Purpose                                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `auth-strategy.ts`               | `AuthStrategy`, `AuthInfo`, `AuthResult`, `createAuthStrategy()`                                                   | Pluggable auth strategy factory (`google-headers`, `jwt`, `oauth`, `none`)                                                |
+| `bearer-auth-strategy-base.ts`   | `BearerAuthStrategyBase`                                                                                           | Abstract base for platform-specific bearer auth (Meta, LinkedIn, TikTok, Pinterest, Snapchat, Amazon DSP, Microsoft Ads)  |
+| `google-auth.ts`                 | `GoogleAuthAdapter`, `ServiceAccountAuthAdapter`, `OAuth2RefreshTokenAuthAdapter`, `parseCredentialsFromHeaders()` | Google OAuth2/SA token management with caching                                                                            |
+| `jwt.ts`                         | `verifyJwt()`, `createJwt()`, `extractBearerToken()`, `decodeJwtPayload()`                                         | JWT verification (requires `sub`, `exp`, `iat`) and creation via `jose`; unverified decoding for inspection only          |
+| `oauth-jwks.ts`                  | `OAuthJwksAuthStrategy`, `loadOAuthJwksConfig()`                                                                   | `oauth` mode: verifies tokens from an external authorization server against its JWKS (`MCP_OAUTH_ISSUER`, `MCP_JWKS_URI`) |
+| `oauth2-refresh-adapter-base.ts` | `OAuth2RefreshAdapterBase`                                                                                         | Base for platform adapters that exchange a refresh token for access tokens                                                |
+| `tool-scopes.ts`                 | `SCOPE_READ`, `SCOPE_WRITE`, `requiredScopeForTool()`                                                              | `mcp:read` / `mcp:write` scope enforcement per `tools/call`                                                               |
+| `fingerprint.ts`                 | `fingerprintCredentials()`, `fingerprintAppCredentials()`                                                          | Credential fingerprints for session binding                                                                               |
 
 #### Example: Creating an auth strategy
 
 ```typescript
 import { createAuthStrategy } from "@cesteral/shared";
 
-const strategy = createAuthStrategy("jwt", { secretKey: process.env.MCP_AUTH_SECRET_KEY });
+const strategy = createAuthStrategy("jwt", { jwtSecret: process.env.MCP_AUTH_SECRET_KEY });
 const result = await strategy.verify(request.headers);
 // result: { authInfo, googleAuthAdapter?, platformAuthAdapter?, credentialFingerprint? }
 ```
@@ -35,7 +39,8 @@ const result = await strategy.verify(request.headers);
 | ---------------- | ----------------------------------------------------------------------------------------------------------- |
 | `mcp/`           | Tool, prompt and resource factories, tool search, bulk helpers, pagination, untrusted-content marking       |
 | `transport/`     | HTTP transport, server bootstrap, server card, config, session store                                        |
-| `http/`          | Upstream fetch with retry, rate limiter, downloads, multipart                                               |
+| `http/`          | Upstream fetch with retry, rate limiter, downloads, multipart, creative asset resolution                    |
+| `money/`         | ISO 4217 minor-unit conversion and the per-session `CurrencyCache` for entity snapshots                     |
 | `observability/` | Logger, telemetry, metrics, request and trace context, interaction logger, secret redaction                 |
 | `reporting/`     | Report polling, view, CSV store and resource, spill, computed metrics, date presets                         |
 | `conformance/`   | Fixtures and tools registered only when `MCP_INCLUDE_CONFORMANCE_TOOLS` / `MCP_CONFORMANCE_FIXTURES` is set |
@@ -53,25 +58,42 @@ The module tables below name files without their folder.
 
 #### Tool Registration
 
-| Module                        | Key Exports                                                  | Purpose                                                                                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tool-handler-factory.ts`     | `registerToolsFromDefinitions()`, `ToolDefinitionForFactory` | Core factory that eliminates ~90 lines of boilerplate per server. Handles Zod validation, OTEL spans, JWT scope enforcement, interaction logging, response formatting, error handling |
-| `prompt-handler-factory.ts`   | `registerPromptsFromDefinitions()`                           | Prompt registration with standardized handling                                                                                                                                        |
-| `resource-handler-factory.ts` | `registerStaticResourcesFromDefinitions()`                   | Static resource registration                                                                                                                                                          |
-| `platform-server-factory.ts`  | `createPlatformMcpServer()`                                  | Builds a platform's `McpServer`: server info, tools, resources, `report-csv://`, conformance fixtures and prompts, in a fixed registration order                                      |
-| `zod-helpers.ts`              | `extractZodShape()`                                          | Unwraps a `.transform()` ZodPipe to the object shape for SDK registration                                                                                                             |
+| Module                        | Key Exports                                                                      | Purpose                                                                                                                                                                               |
+| ----------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tool-handler-factory.ts`     | `registerToolsFromDefinitions()`, `ToolDefinitionForFactory`                     | Core factory that eliminates ~90 lines of boilerplate per server. Handles Zod validation, OTEL spans, JWT scope enforcement, interaction logging, response formatting, error handling |
+| `prompt-handler-factory.ts`   | `registerPromptsFromDefinitions()`                                               | Prompt registration with standardized handling                                                                                                                                        |
+| `resource-handler-factory.ts` | `registerStaticResourcesFromDefinitions()`                                       | Static resource registration                                                                                                                                                          |
+| `platform-server-factory.ts`  | `createPlatformMcpServer()`                                                      | Builds a platform's `McpServer`: server info, tools, resources, `report-csv://`, conformance fixtures and prompts, in a fixed registration order                                      |
+| `zod-helpers.ts`              | `extractZodShape()`                                                              | Unwraps a `.transform()` ZodPipe to the object shape for SDK registration                                                                                                             |
+| `tool-search.ts`              | `createToolSearchTool()`                                                         | The `*_search_tools` discovery tool every server registers                                                                                                                            |
+| `cross-platform-prompts.ts`   | `CROSS_PLATFORM_PROMPTS`                                                         | The single source of the fleet-wide `cross_platform_*` prompts                                                                                                                        |
+| `untrusted-content.ts`        | `NO_UNTRUSTED_CONTENT`, `untrustedResultMeta()`                                  | Untrusted-content declarations and result markers                                                                                                                                     |
+| `write-outcome.ts`            | `writeOutcomeApplied()`, `writeOutcomeUnknown()`, `classifyUpstreamWriteError()` | The `applied` / `refused` / `unknown` outcome of a write tool                                                                                                                         |
+| `snapshot-parents.ts`         | `buildSnapshotParents()`                                                         | The `parents` field of a `NormalizedEntitySnapshot`                                                                                                                                   |
 
-#### Example: Registering tools
+#### Example: Building a server
+
+A server's `mcp-server/server.ts` passes its data to `createPlatformMcpServer()`, which registers tools, resources and prompts through the factories above (abridged from `meta-mcp`):
 
 ```typescript
-import { registerToolsFromDefinitions } from "@cesteral/shared";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
+import { createPlatformMcpServer } from "@cesteral/shared";
 
-registerToolsFromDefinitions({
-  server: mcpServer,
-  tools: allTools,
-  resolveServices: (ctx) => resolveSessionServices(ctx),
+return createPlatformMcpServer({
+  sdk: { McpServer, ResourceTemplate },
   logger,
-  rateLimiter,
+  sessionId,
+  packageName: "meta-mcp",
+  platform: "meta",
+  version: packageJson.version,
+  description: "...",
+  instructions: "...",
+  tools: allTools,
+  resources: allResources,
+  prompts: promptRegistry.values(),
+  workflowIdByToolName: metaWorkflowIdByToolName,
+  manifestUrl: new URL("../cesteral-manifest.json", import.meta.url),
+  sessionServiceStore,
 });
 ```
 
@@ -85,7 +107,7 @@ registerToolsFromDefinitions({
 #### Example: Session store
 
 ```typescript
-import { SessionServiceStore } from "@cesteral/shared";
+import { SessionServiceStore, resolveSessionServicesFromStore } from "@cesteral/shared";
 
 const store = new SessionServiceStore<MyServices>();
 store.set(sessionId, services);
@@ -103,17 +125,17 @@ const services = resolveSessionServicesFromStore(store, sdkContext);
 
 #### Rate Limiting
 
-| Module            | Key Exports                                  | Purpose                                                             |
-| ----------------- | -------------------------------------------- | ------------------------------------------------------------------- |
-| `rate-limiter.ts` | `RateLimiter`, `createPlatformRateLimiter()` | In-memory sliding window rate limiter with wildcard pattern support |
+| Module            | Key Exports                                  | Purpose                                                                                                                    |
+| ----------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `rate-limiter.ts` | `RateLimiter`, `createPlatformRateLimiter()` | In-memory sliding window rate limiter with wildcard pattern support; queues a call (FIFO per key) rather than failing fast |
 
 #### Example: Rate limiter
 
 ```typescript
 import { createPlatformRateLimiter } from "@cesteral/shared";
 
-const limiter = createPlatformRateLimiter("dv360", 100); // 100 req/min
-await limiter.consume(sessionId); // throws McpError if rate exceeded
+const limiter = createPlatformRateLimiter("dv360", 100); // 100 req/min on keys matching "dv360:*"
+await limiter.consume(`dv360:${sessionId}`); // waits for room; rejects with RateLimited only past two windows of queue
 ```
 
 #### Logging & Errors
@@ -143,11 +165,11 @@ throw new McpError(JsonRpcErrorCode.NotFound, "Campaign not found", { campaignId
 
 #### Validation & Helpers
 
-| Module                         | Key Exports                                         | Purpose                                         |
-| ------------------------------ | --------------------------------------------------- | ----------------------------------------------- |
-| `client-validation-helpers.ts` | `validateRequiredFields()`, `checkReadOnlyFields()` | Client-side entity validation without API calls |
-| `elicitation-helpers.ts`       | `elicitArchiveConfirmation()`                       | User confirmation for irreversible operations   |
-| `bulk-operation-schemas.ts`    | `BulkOperationResultSchema`                         | Zod schema for bulk operation results           |
+| Module                         | Key Exports                                                 | Purpose                                         |
+| ------------------------------ | ----------------------------------------------------------- | ----------------------------------------------- |
+| `client-validation-helpers.ts` | `validateRequiredFields()`, `checkReadOnlyFields()`         | Client-side entity validation without API calls |
+| `elicitation-helpers.ts`       | `elicitArchiveConfirmation()`, `elicitDeleteConfirmation()` | User confirmation for irreversible operations   |
+| `bulk-operation-schemas.ts`    | `BulkOperationResultSchema`                                 | Zod schema for bulk operation results           |
 
 #### Conformance Testing
 
@@ -157,11 +179,16 @@ throw new McpError(JsonRpcErrorCode.NotFound, "Campaign not found", { campaignId
 | `conformance-fixtures.ts`   | `conformanceResources`, `conformancePrompts`                         | Test resources and prompts                                                            |
 | `tool-examples-resource.ts` | `createToolExamplesResource()`, `createServerCapabilitiesResource()` | Auto-generated MCP Resources from tool metadata                                       |
 
+### Governance (`/governance`)
+
+Decision-token verification for governed writes and the replay (jti) store: `verifyDecisionToken()`, `resolveTokenMode()`, `InMemoryJtiStore`, `FirestoreJtiStore`, `initializeGovernanceRuntime()`. See [governance-runtime.md](../../docs/architecture/governance-runtime.md).
+
 ### Types (`/types`)
 
-| Module          | Key Exports                                                              | Purpose                                              |
-| --------------- | ------------------------------------------------------------------------ | ---------------------------------------------------- |
-| `tool-types.ts` | `ToolDefinition`, `SdkContext`, `ResourceDefinition`, `ElicitResultLike` | Core type definitions for tool/resource registration |
+| Module                                                                          | Key Exports                                                              | Purpose                                                                         |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `tool-types.ts`                                                                 | `ToolDefinition`, `SdkContext`, `ResourceDefinition`, `ElicitResultLike` | Core type definitions for tool/resource registration                            |
+| `cesteral-annotations.ts`, `normalized-entity-snapshot.ts`, `dry-run-result.ts` | `CesteralToolAnnotations`, `NormalizedEntitySnapshot`, `DryRunResult`    | The governed-write contract types, re-exported from `@cesteral/contract-schema` |
 
 ## Usage
 
@@ -175,6 +202,8 @@ import { createAuthStrategy, verifyJwt } from "@cesteral/shared/auth";
 // Or import everything from barrel
 import { createLogger, createAuthStrategy, registerToolsFromDefinitions } from "@cesteral/shared";
 ```
+
+`@cesteral/shared/testkit` holds the parameterised test suites the servers share (`describeSchemaSizeGuard`, `describeCrossServerContract`, `describeServerCard`, `describeTerminalConfirmation`). It imports `vitest`, so import it from tests only.
 
 ## Context Efficiency Standards
 

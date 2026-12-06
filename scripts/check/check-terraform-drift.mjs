@@ -6,7 +6,7 @@
  * the plan contains a reconciliation action nobody asked for — a resource
  * Terraform would have to create or destroy to make reality match state.
  *
- * Why this exists (runbook 2026-07-27-dev-fleet-lb-recovery):
+ * Why this exists (docs/runbooks/load-balancer-recovery.md):
  *
  *   A closed billing account had GCP reclaim 43 resources of the dev fleet — the
  *   load balancer, VPC, serverless subnet, Cloud Router, Cloud NAT and 3
@@ -273,7 +273,7 @@ export function renderReport(env, result) {
         ""
       );
     }
-    lines.push("Runbook: `docs/runbooks/2026-07-27-dev-fleet-lb-recovery.md`");
+    lines.push("Runbook: `docs/runbooks/load-balancer-recovery.md`");
   } else {
     lines.push(
       `## \`${env}\` — clean`,
@@ -470,7 +470,7 @@ function report(ctx, { unexpected, tolerated, drift }) {
   console.error(
     `\n  Investigate before applying anything:\n` +
       `    cd terraform && terraform plan -var-file=${env}.tfvars\n\n` +
-      `  Runbook: docs/runbooks/2026-07-27-dev-fleet-lb-recovery.md`
+      `  Runbook: docs/runbooks/load-balancer-recovery.md`
   );
   return EXIT_DRIFT;
 }
