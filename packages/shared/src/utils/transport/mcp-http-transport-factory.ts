@@ -567,6 +567,7 @@ export function createMcpHttpTransport(
         authInfo: authResult.authInfo,
         credentialFingerprint: authResult.credentialFingerprint,
         allowedAdvertisers: authResult.allowedAdvertisers,
+        accountUnbound: authResult.accountUnbound,
       });
       sessions.trackSession(key);
       logger.info(
@@ -1069,6 +1070,7 @@ export function createMcpHttpTransport(
           authInfo: authResult.authInfo,
           credentialFingerprint: authResult.credentialFingerprint,
           allowedAdvertisers: authResult.allowedAdvertisers,
+          accountUnbound: authResult.accountUnbound,
         });
 
         sessions.trackSession(sessionId);

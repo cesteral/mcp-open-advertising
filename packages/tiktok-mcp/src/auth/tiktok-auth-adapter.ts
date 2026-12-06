@@ -17,7 +17,6 @@
  */
 
 import {
-  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintAppCredentials,
@@ -265,17 +264,15 @@ export function parseTikTokTokenFromHeaders(
 /**
  * Extract TikTok advertiser ID from HTTP headers.
  * Expects `X-TikTok-Advertiser-Id: <id>` header.
+ * Absent means the session is opened without an account (#447): the caller
+ * can list the accounts its grant reaches, and only account-free tools run.
  */
 export function getTikTokAdvertiserIdFromHeaders(
   headers: Record<string, string | string[] | undefined>
-): string {
+): string | undefined {
   const advertiserId = extractHeader(headers, "x-tiktok-advertiser-id");
 
-  if (!advertiserId) {
-    throw authSettingError("Missing required X-TikTok-Advertiser-Id header");
-  }
-
-  return advertiserId;
+  return advertiserId || undefined;
 }
 
 /**

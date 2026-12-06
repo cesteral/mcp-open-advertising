@@ -224,7 +224,7 @@ export class SnapchatHttpClient {
       const uploadConfig = { ...SNAPCHAT_RETRY_CONFIG, timeoutMs: SNAPCHAT_UPLOAD_TIMEOUT_MS };
       const result = await executeWithRetry(uploadConfig, {
         url,
-        fetchOptions: { method: "POST", body },
+        fetchOptions: { method: "POST", body, redirect: "error" },
         context,
         logger: this.logger,
         fetchFn: fetchWithTimeout,
@@ -244,10 +244,20 @@ export class SnapchatHttpClient {
   }
 
   private buildUrl(path: string, params?: Record<string, string>): string {
-    const url =
-      path.startsWith("http://") || path.startsWith("https://")
-        ? new URL(path)
-        : new URL(`${this.baseUrl}${path}`);
+    const absolute = path.startsWith("http://") || path.startsWith("https://");
+    if (absolute && !URL.canParse(path)) {
+      throw new McpError(JsonRpcErrorCode.InvalidParams, "cursor is not a valid URL.");
+    }
+    const url = absolute ? new URL(path) : new URL(`${this.baseUrl}${path}`);
+    // An absolute URL is a pagination cursor (`next_link`) the caller handed
+    // back. The bearer token is attached to whatever this returns, so it may
+    // only name the configured Snapchat API origin.
+    if (absolute && url.origin !== new URL(this.baseUrl).origin) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "cursor is not a Snapchat Ads API page link: pass back the nextCursor a previous response returned."
+      );
+    }
     if (params) {
       for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null) {
@@ -270,7 +280,8 @@ export class SnapchatHttpClient {
       span.setAttribute("http.url", url);
       return executeWithRetry(SNAPCHAT_RETRY_CONFIG, {
         url,
-        fetchOptions: options,
+        // The bearer token rides on every request: never follow a redirect.
+        fetchOptions: { ...options, redirect: "error" },
         context,
         logger: this.logger,
         fetchFn: fetchWithTimeout,

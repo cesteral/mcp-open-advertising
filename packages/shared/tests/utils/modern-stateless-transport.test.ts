@@ -60,6 +60,8 @@ function fakeAuthStrategy(authType: string): AuthStrategy {
           scopes: headers["x-fake-scope"] ? String(headers["x-fake-scope"]).split(" ") : [],
         },
         credentialFingerprint: f,
+        // A credential without its account header (#447).
+        ...(headers["x-fake-unbound"] ? { accountUnbound: true } : {}),
       };
     },
     async getCredentialFingerprint(headers) {
@@ -250,6 +252,18 @@ describe("2026-07-28 stateless serving (#243)", () => {
     const body = await res.json();
     expect(body).toMatchObject({ jsonrpc: "2.0", id: 7, error: { message: "no credentials" } });
     expect(active.createSessionForAuth).not.toHaveBeenCalled();
+  });
+
+  it("stores an account-unbound verification on the principal (#447)", async () => {
+    active = makeHarness();
+    await modernPost(
+      active.app,
+      "tools/list",
+      {},
+      { "x-fake-cred": "alice", "x-fake-unbound": "1" }
+    );
+    const key = principalSessionKey("fp-alice");
+    expect(active.store.getAuthContext(key)?.accountUnbound).toBe(true);
   });
 
   it("answers a missing connection setting as JSON-RPC -32600 with HTTP 400 (#445)", async () => {

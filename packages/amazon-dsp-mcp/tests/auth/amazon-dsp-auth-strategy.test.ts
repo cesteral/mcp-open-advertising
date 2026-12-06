@@ -55,14 +55,17 @@ describe("AmazonDspBearerAuthStrategy", () => {
     expect(result.authInfo.authType).toBe("amazon-dsp-bearer");
   });
 
-  it("rejects when Amazon-Advertising-API-Scope header is missing", async () => {
+  // #447: a credential without a profile opens an account-unbound session, so
+  // the client can list the advertisers the grant reaches.
+  it("opens an account-unbound session when Amazon-Advertising-API-Scope is missing", async () => {
     const strategy = new AmazonDspBearerAuthStrategy(baseUrl);
-    await expect(
-      strategy.verify({
-        authorization: "Bearer static_token",
-        // no amazon-advertising-api-scope
-      })
-    ).rejects.toThrow("Amazon-Advertising-API-Scope");
+    const result = await strategy.verify({ authorization: "Bearer static_token" });
+    expect(result.accountUnbound).toBe(true);
+    const bound = await strategy.verify({
+      authorization: "Bearer static_token",
+      "amazon-advertising-api-scope": "profile_123",
+    });
+    expect(bound.accountUnbound).toBeUndefined();
   });
 
   // The app id is public, and the fingerprint alone keys a 2026-07-28
