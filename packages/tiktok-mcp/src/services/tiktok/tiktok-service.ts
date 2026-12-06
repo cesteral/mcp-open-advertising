@@ -71,8 +71,9 @@ export const TIKTOK_READ_TOKENS = 1;
 export const TIKTOK_WRITE_TOKENS = 3;
 
 export const TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE =
-  "TikTok Marketing API v1.3 has no copy/duplicate endpoint for campaigns, ad groups or ads " +
-  "(none exists in TikTok's official Business API SDK). To duplicate, read the source with " +
+  "tiktok_duplicate_entity is not implemented. TikTok documents an asynchronous campaign copy " +
+  "task (/campaign/copy/task/create/), which this server does not wrap yet, and TikTok's " +
+  "official Business API SDK has no copy endpoint for ad groups or ads. To duplicate, read the source with " +
   "tiktok_get_entity and create a new entity with tiktok_create_entity (set operation_status " +
   "to DISABLE so the copy does not start delivering).";
 
@@ -586,10 +587,11 @@ export class TikTokService {
   // ─── Duplicate ──────────────────────────────────────────────────
 
   /**
-   * TikTok's official v1.3 SDK defines no copy endpoint for campaigns, ad
-   * groups or ads (the `/{entity}/copy/` paths this used to derive do not
-   * exist in it), so duplication is refused rather than sent to a path that
-   * is not part of the API.
+   * Not implemented. TikTok documents an asynchronous campaign copy task
+   * (`/campaign/copy/task/create/` + `/campaign/copy/task/check/`), which is not
+   * wrapped yet; the official v1.3 SDK has no copy endpoint for ad groups or
+   * ads (the `/{entity}/copy/` paths this used to derive do not exist), so
+   * duplication is refused rather than sent to a path that is not part of the API.
    */
   async duplicateEntity(
     entityType: TikTokEntityType,
@@ -597,7 +599,7 @@ export class TikTokService {
     _options?: Record<string, unknown>,
     _context?: RequestContext
   ): Promise<never> {
-    this.logger.debug({ entityType }, "Duplicate refused: no TikTok copy endpoint");
+    this.logger.debug({ entityType }, "Duplicate refused: TikTok copy not implemented");
     throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
   }
 

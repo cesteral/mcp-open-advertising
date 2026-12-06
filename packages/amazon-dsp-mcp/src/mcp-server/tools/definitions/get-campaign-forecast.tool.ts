@@ -199,7 +199,7 @@ export const getCampaignForecastTool = {
       label: "Forecast a single campaign",
       input: {
         profileId: "1234567890",
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         campaignForecastDescriptions: [{ campaignId: "cmp-abc" }],
       },
     },
@@ -207,7 +207,7 @@ export const getCampaignForecastTool = {
       label: "Forecast restricted to one flight, with curve + insights",
       input: {
         profileId: "1234567890",
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         campaignForecastDescriptions: [
           {
             campaignId: "cmp-abc",

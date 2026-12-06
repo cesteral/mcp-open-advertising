@@ -210,7 +210,7 @@ export const getReportTool = {
     {
       label: "Daily line-item-level CAMPAIGN report for last 7 days",
       input: {
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         datePreset: "LAST_7_DAYS",
         type: "CAMPAIGN",
         dimensions: ["ORDER", "LINE_ITEM"],
@@ -221,7 +221,7 @@ export const getReportTool = {
     {
       label: "Order-level CAMPAIGN summary for a custom range",
       input: {
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         startDate: "2026-03-01",
         endDate: "2026-03-04",
         type: "CAMPAIGN",

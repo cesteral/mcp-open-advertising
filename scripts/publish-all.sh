@@ -231,7 +231,7 @@ log "  OK — all tarballs have resolved deps and LICENSE.md."
 # `npm publish` so CI can attach the build attestation. The previously
 # pinned pnpm 8.15 had no provenance support, which forced a two-step
 # `pnpm pack` + `npm publish <tarball>` workaround; pnpm 10 (now pinned)
-# supports the flag natively (see docs/plans/2026-06-10-pnpm-provenance-followup.md).
+# supports the flag natively.
 # --no-git-checks: release.yml publishes from a tag checkout (detached
 # HEAD), which would otherwise fail pnpm's publish-branch check.
 #

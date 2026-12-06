@@ -91,7 +91,7 @@ Register new tools in `src/mcp-server/tools/definitions/index.ts` by adding to t
 
 ### Testing
 
-- Unit tests live alongside source in `tests/` directories
+- Tests live in each package's `tests/` directory
 - Integration tests test tool registration and session lifecycle
 - Use Vitest as the test runner
 - Mock external API calls — never hit real platform APIs in tests

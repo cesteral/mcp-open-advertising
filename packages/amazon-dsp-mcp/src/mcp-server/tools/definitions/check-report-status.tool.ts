@@ -112,7 +112,7 @@ export const checkReportStatusTool = {
     {
       label: "Check report task status",
       input: {
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         taskId: "06cf164f-06e7-b753-34ce-d27ccadcbf83",
       },
     },

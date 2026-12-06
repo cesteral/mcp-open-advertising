@@ -202,7 +202,7 @@ resource "google_firestore_database" "governance" {
   # this edge, `terraform apply` races the enablement and fails with "Cloud
   # Firestore API has not been used in project ... before or it is disabled" —
   # which `terraform plan` cannot surface, because plan does not check API state.
-  # Verified against open-agentic-advertising-dev, where the API is currently off.
+  # Verified against a project where the API was off.
   depends_on = [google_project_service.required]
 }
 

@@ -6,9 +6,9 @@ The canonical tool-definition hash for the Cesteral MCP ecosystem.
 over the sorted-key JSON projection of an MCP tool's governance-relevant
 fields: `name`, `description`, `inputSchema`, `outputSchema`, `annotations`.
 
-Both `cesteral-mcp-servers` (per-release attestation manifest generation)
-and `cesteral-intelligence` governance import this function. The two MUST
-produce bit-identical output — the golden-vector tests are the contract.
+Both this repository (per-release attestation manifest generation) and the
+downstream governance layer (Cesteral Intelligence) import this function. The
+two MUST produce bit-identical output — the golden-vector tests are the contract.
 
 ```ts
 import { computeDefinitionHash } from "@cesteral/contract-hash";
@@ -49,7 +49,7 @@ itself without trusting this one. An unknown algorithm name throws.
 
 ## Version coordination (cross-repo parity)
 
-Parity is now single-sourced: both repos consume `computeDefinitionHash` and the
+Parity is single-sourced: both repos consume `computeDefinitionHash` and the
 `CROSS_REPO_DEFINITION_HASH_GOLDEN` vector from this one published package, so
 there is no hand-copied fixture to drift. The residual failure mode is a
 **version skew** — the two repos resolving _different_ releases of this package.
@@ -60,10 +60,14 @@ halting every tool's promotion to `attested`.
 
 To prevent that:
 
-- Both repos pin `@cesteral/contract-hash` to an **exact** version (no `^`/`~`).
-  `cesteral-intelligence` enforces this with a version-pin test
-  (`contract-hash-version-pin.test.ts`) that fails if the declared or installed
+- The governance layer pins `@cesteral/contract-hash` to an **exact** version
+  (no `^`/`~`), with a version-pin test that fails if the declared or installed
   version drifts from its parity-validated constant.
+- This repository hashes with the workspace copy. The release guard
+  `pnpm check:contract-hash-parity` fails a release whose workspace package
+  hashes differently from the published package of the same version, and
+  `pnpm check:contract-version-bump` fails a pull request that edits `src/`
+  without a version bump.
 - **Any change to the canonical byte output is a breaking change.** Bump this
   package's version, update `src/cross-repo-golden.ts` (`expectedDefinitionHash`)
   in the same release — the producer self-test

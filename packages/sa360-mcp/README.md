@@ -3,8 +3,6 @@
 **Search Ads 360 MCP Server** — Cross-engine unified reporting and offline conversion upload via SA360 Reporting API v0 and legacy v2 API.
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](../../LICENSE.md)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue)](https://www.typescriptlang.org/)
-[![MCP](https://img.shields.io/badge/MCP-2024--11--05-green)](https://modelcontextprotocol.io/)
 
 ---
 
@@ -12,15 +10,15 @@
 
 SA360 (Search Ads 360) sits above Google Ads, Microsoft Ads, Yahoo Japan, and
 Baidu, providing cross-engine unified reporting and automated bidding. This MCP
-server exposes SA360 reporting, conversion upload, audit, and query workflows:
+server exposes SA360 reporting, conversion upload, audit, and query workflows in 18 tools:
 
-- **8 read-only tools** for cross-engine reporting, entity browsing, field discovery, and custom columns
+- **9 read-only Reporting API v0 tools** for cross-engine queries, entity browsing, insights, field and column discovery, and custom columns
 - **3 async reporting tools** for the submit → poll → download report workflow via the v2 API
 - **2 write tools** for offline conversion upload and modification via the legacy v2 API
 - **1 validation tool** for pre-flight conversion payload checks
 - **1 audit tool** for entity change history, which refuses on v0 (the Reporting API v0 has no `change_event` resource) and points at `last_modified_time` queries
-- **1 query tool** for flexible cross-engine search
 - **1 pacing calculator** (client-side, no API call)
+- **1 discovery tool** (`sa360_search_tools`)
 
 The pinned SA360 Reporting API **v0 is read-only for campaign entities** — it has no mutate operations for campaigns, ad groups, or ads (Google's discovery directory now marks `searchads360` v23, which does have mutates, as the preferred version; this server does not use it). Write capabilities are limited to offline conversion management and async reporting.
 
@@ -37,8 +35,8 @@ The pinned SA360 Reporting API **v0 is read-only for campaign entities** — it 
 
 ### Prerequisites
 
-- Node.js >= 20.0.0
-- pnpm >= 8.0.0
+- Node.js >= 26
+- pnpm >= 10
 - Google OAuth2 credentials with `https://www.googleapis.com/auth/doubleclicksearch` scope
 
 ### 1. Install & Build
@@ -118,9 +116,9 @@ SA360_REFRESH_TOKEN=your-refresh-token
 SA360_LOGIN_CUSTOMER_ID=your-mcc-customer-id  # Optional
 ```
 
-### JWT Mode
+### JWT and OAuth Modes
 
-For managed deployments with centralized auth:
+`MCP_AUTH_MODE=jwt` verifies HS256 shared-secret tokens (`MCP_AUTH_SECRET_KEY`) for service-to-service use; `MCP_AUTH_MODE=oauth` verifies access tokens from an external OAuth authorization server (JWKS). In both, the server uses the stdio-style `SA360_*` environment credentials for the platform.
 
 ```env
 MCP_AUTH_MODE=jwt
@@ -206,7 +204,7 @@ Performance metrics with preset or custom date ranges. Convenience wrapper that 
 | `endDate`                | string   | No\*     | Custom end date (YYYY-MM-DD)                                                                               |
 | `metrics`                | string[] | No       | Custom metrics (defaults: impressions, clicks, cost_micros, conversions, ctr, average_cpc)                 |
 | `includeComputedMetrics` | boolean  | No       | Add derived CPA, ROAS, CPM (default false)                                                                 |
-| `limit`                  | number   | No       | _Deprecated._ Use `maxRows` instead.                                                                       |
+| `pageToken`              | string   | No       | Page token from a previous response                                                                        |
 | `mode`                   | enum     | No       | `"summary"` (default) returns headers + counts + 10-row preview; `"rows"` returns one bounded page of rows |
 | `columns`                | string[] | No       | Project returned rows to selected columns                                                                  |
 | `offset`                 | number   | No       | Zero-based row offset for pagination (default: 0)                                                          |
@@ -229,7 +227,7 @@ Performance metrics with dimensional breakdowns (device, date, network, etc.).
 | `breakdowns`             | string[] | Yes      | Segment dimensions (e.g., `segments.date`, `segments.device`)                                              |
 | `metrics`                | string[] | No       | Custom metrics                                                                                             |
 | `includeComputedMetrics` | boolean  | No       | Add derived CPA, ROAS, CPM (default false)                                                                 |
-| `limit`                  | number   | No       | _Deprecated._ Use `maxRows` instead.                                                                       |
+| `pageToken`              | string   | No       | Page token from a previous response                                                                        |
 | `mode`                   | enum     | No       | `"summary"` (default) returns headers + counts + 10-row preview; `"rows"` returns one bounded page of rows |
 | `columns`                | string[] | No       | Project returned rows to selected columns                                                                  |
 | `offset`                 | number   | No       | Zero-based row offset for pagination (default: 0)                                                          |
@@ -265,6 +263,17 @@ Returns `fields`, `totalResultsCount` (matches ignoring `LIMIT`) and, when more 
 }
 ```
 
+#### `sa360_list_report_columns`
+
+List the Reporting API fields for a resource (`campaign`, `ad_group`, `ad_group_ad`, …), live from the fields service or from the bundled catalog.
+
+| Parameter         | Type    | Required | Description                                                     |
+| ----------------- | ------- | -------- | --------------------------------------------------------------- |
+| `resource`        | string  | No       | Resource name                                                   |
+| `includeMetrics`  | boolean | No       | Include metric fields (default true)                            |
+| `includeSegments` | boolean | No       | Include segment fields (default true)                           |
+| `preferLive`      | boolean | No       | Query the live fields service before the catalog (default true) |
+
 #### `sa360_get_change_history`
 
 **Unavailable on Reporting API v0.** Change history lives in the `change_event` resource, which v0 does not expose (its `SearchAds360Row` has no `change_event`/`change_status`). The tool stays registered but always returns an `InvalidRequest` error without calling the API. To find recently modified entities, query `<resource>.last_modified_time` (on `campaign`, `ad_group`, `ad_group_ad`, `ad_group_criterion`, `campaign_criterion`) with `sa360_gaql_search` — it tells you when an entity last changed, not what changed.
@@ -285,6 +294,7 @@ Submit an asynchronous report request. Returns a report ID for polling.
 | `endDate`                | string  | Yes      | Report end date (YYYY-MM-DD)                     |
 | `filters`                | array   | No       | Filter conditions                                |
 | `includeRemovedEntities` | boolean | No       | Include deleted entities                         |
+| `statisticsCurrency`     | string  | No       | Currency for monetary metrics (default `agency`) |
 
 #### `sa360_check_report_status`
 
@@ -312,11 +322,13 @@ Download a completed report file as parsed CSV.
 
 Insert offline conversions via the legacy v2 API.
 
-| Parameter      | Type   | Required | Description               |
-| -------------- | ------ | -------- | ------------------------- |
-| `agencyId`     | string | Yes      | SA360 agency ID           |
-| `advertiserId` | string | Yes      | SA360 advertiser ID       |
-| `conversions`  | array  | Yes      | Conversion rows (max 200) |
+| Parameter      | Type    | Required | Description                                       |
+| -------------- | ------- | -------- | ------------------------------------------------- |
+| `agencyId`     | string  | Yes      | SA360 agency ID                                   |
+| `advertiserId` | string  | Yes      | SA360 advertiser ID                               |
+| `customerId`   | string  | No       | Client account customer ID (new SA360 experience) |
+| `conversions`  | array   | Yes      | Conversion rows (max 200)                         |
+| `dry_run`      | boolean | No       | Validate and preview without sending              |
 
 Each conversion row (every key is a field of the v2 `Conversion` resource; there is no `gclid` or `floodlightActivityId` field in v2):
 
@@ -344,7 +356,31 @@ Same parameters as `sa360_insert_conversions`. Each row identifies the conversio
 
 #### `sa360_validate_conversion`
 
-Validate a conversion payload before uploading (no API call).
+Validate a conversion payload before uploading (no API call). Takes the same rows plus `mode` (`insert` or `update`).
+
+### Other Tools
+
+| Tool                      | Description                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------- |
+| `sa360_get_pacing_status` | Client-side pacing from budget, spend and flight dates you supply (`customerId`, campaign ID) |
+| `sa360_search_tools`      | Search this server's tools                                                                    |
+
+---
+
+## MCP Resources and Prompts
+
+| Resource URI                                                          | Contents                            |
+| --------------------------------------------------------------------- | ----------------------------------- |
+| `entity-hierarchy://sa360`                                            | Entity relationships                |
+| `entity-schema://sa360/all`, `entity-schema://sa360/{entityType}`     | Entity field schemas                |
+| `entity-examples://sa360/all`, `entity-examples://sa360/{entityType}` | Example queries and payloads        |
+| `query-reference://sa360`                                             | Query language reference            |
+| `conversion-reference://sa360`                                        | Offline conversion fields and rules |
+| `insights-reference://sa360`                                          | Metrics, segments and date ranges   |
+| `tool-examples://sa360/all`                                           | Example arguments for every tool    |
+| `server-capabilities://sa360`                                         | What this server supports           |
+
+Prompts: `sa360_tool_schema_exploration`, `sa360_query_language_workflow`, `sa360_troubleshoot_entity`, `sa360_cross_engine_reporting_workflow`, `sa360_conversion_upload_workflow`, plus the fleet-wide `cross_platform_performance_comparison` and `cross_platform_campaign_setup`.
 
 ---
 
@@ -361,10 +397,9 @@ Validate a conversion payload before uploading (no API call).
 
 ## Rate Limiting
 
-- Default: 10 requests/minute per customer ID (Reporting API v0); the legacy v2 API has its own limit (`SA360_V2_RATE_LIMIT_PER_MINUTE`, default 10)
-- Separate rate limit pools for reporting API v0 and v2 API
+- Reporting API v0: 10 requests/minute per customer ID by default (`SA360_RATE_LIMIT_PER_MINUTE`)
+- Legacy v2 API: its own pool, 10 requests/minute by default (`SA360_V2_RATE_LIMIT_PER_MINUTE`)
 - Automatic exponential backoff on 429/5xx responses (max 3 retries)
-- Configurable via `SA360_RATE_LIMIT_PER_MINUTE` environment variable
 
 ---
 
@@ -438,91 +473,48 @@ AI Agent:
 
 ## Configuration Reference
 
-| Variable                      | Default                                           | Description                               |
-| ----------------------------- | ------------------------------------------------- | ----------------------------------------- |
-| `SA360_MCP_PORT`              | `3010`                                            | HTTP server port                          |
-| `SA360_MCP_HOST`              | `127.0.0.1`                                       | HTTP server bind address                  |
-| `MCP_AUTH_MODE`               | `sa360-headers`                                   | Auth mode: `sa360-headers`, `jwt`, `none` |
-| `MCP_AUTH_SECRET_KEY`         | —                                                 | JWT secret (jwt mode only)                |
-| `SA360_API_BASE_URL`          | `https://searchads360.googleapis.com/v0`          | Reporting API base URL                    |
-| `SA360_V2_API_BASE_URL`       | `https://www.googleapis.com/doubleclicksearch/v2` | Legacy v2 API base URL                    |
-| `SA360_RATE_LIMIT_PER_MINUTE` | `10`                                              | Rate limit per customer ID                |
-| `SA360_CLIENT_ID`             | —                                                 | OAuth2 client ID (stdio mode)             |
-| `SA360_CLIENT_SECRET`         | —                                                 | OAuth2 client secret (stdio mode)         |
-| `SA360_REFRESH_TOKEN`         | —                                                 | OAuth2 refresh token (stdio mode)         |
-| `SA360_LOGIN_CUSTOMER_ID`     | —                                                 | Manager account ID (optional)             |
-| `LOG_LEVEL`                   | `info`                                            | Logging level                             |
-| `OTEL_ENABLED`                | `false`                                           | Enable OpenTelemetry                      |
-| `OTEL_SERVICE_NAME`           | `sa360-mcp`                                       | OTEL service name                         |
+| Variable                         | Default                                            | Description                                   |
+| -------------------------------- | -------------------------------------------------- | --------------------------------------------- |
+| `SA360_MCP_PORT`                 | `3010`                                             | HTTP server port                              |
+| `SA360_MCP_HOST`                 | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`) | HTTP bind address (`MCP_HTTP_HOST` overrides) |
+| `MCP_AUTH_MODE`                  | `sa360-headers`                                    | `sa360-headers`, `jwt`, `oauth`, `none`       |
+| `MCP_AUTH_SECRET_KEY`            | —                                                  | JWT secret (jwt mode only)                    |
+| `SA360_API_BASE_URL`             | `https://searchads360.googleapis.com/v0`           | Reporting API base URL                        |
+| `SA360_V2_API_BASE_URL`          | `https://www.googleapis.com/doubleclicksearch/v2`  | Legacy v2 API base URL                        |
+| `SA360_RATE_LIMIT_PER_MINUTE`    | `10`                                               | Reporting API v0 rate limit per customer ID   |
+| `SA360_V2_RATE_LIMIT_PER_MINUTE` | `10`                                               | Legacy v2 API rate limit                      |
+| `SA360_CLIENT_ID`                | —                                                  | OAuth2 client ID (stdio mode)                 |
+| `SA360_CLIENT_SECRET`            | —                                                  | OAuth2 client secret (stdio mode)             |
+| `SA360_REFRESH_TOKEN`            | —                                                  | OAuth2 refresh token (stdio mode)             |
+| `SA360_LOGIN_CUSTOMER_ID`        | —                                                  | Manager account ID (optional)                 |
+| `LOG_LEVEL`                      | `info`                                             | Logging level                                 |
+| `OTEL_ENABLED`                   | `false`                                            | Enable OpenTelemetry                          |
+| `OTEL_SERVICE_NAME`              | `sa360-mcp`                                        | OTEL service name                             |
 
 ---
 
 ## Architecture
 
 ```
-packages/sa360-mcp/
-├── package.json
-├── tsconfig.json
-├── .env.example
-├── README.md
-├── src/
-│   ├── index.ts                          # Entry point (bootstrap)
-│   ├── config/
-│   │   └── index.ts                      # Environment config (Zod schema)
-│   ├── auth/
-│   │   ├── sa360-auth-adapter.ts         # OAuth2 refresh token adapter
-│   │   └── sa360-auth-strategy.ts        # HTTP headers auth strategy
-│   ├── services/
-│   │   ├── session-services.ts           # Per-session service factory
-│   │   ├── sa360/
-│   │   │   ├── sa360-http-client.ts      # Reporting API v0 HTTP client
-│   │   │   └── sa360-service.ts          # Query, entity, field operations
-│   │   └── sa360-v2/
-│   │       ├── sa360-v2-http-client.ts   # Legacy v2 HTTP client
-│   │       ├── conversion-service.ts     # Conversion insert/update
-│   │       └── reporting-service.ts      # Async report submit/poll/download
-│   ├── mcp-server/
-│   │   ├── server.ts                     # MCP server setup
-│   │   ├── tools/
-│   │   │   ├── index.ts
-│   │   │   ├── definitions/              # 16 tool files
-│   │   │   │   ├── sa360-search.tool.ts
-│   │   │   │   ├── list-accounts.tool.ts
-│   │   │   │   ├── list-entities.tool.ts
-│   │   │   │   ├── get-entity.tool.ts
-│   │   │   │   ├── get-insights.tool.ts
-│   │   │   │   ├── get-insights-breakdowns.tool.ts
-│   │   │   │   ├── list-custom-columns.tool.ts
-│   │   │   │   ├── search-fields.tool.ts
-│   │   │   │   ├── submit-report.tool.ts
-│   │   │   │   ├── check-report-status.tool.ts
-│   │   │   │   ├── download-report.tool.ts
-│   │   │   │   ├── insert-conversions.tool.ts
-│   │   │   │   ├── update-conversions.tool.ts
-│   │   │   │   ├── validate-conversion.tool.ts
-│   │   │   │   ├── get-change-history.tool.ts
-│   │   │   │   └── index.ts
-│   │   │   └── utils/
-│   │   │       ├── entity-mapping.ts     # 8 entity type configs
-│   │   │       ├── query-helpers.ts      # Query builder functions
-│   │   │       ├── computed-metrics.ts   # Derived CPA/ROAS/CPM
-│   │   │       └── resolve-session.ts    # Session service resolver
-│   │   ├── resources/
-│   │   │   ├── types.ts
-│   │   │   └── index.ts
-│   │   ├── prompts/
-│   │   │   └── index.ts
-│   │   └── transports/
-│   │       └── streamable-http-transport.ts
-│   ├── types-global/
-│   │   └── mcp.ts
-│   └── utils/
-│       ├── telemetry/
-│       │   ├── tracing.ts
-│       │   └── index.ts
-│       └── security/
-│           └── rate-limiter.ts
-└── tests/                                # 30 test files, 459 tests
+packages/sa360-mcp/src/
+├── index.ts                          # Entry point (bootstrap)
+├── config/                           # Environment config (Zod schema) + report-columns catalog
+├── auth/
+│   ├── sa360-auth-adapter.ts         # OAuth2 refresh token adapter
+│   └── sa360-auth-strategy.ts        # HTTP headers auth strategy
+├── generated/                        # Types generated from the Reporting API schema
+├── services/
+│   ├── session-services.ts           # Per-session service store
+│   ├── sa360/                        # Reporting API v0 HTTP client + query/entity/field service
+│   └── sa360-v2/                     # Legacy v2 HTTP client, conversion service, async reporting service
+├── mcp-server/
+│   ├── server.ts                     # MCP server definition
+│   ├── tools/definitions/            # One *.tool.ts per tool; index.ts exports allTools
+│   ├── tools/utils/                  # Entity mapping, query helpers, computed metrics
+│   ├── resources/                    # Reference resources
+│   ├── prompts/                      # Workflow prompts
+│   └── transports/                   # streamable-http-transport.ts
+└── utils/platform.ts                 # Rate limiters
 ```
 
 ### Key Design Decisions
@@ -530,7 +522,7 @@ packages/sa360-mcp/
 - **Dual HTTP clients**: Separate clients for Reporting API v0 and legacy v2, since they have different base URLs, error formats, and auth requirements
 - **No mutate operations**: the pinned Reporting API v0 has none, so the server omits create/update/delete entity tools (v23 has mutates; moving to it is a separate decision)
 - **GAQL-compatible query language**: SA360 uses the same query syntax as Google Ads (GAQL), making it familiar for users of gads-mcp
-- **Session services pattern**: Per-session `SessionServices` with 5 service instances (httpClient, v2HttpClient, sa360Service, conversionService, reportingService)
+- **Session services pattern**: Per-session `SessionServices` holding both HTTP clients and the query, conversion and reporting services
 
 ---
 
@@ -543,14 +535,12 @@ cd packages/sa360-mcp && pnpm run build
 # Type check
 pnpm run typecheck
 
-# Run tests (459 tests)
+# Run tests
 pnpm run test
 
 # Dev mode with hot reload
 pnpm run dev:http
 ```
-
----
 
 ---
 

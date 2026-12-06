@@ -1,17 +1,17 @@
 # Decision-Token Rollout & Secret Rotation Runbook
 
 How the governance **decision token** is configured, rolled out (warn → enforce),
-and rotated across the two repos. This is an operational runbook — the
+and rotated across the governance layer and these servers. This is an operational runbook — the
 verification mechanism itself is already wired and tested; nothing here requires
 code changes.
 
 ## What the decision token is
 
-A short-lived signed JWT (HS256) the **governance layer** (`cesteral-intelligence`,
-the paid product) mints after a write clears admission + guardrails, and attaches
+A short-lived signed JWT (HS256) the **governance layer** (Cesteral Intelligence,
+the hosted product) mints after a write clears admission + guardrails, and attaches
 to the connector call as the `X-Cesteral-Decision-Token` header. The **MCP server**
-(`mcp-open-advertising`, open source) verifies it before executing the write,
-binding the call to the exact governance decision.
+(this repo, open source) verifies it before executing the write, binding the call
+to the exact governance decision.
 
 | Claim            | Meaning                                                                                                                                                         |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,16 +24,16 @@ binding the call to the exact governance decision.
 | `iat` / `exp`    | Issued-at / expiry (default TTL 120s)                                                                                                                           |
 | `jti`            | Unique id; consumed exactly once (replay protection)                                                                                                            |
 
-Issuer `cesteral-intelligence`, audience `mcp-open-advertising`.
+Issuer `cesteral-intelligence`, audience `mcp-open-advertising` (fixed claim values in `packages/shared/src/governance/decision-token.ts`).
 
 ## Where each half is configured (the product boundary)
 
-The two halves live in different repos **on purpose**:
+The two halves live in different codebases **on purpose**:
 
-| Concern                                                                   | Lives in                       | Why                                                                                               |
-| ------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| **Mint** + hold/rotate the signing secret + per-org `AttestedWritePolicy` | `cesteral-intelligence` (paid) | Minting is a governance decision; the secret and per-tenant policy are product state.             |
-| **Verify** (`GOVERNANCE_TOKEN_MODE`)                                      | `mcp-open-advertising` servers | Verification physically runs in the server process, so the mode is necessarily a server-side env. |
+| Concern                                                                   | Lives in                    | Why                                                                                               |
+| ------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------- |
+| **Mint** + hold/rotate the signing secret + per-org `AttestedWritePolicy` | the governance layer        | Minting is a governance decision; the secret and per-tenant policy are product state.             |
+| **Verify** (`GOVERNANCE_TOKEN_MODE`)                                      | the MCP servers (this repo) | Verification physically runs in the server process, so the mode is necessarily a server-side env. |
 
 Key rule: **the server _code_ default depends on where it runs** (`resolveTokenMode`
 Tier-3 fallback, pinned by `config.test.ts`): `off` on stdio / self-host, `warn` on
@@ -44,8 +44,8 @@ unconfigured server still verifies and logs a verdict per call but never blocks
 (only `enforce` rejects), so a default-deployed server is not silently ungoverned.
 It is not `enforce` on purpose: that would break every deployment that has not
 yet wired the governance layer. Any explicit tier, including
-`GOVERNANCE_TOKEN_MODE=off`, still wins. The Cesteral-operated deployment also
-sets `governance_token_mode = "warn"` explicitly in this repo's terraform.
+`GOVERNANCE_TOKEN_MODE=off`, still wins. This repo's Terraform also sets
+`governance_token_mode = "warn"` explicitly (the variable's default).
 
 Decision-token mode is **fleet-global** (one setting per deployment). Per-tenant
 governance strictness is a separate axis handled by the governance layer's
@@ -118,7 +118,7 @@ per-contract list  >  per-server (GOVERNANCE_TOKEN_MODE_<SLUG>)  >  global (GOVE
 1. **Land warn (this repo).** `governance_token_mode = "warn"` is the terraform
    default (`terraform/variables.tf`, threaded to every `mcp-service` module).
    The hosted fleet now verifies + logs without blocking. ✅ (code + IaC complete)
-2. **Provision the shared secret** in both environments (see below). Until then,
+2. **Provision the shared secret** (see below). Until then,
    warn-mode verdicts read `SECRET_UNCONFIGURED` / `MISSING_TOKEN` — expected and
    non-blocking.
 3. **Confirm end-to-end parity** — watch `decision_token_verification` audit
@@ -188,10 +188,11 @@ Coordinate steps 1→2 so the mint side never signs with a secret the servers do
 not yet hold. Always add the new secret to the servers (step 1) **before** the
 governance layer starts signing with it (step 2).
 
-## Cross-repo parity
+## Parity with the governance layer
 
-For a minted token to verify, four things must match bit-for-bit across the
-repos. Three are already guaranteed by shared code; the fourth is the token
+For a minted token to verify, these must match bit-for-bit between the
+governance layer and the servers. The hashes and the `contractId` are guaranteed
+by the shared `@cesteral/*` packages both sides use; the rest is the token
 contract:
 
 - **`actionHash`** — both sides hash the canonical executable args with
@@ -210,8 +211,8 @@ contract:
   `packages/shared/tests/governance/decision-token.test.ts` against a reference
   mint.
 
-A genuine end-to-end test (governance mint → connector verify in one process) is
-inherently cross-repo and cannot live in either repo alone; the shared-hash +
+A genuine end-to-end test (governance mint → connector verify in one process)
+needs both codebases and cannot live in this repo alone; the shared-hash +
 token-format pins above are the contract that keeps the two sides identical.
 Treat any steady-state `CONTRACT_MISMATCH` / `DEFINITION_HASH_MISMATCH` /
 `ACTION_HASH_MISMATCH` / `HASH_ALG_MISMATCH` verdict as a parity regression to
@@ -228,9 +229,9 @@ canonicalizations (`@cesteral/contract-hash`, names owned by
 | `cesteral-c14n-v1` | The original. Sorts keys, then lets `JSON.stringify` emit them, so the JS engine puts integer-like keys first (`{"9":…,"10":…,"-1":…}`). Frozen: every hash minted before the field existed is this. **Absent means this one.** |
 | `rfc8785`          | RFC 8785 (JCS): properties in UTF-16 code-unit order (`{"-1":…,"10":…,"9":…}`). Reproducible in any language from the RFC.                                                                                                      |
 
-They produce identical bytes for every value without an order-sensitive object. Across
-all 315 tool definitions in the fleet at the time of writing, none differ, so no
-current `definitionHash` changes between them. `actionHash` hashes runtime arguments, so
+They produce identical bytes for every value without an order-sensitive object. When
+`rfc8785` was added, no tool definition in the fleet hashed differently under the two,
+so switching did not change any `definitionHash`. `actionHash` hashes runtime arguments, so
 it can differ for a call carrying a map keyed by numeric ids; the audit field
 `orderSensitiveArgs` reports how often.
 
@@ -260,4 +261,3 @@ outage for that server that governance cannot detect (the hashes do not change, 
 trust state stays `attested`). A governance build that predates the field strips it and
 fails the same way. Cut a server over only while its contracts are in `warn` or `off`, and
 confirm `HASH_ALG_MISMATCH` has stopped in the verdict logs before moving them to `enforce`.
-See [the handoff](../plans/2026-10-09-hash-alg-selector-handoff.md).

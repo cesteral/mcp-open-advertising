@@ -15,8 +15,7 @@
  *   consumers can wire their own assertions
  *
  * NOTE: scrubbed fixtures are hand-authored for round 1. A live-capture +
- * scrub script (`scripts/capture-fixtures.ts`) is deferred — see
- * docs/plans/2026-05-13-mcp-server-write-contract-declaration.md.
+ * scrub script (`scripts/capture-fixtures.ts`) is deferred.
  */
 
 import { applyMetaPatch } from "../mcp-server/tools/utils/dry-run.js";

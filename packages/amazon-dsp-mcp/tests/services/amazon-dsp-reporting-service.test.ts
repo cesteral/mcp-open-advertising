@@ -28,7 +28,7 @@ describe("AmazonDspReportingService (DSP reports v3)", () => {
     const { service, post } = makeService({ reportId: "rpt-1", status: "IN_PROGRESS" });
 
     const result = await service.submitReport({
-      accountId: "577020615253975655",
+      accountId: "123456789012345678",
       startDate: "2026-03-01",
       endDate: "2026-03-04",
       type: "CAMPAIGN",
@@ -38,7 +38,7 @@ describe("AmazonDspReportingService (DSP reports v3)", () => {
 
     expect(result.taskId).toBe("rpt-1");
     expect(post).toHaveBeenCalledWith(
-      "/accounts/577020615253975655/dsp/reports",
+      "/accounts/123456789012345678/dsp/reports",
       {
         startDate: "2026-03-01",
         endDate: "2026-03-04",
@@ -59,10 +59,10 @@ describe("AmazonDspReportingService (DSP reports v3)", () => {
       location: "https://corvo-reports.s3.amazonaws.com/x",
     });
 
-    const result = await service.checkReportStatus("577020615253975655", "rpt-1");
+    const result = await service.checkReportStatus("123456789012345678", "rpt-1");
 
     expect(get).toHaveBeenCalledWith(
-      "/accounts/577020615253975655/dsp/reports/rpt-1",
+      "/accounts/123456789012345678/dsp/reports/rpt-1",
       undefined,
       undefined,
       "application/vnd.dspgetreports.v3+json"

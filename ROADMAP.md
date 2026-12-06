@@ -19,7 +19,6 @@ This is a living document and may change based on community feedback, platform A
 
 - Plugin architecture for custom tool injection
 - SDK generation from server.json manifests
-- Automated conformance testing suite
 - Cross-server orchestration patterns
 
 ## Help Wanted
