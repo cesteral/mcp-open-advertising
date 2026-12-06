@@ -119,7 +119,8 @@ only certificate, Google Cloud refuses to delete a certificate a proxy still use
 and the managed certificate has a fixed name, so Terraform cannot create the new
 one first. Follow Google's procedure,
 [replace an existing SSL certificate](https://docs.cloud.google.com/load-balancing/docs/ssl-certificates/google-managed-certs#replace-an-existing-ssl-certificate),
-which in `terraform/modules/fleet-lb/main.tf` takes two reviewed applies:
+which in `terraform/modules/fleet-lb/main.tf` takes three reviewed applies, with
+waits between them:
 
 1. **Add the replacement beside the current one.** Add a second
    `google_compute_managed_ssl_certificate` resource with a different `name` (for
@@ -133,8 +134,9 @@ which in `terraform/modules/fleet-lb/main.tf` takes two reviewed applies:
    rm cert-add.tfplan
    ```
 
-2. **Wait until the replacement is `ACTIVE`.** The old certificate keeps serving
-   meanwhile.
+2. **Wait until the replacement is `ACTIVE`, then 30 more minutes.** The old
+   certificate keeps serving meanwhile. Google asks for the extra wait so the new
+   certificate has reached every load-balancer frontend.
 
    ```bash
    gcloud compute ssl-certificates describe mcp-fleet-cert-2 \
@@ -142,15 +144,38 @@ which in `terraform/modules/fleet-lb/main.tf` takes two reviewed applies:
      --format='value(managed.status,managed.domainStatus)'
    ```
 
-3. **Retire the old certificate.** Remove it from `ssl_certificates` and delete its
-   resource block (point the module's `certificate_id` output at the new one).
-   Terraform updates the proxy before deleting the certificate it no longer uses:
+3. **Detach the old certificate.** Remove it from the proxy's `ssl_certificates`
+   only; keep its resource block, so this apply cannot delete anything:
 
    ```bash
-   terraform plan -var-file="${ENV}.tfvars" -out=cert-retire.tfplan
-   terraform show cert-retire.tfplan # the proxy update and the old certificate's delete only
-   terraform apply cert-retire.tfplan
-   rm cert-retire.tfplan
+   terraform plan -var-file="${ENV}.tfvars" -out=cert-detach.tfplan
+   terraform show cert-detach.tfplan # an in-place update of the HTTPS proxy only
+   terraform apply cert-detach.tfplan
+   rm cert-detach.tfplan
+   ```
+
+4. **Wait 10 minutes, then check the replacement is the one being served.** Compare
+   the fingerprint the domain presents with the replacement's:
+
+   ```bash
+   echo | openssl s_client -connect "${FLEET_DOMAIN}:443" -servername "$FLEET_DOMAIN" 2>/dev/null \
+     | openssl x509 -noout -fingerprint -sha256
+   gcloud compute ssl-certificates describe mcp-fleet-cert-2 \
+     --global --project="$PROJECT_ID" --format='value(certificate)' \
+     | openssl x509 -noout -fingerprint -sha256
+   ```
+
+   If they differ, stop: put the old certificate back on the proxy and investigate
+   before going further.
+
+5. **Delete the old certificate.** Delete its resource block (and point the module's
+   `certificate_id` output at the replacement). Nothing references it any more:
+
+   ```bash
+   terraform plan -var-file="${ENV}.tfvars" -out=cert-delete.tfplan
+   terraform show cert-delete.tfplan # the old certificate's delete only
+   terraform apply cert-delete.tfplan
+   rm cert-delete.tfplan
    ```
 
 Commit the module change so state and code agree, or the drift check will flag it.
