@@ -160,8 +160,8 @@ export class TtdService {
   // ─── Hosted Video Creative Upload ─────────────────────────────────
   //
   // TTD CAN host video creatives (they need not be third-party VAST-hosted).
-  // The documented flow is three steps (repo docs:
-  // packages/ttd-mcp/docs/api/ttd-api-reference-part2.md:641 —
+  // The documented flow is three steps (OpenTTD Platform API
+  // reference, REST POST /v3/creative/generateuploadurlforvideocreative —
   // "Generates a URL for uploading video files. The returned upload attributes
   // must be included in the subsequent POST creative call"):
   //   1. POST /v3/creative/generateuploadurlforvideocreative → presigned URL + attributes
@@ -187,7 +187,7 @@ export class TtdService {
     // One token per TTD API call: step 1 and step 3 each draw their own (#236:
     // this used to draw one token for both). Step 2 goes to the presigned
     // storage URL, not TTD's API, and draws none.
-    // basis: TTD Foundations §12 (vendored docs/api/TTD_Foundations.md) limits
+    // basis: TTD Foundations §12 "Rate Limits" limits
     // the calls a client makes to each platform endpoint — the generate-URL
     // POST and the /creative POST are two such calls.
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
@@ -644,7 +644,7 @@ export class TtdService {
   // ─── Bid Lists (GraphQL) ──────────────────────────────────────────
   //
   // All `/v3/bidlist*` REST endpoints are deprecated per TTD docs
-  // (docs/api/ttd-api-reference-part2.md:176-200). These methods route to
+  // (OpenTTD Platform API reference, GQL bidList Query). These methods route to
   // the documented replacements: `bidList` query + `bidListCreate` /
   // `bidListUpdate` / `bidListSet` / `bidListDelete` mutations.
   //
@@ -652,7 +652,7 @@ export class TtdService {
   // extend it via the `selection` parameter when they need richer payloads.
 
   //
-  // Every GraphQL failure arrives as HTTP 200 (docs/api/thetradedesk_graphql_api_docs.md
+  // Every GraphQL failure arrives as HTTP 200 (TTD GraphQL API docs
   // "Mutation Errors"), so each method below checks the response itself and
   // THROWS on failure — that is what makes the single-item tool fail instead of
   // emitting a governed success effect, and what makes `executeBulkConcurrent`
@@ -660,7 +660,7 @@ export class TtdService {
   //   1. top-level `errors[]` (GraphQL/server errors);
   //   2. the mutation payload's own error list — `userErrors` on
   //      bidListCreate/Update/Set (`PayloadWithErrorsOfBidList`), `errors` on
-  //      bidListDelete (docs/api/ttd_partner_portal_api_docs.md "Create and
+  //      bidListDelete (TTD Partner Portal docs (retired; no public equivalent located) "Create and
   //      Manage Bid Lists in GraphQL" examples);
   //   3. a delete the API reports as not performed (`wasDeleted: false`).
 
@@ -809,7 +809,7 @@ export class TtdService {
 /**
  * Campaign settings a client-side duplicate copies from the source. These are
  * the fields of TTD's documented `POST /v3/campaign` create body
- * (docs/api/ttd_partner_portal_api_docs.md "Create a Campaign" example and
+ * (TTD Partner Portal docs (retired; no public equivalent located) "Create a Campaign" example and
  * time-zone section; thetradedesk/platform
  * Python/Campaign/Creating/CreateCampaignWorkflowREST.py) plus `Description`.
  *
@@ -912,14 +912,14 @@ export function assertBidListMutationSucceeded(
  * Next-page token for a TTD v3 paged query (`PageStartIndex` / `PageSize`).
  *
  * The total comes from `TotalFilteredCount` — the field TTD Foundations
- * (docs/api/TTD_Foundations.md §12, "TotalFilteredCount or
+ * (TTD Foundations §12, "TotalFilteredCount or
  * TotalUnfilteredCount") and this package's own `TtdPagedResponse` name. The
  * former `TotalCount` read appears in no TTD source; when it was absent every
  * listing silently stopped after page 1.
  *
  * The page advance uses the number of rows actually returned rather than
- * `ResultCount`, whose meaning the vendored reference describes as a total
- * (ttd-api-reference-part5.md "Standard Pagination Response Fields"). When no
+ * `ResultCount`, whose meaning the OpenTTD reference describes as a total
+ * (Appendix, "Standard Pagination Response Fields (REST)"). When no
  * total is present (e.g. a caller sent `ExcludeTotalCounts`), a full page means
  * there may be more — at worst one extra, empty page is fetched, never a
  * silently truncated listing.
