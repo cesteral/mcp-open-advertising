@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getDuplicateEntityTypeEnum, type MsAdsEntityType } from "../utils/entity-mapping.js";
 import { runMsAdsDuplicateDryRun, resolveMsAdsDuplicateCapability } from "../utils/dry-run.js";
@@ -92,6 +93,7 @@ export async function duplicateEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<DuplicateEntityOutput> {
+  assertMsAdsAccountScope(sdkContext, input.accountId);
   const { msadsService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveMsAdsDuplicateCapability(input.entityType);
 

@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   entityContextReadParams,
@@ -149,6 +150,7 @@ export async function updateEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<UpdateEntityOutput> {
+  assertMsAdsAccountScope(sdkContext, input.accountId);
   const { msadsService } = resolveSessionServices(sdkContext);
 
   // The (operation, entityKind) this call resolves to — derived from the

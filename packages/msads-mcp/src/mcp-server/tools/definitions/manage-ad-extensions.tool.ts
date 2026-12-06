@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsPayloadAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import type { MsAdsBatchWriteSpec } from "../../../services/msads/msads-service.js";
 import {
@@ -104,6 +105,7 @@ export async function manageAdExtensionsLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<ManageAdExtensionsOutput> {
+  assertMsAdsPayloadAccountScope(sdkContext, input.data, "data");
   // Effect-class write: ad-extension associations are not a canonical entity.
   const dispatchedCapability: DispatchedCapability = {
     operation: "manage",

@@ -27,6 +27,10 @@ import {
   UNTRUSTED_CONTENT_DECLARATION,
   type UntrustedPathReporting,
 } from "../mcp/untrusted-content.js";
+import {
+  ALLOWED_ACCOUNTS_HEADER,
+  parseAllowedAccountsHeader,
+} from "../mcp/assert-account-scope.js";
 import { runInServingEra } from "../mcp/serving-era.js";
 import { buildOperationalEnvelope, type TerminalOperation } from "./operational-envelope.js";
 import { resolveInteractionLogMode } from "../observability/interaction-logger.js";
@@ -927,6 +931,9 @@ export function createMcpHttpTransport(
     // from the request context to verify governed write calls. Header lookup is
     // case-insensitive via Hono.
     reqCtx.decisionToken = c.req.header("x-cesteral-decision-token");
+    // Per-call account allowlist: absent = unrestricted; present but empty or
+    // malformed = every call refused (parseAllowedAccountsHeader).
+    reqCtx.allowedAccounts = parseAllowedAccountsHeader(c.req.header(ALLOWED_ACCOUNTS_HEADER));
 
     return runWithRequestContext(reqCtx, async () => {
       // 2026-07-28 requests carry their own envelope and have no session.

@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   arrayRowsToRecords,
@@ -83,6 +84,7 @@ export async function getReportBreakdownsLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<GetReportBreakdownsOutput> {
+  assertMsAdsAccountScope(sdkContext, input.accountId);
   const { msadsReportingService } = resolveSessionServices(sdkContext);
 
   let resolvedStartDate = input.startDate;

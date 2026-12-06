@@ -64,6 +64,7 @@ import { canonicalizeExecutableArgs } from "@cesteral/contract-hash";
 import { resolveTokenMode } from "../../governance/config.js";
 import { verifyDecisionToken } from "../../governance/decision-token.js";
 import type { ManifestEntryRef } from "../../governance/manifest-resolver.js";
+import { ACCOUNT_LISTING_TOOLS, assertAccountAllowed } from "./assert-account-scope.js";
 import { logDecisionTokenVerdict } from "../../governance/audit.js";
 import { InMemoryJtiStore, type JtiStore } from "../../governance/jti-store.js";
 import { getGovernanceJtiStore } from "../../governance/runtime.js";
@@ -997,6 +998,23 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
                     };
                   }
                 }
+              }
+            }
+
+            // ── Per-call account allowlist (X-Cesteral-Allowed-Accounts) ──
+            // Absent header: no restriction. Present but empty or malformed:
+            // refuse every call. Otherwise every account the input names must be
+            // on the list. Raised before the logic starts, so a declared write
+            // tool answers a refusal. Tools that name no account in the input
+            // are checked against their bound account by `assertAccountScope`.
+            // `partnerId` is not an account the connection selects, so it is
+            // not tested here.
+            // Account-listing tools are exempt: they run before an account is chosen.
+            if (!ACCOUNT_LISTING_TOOLS.has(tool.name)) {
+              assertAccountAllowed(undefined, "account");
+              for (const identifier of collectScopedIdentifiers(validatedInput)) {
+                if (identifier.path.endsWith("partnerId")) continue;
+                assertAccountAllowed(identifier.value, identifier.path);
               }
             }
 
