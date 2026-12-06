@@ -29,6 +29,7 @@ const WRITTEN = [
   "examples/clients/claude-code.mcp.json",
   "examples/clients/codex.config.toml",
   "packages/shared/src/schemas/report-schedule.ts",
+  "packages/shared/src/utils/mcp/assert-account-scope.ts",
   "packages/shared/src/utils/reporting/report-errors.ts",
   "packages/shared/src/utils/transport/registry-data.generated.ts",
   "platform-facts.json",

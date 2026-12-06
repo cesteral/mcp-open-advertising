@@ -18,7 +18,7 @@
 // }
 
 import { DEPLOY_SITE_FILES } from "../lib/fleet-inventory.mjs";
-import { templateType } from "./render.mjs";
+import { ACCOUNT_LISTING_TOOL, templateType } from "./render.mjs";
 
 function missing(file, list) {
   return new Error(`${file}: cannot find ${list} to insert into`);
@@ -159,7 +159,28 @@ function insertSchedulePlatform(text, s) {
   return `${text.slice(0, close)}\n${indent}"${s.key}",${text.slice(close)}`;
 }
 
+const ACCOUNT_SCOPE = "packages/shared/src/utils/mcp/assert-account-scope.ts";
+
+/**
+ * ACCOUNT_LISTING_TOOLS (scripts/lib/account-listing-tools.test.mjs): the new
+ * server's account-listing tool runs before an account is bound, so it joins
+ * the one list that exempts it from the allowlist and the unbound-session gate.
+ */
+function insertAccountListingTool(text, s) {
+  const lines = text.split("\n");
+  const open = lines.findIndex((l) =>
+    /^export const ACCOUNT_LISTING_TOOLS\b.*new Set\(\[$/.test(l)
+  );
+  const close = open < 0 ? -1 : lines.findIndex((l, i) => i > open && /^\]\);?$/.test(l));
+  if (close < 0) throw missing(ACCOUNT_SCOPE, "ACCOUNT_LISTING_TOOLS");
+  const last = lastMatching(lines, /^\s+"[a-z0-9_]+",$/, open + 1, close);
+  if (last < 0) throw missing(ACCOUNT_SCOPE, "ACCOUNT_LISTING_TOOLS");
+  const indent = lines[last].match(/^\s+/)[0];
+  return insertLinesAfter(text, last, [`${indent}"${s.key}_${ACCOUNT_LISTING_TOOL}",`]);
+}
+
 export const SITE_INSERTERS = {
+  [ACCOUNT_SCOPE]: insertAccountListingTool,
   [REPORT_ERRORS]: insertReportingPlatform,
   [REPORT_SCHEDULE]: insertSchedulePlatform,
 
