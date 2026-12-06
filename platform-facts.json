@@ -1168,7 +1168,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:569"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:576"]
     },
     {
       "id": "snapchat.ad_account_currency",

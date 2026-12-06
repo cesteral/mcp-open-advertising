@@ -229,6 +229,13 @@ export interface MediaFile {
  *   campaign/adgroup/ad /delete/ endpoint in TikTok's official SDK)
  * - Pagination is page-based (page, page_size), not cursor-based
  */
+/** Why the advertisers a grant reaches cannot be listed without the app's credentials. */
+export const TIKTOK_LISTING_NEEDS_APP_MESSAGE =
+  "Listing the advertisers a TikTok grant reaches needs the TikTok app's id and secret " +
+  "(oauth2/advertiser/get/ is scoped by the app). Send X-TikTok-App-Id and X-TikTok-App-Secret " +
+  "with the Bearer token (or set TIKTOK_APP_ID and TIKTOK_APP_SECRET), or bind the session to " +
+  "one advertiser with X-TikTok-Advertiser-Id.";
+
 export class TikTokService {
   private readonly currencies = new CurrencyCache();
 
@@ -568,6 +575,27 @@ export class TikTokService {
     return this.httpClient.get(
       `/open_api/${this.apiVersion}/advertiser/info/`,
       { advertiser_ids: JSON.stringify(advertiserIds) },
+      context
+    ) as Promise<TikTokAdvertiserListData>;
+  }
+
+  /**
+   * The advertisers the session's token is authorized for
+   * (`GET oauth2/advertiser/get/`). TikTok scopes it by the app, not an
+   * advertiser: it takes `app_id` and `secret` as query params beside the
+   * `Access-Token` header, so it needs the session's app credentials and names
+   * no advertiser. One call answers the whole list; it has no paging.
+   */
+  async listAuthorizedAdvertisers(context?: RequestContext): Promise<TikTokAdvertiserListData> {
+    const app = this.httpClient.appCredentials;
+    if (!app) {
+      throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_LISTING_NEEDS_APP_MESSAGE);
+    }
+    await consumeTikTokQuota(this.rateLimiter, this.httpClient);
+
+    return this.httpClient.getUnscoped(
+      `/open_api/${this.apiVersion}/oauth2/advertiser/get/`,
+      { app_id: app.appId, secret: app.appSecret },
       context
     ) as Promise<TikTokAdvertiserListData>;
   }

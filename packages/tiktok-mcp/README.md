@@ -309,8 +309,13 @@ pnpm run test
 - `TIKTOK_REPORT_POLL_INTERVAL_MS` / `TIKTOK_REPORT_MAX_POLL_ATTEMPTS`: Async report polling (defaults: 2000 / 30)
 - `TIKTOK_VIDEO_UPLOAD_POLL_INTERVAL_MS` / `TIKTOK_VIDEO_UPLOAD_MAX_POLL_ATTEMPTS`: Video upload status polling (defaults: 20000 / 15)
 
-`TIKTOK_APP_ID`, `TIKTOK_APP_SECRET` and `TIKTOK_REFRESH_TOKEN` are read but a refresh-token credential
-is always rejected: TikTok documents no refresh endpoint.
+- `TIKTOK_APP_ID` / `TIKTOK_APP_SECRET`: Optional, with `TIKTOK_ACCESS_TOKEN`. With both, `tiktok_list_advertisers`
+  lists every advertiser the token is authorized for (`oauth2/advertiser/get/`). In HTTP mode send them as
+  `X-TikTok-App-Id` / `X-TikTok-App-Secret`; a session without `X-TikTok-Advertiser-Id` can then list advertisers
+  before one is chosen.
+
+`TIKTOK_REFRESH_TOKEN` is read but a refresh-token credential (with the app id and secret) is always rejected:
+TikTok documents no refresh endpoint.
 
 ## Architecture
 
