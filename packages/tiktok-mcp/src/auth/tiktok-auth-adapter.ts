@@ -17,6 +17,7 @@
  */
 
 import {
+  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintAppCredentials,
@@ -271,7 +272,7 @@ export function getTikTokAdvertiserIdFromHeaders(
   const advertiserId = extractHeader(headers, "x-tiktok-advertiser-id");
 
   if (!advertiserId) {
-    throw new Error("Missing required X-TikTok-Advertiser-Id header");
+    throw authSettingError("Missing required X-TikTok-Advertiser-Id header");
   }
 
   return advertiserId;

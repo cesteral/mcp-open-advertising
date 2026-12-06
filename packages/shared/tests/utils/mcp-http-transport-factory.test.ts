@@ -30,6 +30,7 @@ import {
 import { SessionServiceStore } from "../../src/utils/transport/session-store.js";
 import { registerToolScopes } from "../../src/auth/tool-scopes.js";
 import type { AuthStrategy, AuthResult } from "../../src/auth/auth-strategy.js";
+import { authSettingError } from "../../src/utils/mcp-errors.js";
 
 // 64 hex chars — matches the isValidSessionId pattern /^[a-f0-9-]{20,100}$/i.
 const VICTIM_SID = "a1b2c3d4".repeat(8);
@@ -45,6 +46,11 @@ function fakeAuthStrategy(authType = "fake"): AuthStrategy {
   const fp = (headers: Record<string, string | string[] | undefined>) => {
     const v = headers["x-fake-cred"];
     const cred = Array.isArray(v) ? v[0] : v;
+    // A credential without its account setting, like a TikTok token without
+    // X-TikTok-Advertiser-Id: a connection setting is missing (#445).
+    if (cred && headers["x-fake-no-account"]) {
+      throw authSettingError("Missing required X-Fake-Account header");
+    }
     return cred ? `fp-${cred}` : undefined;
   };
   return {
@@ -190,6 +196,31 @@ describe("createMcpHttpTransport — auth & session binding", () => {
     const res = await post(active.app, {});
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toBe('Bearer realm="mcp"');
+  });
+
+  it("answers a missing connection setting with 400, not 401 (#445)", async () => {
+    active = makeHarness({ authMode: "meta-bearer" });
+    const res = await post(active.app, { "x-fake-cred": "alice", "x-fake-no-account": "1" });
+    expect(res.status).toBe(400);
+    // No challenge: the credential was not the problem, so re-authenticating cannot help.
+    expect(res.headers.get("www-authenticate")).toBeNull();
+    const body = await res.json();
+    expect(body).toEqual({
+      error: "Missing required X-Fake-Account header",
+      hint: "provide X-Fake-Cred",
+    });
+    expect(active.createSessionForAuth).not.toHaveBeenCalled();
+  });
+
+  it("answers a missing setting on an unknown session id with 400 too (#445)", async () => {
+    active = makeHarness();
+    const res = await post(active.app, {
+      "mcp-session-id": NEW_SID,
+      "x-fake-cred": "alice",
+      "x-fake-no-account": "1",
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("Missing required X-Fake-Account header");
   });
 
   it("points a jwt-mode 401 at the protected resource metadata (#246)", async () => {

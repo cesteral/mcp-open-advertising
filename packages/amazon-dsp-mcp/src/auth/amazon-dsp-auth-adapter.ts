@@ -18,6 +18,7 @@
 
 import {
   classifyOAuth2RefreshFailure,
+  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintAppCredentials,
@@ -268,8 +269,7 @@ export function getAmazonDspProfileIdFromHeaders(
     extractHeader(headers, "Amazon-Advertising-API-Scope");
 
   if (!profileId) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
+    throw authSettingError(
       "Missing required Amazon-Advertising-API-Scope header (DSP entity ID / profile ID). " +
         "Also ensure Amazon-Advertising-API-ClientId header is set."
     );

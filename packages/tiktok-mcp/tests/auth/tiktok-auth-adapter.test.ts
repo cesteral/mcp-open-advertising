@@ -16,7 +16,7 @@ vi.mock("@cesteral/shared", async (importOriginal) => {
   return { ...actual, extractHeader, fetchWithTimeout: vi.fn() };
 });
 
-import { fetchWithTimeout } from "@cesteral/shared";
+import { fetchWithTimeout, isAuthSettingError } from "@cesteral/shared";
 const mockFetchWithTimeout = vi.mocked(fetchWithTimeout);
 
 import {
@@ -203,6 +203,16 @@ describe("getTikTokAdvertiserIdFromHeaders", () => {
     expect(() => getTikTokAdvertiserIdFromHeaders({})).toThrow(
       "Missing required X-TikTok-Advertiser-Id header"
     );
+  });
+
+  it("reports a missing advertiser id as a connection setting (400), not a credential (#445)", () => {
+    let caught: unknown;
+    try {
+      getTikTokAdvertiserIdFromHeaders({});
+    } catch (error) {
+      caught = error;
+    }
+    expect(isAuthSettingError(caught)).toBe(true);
   });
 });
 

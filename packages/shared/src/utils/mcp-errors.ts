@@ -472,3 +472,29 @@ function getHttpStatus(error: Error): number | undefined {
   if (hasStatusProperty(error)) return error.status;
   return undefined;
 }
+
+// ---------------------------------------------------------------------------
+// Connection-setting errors in auth (#445)
+// ---------------------------------------------------------------------------
+
+/**
+ * The error an auth strategy throws when a request lacks, or malforms, a
+ * header that is a connection setting rather than a secret: an advertiser or
+ * account id, a developer token, an OAuth client id, an auth-type selector.
+ *
+ * The transport answers it with HTTP 400 and JSON-RPC `InvalidRequest`, and
+ * keeps 401 for a missing or rejected credential. A caller can then tell
+ * "this connection is missing a setting" (fix the configuration) from "the
+ * credential is dead" (refresh or reconnect). A strategy checks its secret
+ * headers first, so a request with no credential at all still gets the 401.
+ */
+export function authSettingError(message: string): McpError {
+  return new McpError(JsonRpcErrorCode.InvalidRequest, message);
+}
+
+/** True for an error from `authSettingError` (or any `InvalidRequest` McpError-like). */
+export function isAuthSettingError(error: unknown): boolean {
+  return (
+    error instanceof Error && (error as { code?: unknown }).code === JsonRpcErrorCode.InvalidRequest
+  );
+}
