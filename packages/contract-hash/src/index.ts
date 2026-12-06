@@ -60,7 +60,7 @@ function sortKeysDeep(value: unknown): unknown {
  *
  * Throws on BigInt / Date / NaN / Infinity / function / symbol / class instance
  * and on root `undefined`, rather than silently coercing — Zod output may not be
- * JSON, and a silent coercion would diverge from the downstream governance layer's
+ * JSON, and a silent coercion would diverge from `cesteral-intelligence`'s
  * `stableStringify` (lib/features/governance/utils.ts). For valid wire JSON the
  * byte output is identical to that implementation (both deep-sort keys and use
  * JSON.stringify for keys/primitives with no whitespace).
@@ -222,7 +222,7 @@ export function hasOrderSensitiveKeys(value: unknown): boolean {
  * Canonical "executable write args" that both connector and governance hash.
  *
  * Hashes the raw wire arguments MINUS:
- *   - `__`-prefixed internal execution args (mirrors the downstream governance layer
+ *   - `__`-prefixed internal execution args (mirrors `cesteral-intelligence`
  *     `stripInternalExecutionArgs`, lib/features/mcp/tools/external-governance.ts), and
  *   - the per-contract control fields declared in `executableArgsExclude` (e.g. `dry_run`).
  *
@@ -257,7 +257,7 @@ export function canonicalizeExecutableArgs(opts: { rawArgs: unknown; exclude: st
  * SHA-256 over `stableStringify(value)` — the canonical hash of a write
  * action's executable arguments. Returns lowercase hex, no prefix.
  *
- * Cross-repo source of truth: the downstream governance layer mints decision-token
+ * Cross-repo source of truth: `cesteral-intelligence` mints decision-token
  * `actionHash` claims with the equivalent computation
  * (lib/features/governance/decisions/mutations.ts). The connector recomputes it
  * from the received args to bind the token to the actual write.
@@ -274,7 +274,7 @@ export function hashActionInput(value: unknown, alg: HashAlg = DEFAULT_HASH_ALG)
  * nested `cesteral` namespace). Returns lowercase hex, no prefix.
  *
  * This is the cross-repo source of truth: `cesteral-mcp-servers` uses it
- * to generate per-package attestation manifests, and the downstream governance layer
+ * to generate per-package attestation manifests, and `cesteral-intelligence`
  * governance uses it to hash observed tools. The two MUST stay
  * bit-identical — see the golden-vector tests.
  *

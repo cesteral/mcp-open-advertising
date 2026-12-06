@@ -8,7 +8,7 @@ import type { CesteralEntityWriteToolAnnotations } from "./annotations.js";
  *
  * The sibling `@cesteral/contract-hash` package pins `definitionHash` parity
  * across the producer (mcp-open-advertising, which generates manifests) and the
- * governance consumer (the downstream governance layer, which admits tools) via
+ * governance consumer (cesteral-governance-layer, which admits tools) via
  * `CROSS_REPO_DEFINITION_HASH_GOLDEN`. This is the equivalent vector for the
  * OTHER half of the trust seam: the *annotation schema*.
  *

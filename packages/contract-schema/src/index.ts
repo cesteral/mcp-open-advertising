@@ -4,7 +4,7 @@
 /**
  * @cesteral/contract-schema — the canonical governance-contract surface shared
  * by the Cesteral MCP servers (`mcp-open-advertising`) and the governance
- * layer (the downstream governance layer).
+ * layer (`cesteral-intelligence`).
  *
  * One source of truth for: the `cesteral.*` tool annotations (strict authoring
  * types + loose validation schema), the canonical write-operation and
