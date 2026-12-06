@@ -7,7 +7,7 @@
  *
  * basis: MicrosoftDocs/Advertising advertising/bingads-13/customer-management-service/
  *   searchaccounts.md — Request JSON { Predicates, Ordering, PageInfo }, response { Accounts };
- *   paging.md — Index is the zero-based page index, Size max 1,000 for SearchAccounts;
+ *   paging.md — Index is the zero-based page index (xs:int), Size max 1,000 for SearchAccounts;
  *   orderby.md / orderbyfield.md / sortorder.md — { Field: "Id", Order: "Ascending" };
  *   predicate.md — SearchAccounts supports CustomerId with Equals.
  */
@@ -83,7 +83,7 @@ describe("msads_list_accounts paging", () => {
   it("a full page offers the next page index as the cursor", async () => {
     stub.route({ method: "POST", path: SEARCH_PATH, response: customerWith(250) });
     const result = await listAccountsLogic(
-      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "1" }),
+      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "1:100" }),
       ctx,
       sdk
     );
@@ -92,16 +92,90 @@ describe("msads_list_accounts paging", () => {
       Size: 100,
     });
     expect(result.accounts[0]).toMatchObject({ Id: 1100 });
-    expect(result.pagination).toMatchObject({ nextCursor: "2", hasMore: true });
+    expect(result.pagination).toMatchObject({ nextCursor: "2:100", hasMore: true });
   });
 
   it("caps pageSize at SearchAccounts' 1,000 and refuses a cursor it did not issue", () => {
     expect(() =>
       ListAccountsInputSchema.parse({ predicates: byCustomer, pageSize: 1001 })
     ).toThrow();
-    for (const cursor of ["0", "-1", "1.5", "abc", ""]) {
-      expect(() => ListAccountsInputSchema.parse({ predicates: byCustomer, cursor })).toThrow();
+    for (const cursor of [
+      "0:100",
+      "-1:100",
+      "1.5:100",
+      "1",
+      "abc",
+      "",
+      "1:0",
+      "1:1001",
+      "01:100",
+      "1:100:1",
+    ]) {
+      expect(
+        () => ListAccountsInputSchema.parse({ predicates: byCustomer, cursor }),
+        cursor
+      ).toThrow();
     }
+  });
+
+  it("bounds the cursor's page index to Paging.Index's xs:int range", async () => {
+    // 2^31 - 1 is the last index Microsoft can take; one past it never leaves the process.
+    expect(() =>
+      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "2147483648:100" })
+    ).toThrow();
+    expect(() =>
+      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "99999999999:100" })
+    ).toThrow();
+    await expect(
+      listAccountsLogic({ predicates: byCustomer, cursor: "2147483648:100" }, ctx, sdk)
+    ).rejects.toThrow(/cursor must be/);
+    expect(searches()).toHaveLength(0);
+
+    // The last valid index is sent as is, and even a full page there offers no next cursor.
+    stub.route({
+      method: "POST",
+      path: SEARCH_PATH,
+      response: { Accounts: Array.from({ length: 2 }, (_, i) => ({ Id: i })) },
+    });
+    const result = await listAccountsLogic(
+      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "2147483647:2" }),
+      ctx,
+      sdk
+    );
+    expect((searches()[0]!.body as { PageInfo: unknown }).PageInfo).toEqual({
+      Index: 2_147_483_647,
+      Size: 2,
+    });
+    expect(result.pagination.nextCursor).toBeNull();
+  });
+
+  it("the cursor carries pageSize, and a different pageSize beside it is refused", async () => {
+    stub.route({ method: "POST", path: SEARCH_PATH, response: customerWith(120) });
+    const first = await listAccountsLogic(
+      ListAccountsInputSchema.parse({ predicates: byCustomer, pageSize: 50 }),
+      ctx,
+      sdk
+    );
+    expect(first.pagination.nextCursor).toBe("1:50");
+    // Following only the cursor (no pageSize) keeps 50: accounts 51-100, none skipped.
+    const second = await listAccountsLogic(
+      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "1:50" }),
+      ctx,
+      sdk
+    );
+    expect((searches()[1]!.body as { PageInfo: unknown }).PageInfo).toEqual({
+      Index: 1,
+      Size: 50,
+    });
+    expect(second.accounts.map((a) => a.Id)).toEqual(
+      Array.from({ length: 50 }, (_, i) => 1050 + i)
+    );
+    expect(
+      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "1:50", pageSize: 50 })
+    ).toBeTruthy();
+    expect(() =>
+      ListAccountsInputSchema.parse({ predicates: byCustomer, cursor: "1:50", pageSize: 100 })
+    ).toThrow(/issued for pageSize 50/);
   });
 
   // What the governance discovery adapter does (`readPages`): pass nextCursor
@@ -110,6 +184,7 @@ describe("msads_list_accounts paging", () => {
     [250, 100, 3],
     [200, 100, 3], // a last full page costs one more, empty, page
     [99, 100, 1],
+    [120, 50, 3],
     [2500, 1000, 3],
   ])(
     "a client following nextCursor reads all %i accounts (page %i) in %i calls",
@@ -120,8 +195,7 @@ describe("msads_list_accounts paging", () => {
       for (let page = 0; page < 10; page++) {
         const input = ListAccountsInputSchema.parse({
           predicates: byCustomer,
-          pageSize,
-          ...(cursor ? { cursor } : {}),
+          ...(cursor ? { cursor } : { pageSize }),
         });
         const result = await listAccountsLogic(input, ctx, sdk);
         ids.push(...result.accounts.map((a) => a.Id as number));

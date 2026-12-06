@@ -6,6 +6,8 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   buildPaginationOutput,
   formatPaginationHint,
+  JsonRpcErrorCode,
+  McpError,
   PaginationOutputSchema,
   type RequestContext,
   type McpTextContent,
@@ -21,12 +23,28 @@ Uses the Customer Management API SearchAccounts operation, ordered by account Id
 Microsoft Advertising requires at least one predicate for SearchAccounts.
 
 Returns one page (\`pageSize\`, default 100, max 1000). When \`pagination.nextCursor\` is non-null, call
-again with the same predicates and \`cursor\` set to it. SearchAccounts reports no total, so a full page
-means there may be more: the page after the last full one comes back empty.`;
+again with the same predicates and \`cursor\` set to it. The cursor carries the page size, so the next
+page keeps it without repeating \`pageSize\`; a \`pageSize\` that differs from the cursor's is rejected.
+SearchAccounts reports no total, so a full page means there may be more: the page after the last full one
+comes back empty.`;
 
 /** SearchAccounts' maximum page size (MicrosoftDocs customer-management-service paging.md). */
 const MAX_PAGE_SIZE = 1000;
 const DEFAULT_PAGE_SIZE = 100;
+/** Paging.Index is an xs:int (MicrosoftDocs customer-management-service paging.md). */
+const MAX_PAGE_INDEX = 2_147_483_647;
+
+/** `<page index>:<page size>`, the form `nextCursor` takes. */
+const CURSOR_PATTERN = /^([1-9]\d{0,9}):([1-9]\d{0,3})$/;
+
+function parseCursor(cursor: string): { index: number; size: number } | undefined {
+  const match = CURSOR_PATTERN.exec(cursor);
+  if (!match) return undefined;
+  const index = Number(match[1]);
+  const size = Number(match[2]);
+  if (index > MAX_PAGE_INDEX || size > MAX_PAGE_SIZE) return undefined;
+  return { index, size };
+}
 
 const PredicateSchema = z.object({
   Field: z
@@ -48,16 +66,36 @@ export const ListAccountsInputSchema = z
       ),
     cursor: z
       .string()
-      .regex(/^[1-9]\d*$/, "cursor is the nextCursor a previous page returned")
       .optional()
-      .describe("Opaque pagination cursor from a previous response's `pagination.nextCursor`."),
+      .describe(
+        "Opaque pagination cursor from a previous response's `pagination.nextCursor`; it carries the page size."
+      ),
     pageSize: z
       .number()
       .int()
       .min(1)
       .max(MAX_PAGE_SIZE)
       .optional()
-      .describe(`Accounts per page (default ${DEFAULT_PAGE_SIZE}, max ${MAX_PAGE_SIZE})`),
+      .describe(
+        `Accounts per page (default ${DEFAULT_PAGE_SIZE}, max ${MAX_PAGE_SIZE}). Not needed with a cursor, which carries it.`
+      ),
+  })
+  .superRefine(({ cursor, pageSize }, ctx) => {
+    if (cursor === undefined) return;
+    const parsed = parseCursor(cursor);
+    if (!parsed) {
+      ctx.addIssue({
+        code: "custom",
+        message: "cursor must be the pagination.nextCursor a previous page returned",
+        path: ["cursor"],
+      });
+    } else if (pageSize !== undefined && pageSize !== parsed.size) {
+      ctx.addIssue({
+        code: "custom",
+        message: `cursor was issued for pageSize ${parsed.size}; omit pageSize or pass ${parsed.size}`,
+        path: ["pageSize"],
+      });
+    }
   })
   .refine(
     ({ predicates }) =>
@@ -90,9 +128,17 @@ export async function listAccountsLogic(
 ): Promise<ListAccountsOutput> {
   const { msadsCustomerService } = resolveSessionServices(sdkContext);
 
-  // The cursor is the zero-based SearchAccounts page index; absent is the first page.
-  const pageIndex = input.cursor ? Number(input.cursor) : 0;
-  const pageSize = input.pageSize ?? DEFAULT_PAGE_SIZE;
+  // The cursor is the zero-based SearchAccounts page index and the page size it
+  // was issued for; absent is the first page. The schema has already checked it.
+  const fromCursor = input.cursor === undefined ? undefined : parseCursor(input.cursor);
+  if (input.cursor !== undefined && !fromCursor) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidParams,
+      "cursor must be the pagination.nextCursor a previous page returned"
+    );
+  }
+  const pageIndex = fromCursor?.index ?? 0;
+  const pageSize = fromCursor?.size ?? input.pageSize ?? DEFAULT_PAGE_SIZE;
 
   const result = (await msadsCustomerService.executeReadOperation(
     "/Accounts/Search",
@@ -112,7 +158,10 @@ export async function listAccountsLogic(
     count: accounts.length,
     // No total in the response: only a full page can be followed by another.
     pagination: buildPaginationOutput({
-      nextCursor: accounts.length === pageSize ? String(pageIndex + 1) : null,
+      nextCursor:
+        accounts.length === pageSize && pageIndex < MAX_PAGE_INDEX
+          ? `${pageIndex + 1}:${pageSize}`
+          : null,
       pageSize: accounts.length,
       nextPageInputKey: "cursor",
     }),
@@ -158,7 +207,7 @@ export const listAccountsTool = {
       label: "Next page of a customer's accounts",
       input: {
         predicates: [{ Field: "CustomerId", Operator: "Equals", Value: "987654" }],
-        cursor: "1",
+        cursor: "1:100",
       },
     },
   ],
