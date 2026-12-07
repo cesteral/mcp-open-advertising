@@ -2,7 +2,14 @@
 
 Platform notes for this package: quirks that are easy to forget when editing it. Repo-wide conventions are in the [root CLAUDE.md](../../CLAUDE.md).
 
-`X-TikTok-Advertiser-Id` header in HTTP mode (without it the session opens account-unbound and only `tiktok_search_tools` runs: TikTok has no account-free listing yet, since enumerating advertisers needs the app id and secret, #447); image/video upload supported.
+`X-TikTok-Advertiser-Id` header in HTTP mode; image/video upload supported. Without the header the session opens account-unbound and only the account-free tools run (`tiktok_list_advertisers`, `tiktok_search_tools`, #447).
+
+## Listing advertisers (#447)
+
+- **`oauth2/advertiser/get/` needs the app.** It lists the advertisers a token is authorized for, but takes `app_id` and `secret` as **query params** beside the `Access-Token` header (SDK `authentication_api.py`). The caller sends them as `X-TikTok-App-Id` + `X-TikTok-App-Secret` with the Bearer token (stdio: `TIKTOK_APP_ID` + `TIKTOK_APP_SECRET`). Without them `tiktok_list_advertisers` reads only the bound advertiser (`advertiser/info/`), and an unbound session is refused.
+- **Both join the fingerprint** (`getTikTokCredentialFingerprint`), so a session opened with one app is never reused for another, or for the token alone. Half a pair is refused at session establishment (secret without id: 400; id without secret: 401).
+- **The secret is in a URL.** Never log or trace a raw TikTok URL: spans get `redactUrl(url)`, and the shared retry log, timeout error, upstream trail and undici span hook redact query credentials (`tests/tools/tiktok-list-advertisers-wire.test.ts`, `shared/tests/utils/outgoing-url-redaction.test.ts`).
+- **Refresh headers are a different branch.** With `X-TikTok-Refresh-Token` as well, the request takes the refresh branch, which is always refused.
 
 ## Upgraded Smart+ (create path from 2027-01-01)
 

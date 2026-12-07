@@ -956,6 +956,18 @@
               "requirement": "required",
               "secret": false,
               "description": "Advertiser ID the session works on."
+            },
+            {
+              "name": "TIKTOK_APP_ID",
+              "requirement": "optional",
+              "secret": false,
+              "description": "TikTok app ID, needed with TIKTOK_APP_SECRET to list every advertiser the token reaches."
+            },
+            {
+              "name": "TIKTOK_APP_SECRET",
+              "requirement": "optional",
+              "secret": true,
+              "description": "TikTok app secret, needed with TIKTOK_APP_ID to list every advertiser the token reaches."
             }
           ]
         },
@@ -973,6 +985,18 @@
               "requirement": "required",
               "env": "TIKTOK_ADVERTISER_ID",
               "description": "Advertiser ID."
+            },
+            {
+              "name": "X-TikTok-App-Id",
+              "requirement": "optional",
+              "env": "TIKTOK_APP_ID",
+              "description": "TikTok app ID, to list advertisers."
+            },
+            {
+              "name": "X-TikTok-App-Secret",
+              "requirement": "optional",
+              "env": "TIKTOK_APP_SECRET",
+              "description": "TikTok app secret, to list advertisers."
             }
           ]
         }

@@ -17,6 +17,7 @@
  */
 
 import {
+  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintAppCredentials,
@@ -51,6 +52,19 @@ export interface TikTokAuthAdapter {
    * A one-way hash, never the token.
    */
   readonly quotaClient: string;
+  /**
+   * The TikTok app's id and secret, when the caller supplied them. Only
+   * `oauth2/advertiser/get/` (the advertisers the grant reaches) needs them;
+   * they travel upstream as query params, so every URL that may hold them is
+   * redacted before it is logged or traced.
+   */
+  readonly appCredentials?: TikTokAppCredentials;
+}
+
+/** A TikTok app's credentials (Business API developer portal: App ID and Secret). */
+export interface TikTokAppCredentials {
+  appId: string;
+  appSecret: string;
 }
 
 /**
@@ -128,7 +142,8 @@ export class TikTokAccessTokenAdapter implements TikTokAuthAdapter {
     private readonly accessToken: string,
     private readonly _advertiserId: string,
     private readonly baseUrl: string = "https://business-api.tiktok.com",
-    private readonly apiVersion: string = "v1.3"
+    private readonly apiVersion: string = "v1.3",
+    readonly appCredentials?: TikTokAppCredentials
   ) {
     this.quotaClient = tiktokQuotaClient(accessToken);
   }
@@ -241,6 +256,30 @@ export function parseTikTokRefreshCredentialsFromHeaders(
 }
 
 /**
+ * Parse the optional app credentials sent beside a Bearer token
+ * (`X-TikTok-App-Id` + `X-TikTok-App-Secret`, without `X-TikTok-Refresh-Token`).
+ * Neither header: undefined. Half a pair is refused rather than ignored, so a
+ * misconfigured connection is told at session establishment, not when it first
+ * lists advertisers: a secret without its app id is a missing setting (400),
+ * an app id without its secret a missing credential (401, the usual rule that
+ * secrets are checked first).
+ */
+export function parseTikTokAppCredentialsFromHeaders(
+  headers: Record<string, string | string[] | undefined>
+): TikTokAppCredentials | undefined {
+  const appId = extractHeader(headers, "x-tiktok-app-id");
+  const appSecret = extractHeader(headers, "x-tiktok-app-secret");
+  if (!appId && !appSecret) return undefined;
+  if (!appSecret) {
+    throw new Error("X-TikTok-App-Secret is required with X-TikTok-App-Id");
+  }
+  if (!appId) {
+    throw authSettingError("X-TikTok-App-Id is required with X-TikTok-App-Secret");
+  }
+  return { appId, appSecret };
+}
+
+/**
  * Parse TikTok access token from HTTP headers.
  * Expects `Authorization: Bearer <token>` header.
  */
@@ -276,10 +315,23 @@ export function getTikTokAdvertiserIdFromHeaders(
 }
 
 /**
- * Generate a fingerprint for a TikTok access token + advertiser ID pair (for session binding).
+ * Fingerprint a TikTok access token + advertiser ID (for session and principal
+ * binding). With app credentials it covers the app id AND secret as well
+ * (`fingerprintAppCredentials`): a session that can list the grant's
+ * advertisers must never be reused by a caller presenting the same token with
+ * a different app, or with none.
  */
-export function getTikTokCredentialFingerprint(accessToken: string, advertiserId: string): string {
-  return fingerprintCredentials(accessToken, advertiserId);
+export function getTikTokCredentialFingerprint(
+  accessToken: string,
+  advertiserId: string,
+  appCredentials?: TikTokAppCredentials
+): string {
+  if (!appCredentials) return fingerprintCredentials(accessToken, advertiserId);
+  return fingerprintAppCredentials(
+    { appId: appCredentials.appId, appSecret: appCredentials.appSecret, userGrant: accessToken },
+    "access-token",
+    advertiserId
+  );
 }
 
 /**

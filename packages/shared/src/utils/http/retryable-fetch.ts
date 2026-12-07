@@ -573,7 +573,7 @@ export async function executeWithRetry(
             const delayMs = calculateBackoff(attempt, initialBackoffMs, maxBackoffMs, response);
             logger.warn(
               {
-                url,
+                url: redactUrl(url),
                 method: fetchOptions?.method ?? "GET",
                 attempt: attempt + 1,
                 maxRetries,
@@ -701,7 +701,9 @@ export async function executeWithRetry(
 
     logger.warn(
       {
-        url,
+        // A query param can carry a credential (TikTok's `oauth2/advertiser/get/` takes the app
+        // secret there); the log gets the same redacted URL the upstream trail does.
+        url: redactUrl(url),
         method: fetchOptions?.method ?? "GET",
         status: response.status,
         attempt: attempt + 1,

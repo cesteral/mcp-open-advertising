@@ -38,7 +38,8 @@ export const ACCOUNT_LISTING_TOOLS: ReadonlySet<string> = new Set([
  * `*_search_tools` (it reads only the server's own registry). One list serves
  * the allowlist exemption and the unbound-session gate, so a tool cannot be
  * exempt from one and not the other. A listing tool that cannot answer without
- * a bound account (TikTok's) refuses in its own logic.
+ * a bound account refuses in its own logic (TikTok's, when the session carries
+ * no app id and secret).
  */
 export function isAccountFreeTool(toolName: string): boolean {
   return ACCOUNT_LISTING_TOOLS.has(toolName) || toolName.endsWith("_search_tools");

@@ -2,8 +2,8 @@
 // See LICENSE.md in the project root for full license terms.
 
 import type { Logger } from "pino";
-import type { TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
-import { McpError, JsonRpcErrorCode, mapHttpStatusToJsonRpc } from "@cesteral/shared";
+import type { TikTokAppCredentials, TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
+import { McpError, JsonRpcErrorCode, mapHttpStatusToJsonRpc, redactUrl } from "@cesteral/shared";
 import { fetchWithTimeout, buildMultipartFormData, executeWithRetry } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withTikTokApiSpan } from "../../utils/platform.js";
@@ -171,6 +171,11 @@ export class TikTokHttpClient {
     return this.authAdapter.quotaClient;
   }
 
+  /** The app's id and secret, when the session was opened with them. */
+  get appCredentials(): TikTokAppCredentials | undefined {
+    return this.authAdapter.appCredentials;
+  }
+
   /**
    * Build a versioned API path: `/open_api/{version}/{suffix}`.
    * Use this instead of hardcoding the version in tool handlers.
@@ -193,6 +198,19 @@ export class TikTokHttpClient {
       ...params,
     });
     return this.executeRequest(url, context, { method: "GET" });
+  }
+
+  /**
+   * Make an authenticated GET request that names no advertiser: for the
+   * endpoints scoped by the token or the app rather than an account
+   * (`oauth2/advertiser/get/`). Nothing is injected.
+   */
+  async getUnscoped(
+    path: string,
+    params: Record<string, string>,
+    context?: RequestContext
+  ): Promise<unknown> {
+    return this.executeRequest(this.buildUrl(path, params), context, { method: "GET" });
   }
 
   /**
@@ -261,7 +279,7 @@ export class TikTokHttpClient {
 
     return withTikTokApiSpan("api.multipart.POST", path, async (span) => {
       span.setAttribute("http.request.method", "POST");
-      span.setAttribute("http.url", url);
+      span.setAttribute("http.url", redactUrl(url));
       const allFields = { advertiser_id: this.advertiserId, ...fields };
       const { body, contentType } = buildMultipartFormData(
         allFields,
@@ -311,10 +329,13 @@ export class TikTokHttpClient {
     options?: RequestInit
   ): Promise<unknown> {
     const method = options?.method || "GET";
+    // A query param can carry the app secret (`oauth2/advertiser/get/`): spans
+    // get the redacted URL. `executeWithRetry` redacts its own logs and trail.
+    const tracedUrl = redactUrl(url);
 
-    return withTikTokApiSpan(`api.${method}`, url, async (span) => {
+    return withTikTokApiSpan(`api.${method}`, tracedUrl, async (span) => {
       span.setAttribute("http.request.method", method);
-      span.setAttribute("http.url", url);
+      span.setAttribute("http.url", tracedUrl);
       return executeWithRetry(TIKTOK_RETRY_CONFIG, {
         url,
         fetchOptions: options,

@@ -3,20 +3,23 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { JsonRpcErrorCode, McpError } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
+import { TIKTOK_LISTING_NEEDS_APP_MESSAGE } from "../../../services/tiktok/tiktok-service.js";
 
 const TOOL_NAME = "tiktok_list_advertisers";
 const TOOL_TITLE = "List TikTok Advertisers";
-const TOOL_DESCRIPTION = `Get account info for the TikTok advertiser this session is bound to.
+const TOOL_DESCRIPTION = `List the TikTok advertisers this connection can use.
 
-Calls TikTok's \`advertiser/info/\` endpoint for the session's advertiser ID and returns its
-name, status, currency, timezone and related account details.
+When the session carries the TikTok app's credentials (\`X-TikTok-App-Id\` + \`X-TikTok-App-Secret\`,
+or \`TIKTOK_APP_ID\` + \`TIKTOK_APP_SECRET\`), calls \`oauth2/advertiser/get/\` and returns every
+advertiser the token is authorized for (\`advertiser_id\`, \`advertiser_name\`), in one response
+(\`source: "authorized"\`). This runs before an advertiser is chosen.
 
-TikTok's \`advertiser/info/\` returns info only for the advertiser IDs it is given; it does not
-enumerate every advertiser the token can access. Each session is bound to one advertiser
-(\`X-TikTok-Advertiser-Id\` / \`TIKTOK_ADVERTISER_ID\`).`;
+Otherwise calls \`advertiser/info/\` for the advertiser the session is bound to
+(\`X-TikTok-Advertiser-Id\` / \`TIKTOK_ADVERTISER_ID\`) and returns its name, status, currency,
+timezone and related details (\`source: "bound"\`). A session with neither is refused.`;
 
 export const ListAdvertisersInputSchema = z
   .object({})
@@ -26,6 +29,11 @@ export const ListAdvertisersOutputSchema = z
   .object({
     advertisers: z.array(z.record(z.string(), z.any())).describe("List of advertiser accounts"),
     count: z.number().describe("Number of advertisers returned"),
+    source: z
+      .enum(["authorized", "bound"])
+      .describe(
+        "authorized: every advertiser the token is authorized for (oauth2/advertiser/get/); bound: the session's advertiser (advertiser/info/)"
+      ),
     timestamp: z.string().datetime(),
   })
   .describe("Advertiser list result");
@@ -39,28 +47,31 @@ export async function listAdvertisersLogic(
   sdkContext?: SdkContext
 ): Promise<ListAdvertisersOutput> {
   // account-scope-audit-exempt: the input schema has no advertiser parameter to
-  // compare against — the tool only ever reads the session-bound advertiser.
-  const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
+  // compare against — the tool reads the grant's advertisers or the session-bound one.
+  const { tiktokService, boundAdvertiserId, canListAuthorizedAdvertisers } =
+    resolveSessionServices(sdkContext);
 
-  // TikTok cannot enumerate advertisers without the app id and secret (#447),
-  // so in a session opened without an advertiser there is nothing to list.
-  if (!boundAdvertiserId) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
-      `${TOOL_NAME} needs an ad account, and this session was opened without one: TikTok cannot list the advertisers a token reaches without the app id and secret.`,
-      { reason: "account_not_selected" }
-    );
+  let source: ListAdvertisersOutput["source"];
+  let result: { list?: unknown[] } | undefined;
+  if (canListAuthorizedAdvertisers) {
+    source = "authorized";
+    result = await tiktokService.listAuthorizedAdvertisers(context);
+  } else if (boundAdvertiserId) {
+    source = "bound";
+    result = await tiktokService.listAdvertisers([boundAdvertiserId], context);
+  } else {
+    // Without the app there is nothing to list in a session opened without an advertiser.
+    throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_LISTING_NEEDS_APP_MESSAGE, {
+      reason: "account_not_selected",
+    });
   }
-
-  const result = (await tiktokService.listAdvertisers([boundAdvertiserId], context)) as {
-    list?: unknown[];
-  };
 
   const advertisers = (result?.list ?? []) as Record<string, unknown>[];
 
   return {
     advertisers,
     count: advertisers.length,
+    source,
     timestamp: new Date().toISOString(),
   };
 }
@@ -88,7 +99,7 @@ export const listAdvertisersTool = {
   },
   inputExamples: [
     {
-      label: "Get the session-bound advertiser's account info",
+      label: "List the advertisers the grant reaches, or the session-bound advertiser",
       input: {},
     },
   ],
