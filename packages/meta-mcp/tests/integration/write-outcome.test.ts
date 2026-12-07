@@ -523,11 +523,13 @@ describe("meta_update_entity write outcome (#422)", () => {
       .map((t) => t.name);
     expect([...declared].sort()).toEqual([
       "meta_adjust_bids",
+      "meta_attach_creative",
       "meta_bulk_create_entities",
       "meta_bulk_update_entities",
       "meta_bulk_update_status",
       "meta_create_entity",
       "meta_delete_entity",
+      "meta_duplicate_entity",
       "meta_update_entity",
     ]);
   });

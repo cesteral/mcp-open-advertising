@@ -372,4 +372,70 @@ describe("Meta write tools state their write outcome (#444)", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
   });
+
+  describe("meta_duplicate_entity", () => {
+    const dup = () => call(app, "meta_duplicate_entity", { entityType: "adSet", entityId: ADSET });
+    const route = (route: Record<string, unknown>) =>
+      stub.route({
+        method: "POST",
+        host: GRAPH_HOST,
+        path: new RegExp(`/${ADSET}/copies$`),
+        ...route,
+      });
+
+    it("is applied when Graph names the copy", async () => {
+      route({ response: { copied_ad_set_id: "777" }, headers: { "x-fb-trace-id": TRACE } });
+      const result = await dup();
+      expect(outcomeOf(result)).toEqual({ version: 1, state: "applied", operationId: TRACE });
+    });
+
+    it("is unknown for a 2xx with no copy id, and for a 5xx", async () => {
+      route({ response: {} });
+      expect(outcomeOf(await dup()).state).toBe("unknown");
+      route({ status: 503, response: graphError(2) });
+      const failed = await dup();
+      expect(failed.isError).toBe(true);
+      expect(outcomeOf(failed).state).toBe("unknown");
+    });
+
+    it("is refused on a definitive Graph rejection", async () => {
+      route({ status: 400, response: graphError(100) });
+      expect(outcomeOf(await dup()).state).toBe("refused");
+    });
+  });
+
+  describe("meta_attach_creative", () => {
+    const attach = () =>
+      call(app, "meta_attach_creative", {
+        adAccountId: AD_ACCOUNT,
+        adSetId: ADSET,
+        name: "Ad",
+        pageId: "123",
+        imageHash: "abc123",
+        link: "https://example.com",
+      });
+    const route = (route: Record<string, unknown>) =>
+      stub.route({ method: "POST", host: GRAPH_HOST, path: /\/act_123456789\/ads$/, ...route });
+
+    it("is applied when Graph returns the ad id", async () => {
+      route({ response: { id: "888" } });
+      const result = await attach();
+      expect(result.isError).toBeFalsy();
+      expect(outcomeOf(result).state).toBe("applied");
+    });
+
+    it("is unknown, not refused, when Graph answers 2xx with no ad id", async () => {
+      route({ response: {} });
+      const result = await attach();
+      expect(result.isError).toBe(true);
+      expect(outcomeOf(result).state).toBe("unknown");
+    });
+
+    it("is refused on a definitive rejection and unknown on a 5xx", async () => {
+      route({ status: 400, response: graphError(100) });
+      expect(outcomeOf(await attach()).state).toBe("refused");
+      route({ status: 503, response: graphError(2) });
+      expect(outcomeOf(await attach()).state).toBe("unknown");
+    });
+  });
 });
