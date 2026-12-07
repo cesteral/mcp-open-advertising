@@ -956,7 +956,7 @@
       "verifyBy": "2027-03-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-reporting-service.ts:102"]
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-reporting-service.ts:109"]
     },
     {
       "id": "snapchat.stats_day_bounds_account_timezone",
@@ -1196,7 +1196,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:855"]
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:911"]
     },
     {
       "id": "pinterest.ad_account_currency",
