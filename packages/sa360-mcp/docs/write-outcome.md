@@ -17,7 +17,9 @@ The only refusals are `pre_dispatch`: a check that ran before any request left. 
 - **Conversion insert and update:** a 2xx whose body is an object with a `conversion` array that has one row for **every** row sent, no row carrying a non-empty `errors` array, and no row carrying a `status` other than `SUCCESS` (the same row reading `summarizeConversionOutcome` uses). Anything else is `unknown`: an empty or unreadable body, no `conversion` array, fewer rows echoed than sent, or any rejected row. A batch with a rejected row is `unknown` at the tool level, never `refused`: a 2xx is neither a `pre_dispatch` check nor an upstream 4xx.
 - **Report submit:** a 2xx whose body carries a non-empty string `id` (the documented `{ id }` shape). A 2xx without one is `unknown`, and the tool then returns no `reportId` and no `effect`.
 
-Neither conversion tool presents per-row results (`result` is SA360's raw answer, `insertedCount`/`updatedCount` and `failedCount` are counts), so there is no per-row `outcome` to state; the one batch `writeOutcome` is the contract. `insertedCount`, `updatedCount` and `effect` keep their existing meaning (rows SA360 acknowledged, with an answer carrying no `conversion` array counted as acknowledged); they are not the write outcome, which is stricter.
+Neither conversion tool presents per-row results (`result` is SA360's raw answer, `insertedCount`/`updatedCount` and `failedCount` are counts), so there is no per-row `outcome` to state; the one batch `writeOutcome` is the contract.
+
+**The counts and the effect claim no more than the answer confirms.** `insertedCount`/`updatedCount` count only the echoed rows that carry no error and no non-`SUCCESS` status (at most the rows sent), and `failedCount` is the rest. An answer with no `conversion` array confirms nothing: 0 counted, every row failed-or-unconfirmed, and no `effect` (which is emitted only when at least one row is counted, with those honest counts). Before #444 such an answer counted every row as accepted.
 
 ## What is `unknown`
 

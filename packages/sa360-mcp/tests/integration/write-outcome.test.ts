@@ -298,6 +298,11 @@ describe("SA360 write tools state their write outcome (#444)", () => {
 
       expect(result.isError).toBeFalsy();
       expect(outcomeOf(result).state).toBe("unknown");
+      // The counts and the effect claim no more than the answer confirms.
+      const sc = result.structuredContent as Record<string, any>;
+      expect(sc.insertedCount ?? sc.updatedCount).toBe(0);
+      expect(sc.failedCount).toBe(2);
+      expect(sc.effect).toBeUndefined();
     });
 
     it("is unknown for a 200 that echoes fewer rows than were sent", async () => {
@@ -306,6 +311,10 @@ describe("SA360 write tools state their write outcome (#444)", () => {
       const result = await call(app, tool, args());
 
       expect(outcomeOf(result).state).toBe("unknown");
+      const sc = result.structuredContent as Record<string, any>;
+      expect(sc.insertedCount ?? sc.updatedCount).toBe(1);
+      expect(sc.failedCount).toBe(1);
+      expect(sc.effect?.summary).toMatchObject({ succeeded_count: 1, failed_count: 1 });
     });
 
     it("is unknown, never applied, when one echoed row carries an error (a mixed batch)", async () => {
