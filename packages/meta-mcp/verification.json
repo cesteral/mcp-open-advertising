@@ -1,7 +1,7 @@
 {
-  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the manifest, so only they are listed.",
+  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the release manifest; the others are listed for docs/verification-status.md.",
   "package": "meta-mcp",
-  "$evidence": "A supervised live run on 2026-12-02 against a Meta test ad account (every write created PAUSED, dry-run first, and only objects created in the run were updated or deleted). The per-tool record is kept outside this repository. No governed meta tool's definitionHash changed between the commit the run used and v1.15.0. A hash covers the definition, not the implementation: the campaign and ad set writes ran on Graph v26.0, before the v27.0 move in #431.",
+  "$evidence": "A supervised live run on 2026-12-02. Writes went only to a Meta test ad account (campaigns and ad sets created PAUSED, and only objects created in the run were updated or deleted); some reads also ran, read-only, against other accounts. The sources are PRs #423-#426, #429, #432, #433 and #437, and the findings report #437 added (removed from the tree by #460, kept in git history). No governed meta tool's definitionHash changed between the commit the run used and v1.15.0. Ungoverned tools are bound to the hash at af1b6e26, the commit the run started from. A hash covers the definition, not the implementation: the campaign and ad set writes ran on Graph v26.0, before the v27.0 move in #431, and the run's own fixes (#429) changed some behaviour.",
   "tools": {
     "meta_get_entity": {
       "status": "live-verified",
@@ -17,6 +17,7 @@
     },
     "meta_create_entity": {
       "status": "declared",
+      "testedAt": "2026-12-02",
       "note": "Live 2026-12-02: campaign, ad set and creative created on TEST. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account and never ran, so the tool is not promoted."
     },
     "meta_update_entity": {
@@ -82,6 +83,72 @@
     "meta_attach_creative": {
       "status": "declared",
       "note": "Not run on 2026-12-02: it needs an ad, and the TEST account has no payment method to create one."
+    },
+    "meta_list_ad_accounts": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_list_entities": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_get_insights": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "6bb4fe625dc0828b46ada5cfb2b3f889b2ab8d76f88df4586c36194805bda76a",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open)."
+    },
+    "meta_get_insights_breakdowns": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_get_available_metrics": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_get_delivery_estimate": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_get_pacing_status": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_get_ad_preview": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_get_targeting_options": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "7c047c50bfc1ae812d2d8704256cc5c277516ef591e419b11d3ef2dfaf575475",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; returned about 200k characters (open)."
+    },
+    "meta_search_targeting": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "5187d08b57b5cb877662ae8276375ef81aa7f80efc0b073d4cf9e8dbd81704b9",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02. adinterestsuggestion and adinterestvalid failed, and were confirmed live with the #429 fix, which also changed the definition. Bound to the definition from before that fix."
+    },
+    "meta_check_report_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "dbb1788c371ec7169f3119b9b0f4595cb82ac4fbc856d84dcb812920b13f2731",
+      "verifiedAt": "2026-12-02",
+      "evidence": "2026-12-02 live run: async runs polled to Job Completed."
+    },
+    "meta_download_report": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "a0692e2e8c7cbf8579f414911c95d7c72ae236d63f6edc650c60058fd7709e5a",
+      "verifiedAt": "2026-12-02",
+      "evidence": "2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix."
+    },
+    "meta_validate_entity": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+    },
+    "meta_search_tools": {
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     }
   }
 }
