@@ -232,15 +232,15 @@
     "sa360_get_insights": "72f62f2228c7002152f43bc98fed30fa4e3bdf6ec52d3d1e128075fa88a5dc44",
     "sa360_get_insights_breakdowns": "ed7106d75c260ce172a6e3b9ee1a48abe2434a82f3f5420e6c6f540b6e9aa4c9",
     "sa360_get_pacing_status": "a8b7e441767f457c347690cc4a9b34523006108df531bca3af5209bee82acb5f",
-    "sa360_insert_conversions": "24ee300391166d1780658f3bfbf120dfb2f5e49c64aef92e5f5d3919920aaa6c",
+    "sa360_insert_conversions": "b8aaa11aa84d36321bb468751c074e4c98ea9b3c24cc8230ae095f0d21cb27d0",
     "sa360_list_accounts": "286b38967a95c2974c72ab7d58ce8ec85aeb30d1ee44b19cd4a6d09b13fb6618",
     "sa360_list_custom_columns": "feef0c27821e7835a2324a3f31c5f46a69353c089b4f3a2d3013c3d29426e8d3",
     "sa360_list_entities": "74ddb0dcb34602d0f5727f974ce6c113b91ee12c0d5aa59be001113a59372b0a",
     "sa360_list_report_columns": "36e69d5ab644ff195e94ded9affe5b3493b3123d775cc74096bdc2451141e2bb",
     "sa360_search_fields": "646ab1d5ed061125bec640960124520f52eee81994a55c11f9577d882ac0f771",
     "sa360_search_tools": "2d4425a6af84086e914ae5371ff2b33722f39d38f5fcfde4673e8af02bbfeeaf",
-    "sa360_submit_report": "5725970089456e956f065fdc2eae62d047cd8b01ef7514386265801a16e26e60",
-    "sa360_update_conversions": "9ce24d7d25b8635a34df764e43ca0f8b25d7d9222b58a810f648d01015e74b91",
+    "sa360_submit_report": "dfe20ee144d839ec7dfeac6076cacca79363fd9939208d836a73fd66a6b50bda",
+    "sa360_update_conversions": "074b6543d0ab659046ae171bfde6d34bad8baf48f0923e9161f36a75b11bbfba",
     "sa360_validate_conversion": "9a8753633dd62193516d8c2c7a6983ddbc15ade53f5d3e3688dbb6249d276280"
   },
   "snapchat-mcp": {

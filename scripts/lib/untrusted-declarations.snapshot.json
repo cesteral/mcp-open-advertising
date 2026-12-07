@@ -1002,7 +1002,7 @@
       "contentBlocks": []
     },
     "sa360_insert_conversions": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "sa360_list_accounts": {
@@ -1030,11 +1030,11 @@
       "contentBlocks": []
     },
     "sa360_submit_report": {
-      "structuredPaths": [],
-      "contentBlocks": []
+      "structuredPaths": ["$.writeOutcome.evidence"],
+      "contentBlocks": [0]
     },
     "sa360_update_conversions": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "sa360_validate_conversion": {
