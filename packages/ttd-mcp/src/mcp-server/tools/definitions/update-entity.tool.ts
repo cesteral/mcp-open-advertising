@@ -10,7 +10,11 @@ import {
   resolveTtdDispatchedCapability,
   symbolicValidate,
 } from "../utils/dry-run.js";
-import { captureTtdSnapshot, snapshotFromTtdEntity } from "../utils/capture-snapshot.js";
+import {
+  captureTtdSnapshot,
+  snapshotFromTtdEntity,
+  withAdvertiserId,
+} from "../utils/capture-snapshot.js";
 import {
   McpError,
   assertTerminalTransitionsConfirmed,
@@ -168,7 +172,12 @@ export async function updateEntityLogic(
   let after = snapshotFromTtdEntity(
     input.entityType,
     input.entityId,
-    (entity as unknown as Record<string, unknown>) ?? {}
+    await withAdvertiserId(
+      ttdService,
+      input.entityType,
+      (entity as unknown as Record<string, unknown>) ?? {},
+      context
+    )
   );
   if (!after) {
     after = await captureTtdSnapshot(ttdService, input.entityType, input.entityId, context);

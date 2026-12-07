@@ -35,14 +35,12 @@ const TOOL_DESCRIPTION = `Batch update the availability status for multiple The 
 
 **Supported entity types:** ${getEntityTypeEnum().join(", ")}
 
-**Available statuses:**
-- \`Available\` — active and eligible for delivery
-- \`Paused\` — temporarily stopped (can be resumed)
+**Statuses:**
+- \`Available\` — active. On an ad group this switches it on (\`IsEnabled: true\`)
+- \`Paused\` — ad groups only: switches them off (\`IsEnabled: false\`). TTD has no paused state for campaigns or other types; to stop a campaign, pause its ad groups
 - \`Archived\` — permanently deactivated (cannot be un-archived)
 
-Use this tool for batch pause/resume operations across campaigns or ad groups.
-
-**Note:** Each entity gets one partial PUT containing only its ID and \`Availability\` — no other field is read or written. TTD has no optimistic locking, so the last write wins; avoid running multiple status updates for the same entity in parallel.`;
+**Note:** Each entity gets one partial PUT containing only its ID and the one status field — no other field is read or written. TTD has no optimistic locking, so the last write wins; avoid running multiple status updates for the same entity in parallel.`;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -52,7 +50,9 @@ export const BulkUpdateStatusInputSchema = z
       .min(1)
       .max(100)
       .describe("Array of entity IDs to update (max 100)"),
-    status: z.enum(["Available", "Paused", "Archived"]).describe("New availability status"),
+    status: z
+      .enum(["Available", "Paused", "Archived"])
+      .describe("New status. `Paused` applies to ad groups only"),
     dry_run: z
       .boolean()
       .optional()
@@ -60,6 +60,15 @@ export const BulkUpdateStatusInputSchema = z
       .describe(
         "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the TTD API. No statuses are changed."
       ),
+  })
+  .superRefine((input, ctx) => {
+    if (input.status === "Paused" && input.entityType !== "adGroup") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["status"],
+        message: `TTD has no paused state for ${input.entityType}. To stop delivery, pause its ad groups (entityType "adGroup").`,
+      });
+    }
   })
   .describe("Parameters for bulk status update");
 
@@ -109,7 +118,7 @@ export async function bulkUpdateStatusLogic(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   // One partial PUT per id, one token each on `ttd:client:{quotaClient}`
-  // (TtdService.bulkUpdateStatus → updateAvailability).
+  // (TtdService.bulkUpdateStatus → writeStatusFields).
   const { ttdService } = resolveSessionServices(sdkContext);
   const capacityCheck = ttdService.bulkCapacityCheck(TOOL_NAME, input.entityIds.length, [1]);
 
@@ -310,10 +319,10 @@ export const bulkUpdateStatusTool = {
       },
     },
     {
-      label: "Resume (activate) multiple campaigns",
+      label: "Resume (switch on) multiple ad groups",
       input: {
-        entityType: "campaign",
-        entityIds: ["camp456def", "camp789ghi"],
+        entityType: "adGroup",
+        entityIds: ["adg111aaa", "adg222bbb"],
         status: "Available",
       },
     },

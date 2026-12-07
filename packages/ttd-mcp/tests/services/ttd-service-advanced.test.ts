@@ -100,7 +100,7 @@ describe("TtdService advanced methods", () => {
   });
 
   describe("bulkUpdateStatus", () => {
-    it("partial PUT only: sends {idField, Availability}", async () => {
+    it("partial PUT only: pauses an ad group with {AdGroupId, IsEnabled: false}", async () => {
       httpClient.fetch.mockResolvedValueOnce({});
 
       const result = await service.bulkUpdateStatus("adGroup", ["ag1"], "Paused");
@@ -110,7 +110,7 @@ describe("TtdService advanced methods", () => {
       expect(httpClient.fetch.mock.calls[0][0]).toBe("/adgroup");
       expect(httpClient.fetch.mock.calls[0][2].method).toBe("PUT");
       const putBody = JSON.parse(httpClient.fetch.mock.calls[0][2].body);
-      expect(putBody).toEqual({ AdGroupId: "ag1", Availability: "Paused" });
+      expect(putBody).toEqual({ AdGroupId: "ag1", IsEnabled: false });
     });
   });
 

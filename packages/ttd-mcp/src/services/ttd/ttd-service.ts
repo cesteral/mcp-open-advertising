@@ -313,7 +313,7 @@ export class TtdService {
     // The platform's data model uses Availability="Archived" as soft-delete —
     // this is TTD's documented end-state for retired entities. We delegate to
     // updateAvailability so callers get the semantic they expect without a 405.
-    await this.updateAvailability(entityType, entityId, "Archived", context);
+    await this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context);
   }
 
   // ─── Bulk Operations ──────────────────────────────────────────────
@@ -360,7 +360,7 @@ export class TtdService {
 
   /**
    * Archive multiple entities by setting Availability to "Archived".
-   * One partial PUT per entity ({ id, Availability }) — see `updateAvailability`.
+   * One partial PUT per entity ({ id, Availability }) — see `writeStatusFields`.
    */
   async archiveEntities(
     entityType: TtdEntityType,
@@ -370,7 +370,7 @@ export class TtdService {
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
-        return this.updateAvailability(entityType, entityId, "Archived", context);
+        return this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context);
       },
       { logger: this.logger }
     );
@@ -387,8 +387,9 @@ export class TtdService {
   // ─── Bulk Status Update ───────────────────────────────────────────
 
   /**
-   * Batch update availability status for multiple entities of the same type.
-   * One partial PUT per entity ({ id, Availability }) — see `updateAvailability`.
+   * Batch update status for multiple entities of the same type, one partial PUT
+   * per entity. TTD's `Availability` has no "Paused": an ad group is switched
+   * off and on by `IsEnabled`, and no other type can be paused.
    */
   async bulkUpdateStatus(
     entityType: TtdEntityType,
@@ -396,10 +397,14 @@ export class TtdService {
     status: "Available" | "Paused" | "Archived",
     context?: RequestContext
   ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+    const fields =
+      entityType === "adGroup" && status !== "Archived"
+        ? { IsEnabled: status === "Available" }
+        : { Availability: status };
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
-        return this.updateAvailability(entityType, entityId, status, context);
+        return this.writeStatusFields(entityType, entityId, fields, context);
       },
       { logger: this.logger }
     );
@@ -414,28 +419,28 @@ export class TtdService {
   }
 
   /**
-   * Set Availability with a single partial PUT of `{ <idField>, Availability }`.
+   * Set status fields with a single partial PUT of `{ <idField>, ...fields }`.
    * TTD PUTs are partial: only the properties sent are updated (Foundations §8,
    * "submit the object ID and the properties that need to be updated"), so no
    * GET is needed and no other field is touched.
    */
-  private async updateAvailability(
+  private async writeStatusFields(
     entityType: TtdEntityType,
     entityId: string,
-    availability: string,
+    fields: Record<string, unknown>,
     context?: RequestContext
   ): Promise<unknown> {
     const config = getEntityConfig(entityType);
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
 
-    // Partial PUT — only the ID + Availability field. Per TTD Foundations §8
+    // Partial PUT — only the ID + status fields. Per TTD Foundations §8
     // best practices: "avoid copying GET payloads to PUT requests" — round-tripping
     // the full entity is fragile (TTD deprecates fields silently and rejects them
     // on PUT, e.g. 410 Gone for CtvTargetingAndAttribution). Single-call write is
     // also half the API budget.
     return this.httpClient.fetch(config.apiPath, context, {
       method: "PUT",
-      body: JSON.stringify({ [config.idField]: entityId, Availability: availability }),
+      body: JSON.stringify({ [config.idField]: entityId, ...fields }),
     });
   }
 
@@ -829,6 +834,7 @@ export const CAMPAIGN_DUPLICATE_FIELDS = [
   "EndDate",
   "TimeZone",
   "PacingMode",
+  "Objective",
   "PrimaryChannel",
   "PrimaryGoal",
   "SecondaryGoal",

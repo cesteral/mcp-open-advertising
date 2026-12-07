@@ -8,6 +8,7 @@ import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import { runTtdDeleteDryRun, resolveTtdDeleteCapability } from "../utils/dry-run.js";
 import {
   buildTtdSnapshot,
+  withAdvertiserId,
   ENTITY_KIND_MAP,
   type TtdServiceLike,
 } from "../utils/capture-snapshot.js";
@@ -157,7 +158,8 @@ export async function deleteEntityLogic(
 
   // Capture pre-delete raw state once; reused to build both `before` and the
   // symbolic `after` (the entity with canonical status `archived`).
-  const beforeRaw = await readTtdEntityRaw(ttdService, input.entityType, input.entityId, context);
+  const read = await readTtdEntityRaw(ttdService, input.entityType, input.entityId, context);
+  const beforeRaw = read && (await withAdvertiserId(ttdService, input.entityType, read, context));
   const before: NormalizedEntitySnapshot | undefined = beforeRaw
     ? (buildTtdSnapshot(input.entityType, input.entityId, beforeRaw, {}) ?? undefined)
     : undefined;

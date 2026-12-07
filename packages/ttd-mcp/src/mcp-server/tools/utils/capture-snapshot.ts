@@ -24,7 +24,8 @@
  *
  * A campaign's flight is `StartDate` / `EndDate`, UTC without a zone
  * designator. An ad group is also switched off by `IsEnabled: false`, which
- * leaves its `Availability` at "Available".
+ * leaves its `Availability` at "Available". Its payload names no advertiser
+ * either; `withAdvertiserId` takes that from the campaign.
  */
 
 import { buildSnapshotParents, majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
@@ -140,6 +141,37 @@ export function buildTtdSnapshot(
 }
 
 /**
+ * TTD's ad group payload has no `AdvertiserId`, so read it from the campaign
+ * that owns the ad group. Best-effort: a failed read leaves `accountId` null.
+ */
+export async function withAdvertiserId(
+  service: TtdServiceLike,
+  entityType: string,
+  entity: Record<string, unknown>,
+  context: RequestContext
+): Promise<Record<string, unknown>> {
+  const campaignId = entity?.CampaignId;
+  if (
+    entityType !== "adGroup" ||
+    typeof entity.AdvertiserId === "string" ||
+    typeof campaignId !== "string" ||
+    !service.getEntity
+  ) {
+    return entity;
+  }
+  try {
+    const campaign = (await service.getEntity("campaign", campaignId, context)) as
+      | Record<string, unknown>
+      | undefined;
+    return typeof campaign?.AdvertiserId === "string"
+      ? { ...entity, AdvertiserId: campaign.AdvertiserId }
+      : entity;
+  } catch {
+    return entity;
+  }
+}
+
+/**
  * Read the entity through the service layer and normalize. Returns `undefined`
  * if the entity type is out of governed scope or the read fails — callers
  * leave the corresponding `before` / `after` field undefined rather than
@@ -157,7 +189,8 @@ export async function captureTtdSnapshot(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildTtdSnapshot(entityType, entityId, current, {});
+    const record = await withAdvertiserId(service, entityType, current, context);
+    const snapshot = buildTtdSnapshot(entityType, entityId, record, {});
     return snapshot ?? undefined;
   } catch {
     return undefined;

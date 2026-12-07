@@ -32,7 +32,7 @@ const TOOL_DESCRIPTION = `Archive (soft-delete) multiple The Trade Desk entities
 
 **Supported entity types:** ${ARCHIVE_TYPES.join(", ")}
 
-⚠️ **Warning:** Archiving is irreversible — archived entities cannot be un-archived. Use "Paused" status for temporary deactivation instead.`;
+⚠️ **Warning:** Archiving is irreversible — archived entities cannot be un-archived. To stop delivery temporarily, pause the ad groups with \`ttd_bulk_update_status\` instead.`;
 
 export const ArchiveEntitiesInputSchema = z
   .object({
