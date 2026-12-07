@@ -807,6 +807,26 @@ export class SnapchatService {
     params: { cursor?: string; limit?: number } = {},
     context?: RequestContext
   ): Promise<{ entities: SnapchatAdAccount[]; nextCursor?: string }> {
+    // Ad accounts are listed under an organization, on every page: without one
+    // the path is `/v1/organizations//adaccounts`. A cursor (Snapchat's absolute
+    // `next_link`) must be this organization's ad-account route; the HTTP
+    // client also holds it to the API origin (#447).
+    if (!this.orgId) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidRequest,
+        "Listing Snapchat ad accounts needs the organization: send X-Snapchat-Org-Id (or set SNAPCHAT_ORG_ID)."
+      );
+    }
+    const route = `/v1/organizations/${encodeURIComponent(this.orgId)}/adaccounts`;
+    if (params.cursor?.startsWith("http")) {
+      const cursorPath = URL.canParse(params.cursor) ? new URL(params.cursor).pathname : "";
+      if (cursorPath !== route) {
+        throw new McpError(
+          JsonRpcErrorCode.InvalidParams,
+          "cursor is not a page of this organization's ad accounts: pass back the nextCursor a previous response returned."
+        );
+      }
+    }
     await consumeSnapchatQuota(this.rateLimiter, this.httpClient);
 
     // Snapchat returns an absolute `next_link` URL as its cursor; follow it verbatim
@@ -815,7 +835,7 @@ export class SnapchatService {
     if (params.limit !== undefined) query.limit = String(params.limit);
     const response = params.cursor?.startsWith("http")
       ? await this.httpClient.get(params.cursor, {}, context)
-      : await this.httpClient.get(`/v1/organizations/${this.orgId}/adaccounts`, query, context);
+      : await this.httpClient.get(route, query, context);
     const entities = unwrapEntities("adaccounts", "adaccount", response) as SnapchatAdAccount[];
     const nextCursor = extractNextCursor(response);
 

@@ -71,8 +71,9 @@ export const TIKTOK_READ_TOKENS = 1;
 export const TIKTOK_WRITE_TOKENS = 3;
 
 export const TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE =
-  "TikTok Marketing API v1.3 has no copy/duplicate endpoint for campaigns, ad groups or ads " +
-  "(none exists in TikTok's official Business API SDK). To duplicate, read the source with " +
+  "tiktok_duplicate_entity is not implemented. TikTok documents an asynchronous campaign copy " +
+  "task (/campaign/copy/task/create/), which this server does not wrap yet, and TikTok's " +
+  "official Business API SDK has no copy endpoint for ad groups or ads. To duplicate, read the source with " +
   "tiktok_get_entity and create a new entity with tiktok_create_entity (set operation_status " +
   "to DISABLE so the copy does not start delivering).";
 
@@ -228,6 +229,13 @@ export interface MediaFile {
  *   campaign/adgroup/ad /delete/ endpoint in TikTok's official SDK)
  * - Pagination is page-based (page, page_size), not cursor-based
  */
+/** Why the advertisers a grant reaches cannot be listed without the app's credentials. */
+export const TIKTOK_LISTING_NEEDS_APP_MESSAGE =
+  "Listing the advertisers a TikTok grant reaches needs the TikTok app's id and secret " +
+  "(oauth2/advertiser/get/ is scoped by the app). Send X-TikTok-App-Id and X-TikTok-App-Secret " +
+  "with the Bearer token (or set TIKTOK_APP_ID and TIKTOK_APP_SECRET), or bind the session to " +
+  "one advertiser with X-TikTok-Advertiser-Id.";
+
 export class TikTokService {
   private readonly currencies = new CurrencyCache();
 
@@ -572,6 +580,27 @@ export class TikTokService {
   }
 
   /**
+   * The advertisers the session's token is authorized for
+   * (`GET oauth2/advertiser/get/`). TikTok scopes it by the app, not an
+   * advertiser: it takes `app_id` and `secret` as query params beside the
+   * `Access-Token` header, so it needs the session's app credentials and names
+   * no advertiser. One call answers the whole list; it has no paging.
+   */
+  async listAuthorizedAdvertisers(context?: RequestContext): Promise<TikTokAdvertiserListData> {
+    const app = this.httpClient.appCredentials;
+    if (!app) {
+      throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_LISTING_NEEDS_APP_MESSAGE);
+    }
+    await consumeTikTokQuota(this.rateLimiter, this.httpClient);
+
+    return this.httpClient.getUnscoped(
+      `/open_api/${this.apiVersion}/oauth2/advertiser/get/`,
+      { app_id: app.appId, secret: app.appSecret },
+      context
+    ) as Promise<TikTokAdvertiserListData>;
+  }
+
+  /**
    * The session advertiser's ISO 4217 currency (`advertiser/info/`), read once
    * per session. Every budget this connector returns is in it.
    */
@@ -586,10 +615,11 @@ export class TikTokService {
   // ─── Duplicate ──────────────────────────────────────────────────
 
   /**
-   * TikTok's official v1.3 SDK defines no copy endpoint for campaigns, ad
-   * groups or ads (the `/{entity}/copy/` paths this used to derive do not
-   * exist in it), so duplication is refused rather than sent to a path that
-   * is not part of the API.
+   * Not implemented. TikTok documents an asynchronous campaign copy task
+   * (`/campaign/copy/task/create/` + `/campaign/copy/task/check/`), which is not
+   * wrapped yet; the official v1.3 SDK has no copy endpoint for ad groups or
+   * ads (the `/{entity}/copy/` paths this used to derive do not exist), so
+   * duplication is refused rather than sent to a path that is not part of the API.
    */
   async duplicateEntity(
     entityType: TikTokEntityType,
@@ -597,7 +627,7 @@ export class TikTokService {
     _options?: Record<string, unknown>,
     _context?: RequestContext
   ): Promise<never> {
-    this.logger.debug({ entityType }, "Duplicate refused: no TikTok copy endpoint");
+    this.logger.debug({ entityType }, "Duplicate refused: TikTok copy not implemented");
     throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
   }
 

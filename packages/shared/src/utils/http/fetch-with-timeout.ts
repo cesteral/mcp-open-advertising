@@ -1,9 +1,15 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { redactUrl } from "../observability/secret-redaction.js";
+
 /**
  * Fetch with timeout support
- * Prevents hanging requests by enforcing a maximum duration
+ * Prevents hanging requests by enforcing a maximum duration.
+ *
+ * A timeout error names the URL with its credential-bearing query params
+ * redacted (`redactUrl`) unless the caller passes its own sanitizer: the
+ * message reaches logs, the upstream trail and the tool error.
  */
 export async function fetchWithTimeout(
   url: string,
@@ -29,7 +35,7 @@ export async function fetchWithTimeout(
     return response;
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
-      const displayUrl = sanitizeUrlForErrors ? sanitizeUrlForErrors(url) : url;
+      const displayUrl = (sanitizeUrlForErrors ?? redactUrl)(url);
       throw new Error(`Request timeout after ${timeoutMs}ms: ${displayUrl}`, { cause: error });
     }
     throw error;

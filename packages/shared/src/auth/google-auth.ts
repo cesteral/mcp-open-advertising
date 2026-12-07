@@ -11,6 +11,7 @@
 
 import { fetchWithTimeout } from "../utils/http/fetch-with-timeout.js";
 import { fingerprintCredentials } from "./fingerprint.js";
+import { authSettingError } from "../utils/mcp-errors.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -279,6 +280,7 @@ export function parseCredentialsFromHeaders(
   const authType = getHeader("x-cesteral-google-auth-type");
 
   if (!authType) {
+    // No auth type means no credential was presented: a 401, not a setting error.
     throw new Error(
       "Missing X-Cesteral-Google-Auth-Type header. " +
         'Set to "service_account" or "oauth2" to authenticate.'
@@ -323,7 +325,10 @@ export function parseCredentialsFromHeaders(
       if (!clientId) missing.push("X-Cesteral-Google-Client-Id");
       if (!clientSecret) missing.push("X-Cesteral-Google-Client-Secret");
       if (!refreshToken) missing.push("X-Cesteral-Google-Refresh-Token");
-      throw new Error(`Missing required OAuth2 headers: ${missing.join(", ")}`);
+      const message = `Missing required OAuth2 headers: ${missing.join(", ")}`;
+      // Only the client id missing, beside a present secret and refresh token,
+      // is a missing setting (400); a missing secret is a missing credential (#445).
+      throw clientSecret && refreshToken ? authSettingError(message) : new Error(message);
     }
 
     return {
@@ -334,7 +339,7 @@ export function parseCredentialsFromHeaders(
     };
   }
 
-  throw new Error(
+  throw authSettingError(
     `Invalid X-Cesteral-Google-Auth-Type: "${authType}". Must be "service_account" or "oauth2".`
   );
 }

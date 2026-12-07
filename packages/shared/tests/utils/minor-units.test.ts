@@ -29,8 +29,7 @@ import {
 /**
  * Verbatim copy of `ISO_4217_NON_DEFAULT_EXPONENTS` in the governance layer:
  *
- *   repo:   cesteral/cesteral-governance-layer
- *   file:   lib/utils/currency-exponent.ts (origin/main ca4aac2f7, read 2026-11-30)
+ * (read from the downstream governance layer on 2026-11-30)
  *
  * Every other recognised ISO 4217 code has exponent 2. This copy is the pin:
  * when the governance table changes, this test must change in the same

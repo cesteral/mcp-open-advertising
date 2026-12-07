@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsPayloadAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   getEntityConfig,
@@ -107,6 +108,7 @@ export async function createEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<CreateEntityOutput> {
+  assertMsAdsPayloadAccountScope(sdkContext, input.data, "data");
   const { msadsService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveMsAdsCreateCapability(input.entityType);
   const entityItem = unwrapEntityItem(input.entityType as MsAdsEntityType, input.data);

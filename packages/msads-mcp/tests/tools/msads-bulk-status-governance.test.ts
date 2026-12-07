@@ -48,7 +48,7 @@ describe("msads_bulk_update_status governance contract (effect class)", () => {
         ],
       }),
     };
-    mockResolveSessionServices.mockReturnValue({ msadsService: svc });
+    mockResolveSessionServices.mockReturnValue({ boundAccountId: "789", msadsService: svc });
     mockElicit.mockResolvedValue(true);
   });
 

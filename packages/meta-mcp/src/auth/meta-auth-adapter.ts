@@ -17,6 +17,7 @@
 import {
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -273,4 +274,21 @@ export function parseMetaAppCredentialsFromHeaders(
  */
 export function getMetaCredentialFingerprint(accessToken: string): string {
   return fingerprintCredentials(accessToken);
+}
+
+/**
+ * Fingerprint the token-exchange flow (for session and principal binding). It
+ * covers the app secret and the user token being exchanged, not just the
+ * public app id: every user of one Meta app shares that id. See
+ * `fingerprintAppCredentials`.
+ */
+export function getMetaAppCredentialFingerprint(
+  appCredentials: MetaAppCredentials,
+  userToken: string
+): string {
+  return fingerprintAppCredentials({
+    appId: appCredentials.appId,
+    appSecret: appCredentials.appSecret,
+    userGrant: userToken,
+  });
 }

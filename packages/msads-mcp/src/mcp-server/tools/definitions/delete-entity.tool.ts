@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsPayloadAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   getEntityTypeEnum,
@@ -97,6 +98,7 @@ export async function deleteEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<DeleteEntityOutput> {
+  assertMsAdsPayloadAccountScope(sdkContext, input.additionalParams, "additionalParams");
   // Effect-class write: a bulk delete batch is governed as one batch effect, not
   // one canonical entity. Snapshot-level bulk governance is a future contract.
   const dispatchedCapability: DispatchedCapability = {

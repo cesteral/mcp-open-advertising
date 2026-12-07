@@ -4,7 +4,7 @@ Every tool declares `readOnlyHint`, `destructiveHint`, `idempotentHint` and `ope
 
 ## Why a rule set
 
-The 2026-09 fleet review ([`_cross-fleet.md`](../reviews/2026-09-fleet-review/_cross-fleet.md) #11, #12) found identical operations carrying different hints per server: `update_entity` destructive on six servers and not on five, `msads_create_entity` all-false, `openWorldHint` set per server by hand. Its proposed canon was not copied. It wanted every tool `openWorldHint: true` and `create`, `duplicate` and `upload` destructive=false, the opposite of what ten governed servers shipped. The rules below follow the MCP definitions literally and were checked against what each tool does; they agree with the review on `create`/`duplicate`/`upload` (additive, so not destructive) and on `update` (overwrites, so destructive).
+A 2026-09 fleet review found identical operations carrying different hints per server: `update_entity` destructive on six servers and not on five, `msads_create_entity` all-false, `openWorldHint` set per server by hand. Its proposed canon was not copied. It wanted every tool `openWorldHint: true` and `create`, `duplicate` and `upload` destructive=false, the opposite of what ten governed servers shipped. The rules below follow the MCP definitions literally and were checked against what each tool does; they agree with the review on `create`/`duplicate`/`upload` (additive, so not destructive) and on `update` (overwrites, so destructive).
 
 ## The rules
 

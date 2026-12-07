@@ -171,12 +171,11 @@ describe("CesteralToolAnnotations", () => {
   });
 
   it("pins the canonical runtime write-operation set (cross-repo drift guard)", () => {
-    // This exact set is MIRRORED by the downstream governance repo's Zod
-    // `writeOperationSchema` (cesteral-governance-layer
-    // lib/features/governance/contract-schema/index.ts). If you add/remove an
+    // This exact set is MIRRORED by the downstream governance layer's Zod
+    // `writeOperationSchema` (its contract-schema module). If you add/remove an
     // operation here, mirror it there in the same change — otherwise the
     // governance side silently rejects annotations carrying the new value,
-    // dropping all governance metadata for those tools. The governance repo
+    // dropping all governance metadata for those tools. The governance layer
     // has the symmetric pin asserting the same literal list.
     expect([...CESTERAL_WRITE_OPERATIONS]).toEqual([
       "update_budget",

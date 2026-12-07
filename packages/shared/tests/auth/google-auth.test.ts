@@ -10,6 +10,7 @@ import type {
   ServiceAccountCredentials,
   OAuth2RefreshCredentials,
 } from "../../src/auth/google-auth.js";
+import { isAuthSettingError } from "../../src/utils/mcp-errors.js";
 import { createHash, createSign } from "crypto";
 
 // ---------------------------------------------------------------------------
@@ -466,6 +467,52 @@ describe("parseCredentialsFromHeaders", () => {
         "x-cesteral-google-auth-type": "magic",
       })
     ).toThrow(/Invalid X-Cesteral-Google-Auth-Type: "magic"/);
+  });
+
+  // #445: a malformed or missing setting beside a present credential is a 400
+  // (InvalidRequest); a missing credential stays a 401.
+  describe("setting vs credential errors (#445)", () => {
+    it("an invalid auth type is a setting error", () => {
+      const error = tryParse({ "x-cesteral-google-auth-type": "magic" });
+      expect(isAuthSettingError(error)).toBe(true);
+      expect((error as { code?: unknown }).code).toBe(-32600);
+    });
+
+    it("a missing auth type is not (no credential was presented)", () => {
+      expect(isAuthSettingError(tryParse({}))).toBe(false);
+    });
+
+    it("only the client id missing is a setting error", () => {
+      expect(
+        isAuthSettingError(
+          tryParse({
+            "x-cesteral-google-auth-type": "oauth2",
+            "x-cesteral-google-client-secret": "s",
+            "x-cesteral-google-refresh-token": "r",
+          })
+        )
+      ).toBe(true);
+    });
+
+    it("a missing secret is a credential error, even beside a missing client id", () => {
+      expect(
+        isAuthSettingError(
+          tryParse({
+            "x-cesteral-google-auth-type": "oauth2",
+            "x-cesteral-google-refresh-token": "r",
+          })
+        )
+      ).toBe(false);
+    });
+
+    function tryParse(headers: Record<string, string>): unknown {
+      try {
+        parseCredentialsFromHeaders(headers);
+      } catch (error) {
+        return error;
+      }
+      throw new Error("expected a throw");
+    }
   });
 });
 

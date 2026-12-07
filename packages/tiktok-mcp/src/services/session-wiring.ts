@@ -58,7 +58,11 @@ export function buildEnvAuthAdapter(cfg: AppConfig): TikTokAuthAdapter | undefin
       cfg.tiktokAccessToken,
       advertiserId,
       cfg.tiktokApiBaseUrl,
-      cfg.tiktokApiVersion
+      cfg.tiktokApiVersion,
+      // With the app's id and secret, tiktok_list_advertisers lists every advertiser the grant reaches.
+      cfg.tiktokAppId && cfg.tiktokAppSecret
+        ? { appId: cfg.tiktokAppId, appSecret: cfg.tiktokAppSecret }
+        : undefined
     );
   }
   return undefined;

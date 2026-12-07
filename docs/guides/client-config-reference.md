@@ -525,10 +525,12 @@ TikTok Ads management — CRUD, async reports, targeting, and media uploads. Por
 
 ### Credentials (stdio)
 
-| Variable               | Needed   | Secret | What it is                          |
-| ---------------------- | -------- | ------ | ----------------------------------- |
-| `TIKTOK_ACCESS_TOKEN`  | required | yes    | TikTok Marketing API access token.  |
-| `TIKTOK_ADVERTISER_ID` | required | no     | Advertiser ID the session works on. |
+| Variable               | Needed   | Secret | What it is                                                                               |
+| ---------------------- | -------- | ------ | ---------------------------------------------------------------------------------------- |
+| `TIKTOK_ACCESS_TOKEN`  | required | yes    | TikTok Marketing API access token.                                                       |
+| `TIKTOK_ADVERTISER_ID` | required | no     | Advertiser ID the session works on.                                                      |
+| `TIKTOK_APP_ID`        | optional | no     | TikTok app ID, needed with TIKTOK_APP_SECRET to list every advertiser the token reaches. |
+| `TIKTOK_APP_SECRET`    | optional | yes    | TikTok app secret, needed with TIKTOK_APP_ID to list every advertiser the token reaches. |
 
 ### Claude Code, stdio
 
@@ -572,10 +574,12 @@ env_vars = ["TIKTOK_ACCESS_TOKEN", "TIKTOK_ADVERTISER_ID"]
 
 Run `./scripts/dev-server.sh tiktok-mcp` first. Headers the server reads:
 
-| Header                   | Needed   | Value                                      | What it is           |
-| ------------------------ | -------- | ------------------------------------------ | -------------------- |
-| `Authorization`          | required | `$TIKTOK_ACCESS_TOKEN` (prefixed `Bearer`) | TikTok access token. |
-| `X-TikTok-Advertiser-Id` | required | `$TIKTOK_ADVERTISER_ID`                    | Advertiser ID.       |
+| Header                   | Needed   | Value                                      | What it is                              |
+| ------------------------ | -------- | ------------------------------------------ | --------------------------------------- |
+| `Authorization`          | required | `$TIKTOK_ACCESS_TOKEN` (prefixed `Bearer`) | TikTok access token.                    |
+| `X-TikTok-Advertiser-Id` | required | `$TIKTOK_ADVERTISER_ID`                    | Advertiser ID.                          |
+| `X-TikTok-App-Id`        | optional | `$TIKTOK_APP_ID`                           | TikTok app ID, to list advertisers.     |
+| `X-TikTok-App-Secret`    | optional | `$TIKTOK_APP_SECRET`                       | TikTok app secret, to list advertisers. |
 
 Claude Code:
 

@@ -79,23 +79,40 @@ Compose and execute a custom Bid Manager report with specified metrics, group-by
 - `strictValidation` (boolean, default `true`): reject report types, filters and metrics missing from the bundled catalogue
 - `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params — `mode` is `"summary"` (default — headers + counts + 10-row preview) or `"rows"` (paginated rows page); `columns` projects to selected columns; `offset` paginates; `maxRows` caps page size (default 10/50; hard cap 200).
 
+The call waits at most `REPORT_SYNC_MAX_WALL_TIME_MS` (default 240 s) for the report.
+
+### 6. `dbm_search_tools`
+
+Search this server's tools by keyword (`query`).
+
+## MCP Resources
+
+| URI                                                                | Contents                                    |
+| ------------------------------------------------------------------ | ------------------------------------------- |
+| `metric-types://dbm/all`, `metric-types://dbm/category/{category}` | Metric types, all or by category            |
+| `filter-types://dbm/all`, `filter-types://dbm/category/{category}` | Filter (group-by) types, all or by category |
+| `report-types://dbm`                                               | Report types and date-range presets         |
+| `compatibility-rules://dbm`                                        | Which filters and metrics combine           |
+| `query-examples://dbm`                                             | Worked custom queries                       |
+| `tool-examples://dbm/all`                                          | Example arguments for every tool            |
+| `server-capabilities://dbm`                                        | What this server supports                   |
+
+Prefer the category templates to the full catalogs: they keep the context small. Tools with an `outputSchema` return the full typed payload in `structuredContent`; the text output is a summary.
+
+## MCP Prompts
+
+`dbm_custom_query_workflow`, `dbm_troubleshoot_report`, `dbm_tool_schema_exploration_workflow`, `dbm_pacing_performance_analysis_workflow`, plus the fleet-wide `cross_platform_performance_comparison` and `cross_platform_campaign_setup`.
+
 ## Authentication Modes
 
-| Mode                       | Header                        | Description                                     |
-| -------------------------- | ----------------------------- | ----------------------------------------------- |
-| `google-headers` (default) | `X-Cesteral-Google-*`         | Google OAuth2 credentials via request headers   |
-| `jwt`                      | `Authorization: Bearer <JWT>` | JWT token authentication for hosted deployments |
-| `none`                     | —                             | No authentication (development only)            |
+| Mode                       | Header                        | Description                                       |
+| -------------------------- | ----------------------------- | ------------------------------------------------- |
+| `google-headers` (default) | `X-Cesteral-Google-*`         | Google OAuth2 credentials via request headers     |
+| `jwt`                      | `Authorization: Bearer <JWT>` | HS256 shared-secret JWT (`MCP_AUTH_SECRET_KEY`)   |
+| `oauth`                    | `Authorization: Bearer <JWT>` | Access token from an external OAuth server (JWKS) |
+| `none`                     | —                             | No authentication (development only)              |
 
-Set via `MCP_AUTH_MODE` environment variable.
-
-## Context Efficiency Notes
-
-- Tools with `outputSchema` provide full typed payloads in `structuredContent`; text output is intentionally summary-focused.
-- Use scoped resources when possible to reduce context size:
-  - `metric-types://dbm/category/{slug}`
-  - `filter-types://dbm/category/{slug}`
-- Full catalogs remain available at `metric-types://dbm/all` and `filter-types://dbm/all`.
+Set via `MCP_AUTH_MODE` environment variable. The `google-headers` headers are listed under Features above. In stdio mode the server reads a service account from `SERVICE_ACCOUNT_FILE` (path) or `SERVICE_ACCOUNT_JSON` (base64).
 
 ## Architecture
 
@@ -104,7 +121,7 @@ Set via `MCP_AUTH_MODE` environment variable.
 - **`BidManagerService`** - Core service for Bid Manager API v2: query creation, execution, polling, and CSV report parsing
 - **`BidManagerClient`** - googleapis-based client for the Bid Manager API v2
 - **`auth-bridge.ts`** - Adapts shared `GoogleAuthAdapter` to the googleapis `OAuth2Client` shape
-- **`SessionServiceStore`** - Per-session service instances keyed by session ID
+- **`SessionServiceStore`** - Per-session service instances
 - **`report-parser.ts`** - CSV-to-JSON parser for Bid Manager report results
 
 ### Transport
@@ -120,17 +137,7 @@ Set via `MCP_AUTH_MODE` environment variable.
 - Rate limits apply per Google Cloud project, not per advertiser
 - Read-only server — no entity mutation; use `dv360-mcp` for write operations
 
-### Data Sources
-
-- Bid Manager API v2: DV360 reporting queries
-
-### Current Status
-
-**Phase: Production-Ready**
-
-The reporting and query tools are fully implemented using Bid Manager API v2 for
-DV360 reporting. Entity retrieval is handled by the separate
-`@cesteral/dv360-mcp` server.
+More detail is in [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 
 ## Development
 
@@ -150,17 +157,24 @@ pnpm run start
 # Type check
 pnpm run typecheck
 
+# Run tests
+pnpm run test
+
 # Lint
 pnpm run lint
 ```
 
 ## Environment Variables
 
-See root `.env.example` for all required variables:
+See the root `.env.example` and [ENV-VARIABLES-GUIDE.md](../../docs/guides/ENV-VARIABLES-GUIDE.md) for the shared variables (`MCP_AUTH_MODE`, `MCP_AUTH_SECRET_KEY`, `LOG_LEVEL`, `OTEL_*`, …). Specific to this server:
 
 - `DBM_MCP_PORT`: Server port (default: 3001)
 - `DBM_MCP_HOST`: Server host (default: `127.0.0.1`, or `0.0.0.0` when `NODE_ENV=production`; `MCP_HTTP_HOST` overrides)
-- `GCP_PROJECT_ID`: Google Cloud project ID
+- `SERVICE_ACCOUNT_FILE` / `SERVICE_ACCOUNT_JSON`: Service account for stdio mode (file path, or base64 JSON)
+- `DBM_RATE_LIMIT_PER_MINUTE`: Bid Manager calls per minute, per process (default: 10)
+- `REPORT_POLL_MAX_RETRIES` (30), `REPORT_POLL_INITIAL_DELAY_MS` (5000), `REPORT_POLL_MAX_DELAY_MS` (30000), `REPORT_QUERY_RETRIES` (5), `REPORT_RETRY_COOLDOWN_MS` (60000): report polling and retry
+- `REPORT_SYNC_MAX_WALL_TIME_MS`: Longest a `dbm_run_custom_query` call waits for its report (default: 240000)
+- `GCP_PROJECT_ID`: Google Cloud project ID (optional)
 
 ## Testing with MCP Inspector
 

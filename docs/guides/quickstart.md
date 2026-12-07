@@ -53,46 +53,46 @@ fall back to [No-credential evaluation](#no-credential-evaluation).
 git clone https://github.com/cesteral/mcp-open-advertising.git
 cd mcp-open-advertising
 pnpm install
-pnpm --filter @cesteral/meta-mcp build
+pnpm --filter "@cesteral/meta-mcp..." build   # the server and the packages it depends on
 ```
 
 ### 3. Configure
 
+A server reads `.env` from the directory it runs in, which is its package
+directory ([details](ENV-VARIABLES-GUIDE.md#how-env-is-loaded)):
+
 ```bash
-cp .env.example .env
+cp packages/meta-mcp/.env.example packages/meta-mcp/.env
 ```
 
-Set this in `.env`:
+Set these in `packages/meta-mcp/.env`:
 
-| Variable            | Description                       |
-| ------------------- | --------------------------------- |
-| `META_ACCESS_TOKEN` | The token from Graph API Explorer |
+| Variable            | Value                                                                      |
+| ------------------- | -------------------------------------------------------------------------- |
+| `META_ACCESS_TOKEN` | The token from Graph API Explorer                                          |
+| `MCP_AUTH_MODE`     | `none`, so the server uses this token instead of expecting one per request |
 
-All packages share one root `.env` file -- no per-package config needed.
+`none` means anyone who can reach the port can use your token, so keep the
+server on its default loopback address.
 
 ### 4. Start the server
 
 ```bash
-pnpm --filter @cesteral/meta-mcp dev:http
+./scripts/dev-server.sh meta-mcp
 ```
 
 Server starts on `http://localhost:3005`.
 
-> Connecting Claude Code or Codex instead, or another platform? See [Connect your AI client](connect-clients.md).
+### 5. Connect your client
 
-### 5. Connect to Claude Desktop
+For Claude Code:
 
-Add to your Claude Desktop MCP config (`claude_desktop_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "meta-ads": {
-      "url": "http://localhost:3005/mcp"
-    }
-  }
-}
+```bash
+claude mcp add --transport http meta-ads http://localhost:3005/mcp
 ```
+
+For Codex and other clients, and for running the server over stdio with no
+clone at all, see [Connect your AI client](connect-clients.md).
 
 ### 6. Try it
 
@@ -119,29 +119,31 @@ Ask Claude:
 git clone https://github.com/cesteral/mcp-open-advertising.git
 cd mcp-open-advertising
 pnpm install
-pnpm --filter @cesteral/dv360-mcp build
+pnpm --filter "@cesteral/dv360-mcp..." build   # the server and the packages it depends on
 ```
 
 ### 3. Configure
 
 ```bash
-cp .env.example .env
+cp packages/dv360-mcp/.env.example packages/dv360-mcp/.env
 ```
 
-Set this in `.env`:
+Set these in `packages/dv360-mcp/.env`:
 
-| Variable                     | Description                                    |
-| ---------------------------- | ---------------------------------------------- |
-| `DV360_SERVICE_ACCOUNT_JSON` | Contents of the service account JSON key file. |
+| Variable                     | Value                                |
+| ---------------------------- | ------------------------------------ |
+| `DV360_SERVICE_ACCOUNT_FILE` | Path to the service account JSON key |
+| `MCP_AUTH_MODE`              | `none`, as in Path A                 |
+
+(`DV360_SERVICE_ACCOUNT_JSON`, the base64-encoded key, works instead of the file path.)
 
 ### 4. Start and connect
 
 ```bash
-pnpm --filter @cesteral/dv360-mcp dev:http   # http://localhost:3002
+./scripts/dev-server.sh dv360-mcp   # http://localhost:3002
 ```
 
-Use the same Claude Desktop config pattern as Path A, with port `3002` and a
-name like `dv360`.
+Connect it as in Path A, with port `3002` and a name like `dv360`.
 
 ---
 
@@ -171,19 +173,18 @@ value comes from. You need:
 git clone https://github.com/cesteral/mcp-open-advertising.git
 cd mcp-open-advertising
 pnpm install
-pnpm --filter @cesteral/gads-mcp build
+pnpm --filter "@cesteral/gads-mcp..." build   # the server and the packages it depends on
 ```
 
 ### 3. Configure and run
 
 ```bash
-cp .env.example .env
-# fill in the five GADS_* variables
-pnpm --filter @cesteral/gads-mcp dev:http   # http://localhost:3004
+cp packages/gads-mcp/.env.example packages/gads-mcp/.env
+# fill in the GADS_* variables and set MCP_AUTH_MODE=none, as in Path A
+./scripts/dev-server.sh gads-mcp   # http://localhost:3004
 ```
 
-Use the same Claude Desktop config pattern as Path A, with port `3004` and a
-name like `google-ads`.
+Connect it as in Path A, with port `3004` and a name like `google-ads`.
 
 ---
 
@@ -198,8 +199,8 @@ without credentials.
 git clone https://github.com/cesteral/mcp-open-advertising.git
 cd mcp-open-advertising
 pnpm install
-pnpm --filter @cesteral/meta-mcp build
-MCP_AUTH_MODE=none pnpm --filter @cesteral/meta-mcp dev:http
+pnpm --filter "@cesteral/meta-mcp..." build   # the server and the packages it depends on
+MCP_AUTH_MODE=none ./scripts/dev-server.sh meta-mcp
 ```
 
 Then:
@@ -208,18 +209,18 @@ Then:
 # Health check
 curl http://localhost:3005/health
 
-# List the 27 Meta MCP tools
+# List the 28 Meta MCP tools
 curl -X POST http://localhost:3005/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "method": "tools/list", "id": 1}'
 
 # Discovery metadata (SEP-2127 server card)
 curl http://localhost:3005/.well-known/mcp/server-card.json
 ```
 
-For a richer no-credential demo with canned but realistic platform responses,
-follow Path A with a real Meta token from Graph API Explorer -- it is the
-fastest path to seeing real tool calls succeed.
+To see real tool calls succeed, follow Path A with a token from Graph API
+Explorer -- it is the fastest credential to get.
 
 ---
 
@@ -232,6 +233,7 @@ curl http://localhost:<port>/health
 # List available MCP tools
 curl -X POST http://localhost:<port>/mcp \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "method": "tools/list", "id": 1}'
 ```
 

@@ -17,7 +17,7 @@ vi.mock("@cesteral/shared", async (importOriginal) => {
   return { ...actual, extractHeader, fetchWithTimeout: vi.fn() };
 });
 
-import { fetchWithTimeout } from "@cesteral/shared";
+import { fetchWithTimeout, isAuthSettingError } from "@cesteral/shared";
 const mockFetchWithTimeout = vi.mocked(fetchWithTimeout);
 
 const mockLogger: any = {
@@ -71,11 +71,28 @@ describe("TikTokBearerAuthStrategy", () => {
       );
     });
 
-    it("throws when X-TikTok-Advertiser-Id header is missing", async () => {
+    // #447: a credential without an account opens an account-unbound session.
+    it("opens an account-unbound session when X-TikTok-Advertiser-Id is missing", async () => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, message: "OK", data: { display_name: "Test" } }),
+      } as unknown as Response);
       const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
-      await expect(strategy.verify({ authorization: "Bearer test-token" })).rejects.toThrow(
-        "Missing required X-TikTok-Advertiser-Id header"
-      );
+      const result = await strategy.verify({ authorization: "Bearer test-token" });
+      expect(result.accountUnbound).toBe(true);
+    });
+
+    it("binds the session to the advertiser when the header is present", async () => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, message: "OK", data: { display_name: "Test" } }),
+      } as unknown as Response);
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const result = await strategy.verify({
+        authorization: "Bearer test-token",
+        "x-tiktok-advertiser-id": "1234567890",
+      });
+      expect(result.accountUnbound).toBeUndefined();
     });
 
     it("throws on invalid token (TikTok code != 0)", async () => {
@@ -135,29 +152,73 @@ describe("TikTokBearerAuthStrategy", () => {
       });
       expect(mockFetchWithTimeout).not.toHaveBeenCalled();
     });
+  });
 
-    it("falls back to static token when refresh credentials are incomplete", async () => {
-      // Only app-id provided, no secret or refresh token — should fall back to static
+  // #447: the app's id and secret beside a Bearer token (no refresh token) let
+  // tiktok_list_advertisers list the advertisers the grant reaches.
+  describe("verify() with app credentials beside the token", () => {
+    const userInfoOk = () =>
       mockFetchWithTimeout.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({
-          code: 0,
-          message: "OK",
-          data: { display_name: "Static User" },
-        }),
+        json: async () => ({ code: 0, message: "OK", data: { display_name: "Static User" } }),
       } as unknown as Response);
 
+    it("opens an account-unbound session whose adapter carries the app credentials", async () => {
+      userInfoOk();
       const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
       const result = await strategy.verify({
         authorization: "Bearer static-token",
-        "x-tiktok-advertiser-id": "1234567890",
         "x-tiktok-app-id": "app-123",
-        // Missing app-secret and refresh-token
+        "x-tiktok-app-secret": "app-secret",
       });
-
-      expect(result.authInfo.clientId).toBe("Static User");
-      // Only 1 fetch (user info validation for static token)
+      expect(result.accountUnbound).toBe(true);
+      expect((result.platformAuthAdapter as { appCredentials?: unknown }).appCredentials).toEqual({
+        appId: "app-123",
+        appSecret: "app-secret",
+      });
+      // Only the token is validated (user/info); the app secret is not sent anywhere here.
       expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
+      expect(String(mockFetchWithTimeout.mock.calls[0]![0])).not.toContain("app-secret");
+    });
+
+    it("refuses an app id without its secret as a missing credential (401)", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const error = await strategy
+        .verify({
+          authorization: "Bearer static-token",
+          "x-tiktok-advertiser-id": "1234567890",
+          "x-tiktok-app-id": "app-123",
+        })
+        .catch((e: unknown) => e);
+      expect(String(error)).toContain("X-TikTok-App-Secret is required");
+      expect(isAuthSettingError(error)).toBe(false);
+      expect(mockFetchWithTimeout).not.toHaveBeenCalled();
+    });
+
+    it("refuses a secret without its app id as a missing setting (400)", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const error = await strategy
+        .verify({ authorization: "Bearer static-token", "x-tiktok-app-secret": "app-secret" })
+        .catch((e: unknown) => e);
+      expect(isAuthSettingError(error)).toBe(true);
+      expect(String(error)).toContain("X-TikTok-App-Id is required");
+      expect(mockFetchWithTimeout).not.toHaveBeenCalled();
+    });
+
+    it("a session opened with the token alone is not reused for the token plus an app", async () => {
+      userInfoOk();
+      userInfoOk();
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const tokenOnly = await strategy.verify({ authorization: "Bearer static-token" });
+      const withApp = await strategy.verify({
+        authorization: "Bearer static-token",
+        "x-tiktok-app-id": "app-123",
+        "x-tiktok-app-secret": "app-secret",
+      });
+      // The transport reuses a held session only for the same fingerprint, or for a widening
+      // (session-widening.ts), which only jwt/oauth sessions can take: tiktok-bearer never.
+      expect(withApp.credentialFingerprint).not.toBe(tokenOnly.credentialFingerprint);
+      expect(withApp.authInfo.authType).toBe("tiktok-bearer");
     });
   });
 
@@ -201,6 +262,62 @@ describe("TikTokBearerAuthStrategy", () => {
         "x-tiktok-advertiser-id": "2222222222",
       });
       expect(fp1).not.toBe(fp2);
+    });
+  });
+
+  // The app id is public, and the fingerprint alone keys a 2026-07-28
+  // principal between full verifications: an id-only fingerprint let any
+  // caller with the app id ride the last-authenticated user's services.
+  describe("app-credential fingerprint binds every secret", () => {
+    const creds = (overrides: Record<string, string> = {}) => ({
+      "x-tiktok-app-id": "shared-public-app-id",
+      "x-tiktok-app-secret": "the-real-secret",
+      "x-tiktok-refresh-token": "the-real-grant",
+      "x-tiktok-advertiser-id": "1234567890",
+      ...overrides,
+    });
+
+    it("changes with the app secret", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const forged = await strategy.getCredentialFingerprint(
+        creds({ "x-tiktok-app-secret": "guessed-secret" })
+      );
+      expect(forged).not.toBe(real);
+    });
+
+    it("changes with the user's grant", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const other = await strategy.getCredentialFingerprint(
+        creds({ "x-tiktok-refresh-token": "another-users-grant" })
+      );
+      expect(other).not.toBe(real);
+    });
+
+    it("beside an access token, changes with the app secret and with the app id", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const withApp = (appId: string, secret: string) =>
+        strategy.getCredentialFingerprint({
+          authorization: "Bearer same-token",
+          "x-tiktok-app-id": appId,
+          "x-tiktok-app-secret": secret,
+        });
+      const tokenOnly = await strategy.getCredentialFingerprint({
+        authorization: "Bearer same-token",
+      });
+      const real = await withApp("app-1", "secret-1");
+      expect(await withApp("app-1", "secret-1")).toBe(real);
+      expect(await withApp("app-1", "guessed-secret")).not.toBe(real);
+      expect(await withApp("app-2", "secret-1")).not.toBe(real);
+      expect(real).not.toBe(tokenOnly);
+    });
+
+    it("is stable for the same credentials", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      expect(await strategy.getCredentialFingerprint(creds())).toBe(
+        await strategy.getCredentialFingerprint(creds())
+      );
     });
   });
 });

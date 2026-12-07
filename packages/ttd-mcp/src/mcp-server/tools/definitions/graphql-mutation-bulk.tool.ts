@@ -374,7 +374,7 @@ export const graphqlMutationBulkTool = {
   },
   // Examples use TTD's documented bidListUpdate shape (input fields `id`,
   // `bidLinesToAdd`/`bidLinesToRemove`, payload `data { id } userErrors { field
-  // message }`, from docs/api/ttd_partner_portal_api_docs.md:6062-6082) and the
+  // message }`, from TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located)) and the
   // `BidListUpdateInput` type this package already sends (ttd-service.ts
   // updateBidList). Mutation names are entity first (`campaignUpdate`,
   // `adGroupCreate`), as in TTD's Bulk operations page.

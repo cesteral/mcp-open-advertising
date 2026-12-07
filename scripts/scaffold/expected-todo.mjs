@@ -7,8 +7,10 @@
 // stubs include a terminal tool (management: delete_entity, beside the
 // destructive update_entity and bulk_update_status),
 // scripts/lib/irreversible-confirmation.test.mjs's case, until each stub
-// confirms its irreversible path. The scaffold smoke fails on any other
-// failure, and on those if they stop naming exactly the stubs.
+// confirms its irreversible path, and scripts/lib/write-outcome-declaration.test.mjs's
+// case, until each stub declares `writeOutcomeVersion` (#444). The scaffold
+// smoke fails on any other failure, and on those if they stop naming exactly
+// the stubs.
 
 import { names } from "./entries.mjs";
 import { TEMPLATE_TYPES, WRITE_TOOLS } from "./render.mjs";
@@ -31,5 +33,7 @@ export function expectedTodoFailures(key, { type = "management", writes = false 
             `${pkg}: each candidate is covered or exempt, and only those are exempt`,
         ]
       : []),
+    "every governed write tool declares writeOutcomeVersion " +
+      `${pkg}: each write declares it or is a listed exception`,
   ];
 }
