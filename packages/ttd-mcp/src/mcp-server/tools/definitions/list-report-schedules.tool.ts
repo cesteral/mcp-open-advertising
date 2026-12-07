@@ -21,7 +21,7 @@ Returns all report schedules accessible to the authenticated partner.
 Filter by name to narrow results. TTD's schedule query has no working advertiser filter.
 
 Returns a summary per schedule. Use \`ttd_get_report_schedule\` to fetch TTD's full record for one.
-Use \`ttd_delete_report_schedule\` to remove a schedule.`;
+Deleted schedules stay listed as disabled.`;
 
 export const ListReportSchedulesInputSchema = z
   .object({

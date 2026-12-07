@@ -37,7 +37,7 @@ Use this to activate a disabled schedule or disable an active one without deleti
 **Tips:**
 - Set \`status: "DISABLED"\` to pause a schedule without losing its configuration
 - Set \`status: "ACTIVE"\` to resume a previously disabled schedule
-- To permanently remove a schedule, use \`ttd_delete_report_schedule\` instead`;
+- \`ttd_delete_report_schedule\` also only disables: TTD does not remove schedules`;
 
 const EFFECT_KIND = "report_schedule_saved";
 const ENTITY_LABEL = "report_schedule";

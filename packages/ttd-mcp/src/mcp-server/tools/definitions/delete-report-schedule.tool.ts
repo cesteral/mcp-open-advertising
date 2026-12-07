@@ -24,10 +24,9 @@ import type {
 
 const TOOL_NAME = "ttd_delete_report_schedule";
 const TOOL_TITLE = "Delete TTD Report Schedule";
-const TOOL_DESCRIPTION = `Permanently delete a TTD report schedule.
+const TOOL_DESCRIPTION = `Delete a TTD report schedule, which stops it running.
 
-**This action is irreversible.** The schedule and any pending executions will be removed.
-Active or completed report executions are not affected — only the schedule definition is deleted.
+**TTD does not remove it:** the schedule is disabled, stays in \`ttd_list_report_schedules\`, and can be switched back on with \`ttd_update_report_schedule\`.
 
 Use \`ttd_list_report_schedules\` to find the schedule ID.`;
 
@@ -51,8 +50,10 @@ export const DeleteReportScheduleOutputSchema = z
   .object({
     confirmed: z.boolean(),
     declineReason: z.string().optional(),
-    scheduleId: z.string().describe("ID of the deleted schedule"),
-    deleted: z.boolean(),
+    scheduleId: z.string().describe("ID of the schedule"),
+    deleted: z
+      .boolean()
+      .describe("TTD accepted the delete. It disables the schedule, not removes it"),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. Nothing was deleted."
@@ -98,6 +99,7 @@ export async function deleteReportScheduleLogic(
   const confirmed = await elicitDeleteConfirmation({
     entityLabel: "report schedule",
     entityId: input.scheduleId,
+    consequence: "TTD disables the schedule and keeps it in the list. It will stop running.",
     sdkContext,
   });
   if (!confirmed) {
@@ -193,7 +195,7 @@ export function deleteReportScheduleResponseFormatter(
   return [
     {
       type: "text" as const,
-      text: `Report schedule deleted: ${result.scheduleId}\n\nTimestamp: ${result.timestamp}`,
+      text: `Report schedule deleted: ${result.scheduleId} (TTD keeps it, disabled)\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }

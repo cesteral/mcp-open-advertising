@@ -88,6 +88,20 @@ const AdjustedAdGroupEntitySchema = z
 
 type AdjustedAdGroupEntity = z.infer<typeof AdjustedAdGroupEntitySchema>;
 
+/** The ad group's ID, name and bids. The whole ad group is about 4 KB a row. */
+function bidSummary(entity: unknown): AdjustedAdGroupEntity | undefined {
+  if (!entity || typeof entity !== "object") return undefined;
+  const { AdGroupId, AdGroupName, RTBAttributes } = entity as Record<string, any>;
+  return {
+    AdGroupId,
+    AdGroupName,
+    RTBAttributes: {
+      BaseBidCPM: RTBAttributes?.BaseBidCPM,
+      MaxBidCPM: RTBAttributes?.MaxBidCPM,
+    },
+  };
+}
+
 export const AdjustBidsOutputSchema = z
   .object({
     confirmed: z.boolean(),
@@ -201,7 +215,7 @@ export async function adjustBidsLogic(
     results: results.map((r) => ({
       adGroupId: r.adGroupId,
       success: r.success,
-      entity: r.entity as AdjustedAdGroupEntity | undefined,
+      entity: bidSummary(r.entity),
       error: r.error,
     })),
     timestamp: new Date().toISOString(),

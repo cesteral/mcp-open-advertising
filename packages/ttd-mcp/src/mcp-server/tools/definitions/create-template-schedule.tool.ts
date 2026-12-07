@@ -48,6 +48,7 @@ This is the step after \`ttd_create_report_template\` — it links an existing r
 3. Use \`ttd_get_report_executions\` to check execution status and retrieve download links when complete
 
 **Tips:**
+- The output is always an Excel file, even from a CSV template, and \`ttd_download_report\` cannot read it. For CSV use \`ttd_create_report_schedule\`
 - Use \`frequency: SINGLE_RUN\` for one-time on-demand reports
 - \`reportFilters\` is **required** — each entry needs a \`reportType\` plus at least one of \`partnerIds\` or \`advertiserIds\`
 - \`startDate\` sets when the first run occurs (ISO 8601, e.g. \`2025-10-10T00:00:00Z\`)
