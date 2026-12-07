@@ -26,6 +26,7 @@ const WRITTEN = [
   "cloudbuild.yaml",
   "cloudbuild-manual.yaml",
   "docs/CROSS_SERVER_CONTRACT.md",
+  "docs/verification-status.md",
   "examples/clients/claude-code.mcp.json",
   "examples/clients/codex.config.toml",
   "packages/shared/src/schemas/report-schedule.ts",
