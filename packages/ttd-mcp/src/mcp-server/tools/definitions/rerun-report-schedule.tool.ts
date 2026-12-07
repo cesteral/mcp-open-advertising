@@ -8,7 +8,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -78,6 +84,11 @@ export const RerunReportScheduleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the rerun did: `applied` (TTD answered 200 with the new schedule's data and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without the new schedule). Present on every answer of a real rerun, error answers included; absent on a dry run, which queues nothing."
+      ),
   })
   .describe("Result of report schedule rerun");
 
@@ -99,10 +110,27 @@ const RERUN_REPORT_SCHEDULE_MUTATION = `mutation RerunReportSchedule($input: MyR
   }
 }`;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function rerunReportScheduleLogic(
   input: RerunReportScheduleInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<RerunReportScheduleOutput> {
+  if (input.dry_run === true) return runRerunReportSchedule(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runRerunReportSchedule(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runRerunReportSchedule(
+  input: RerunReportScheduleInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<RerunReportScheduleOutput> {
   // Effect-class write: queuing a new execution has no canonical ad-entity
   // snapshot. The capability is `submit_report` with a null entity kind.
@@ -133,6 +161,7 @@ export async function rerunReportScheduleLogic(
     },
   };
 
+  markDispatched();
   const raw = (await ttdService.graphqlQuery(
     RERUN_REPORT_SCHEDULE_MUTATION,
     variables,
@@ -170,6 +199,11 @@ export async function rerunReportScheduleLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: executionQueued
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "TTD answered 200 without confirming the new schedule (mutation errors, or no data)"
+        ),
   };
 }
 
@@ -282,6 +316,8 @@ export const rerunReportScheduleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.rerun_report_schedule.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -299,7 +335,7 @@ export const rerunReportScheduleTool = {
   logic: rerunReportScheduleLogic,
   responseFormatter: rerunReportScheduleResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.newExecutionData", "$.errors", "$.rawResponse"],
+    structuredPaths: ["$.newExecutionData", "$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

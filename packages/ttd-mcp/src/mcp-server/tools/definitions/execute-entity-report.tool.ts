@@ -8,7 +8,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -83,6 +89,11 @@ export const ExecuteEntityReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the execution did: `applied` (TTD answered 200 with no errors and a report id or download URL), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or `userErrors`, a 200 that produced no report). Present on every answer of a real execution, error answers included; absent on a dry run, which executes nothing."
+      ),
   })
   .describe("Entity report execution result");
 
@@ -95,10 +106,27 @@ const MUTATION_KEYS: Record<string, string> = {
   advertiser: "advertiserReportExecute",
 };
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function executeEntityReportLogic(
   input: ExecuteEntityReportInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<ExecuteEntityReportOutput> {
+  if (input.dry_run === true) return runExecuteEntityReport(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runExecuteEntityReport(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runExecuteEntityReport(
+  input: ExecuteEntityReportInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<ExecuteEntityReportOutput> {
   // Effect-class write: executing a report has no canonical ad-entity snapshot.
   // The capability is `submit_report` with a null entity kind.
@@ -123,6 +151,7 @@ export async function executeEntityReportLogic(
 
   const { ttdService } = resolveSessionServices(sdkContext);
 
+  markDispatched();
   const raw = (await ttdService.executeEntityReport(
     input.entityType,
     input.entityId,
@@ -174,6 +203,15 @@ export async function executeEntityReportLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // A 200 with `userErrors` is an error answer in a success status, and a 200
+    // that produced no report does not confirm the execution: both `unknown`.
+    writeOutcome: effect
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          userErrors?.length
+            ? "TTD answered 200 with userErrors, so the execution is not confirmed"
+            : "TTD answered 200 without a report id or download URL, so the execution is not confirmed"
+        ),
   };
 }
 
@@ -301,6 +339,8 @@ export const executeEntityReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.execute_entity_report.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -328,7 +368,7 @@ export const executeEntityReportTool = {
   logic: executeEntityReportLogic,
   responseFormatter: executeEntityReportResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.userErrors", "$.rawResponse"],
+    structuredPaths: ["$.userErrors", "$.rawResponse", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

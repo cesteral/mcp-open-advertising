@@ -9,8 +9,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -64,16 +69,38 @@ export const DeleteReportScheduleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `delete_schedule` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the delete did: `applied` (TTD answered 2xx to the DELETE), `refused` (with evidence: a declined confirmation or another check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a re-sent DELETE). Present on every answer of a real delete, error answers included; absent on a dry run, which deletes nothing."
+      ),
   })
   .describe("Deletion confirmation");
 
 type DeleteReportScheduleInput = z.infer<typeof DeleteReportScheduleInputSchema>;
 type DeleteReportScheduleOutput = z.infer<typeof DeleteReportScheduleOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function deleteReportScheduleLogic(
   input: DeleteReportScheduleInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteReportScheduleOutput> {
+  if (input.dry_run === true) return runDeleteReportSchedule(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runDeleteReportSchedule(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteReportSchedule(
+  input: DeleteReportScheduleInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DeleteReportScheduleOutput> {
   // Effect-class write: a report schedule is not a canonical ad entity, so there
   // is no entity snapshot. The capability is `delete_schedule` with a null kind.
@@ -110,11 +137,13 @@ export async function deleteReportScheduleLogic(
       deleted: false,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
     };
   }
 
   const { ttdReportingService } = resolveSessionServices(sdkContext);
 
+  markDispatched();
   await ttdReportingService.deleteReportSchedule(input.scheduleId, context);
 
   const effect: EffectResult = {
@@ -129,6 +158,8 @@ export async function deleteReportScheduleLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // The DELETE resolved: TTD answered 2xx.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -224,6 +255,8 @@ export const deleteReportScheduleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.delete_report_schedule.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -240,5 +273,9 @@ export const deleteReportScheduleTool = {
   ],
   logic: deleteReportScheduleLogic,
   responseFormatter: deleteReportScheduleResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries the platform's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

@@ -12,7 +12,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  outcomeOfBidListMutation,
+  ttdWriteOutcomeOptions,
+} from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -101,16 +108,41 @@ export const BidListOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class; a bid list is not a canonical entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What a create, update, set or delete did: `applied` (TTD answered 200 with the written bid list, or `wasDeleted: true`, and no errors), `refused` (with evidence: a check before any TTD request, such as a missing `data` or a declined delete) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or without the written bid list). Absent on `get` and on a dry run, which write nothing."
+      ),
   })
   .describe("Bid list operation result");
 
 type BidListInput = z.infer<typeof BidListInputSchema>;
 type BidListOutput = z.infer<typeof BidListOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the GraphQL request (a missing
+ * `data`, a declined delete) is a refusal with evidence; a request that was sent
+ * is `applied` only when TTD's 200 shows the written bid list and no errors, and
+ * `unknown` otherwise. A dry run and a `get` write nothing and state none.
+ */
 export async function bidListLogic(
   input: BidListInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BidListOutput> {
+  if (input.dry_run === true || input.operation === "get") {
+    return runBidList(input, context, sdkContext, () => 0);
+  }
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runBidList(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBidList(
+  input: BidListInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BidListOutput> {
   // Effect-class write: a bid list is not a canonical entity, so there is no
   // before/after snapshot — the operation is governed as a single effect.
@@ -148,6 +180,7 @@ export async function bidListLogic(
     case "create": {
       if (!input.data)
         throw new McpError(JsonRpcErrorCode.InvalidParams, "data is required for create");
+      markDispatched();
       result = (await ttdService.createBidList(input.data, context, selection)) as Record<
         string,
         unknown
@@ -164,6 +197,7 @@ export async function bidListLogic(
     case "update": {
       if (!input.data)
         throw new McpError(JsonRpcErrorCode.InvalidParams, "data is required for update");
+      markDispatched();
       result = (await ttdService.updateBidList(input.data, context, selection)) as Record<
         string,
         unknown
@@ -173,6 +207,7 @@ export async function bidListLogic(
     case "set": {
       if (!input.data)
         throw new McpError(JsonRpcErrorCode.InvalidParams, "data is required for set");
+      markDispatched();
       result = (await ttdService.setBidList(input.data, context, selection)) as Record<
         string,
         unknown
@@ -182,6 +217,7 @@ export async function bidListLogic(
     case "delete": {
       if (!input.data)
         throw new McpError(JsonRpcErrorCode.InvalidParams, "data is required for delete");
+      markDispatched();
       result = (await ttdService.deleteBidList(input.data, context)) as Record<string, unknown>;
       break;
     }
@@ -202,8 +238,18 @@ export async function bidListLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    ...(input.operation === "get"
+      ? {}
+      : { writeOutcome: outcomeOfBidListMutation(result, MUTATION_OF[input.operation]) }),
   };
 }
+
+const MUTATION_OF = {
+  create: "bidListCreate",
+  update: "bidListUpdate",
+  set: "bidListSet",
+  delete: "bidListDelete",
+} as const;
 
 /**
  * Symbolic effect dry-run for `ttd_manage_bid_list`. Per-operation required
@@ -272,6 +318,8 @@ export const manageBidListTool = {
       entityIdArgs: ["bidListId"],
       schemaVersion: 1,
       contractId: "ttd.manage_bid_list.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -339,7 +387,7 @@ export const manageBidListTool = {
   logic: bidListLogic,
   responseFormatter: bidListResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.result"],
+    structuredPaths: ["$.result", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

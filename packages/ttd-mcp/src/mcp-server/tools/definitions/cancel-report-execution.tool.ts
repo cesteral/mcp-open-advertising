@@ -8,7 +8,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -75,6 +81,11 @@ export const CancelReportExecutionOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the cancel did: `applied` (TTD answered 200 with `isCancelled: true` and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 with `isCancelled` false or absent). Present on every answer of a real cancel, error answers included; absent on a dry run, which cancels nothing."
+      ),
   })
   .describe("Result of report execution cancellation");
 
@@ -96,10 +107,27 @@ const CANCEL_REPORT_EXECUTION_MUTATION = `mutation CancelReportExecution($input:
   }
 }`;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function cancelReportExecutionLogic(
   input: CancelReportExecutionInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CancelReportExecutionOutput> {
+  if (input.dry_run === true) return runCancelReportExecution(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runCancelReportExecution(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCancelReportExecution(
+  input: CancelReportExecutionInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CancelReportExecutionOutput> {
   // Effect-class write: cancelling an execution has no canonical ad-entity
   // snapshot. The capability is `manage` with a null entity kind.
@@ -128,6 +156,7 @@ export async function cancelReportExecutionLogic(
     },
   };
 
+  markDispatched();
   const raw = (await ttdService.graphqlQuery(
     CANCEL_REPORT_EXECUTION_MUTATION,
     variables,
@@ -163,6 +192,12 @@ export async function cancelReportExecutionLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome:
+      isCancelled === true && !errors?.length
+        ? writeOutcomeApplied()
+        : writeOutcomeUnknown(
+            "TTD answered 200 without confirming the cancellation (mutation errors, or isCancelled is not true)"
+          ),
   };
 }
 
@@ -286,6 +321,8 @@ export const cancelReportExecutionTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.cancel_report_execution.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -303,7 +340,7 @@ export const cancelReportExecutionTool = {
   logic: cancelReportExecutionLogic,
   responseFormatter: cancelReportExecutionResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.errors", "$.rawResponse"],
+    structuredPaths: ["$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };
