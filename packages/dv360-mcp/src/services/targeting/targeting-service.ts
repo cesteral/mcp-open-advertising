@@ -191,7 +191,8 @@ export class TargetingService {
     ids: Record<string, string>,
     targetingType: TargetingType,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<unknown> {
     return withDV360ApiSpan("createAssignedTargetingOption", parentType, async () => {
       // Validate targeting type
@@ -225,6 +226,8 @@ export class TargetingService {
       setSpanAttribute("dv360.parentType", parentType);
       setSpanAttribute("dv360.operation", "create");
 
+      // Every check that refuses before a request is behind us (#422).
+      onDispatch?.();
       // Rate limit by advertiser
       await this.rateLimiter.consume(`dv360:${ids.advertiserId}`, 1);
       setSpanAttribute("dv360.advertiserId", ids.advertiserId);
@@ -245,7 +248,8 @@ export class TargetingService {
     ids: Record<string, string>,
     targetingType: TargetingType,
     assignedTargetingOptionId: string,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<void> {
     return withDV360ApiSpan("deleteAssignedTargetingOption", parentType, async () => {
       // Validate targeting type
@@ -280,6 +284,8 @@ export class TargetingService {
       setSpanAttribute("dv360.assignedTargetingOptionId", assignedTargetingOptionId);
       setSpanAttribute("dv360.operation", "delete");
 
+      // Every check that refuses before a request is behind us (#422).
+      onDispatch?.();
       // Rate limit by advertiser
       await this.rateLimiter.consume(`dv360:${ids.advertiserId}`, 1);
       setSpanAttribute("dv360.advertiserId", ids.advertiserId);
