@@ -105,7 +105,7 @@ describe("ttd-mcp: irreversible changes are confirmed before the first write", (
         ordinary: BulkUpdateStatusInputSchema.parse({
           entityType: "campaign",
           entityIds: ["camp001", "camp002"],
-          status: "Paused",
+          status: "Available",
         }),
         ordinaryAsks: true,
       },

@@ -36,7 +36,7 @@ import { buildDuplicateCreateBody } from "../../../services/ttd/ttd-service.js";
 
 export type { TtdServiceLike };
 
-const VALID_AVAILABILITY = ["Available", "Paused", "Archived"];
+const VALID_AVAILABILITY = ["Available", "Archived"];
 
 /** Symbolic validation of the requested patch. Pure (no I/O). */
 export function symbolicValidate(data: Record<string, unknown>): DryRunValidationError[] {
@@ -47,7 +47,11 @@ export function symbolicValidate(data: Record<string, unknown>): DryRunValidatio
     if (typeof availability !== "string" || !VALID_AVAILABILITY.includes(availability)) {
       errors.push({
         code: "INVALID_AVAILABILITY",
-        message: `Availability must be one of ${VALID_AVAILABILITY.join(", ")} — got ${String(availability)}`,
+        message:
+          `Availability must be one of ${VALID_AVAILABILITY.join(", ")} — got ${String(availability)}` +
+          (availability === "Paused"
+            ? ". TTD has no Paused: switch an ad group off with IsEnabled: false"
+            : ""),
         field: "data.Availability",
       });
     }

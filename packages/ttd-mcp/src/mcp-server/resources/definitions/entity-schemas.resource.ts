@@ -84,7 +84,7 @@ function campaignSchemaMarkdown(): string {
 - \`CampaignId\` is auto-assigned; do not include in create payloads.
 - Budget \`Amount\` is lifetime budget (not daily).
 - \`StartDate\` must be in the future for new campaigns.
-- \`Availability\` has no \`Paused\` value. To stop delivery, set \`IsEnabled: false\` on the campaign\'s ad groups.
+- \`Availability\` has no \`Paused\` value. To stop delivery, set \`IsEnabled: false\` on the campaign's ad groups.
 `;
 }
 

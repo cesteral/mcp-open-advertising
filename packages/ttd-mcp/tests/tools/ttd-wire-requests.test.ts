@@ -808,34 +808,47 @@ describe("ttd_archive_entities → one partial PUT per id", () => {
 });
 
 describe("ttd_bulk_update_status → one partial PUT per id", () => {
-  it("campaign Paused → PUT /v3/campaign { CampaignId, Availability: Paused } per id", async () => {
+  it.each([
+    ["Paused", false],
+    ["Available", true],
+  ])("adGroup %s → PUT /v3/adgroup { AdGroupId, IsEnabled: %s } per id", async (status, on) => {
     await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
-        entityType: "campaign",
-        entityIds: ["camp001", "camp002"],
-        status: "Paused",
+        entityType: "adGroup",
+        entityIds: ["adg001", "adg002"],
+        status,
       }),
       ctx,
       sdk
     );
     const w = restWrites();
-    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT) and
-    // OpenTTD Platform API reference, REST PUT /v3/campaign. The
-    // Availability values "Paused" / "Archived": unverified (code-only).
+    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT). Live,
+    // 2026-12-07: PUT /v3/adgroup accepts IsEnabled true and false, and answers
+    // 400 to Availability "Paused" on ad groups and campaigns.
     expect(w).toHaveLength(2);
     for (const req of w) {
       expect(req.method).toBe("PUT");
-      expect(req.url).toBe(`${API}/campaign`);
+      expect(req.url).toBe(`${API}/adgroup`);
       expectRestAuth(req);
     }
     expect(w.map((r) => r.body)).toEqual(
       expect.arrayContaining([
-        { CampaignId: "camp001", Availability: "Paused" },
-        { CampaignId: "camp002", Availability: "Paused" },
+        { AdGroupId: "adg001", IsEnabled: on },
+        { AdGroupId: "adg002", IsEnabled: on },
       ])
     );
     expect(sdk.elicitInput).toHaveBeenCalledTimes(1);
     expect(remaining()).toBe(LIMIT - 2);
+  });
+
+  it("refuses to pause a campaign", () => {
+    expect(() =>
+      BulkUpdateStatusInputSchema.parse({
+        entityType: "campaign",
+        entityIds: ["camp001"],
+        status: "Paused",
+      })
+    ).toThrow(/no paused state/);
   });
 
   it("sends nothing when the confirmation is declined", async () => {
@@ -856,8 +869,8 @@ describe("ttd_bulk_update_status → one partial PUT per id", () => {
   it("dry_run sends nothing", async () => {
     await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
-        entityType: "campaign",
-        entityIds: ["camp001"],
+        entityType: "adGroup",
+        entityIds: ["adg001"],
         status: "Paused",
         dry_run: true,
       }),
