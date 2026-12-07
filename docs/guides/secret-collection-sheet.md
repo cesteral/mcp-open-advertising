@@ -33,10 +33,7 @@ Important:
 
 ## The Trade Desk
 
-| Secret Manager name       | Required | Value source        | Notes |
-| ------------------------- | -------- | ------------------- | ----- |
-| `cesteral-ttd-partner-id` | Yes      | TTD partner account |       |
-| `cesteral-ttd-api-secret` | Yes      | TTD API credentials |       |
+The script prompts for `cesteral-ttd-partner-id` and `cesteral-ttd-api-secret`, and Terraform maps them to `TTD_PARTNER_ID` / `TTD_API_SECRET`, but ttd-mcp reads neither. It authenticates with a pre-generated TTD API token, sent as the `TTD-Auth` header in HTTP mode (or `TTD_API_TOKEN` in stdio mode). Leave both blank.
 
 ## Meta
 

@@ -35,6 +35,12 @@ export interface RequestContext {
    * `confirmDestructive`, so none of the confirmation call sites pass it.
    */
   confirmationAudit?: ConfirmationAuditScope;
+  /**
+   * Parsed `X-Cesteral-Allowed-Accounts` header of the incoming request. The HTTP
+   * transport sets it; `undefined` means the header was absent (no restriction),
+   * `[]` means it was present but empty or malformed (refuse every call).
+   */
+  allowedAccounts?: string[];
   [key: string]: unknown;
 }
 

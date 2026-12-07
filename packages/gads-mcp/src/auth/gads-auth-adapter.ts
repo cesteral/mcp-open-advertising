@@ -20,6 +20,7 @@
 
 import {
   classifyOAuth2RefreshFailure,
+  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintCredentials,
@@ -150,20 +151,22 @@ export function parseGAdsCredentialsFromHeaders(
   const refreshToken = extractHeader(headers, "x-gads-refresh-token");
   const loginCustomerId = extractHeader(headers, "x-gads-login-customer-id");
 
-  if (!developerToken) {
-    throw new Error("Missing required header: X-GAds-Developer-Token");
-  }
-
-  if (!clientId) {
-    throw new Error("Missing required header: X-GAds-Client-Id");
-  }
-
+  // Secrets first: a request without a credential is a 401. A missing
+  // setting beside a present credential is a 400 (`authSettingError`, #445).
   if (!clientSecret) {
     throw new Error("Missing required header: X-GAds-Client-Secret");
   }
 
   if (!refreshToken) {
     throw new Error("Missing required header: X-GAds-Refresh-Token");
+  }
+
+  if (!developerToken) {
+    throw authSettingError("Missing required header: X-GAds-Developer-Token");
+  }
+
+  if (!clientId) {
+    throw authSettingError("Missing required header: X-GAds-Client-Id");
   }
 
   return { developerToken, clientId, clientSecret, refreshToken, loginCustomerId };

@@ -19,6 +19,7 @@
 import {
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -263,17 +264,15 @@ export function parseTikTokTokenFromHeaders(
 /**
  * Extract TikTok advertiser ID from HTTP headers.
  * Expects `X-TikTok-Advertiser-Id: <id>` header.
+ * Absent means the session is opened without an account (#447): the caller
+ * can list the accounts its grant reaches, and only account-free tools run.
  */
 export function getTikTokAdvertiserIdFromHeaders(
   headers: Record<string, string | string[] | undefined>
-): string {
+): string | undefined {
   const advertiserId = extractHeader(headers, "x-tiktok-advertiser-id");
 
-  if (!advertiserId) {
-    throw new Error("Missing required X-TikTok-Advertiser-Id header");
-  }
-
-  return advertiserId;
+  return advertiserId || undefined;
 }
 
 /**
@@ -281,4 +280,23 @@ export function getTikTokAdvertiserIdFromHeaders(
  */
 export function getTikTokCredentialFingerprint(accessToken: string, advertiserId: string): string {
   return fingerprintCredentials(accessToken, advertiserId);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the app secret and the refresh token, not just the public app id:
+ * see `fingerprintAppCredentials`.
+ */
+export function getTikTokRefreshCredentialFingerprint(
+  credentials: TikTokRefreshCredentials,
+  advertiserId: string
+): string {
+  return fingerprintAppCredentials(
+    {
+      appId: credentials.appId,
+      appSecret: credentials.appSecret,
+      userGrant: credentials.refreshToken,
+    },
+    advertiserId
+  );
 }

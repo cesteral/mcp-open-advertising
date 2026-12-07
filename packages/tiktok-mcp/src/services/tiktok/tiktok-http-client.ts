@@ -132,6 +132,9 @@ function validateTikTokEnvelope(body: unknown): unknown {
   const nextAction = buildTikTokEnvelopeNextAction(json.code, json.message ?? "");
 
   throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
+    // The HTTP response was 200: the refusal is only in the envelope. Say so,
+    // so a consumer does not read the mapped JSON-RPC code as a clean 4xx.
+    httpStatus: 200,
     tiktokCode: json.code,
     tiktokRequestId: json.request_id,
     retryable,

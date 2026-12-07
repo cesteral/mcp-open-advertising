@@ -5,7 +5,7 @@
   "tools": {
     "ttd_get_entity": {
       "status": "declared",
-      "note": "Exercised live 2026-04-01 (advertiser + campaign) per docs/plans/2026-04-01-ttd-mcp-live-test-findings-and-fixes.md. Unbound: no definitionHash recorded."
+      "note": "Exercised live 2026-04-01 (advertiser + campaign). Unbound: no definitionHash recorded."
     },
     "ttd_list_entities": {
       "status": "declared",

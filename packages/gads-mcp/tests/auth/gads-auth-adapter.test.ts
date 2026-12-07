@@ -5,7 +5,7 @@ import {
   getGAdsCredentialFingerprint,
   type GAdsCredentials,
 } from "../../src/auth/gads-auth-adapter.js";
-import { JsonRpcErrorCode } from "@cesteral/shared";
+import { isAuthSettingError, JsonRpcErrorCode } from "@cesteral/shared";
 
 const VALID_CREDENTIALS: GAdsCredentials = {
   clientId: "test-client-id.apps.googleusercontent.com",
@@ -281,6 +281,29 @@ describe("parseGAdsCredentialsFromHeaders", () => {
         "x-gads-refresh-token": "token",
       })
     ).toThrow("Missing required header: X-GAds-Client-Secret");
+  });
+
+  it("checks the secrets before the settings, so a request with no credential stays a 401 (#445)", () => {
+    const attempt = (headers: Record<string, string>): unknown => {
+      try {
+        parseGAdsCredentialsFromHeaders(headers);
+      } catch (error) {
+        return error;
+      }
+      throw new Error("expected a throw");
+    };
+    const none = attempt({});
+    expect((none as Error).message).toBe("Missing required header: X-GAds-Client-Secret");
+    expect(isAuthSettingError(none)).toBe(false);
+    expect(
+      isAuthSettingError(
+        attempt({
+          "x-gads-client-secret": "s",
+          "x-gads-refresh-token": "r",
+          "x-gads-client-id": "i",
+        })
+      )
+    ).toBe(true);
   });
 
   it("throws when refresh token is missing", () => {

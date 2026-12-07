@@ -1,6 +1,6 @@
 # Cross-Server Contract
 
-**Last Updated:** 2026-11-13
+**Last Updated:** 2026-12-06
 
 Standards that all MCP servers in this repository should follow for consistent AI agent orchestration.
 
@@ -24,7 +24,7 @@ Standards that all MCP servers in this repository should follow for consistent A
 
 ## Required Tool Categories
 
-What a server must ship depends on its `type` in `registry.json` (`management`, `reporting` or `reporting_conversions`). `scripts/lib/contract-tiers.mjs` checks every server against its tier on each PR; the tiers were decided in [the platform-key and contract decision record](plans/2026-10-11-platform-keys-and-contract-decisions.md).
+What a server must ship depends on its `type` in `registry.json` (`management`, `reporting` or `reporting_conversions`). `scripts/lib/contract-tiers.mjs` checks every server against its tier on each PR.
 
 | Requirement                                                                                               | `management` | `reporting` | `reporting_conversions` |
 | --------------------------------------------------------------------------------------------------------- | ------------ | ----------- | ----------------------- |
@@ -89,7 +89,7 @@ Each name follows its platform's own API vocabulary, so these are intentional �
 
 ### Targeting-discovery pagination
 
-The targeting-discovery reads (`get_targeting_options` / `list_targeting_options`) paginate **only where the underlying platform endpoint actually pages** — pagination is never shimmed onto a non-paging endpoint. Where a tool pages it uses the canonical shared pagination contract (`pagination: PaginationOutputSchema` in the output; caller feeds `pagination.nextCursor` back via the `nextPageInputKey`). The `{prefix}_search_targeting` sibling reads (linkedin, meta, msads, pinterest, tiktok) follow the same rule.
+The targeting-discovery reads (`get_targeting_options` / `list_targeting_options`) paginate **only where the underlying platform endpoint actually pages** — pagination is never shimmed onto a non-paging endpoint. Where a tool pages it uses the canonical shared pagination contract (`pagination: PaginationOutputSchema` in the output; caller feeds `pagination.nextCursor` back via the `nextPageInputKey`). The `{prefix}_search_targeting` sibling reads (linkedin, meta, msads, pinterest, snapchat, tiktok) follow the same rule.
 
 | Tool                              | Pages? | Input key   | Mechanism                                                                                                                                                                                                                                   |
 | --------------------------------- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -122,7 +122,7 @@ The three non-paging platform reads (meta, pinterest, tiktok) are documented as 
 
 ### gads — video assets reference YouTube (no file upload here)
 
-`gads_upload_image` uploads raw bytes (→ `ImageAsset`). A Google Ads video asset is a `YouTubeVideoAsset` that _references_ a video already hosted on YouTube, so `gads_upload_video` takes a **YouTube video ID** (not a file / not a URL) and creates the `YOUTUBE_VIDEO` asset via `assets:mutate`. Callers must host the video on YouTube first. Google Ads does have a binary path to YouTube — YouTubeVideoUploadService (`youTubeVideoUploads:create`, `googleads.media.upload` in v25 Discovery) — but no tool here wraps it (gads #9). DV360 (a separate Google product) uploads bytes through its own asset API.
+`gads_upload_image` uploads raw bytes (→ `ImageAsset`). A Google Ads video asset is a `YouTubeVideoAsset` that _references_ a video already hosted on YouTube, so `gads_upload_video` takes a **YouTube video ID** (not a file / not a URL) and creates the `YOUTUBE_VIDEO` asset via `assets:mutate`. Callers must host the video on YouTube first. Google Ads does have a binary path to YouTube — YouTubeVideoUploadService (`youTubeVideoUploads:create`, `googleads.media.upload` in v25 Discovery) — but no tool here wraps it. DV360 (a separate Google product) uploads bytes through its own asset API.
 
 ### ttd — hosted video upload (three-step)
 
@@ -132,13 +132,29 @@ TTD **can** host video creatives (they need not be third-party VAST-hosted). `tt
 
 A DSP video creative references an `assetId` and version from the account's Creative Asset Library. `amazon_dsp_upload_video` runs the three-step flow: `POST /assets/upload {fileName}` (presigned URL, 15-min TTL) → `PUT` the bytes → `POST /assets/register {url, name, assetType: "VIDEO", registrationContext.associatedPrograms[AMAZON_DSP + dspAdvertiserId], …}` (returns `assetId` and `versionId`). Both POSTs send `Amazon-Ads-AccountId`. **Verification note:** built from the Creative Assets OpenAPI file (found through a third-party link); the `PUT` content type is not documented and nothing has been run against Amazon.
 
+## Per-call account allowlist (`X-Cesteral-Allowed-Accounts`)
+
+A caller may send `X-Cesteral-Allowed-Accounts: <id>,<id>,...` on any `/mcp` request, naming the accounts the connection selected. It works in every auth mode and is read per request, so it needs no session state.
+
+| Header                                                     | Effect                                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| absent                                                     | No restriction. Existing clients are unaffected.                                        |
+| present, ids listed                                        | A tool that targets an account outside the list is refused before any upstream request. |
+| present but empty, or any entry empty or not an account id | Every call is refused (fail closed), except the listing tools below.                    |
+
+- **Enforcement.** `assertAccountScope` (the single-account session guard) also checks the account the call acts on, the declared one or else the session-bound one. The tool handler factory checks every account the input names under `advertiserId`, `customerId`, `adAccountId`, `adAccountUrn` and `accountId` (and the plural array forms) before the tool logic starts. `partnerId` is not tested: a partner is not the account a connection selects. Ids compare after dropping `act_`, `urn:li:sponsoredAccount:`, `customers/` and the dashes of `123-456-7890`.
+- **Refusal.** The error is `InvalidParams`, and a write tool that declares a write outcome states `refused` (nothing was sent).
+- **Exempt: account-listing tools** (`ACCOUNT_LISTING_TOOLS` in `@cesteral/shared`): `amazon_dsp_list_advertisers`, `cm360_list_user_profiles`, `gads_list_accounts`, `linkedin_list_ad_accounts`, `meta_list_ad_accounts`, `msads_list_accounts`, `pinterest_list_ad_accounts`, `sa360_list_accounts`, `snapchat_list_ad_accounts`, `tiktok_list_advertisers`. They run during account discovery, before an account is selected.
+- **Not yet covered.** A tool that states no account in its input and relies on the session-bound account is checked only on tiktok, pinterest, snapchat and amazon-dsp (they call `assertAccountScope`), and on msads. On the other platforms such a tool (for example `meta_get_entity`, and most cm360 tools, which name a `profileId`) is checked only for the empty-header case. Closing that needs each platform's bound account exposed to the guard.
+- **msads.** Microsoft Ads pins the account in the `CustomerAccountId` header; a tool's `accountId` argument (or a body `AccountId` in `data` / `additionalParams`) must equal it, else the call is refused before any upstream request.
+
 ## Required Tool Structure
 
 Every tool definition object passed to `registerToolsFromDefinitions()` must include these required fields:
 
 - `name` — Tool name following `{prefix}_{action}` pattern
 - `description` — Tool description (>10 chars)
-- `inputSchema` — A `z.ZodTypeAny` instance; the factory calls `.parse()` on it for input validation
+- `inputSchema` — A `z.object` (optionally with `.superRefine`), never a top-level `z.discriminatedUnion` / `z.union`, which the SDK would publish as an empty input schema (`scripts/lib/input-schema-wire.test.mjs`); the factory calls `.parse()` on it for input validation
 - `logic` — Async handler function `(input, context, sdkContext?) => Promise<any>`
 
 These fields are strongly recommended and present in all current tool definitions:
@@ -169,13 +185,11 @@ Established field-rule resources:
 
 Each resource returns JSON `{ entityType, requiredOnCreate, optionalEnums?, readOnlyFields?, ... }` with `FieldRule[]` entries (`field`, `expectedType`, `hint?`, `suggestedValues?`). The same tables back the corresponding `{platform}_validate_entity` tool, so server-side validation and client-side discovery share a single source of truth.
 
-When adding a new templated resource, register it via `registerTemplatedResourcesFromDefinitions()` from `@cesteral/shared` (see `packages/ttd-mcp/src/mcp-server/server.ts` for the canonical wiring). Provide a `list` callback so clients can enumerate concrete URIs through the standard MCP `resources/list` flow.
+When adding a new templated resource, pass it in the `templatedResources` list a server's `server.ts` hands to `createPlatformMcpServer()` (see `packages/ttd-mcp/src/mcp-server/server.ts`), which registers it with `registerTemplatedResourcesFromDefinitions()`. Provide a `list` callback so clients can enumerate concrete URIs through the standard MCP `resources/list` flow.
 
 ## Tool Discovery Flow
 
-Servers with 20+ tools expose a `{prefix}_search_tools` dispatcher that ranks the server's own registry against a natural-language query. Use it to land on the right tool in one round-trip instead of paging through the full inventory.
-
-**Servers exposing the search tool (10):** ttd, meta, dv360, msads, tiktok, pinterest, snapchat, amazon-dsp, cm360, linkedin. The three smallest servers omit it — gads (18 tools), sa360 (17), and reporting-only dbm (6) are under the 20-tool threshold.
+Every server exposes a `{prefix}_search_tools` dispatcher (built with `createToolSearchTool` from `@cesteral/shared`) that ranks the server's own registry against a natural-language query. Use it to land on the right tool in one round-trip instead of paging through the full inventory.
 
 **Recommended discovery flow:**
 
@@ -199,6 +213,10 @@ The search tool excludes itself from results. Returned items carry `name`, `titl
 //    { "nextAction": { "kind": "read-resource", "uri": "field-rules://ttd/campaign" } }
 //    Read that resource, fix the payload, retry.
 ```
+
+## Idempotency key
+
+A write tool may declare `cesteral.acceptsIdempotencyKey: true` (optional boolean, default `false`; `@cesteral/contract-schema` 2.5.0). The declaration means: **deduplicate on the `Idempotency-Key` header and replay the stored result.** A repeated key returns the result the first call stored, without a second write. A caller may resend a write whose answer was lost only when the tool declares it; for every other tool a lost answer is an unknown outcome. No tool declares it today, so nothing reads the header yet: a tool must implement the deduplication before it sets the flag. The flag is not part of the executable args, so it never enters an `actionHash`.
 
 ## Bulk Result Conventions
 

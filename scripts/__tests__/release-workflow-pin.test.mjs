@@ -4,11 +4,9 @@ import { readFileSync } from "node:fs";
 /**
  * Cross-repo drift guard for the release workflow's identity.
  *
- * The downstream governance repo (cesteral-governance-layer) pins this exact
- * workflow path and tag-trigger shape in its provenance signer check
- * (lib/features/governance/attestation/expected-signers.ts ->
- * CESTERAL_MCP_SIGNER_PIN). Provenance is signed with the workflow's identity,
- * so renaming this file or changing its `vX.Y.Z` tag trigger would flip every
+ * The downstream governance layer pins this exact workflow path and
+ * tag-trigger shape in its provenance signer check (its MCP signer pin).
+ * Provenance is signed with the workflow's identity, so renaming this file or changing its `vX.Y.Z` tag trigger would flip every
  * published @cesteral/*-mcp package to `signer_mismatch` downstream and silently
  * de-attest the fleet.
  *

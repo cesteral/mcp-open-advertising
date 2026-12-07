@@ -39,8 +39,8 @@ type GetContextInput = z.infer<typeof GetContextInputSchema>;
 type GetContextOutput = z.infer<typeof GetContextOutputSchema>;
 
 // TTD GraphQL connections return only the first 10 items unless `first` is set
-// (docs/api/thetradedesk_graphql_api_docs.md "Paginate Lists"); `partners`
-// takes `first`/`after` (docs/api/ttd-api-reference-part4.md). Page through
+// (TTD GraphQL API docs "Paginate Lists"); `partners`
+// takes `first`/`after` (OpenTTD Platform API reference, GQL partners Query). Page through
 // every partner via `pageInfo { hasNextPage endCursor }`.
 const PARTNERS_QUERY = `query GetPartners($first: Int, $after: String) {
   partners(first: $first, after: $after) {

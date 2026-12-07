@@ -2,8 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 /**
- * B6, "a governance approval is the confirmation"
- * (docs/plans/2026-11-25-url-elicitation-governance-approval.md).
+ * "A governance approval is the confirmation" (docs/architecture/confirmation-mrtr.md).
  *
  * The Intelligence gateway calls connectors through an MCP client with no
  * elicitation capability, also when it executes a write a person approved in

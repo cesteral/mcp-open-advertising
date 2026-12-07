@@ -2,6 +2,112 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
+import { getRequestContext } from "../observability/request-context.js";
+import { attachWriteOutcome, refusedBeforeDispatch } from "./write-outcome.js";
+
+/**
+ * Header the platform sets, per call, to the accounts the connection selected
+ * (comma-separated account ids). Absent: no restriction. Present but empty or
+ * malformed: every call is refused (fail closed). See CROSS_SERVER_CONTRACT.md.
+ */
+export const ALLOWED_ACCOUNTS_HEADER = "x-cesteral-allowed-accounts";
+
+/**
+ * Tools that enumerate the accounts a credential can see. They run during
+ * account discovery, before any account is selected (and a later change makes
+ * them callable before an account is bound), so the allowlist never applies to
+ * them. Keep this to tools that list accounts; a tool that acts on one belongs
+ * under the allowlist.
+ */
+export const ACCOUNT_LISTING_TOOLS: ReadonlySet<string> = new Set([
+  "amazon_dsp_list_advertisers",
+  "cm360_list_user_profiles",
+  "gads_list_accounts",
+  "linkedin_list_ad_accounts",
+  "meta_list_ad_accounts",
+  "msads_list_accounts",
+  "pinterest_list_ad_accounts",
+  "sa360_list_accounts",
+  "snapchat_list_ad_accounts",
+  "tiktok_list_advertisers",
+]);
+
+/**
+ * The tools an account-unbound session (opened without the account header,
+ * #447/#453) may run: the account-listing tools above, and each server's
+ * `*_search_tools` (it reads only the server's own registry). One list serves
+ * the allowlist exemption and the unbound-session gate, so a tool cannot be
+ * exempt from one and not the other. A listing tool that cannot answer without
+ * a bound account (TikTok's) refuses in its own logic.
+ */
+export function isAccountFreeTool(toolName: string): boolean {
+  return ACCOUNT_LISTING_TOOLS.has(toolName) || toolName.endsWith("_search_tools");
+}
+
+/** What one account id may look like: ids, `act_` ids, URNs, `customers/123`, `123-456-7890`. */
+const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_:.\-/]*$/;
+
+/**
+ * Parse the allowlist header. `undefined` means the header is absent (no
+ * restriction). An empty list means "refuse everything": the header was
+ * present but empty, or any entry was empty or not an account id.
+ */
+export function parseAllowedAccountsHeader(raw: string | null | undefined): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const entries = raw.split(",").map((entry) => entry.trim());
+  if (entries.length === 0 || entries.some((e) => e === "" || !ACCOUNT_ID_PATTERN.test(e))) {
+    return [];
+  }
+  return entries;
+}
+
+/** One form per account, so `act_123`, `123` and `123-456-7890` compare as the platform does. */
+export function normalizeAccountId(id: string): string {
+  let out = id.trim();
+  if (out.startsWith("act_")) out = out.slice(4);
+  const urn = /^urn:li:sponsoredAccount:(.+)$/.exec(out);
+  if (urn) out = urn[1];
+  if (out.startsWith("customers/")) out = out.slice("customers/".length);
+  if (/^\d+(-\d+)+$/.test(out)) out = out.replaceAll("-", "");
+  return out;
+}
+
+/** The allowlist of the request in flight, or `undefined` when the request set none. */
+export function currentAllowedAccounts(): string[] | undefined {
+  const value = getRequestContext()?.allowedAccounts;
+  return Array.isArray(value) ? (value as string[]) : undefined;
+}
+
+function refuse(message: string): never {
+  const error = new McpError(JsonRpcErrorCode.InvalidParams, message);
+  // Raised before any upstream request: a declared write tool reports a refusal.
+  throw attachWriteOutcome(error, refusedBeforeDispatch(error));
+}
+
+/**
+ * Refuse the call when the connection's allowlist (`X-Cesteral-Allowed-Accounts`)
+ * is present and does not permit it. Header absent: no restriction.
+ *
+ * @param account   The account the call targets; `undefined` when the call
+ *                  names none (only an empty allowlist then refuses).
+ * @param paramName The input parameter name, used in the error message.
+ */
+export function assertAccountAllowed(account: string | undefined, paramName: string): void {
+  const allowed = currentAllowedAccounts();
+  if (allowed === undefined) return;
+  if (allowed.length === 0) {
+    refuse(
+      `The ${ALLOWED_ACCOUNTS_HEADER} header is empty or malformed, so this connection permits no account. Nothing was sent.`
+    );
+  }
+  if (account === undefined) return;
+  const wanted = normalizeAccountId(account);
+  if (!allowed.some((a) => normalizeAccountId(a) === wanted)) {
+    refuse(
+      `${paramName} '${account}' is not among the accounts this connection permits. Nothing was sent.`
+    );
+  }
+}
 
 /**
  * Fail-fast guard for single-account session binding.
@@ -17,16 +123,20 @@ import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
  * Call this immediately after resolving the session services in any handler
  * that declares the scoping parameter but delegates account selection to the
  * session-bound client. It turns the silent mismatch into a loud
- * `InvalidParams` error.
+ * `InvalidParams` error, raised before any upstream request, so a declared write
+ * tool reports it as a refusal.
+ *
+ * It also applies the per-call allowlist header: the account the call will
+ * act on (the declared one, else the bound one) must be on it.
  *
  * @param declared  The caller-supplied scoping value from the tool input. When
- *                  `undefined` (parameter omitted / optional), no assertion is
- *                  made — the session-bound account is used as before.
+ *                  `undefined` (parameter omitted / optional), no mismatch
+ *                  assertion is made — the session-bound account is used.
  * @param bound     The account id the session is actually bound to.
  * @param paramName The input parameter name, used in the error message.
  *
  * @throws {McpError} `JsonRpcErrorCode.InvalidParams` when `declared` is set and
- *                    does not equal `bound`.
+ *                    does not equal `bound`, or when the allowlist forbids it.
  */
 export function assertAccountScope(
   declared: string | undefined,
@@ -34,9 +144,11 @@ export function assertAccountScope(
   paramName: string
 ): void {
   if (declared !== undefined && declared !== bound) {
-    throw new McpError(
+    const error = new McpError(
       JsonRpcErrorCode.InvalidParams,
       `${paramName} '${declared}' does not match this session's account '${bound}'. This session is bound to a single account.`
     );
+    throw attachWriteOutcome(error, refusedBeforeDispatch(error));
   }
+  assertAccountAllowed(declared ?? bound, paramName);
 }

@@ -56,7 +56,7 @@ describe("tiktok_duplicate_entity (no TikTok copy endpoint)", () => {
       )
     ).rejects.toMatchObject({
       code: -32600,
-      message: expect.stringContaining("no copy/duplicate endpoint"),
+      message: expect.stringContaining("not implemented"),
     });
     expect(svc.duplicateEntity).not.toHaveBeenCalled();
     expect(svc.getEntity).not.toHaveBeenCalled();

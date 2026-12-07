@@ -26,14 +26,14 @@ If you don't have a GCP project yet:
 
 1. Go to [Google Cloud Console](https://console.cloud.google.com/)
 2. Click **Select a project** → **New Project**
-3. Enter project name (e.g., `cesteral-dv360`)
+3. Enter project name (e.g., `my-dv360-project`)
 4. Click **Create**
 
 ### Via CLI
 
 ```bash
-gcloud projects create cesteral-dv360 --name="Cesteral DV360 Integration"
-gcloud config set project cesteral-dv360
+gcloud projects create my-dv360-project --name="DV360 MCP"
+gcloud config set project my-dv360-project
 ```
 
 ## Step 2: Enable Display & Video 360 API
@@ -88,7 +88,7 @@ gcloud iam service-accounts create dv360-mcp-service-account \
 3. Click **Add Key** → **Create new key**
 4. Select **JSON** format
 5. Click **Create**
-6. The JSON key file will download automatically (e.g., `cesteral-dv360-abc123.json`)
+6. The JSON key file will download automatically (e.g., `my-dv360-project-abc123.json`)
 
 **⚠️ Security Warning**: This file contains sensitive credentials. Store it securely and never commit to version control.
 
@@ -96,135 +96,56 @@ gcloud iam service-accounts create dv360-mcp-service-account \
 
 ```bash
 gcloud iam service-accounts keys create ~/dv360-service-account-key.json \
-  --iam-account=dv360-mcp-service-account@cesteral-dv360.iam.gserviceaccount.com
+  --iam-account=dv360-mcp-service-account@my-dv360-project.iam.gserviceaccount.com
 ```
 
-## Step 5: Link Service Account to DV360
+## Step 5: Give the Service Account Access in DV360
 
-The service account needs explicit access to your DV360 account.
-
-### Option A: Link at Partner Level (Recommended)
+The service account needs to be a DV360 user before the API will answer for it.
 
 1. Go to [Display & Video 360](https://displayvideo.google.com/)
-2. Navigate to **Settings** → **Basic details**
-3. Scroll to **API Access**
-4. Click **Add service account**
-5. Enter your service account email:
+2. Open the user management settings for the **partner** (or for a single **advertiser**, if you only need some)
+3. Add a new user with the service account email:
    ```
-   dv360-mcp-service-account@cesteral-dv360.iam.gserviceaccount.com
+   dv360-mcp-service-account@my-dv360-project.iam.gserviceaccount.com
    ```
-6. Select access level:
-   - **Read Only** - For reporting/querying only
-   - **Read and Write** - For full CRUD operations (recommended for dv360-mcp)
-7. Click **Add**
+4. Choose a role:
+   - **Read only** - listing and reading entities only
+   - **Standard** (or higher) - needed for create, update and delete
+5. Save
 
-### Option B: Link at Advertiser Level
+Adding the user at the partner level covers all of its advertisers; at the advertiser level, repeat for each advertiser.
 
-If you only need access to specific advertisers:
+## Step 6: Give the Credentials to dv360-mcp
 
-1. In DV360, navigate to the advertiser
-2. Go to **Settings** → **Basic details**
-3. Scroll to **API Access**
-4. Follow the same process as Partner level
+How the server gets the key depends on the transport:
 
-**Note**: You'll need to repeat this for each advertiser you want to access.
+- **Stdio** (Claude Desktop and other local clients): set one of these in the client's `env` block or in `packages/dv360-mcp/.env`:
 
-## Step 6: Configure dv360-mcp Server
+  ```bash
+  # Path to the JSON key (recommended)
+  DV360_SERVICE_ACCOUNT_FILE=/absolute/path/to/dv360-service-account-key.json
 
-You have two options for providing credentials to the server:
+  # Or the JSON key, base64-encoded
+  DV360_SERVICE_ACCOUNT_JSON=$(base64 < ~/dv360-service-account-key.json | tr -d '\n')
+  ```
 
-### Option A: Base64-Encoded Environment Variable (Recommended for Local Dev)
+  See [CLAUDE_DESKTOP_SETUP.md](./CLAUDE_DESKTOP_SETUP.md).
 
-1. **Encode the JSON key file**:
-
-   ```bash
-   # macOS/Linux
-   cat ~/dv360-service-account-key.json | base64
-
-   # Output will be a long base64 string
-   ```
-
-2. **Add to `.env` file**:
-
-   ```bash
-   # packages/dv360-mcp/.env
-   DV360_SERVICE_ACCOUNT_JSON=eyJ0eXBlIjoic2VydmljZV9hY2NvdW50IiwicHJvamVjdF9pZCI6...
-   ```
-
-3. **Verify configuration**:
-
-   ```bash
-   cd packages/dv360-mcp
-   pnpm run dev:http
-   ```
-
-   Check logs for successful authentication.
-
-### Option B: GCP Secret Manager (Recommended for Production)
-
-1. **Store service account key in Secret Manager**:
-
-   ```bash
-   # Create secret
-   gcloud secrets create dv360-service-account \
-     --data-file=~/dv360-service-account-key.json \
-     --replication-policy=automatic
-   ```
-
-2. **Grant service account access to the secret** (for Cloud Run):
-
-   ```bash
-   # Get the Cloud Run service account email
-   PROJECT_NUMBER=$(gcloud projects describe cesteral-dv360 --format="value(projectNumber)")
-   CLOUD_RUN_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-
-   # Grant access
-   gcloud secrets add-iam-policy-binding dv360-service-account \
-     --member="serviceAccount:${CLOUD_RUN_SA}" \
-     --role="roles/secretmanager.secretAccessor"
-   ```
-
-3. **Configure dv360-mcp to use Secret Manager**:
-
-   ```bash
-   # In Cloud Run environment variables
-   SERVICE_ACCOUNT_SECRET_ID=projects/cesteral-dv360/secrets/dv360-service-account/versions/latest
-   ```
+- **HTTP** (`MCP_AUTH_MODE=google-headers`, the default): the server holds no credentials. Each client sends `X-Cesteral-Google-Auth-Type: service_account` and `X-Cesteral-Google-Credentials: <base64 JSON key>` with its requests.
 
 ## Step 7: Verify Setup
 
-### Test Authentication
-
-Create a test script to verify credentials work:
+Start the server in stdio mode with the key and watch the log on stderr:
 
 ```bash
-# test-dv360-auth.sh
 cd packages/dv360-mcp
-
-# Start server
-pnpm run dev:http &
-SERVER_PID=$!
-
-# Wait for server to start
-sleep 3
-
-# Test health endpoint
-curl http://localhost:3002/health
-
-
-kill $SERVER_PID
+pnpm run build
+MCP_TRANSPORT_MODE=stdio DV360_SERVICE_ACCOUNT_FILE=~/dv360-service-account-key.json node dist/index.js
+# Expect: "Loading service account from file (stdio mode)" and "Starting in stdio mode"
 ```
 
-### Check Logs
-
-Look for successful authentication in logs:
-
-```bash
-# Expected log entries:
-# ✓ DV360Service initialized
-# ✓ Successfully obtained OAuth2 token
-# ✓ HTTP Server listening on port 3002
-```
+Then call `dv360_list_entities` with `entityType: "advertiser"` and your `partnerId` from an MCP client. A 403 from DV360 means the user from Step 5 is missing or lacks the role.
 
 ## Required API Scopes
 
@@ -245,8 +166,7 @@ This scope provides full access to DV360 API. The dv360-mcp server will request 
 **DO**:
 
 - ✅ Store JSON key file in secure location (e.g., `~/.gcp/keys/`)
-- ✅ Use GCP Secret Manager for production deployments
-- ✅ Base64 encode credentials in environment variables
+- ✅ Prefer `DV360_SERVICE_ACCOUNT_FILE` over embedding the key in config
 - ✅ Set restrictive file permissions: `chmod 600 ~/dv360-service-account-key.json`
 
 **DON'T**:
@@ -259,7 +179,7 @@ This scope provides full access to DV360 API. The dv360-mcp server will request 
 ### 2. Access Control
 
 - Grant minimum necessary permissions (read-only if possible)
-- Link service account only to required advertisers (not entire partner)
+- Add the service account only to the advertisers it needs (not the entire partner)
 - Rotate keys regularly (every 90 days recommended)
 - Audit service account usage via GCP logs
 
@@ -319,13 +239,13 @@ gcloud services enable displayvideo.googleapis.com
 
 ### Error: "Service account does not have access to this advertiser"
 
-**Cause**: Service account not linked in DV360.
+**Cause**: Service account not added as a DV360 user.
 
 **Solution**:
 
-- Follow Step 5 to link service account at Partner or Advertiser level
-- Wait 5-10 minutes for permissions to propagate
-- Verify correct access level (Read and Write vs Read Only)
+- Follow Step 5 to add the service account as a user at partner or advertiser level
+- Wait a few minutes for permissions to propagate
+- Check the user's role (Read only cannot write)
 
 ### Error: "Invalid JWT: Token must be a short-lived token"
 
@@ -342,19 +262,19 @@ echo $DV360_SERVICE_ACCOUNT_JSON | base64 -d | jq .
 
 ### Error: "Request had insufficient authentication scopes"
 
-**Cause**: Service account linked with "Read Only" but server is attempting write operations.
+**Cause**: The credentials were issued without the `display-video` scope, or (for a 403 on writes) the DV360 user has a read-only role.
 
 **Solution**:
 
-- In DV360, update service account access level to "Read and Write"
-- Wait 5 minutes for permissions to sync
+- The server requests `https://www.googleapis.com/auth/display-video` itself for a service account; for `oauth2` credentials, issue the refresh token with that scope
+- In DV360, give the service account user a role that can write
 
 ### Server starts but all API calls fail
 
 **Possible causes**:
 
 1. Service account JSON not properly base64 encoded
-2. Service account not linked in DV360
+2. Service account not added as a DV360 user
 3. DV360 API not enabled
 
 **Debugging steps**:
@@ -366,8 +286,6 @@ echo $DV360_SERVICE_ACCOUNT_JSON | base64 -d | jq .
 # 2. Check API is enabled
 gcloud services list --enabled | grep displayvideo
 
-# 3. Test OAuth2 token generation manually
-# (Use service account email and private key to create JWT assertion)
 ```
 
 ## Additional Resources
@@ -375,7 +293,6 @@ gcloud services list --enabled | grep displayvideo
 - [Google Cloud Service Accounts Documentation](https://cloud.google.com/iam/docs/service-accounts)
 - [DV360 API Authentication Guide](https://developers.google.com/display-video/api/guides/authentication)
 - [OAuth2 Service Account Flow](https://developers.google.com/identity/protocols/oauth2/service-account)
-- [GCP Secret Manager Documentation](https://cloud.google.com/secret-manager/docs)
 
 ## Support
 
@@ -403,9 +320,6 @@ gcloud iam service-accounts keys create ~/dv360-key.json \
 # Base64 encode key
 cat ~/dv360-key.json | base64
 
-# Store in Secret Manager
-gcloud secrets create dv360-service-account --data-file=~/dv360-key.json
-
 # List service accounts
 gcloud iam service-accounts list
 
@@ -423,14 +337,14 @@ gcloud iam service-accounts keys delete KEY_ID \
 Example:
 
 ```
-dv360-mcp-service-account@cesteral-dv360.iam.gserviceaccount.com
+dv360-mcp-service-account@my-dv360-project.iam.gserviceaccount.com
 ```
 
 ### Required DV360 Permissions
 
-| Permission Level | Can Read | Can Create | Can Update | Can Delete |
-| ---------------- | -------- | ---------- | ---------- | ---------- |
-| Read Only        | ✅       | ❌         | ❌         | ❌         |
-| Read and Write   | ✅       | ✅         | ✅         | ✅         |
+| DV360 user role | Can Read | Can Create | Can Update | Can Delete |
+| --------------- | -------- | ---------- | ---------- | ---------- |
+| Read only       | ✅       | ❌         | ❌         | ❌         |
+| Standard        | ✅       | ✅         | ✅         | ✅         |
 
-For full dv360-mcp functionality, **Read and Write** access is required.
+For full dv360-mcp functionality, a role that can write (**Standard** or higher) is required.

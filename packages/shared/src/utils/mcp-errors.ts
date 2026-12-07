@@ -345,34 +345,12 @@ export class ErrorHandler {
         }
       }
 
-      // Fall back to message-based classification
-      const errorMessage = error.message.toLowerCase();
-
-      if (errorMessage.includes("not found")) {
-        return new McpError(JsonRpcErrorCode.NotFound, error.message, undefined, { cause: error });
-      }
-      if (errorMessage.includes("unauthorized") || errorMessage.includes("authentication")) {
-        return new McpError(JsonRpcErrorCode.Unauthorized, error.message, undefined, {
-          cause: error,
-        });
-      }
-      if (errorMessage.includes("forbidden") || errorMessage.includes("permission")) {
-        return new McpError(JsonRpcErrorCode.Forbidden, error.message, undefined, { cause: error });
-      }
-      if (errorMessage.includes("timeout") || errorMessage.includes("timed out")) {
-        return new McpError(JsonRpcErrorCode.Timeout, error.message, undefined, { cause: error });
-      }
-      if (errorMessage.includes("rate limit") || errorMessage.includes("too many requests")) {
-        return new McpError(JsonRpcErrorCode.RateLimited, error.message, undefined, {
-          cause: error,
-        });
-      }
-      if (errorMessage.includes("validation") || errorMessage.includes("invalid")) {
-        return new McpError(JsonRpcErrorCode.ValidationError, error.message, undefined, {
-          cause: error,
-        });
-      }
-
+      // No message-text classification (#448). A plain Error carries no
+      // structured outcome, and one thrown after a write request was sent can
+      // contain "invalid" or "not found" for reasons unrelated to the platform
+      // refusing it. Reading that as a refusal would tell the caller the write
+      // did not happen. Typed errors (McpError, HTTP status) map above; anything
+      // else is an InternalError, which a caller treats as outcome unknown.
       return new McpError(JsonRpcErrorCode.InternalError, error.message, undefined, {
         cause: error,
       });
@@ -471,4 +449,30 @@ function getHttpStatus(error: Error): number | undefined {
   if (hasStatusCodeProperty(error)) return error.statusCode;
   if (hasStatusProperty(error)) return error.status;
   return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Connection-setting errors in auth (#445)
+// ---------------------------------------------------------------------------
+
+/**
+ * The error an auth strategy throws when a request lacks, or malforms, a
+ * header that is a connection setting rather than a secret: an advertiser or
+ * account id, a developer token, an OAuth client id, an auth-type selector.
+ *
+ * The transport answers it with HTTP 400 and JSON-RPC `InvalidRequest`, and
+ * keeps 401 for a missing or rejected credential. A caller can then tell
+ * "this connection is missing a setting" (fix the configuration) from "the
+ * credential is dead" (refresh or reconnect). A strategy checks its secret
+ * headers first, so a request with no credential at all still gets the 401.
+ */
+export function authSettingError(message: string): McpError {
+  return new McpError(JsonRpcErrorCode.InvalidRequest, message);
+}
+
+/** True for an error from `authSettingError` (or any `InvalidRequest` McpError-like). */
+export function isAuthSettingError(error: unknown): boolean {
+  return (
+    error instanceof Error && (error as { code?: unknown }).code === JsonRpcErrorCode.InvalidRequest
+  );
 }

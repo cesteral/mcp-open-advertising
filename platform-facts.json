@@ -545,7 +545,7 @@
       "verifyBy": "2027-05-15",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/auth/linkedin-auth-adapter.ts:57"],
+      "codeRefs": ["packages/linkedin-mcp/src/auth/linkedin-auth-adapter.ts:58"],
       "note": "Replaces linkedin.me_stays_unversioned (#210). A member with no ad account role gets 200 with no rows: the token is accepted and the session carries no person URN. The page documents no paging parameters for this finder; none are sent. Not exercised against a live account."
     },
     {
@@ -1088,7 +1088,7 @@
       "id": "ttd.rate_limit_default",
       "package": "ttd-mcp",
       "class": "behavioral-constraint",
-      "claim": "The per-process default of 60 requests/min stays within the platform's API quota across the fleet's assumed 10 instances. Primary (vendored TTD_Foundations.md:624-657): limits are per client per endpoint within a time period (usually a minute) and can be lowered dynamically; no number is published; guidance is at most 4 concurrent callers per endpoint and to honour Retry-After or wait 1 minute after a 429. Keys are per client credential (`ttd:client:{quotaClient}`, a one-way hash of the TTD-Auth token), shared by REST and GraphQL and spanning all endpoints, so each tenant's bucket is coarser than TTD's per-endpoint scoping: one process sends at most the default per client, and 10 instances at most 10x that. Recorded 2026-09-24 from a quota sweep that found no primary source (vendor doc hosts blocked); the figures below are CORROBORATION ONLY (search snippets / third-party mirrors) and the default was deliberately NOT raised on them. Re-verify on the vendor page before changing the default.",
+      "claim": "The per-process default of 60 requests/min stays within the platform's API quota across the fleet's assumed 10 instances. Primary (TTD Foundations §12 \"Rate Limits\" and its FAQs, open.thetradedesk.com): limits are per client per endpoint within a time period (usually a minute) and can be lowered dynamically; no number is published; guidance is at most 4 concurrent callers per endpoint and to honour Retry-After or wait 1 minute after a 429. Keys are per client credential (`ttd:client:{quotaClient}`, a one-way hash of the TTD-Auth token), shared by REST and GraphQL and spanning all endpoints, so each tenant's bucket is coarser than TTD's per-endpoint scoping: one process sends at most the default per client, and 10 instances at most 10x that. Recorded 2026-09-24 from a quota sweep that found no primary source (vendor doc hosts blocked); the figures below are CORROBORATION ONLY (search snippets / third-party mirrors) and the default was deliberately NOT raised on them. Re-verify on the vendor page before changing the default.",
       "value": "default(60)",
       "sourceUrl": "https://partner.thetradedesk.com/v3/portal/api/doc/ApiRateLimiting",
       "status": "unverified",
@@ -1168,7 +1168,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:568"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:569"]
     },
     {
       "id": "snapchat.ad_account_currency",
@@ -1182,7 +1182,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:835"]
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:855"]
     },
     {
       "id": "pinterest.ad_account_currency",

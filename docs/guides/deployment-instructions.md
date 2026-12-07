@@ -1,6 +1,6 @@
 # Deployment Instructions
 
-This guide covers the full deployment flow for Cesteral MCP Servers on GCP Cloud Run, including both **Intelligence mode** (hosted by Cesteral) and **standalone self-hosted mode**.
+This guide covers the full deployment flow for Cesteral MCP Servers on GCP Cloud Run, both behind the Cesteral Intelligence governance layer and **standalone self-hosted**. Only servers with registry `status: "stable"` are deployed (`node scripts/fleet.mjs deployable`).
 
 > **Deploying to a fresh GCP project?** Walk [first-deploy-checklist.md](./first-deploy-checklist.md) once — it covers the one-time bootstrap (state bucket, registry import, invoker access, decision-token secret) that routine redeploys assume.
 
@@ -9,30 +9,30 @@ This guide covers the full deployment flow for Cesteral MCP Servers on GCP Cloud
 - **gcloud CLI** — authenticated with access to the target GCP project
 - **Terraform** >= 1.5.0
 - **Docker** — for building container images
-- **Node.js** >= 20 and **pnpm** >= 10
+- **Node.js** >= 26 and **pnpm** 10 (the root `package.json` pins `packageManager`; Node 26 ships no corepack, so use `npx -y pnpm@<version>` or a global install)
 - **GCP project** with billing enabled (one per environment: dev, prod)
 
 ## Deployment Modes
 
 Cesteral MCP Servers are stateless connectors. They never persist platform credentials — they receive them per-request and use them for that request only. How credentials reach the servers depends on the deployment mode.
 
-### Intelligence Mode (Hosted)
+### Behind a Governance Layer (Hosted)
 
-MCP servers run behind the Cesteral Intelligence control plane. Intelligence handles credential storage (encrypted via KMS), user onboarding, and per-request credential relay.
+MCP servers run behind a control plane such as Cesteral Intelligence, which stores the platform credentials, onboards users and relays credentials on each request.
 
-**What you need in Secret Manager:** Only `cesteral-jwt-secret-key` (for MCP ingress authentication between Intelligence and the servers).
+**What you need in Secret Manager:** `cesteral-jwt-secret-key` (MCP ingress authentication between the control plane and the servers), plus the shared decision-token and `requestState` secrets described in the [first-deploy checklist](./first-deploy-checklist.md).
 
 **How credentials flow:**
 
-1. User stores platform credentials in Intelligence UI → encrypted at rest via GCP KMS
-2. On each request, Intelligence decrypts credentials and injects them as HTTP headers
-3. MCP server's auth strategy extracts credentials from headers, uses them for the API call, discards them
+1. The user stores platform credentials in the control plane, encrypted at rest
+2. On each request, the control plane injects them as HTTP headers
+3. The MCP server's auth strategy extracts credentials from headers, uses them for the API call, discards them
 
 ### Standalone / Self-Hosted Mode
 
 You run the MCP servers directly without Intelligence. Platform credentials are stored in GCP Secret Manager and mounted as environment variables on each Cloud Run service.
 
-**What you need in Secret Manager:** The full credential set for every platform you want to use (up to 40 secrets — see Step 3).
+**What you need in Secret Manager:** The full credential set for every platform you want to use (see Step 3).
 
 ## Step 1: Authenticate
 
@@ -56,9 +56,9 @@ Run the one-time project setup script. This is idempotent — safe to re-run.
 
 | Resource                      | Details                                                                                       |
 | ----------------------------- | --------------------------------------------------------------------------------------------- |
-| **GCP APIs**                  | 14 APIs enabled (Cloud Run, Secret Manager, Artifact Registry, VPC Access, Cloud Build, etc.) |
+| **GCP APIs**                  | 13 APIs enabled (Cloud Run, Secret Manager, Artifact Registry, VPC Access, Cloud Build, etc.) |
 | **Artifact Registry**         | `cesteral` Docker repository in `europe-west2`                                                |
-| **Terraform state bucket**    | `{PROJECT_ID}-terraform-state` with versioning and 90-day lifecycle                           |
+| **Terraform state bucket**    | `{PROJECT_ID}-terraform-state` with versioning; noncurrent versions deleted after 90 days     |
 | **Build artifacts bucket**    | `{PROJECT_ID}-build-artifacts`                                                                |
 | **Terraform service account** | `terraform-deployer@{PROJECT_ID}.iam.gserviceaccount.com` with least-privilege roles          |
 
@@ -70,31 +70,13 @@ Run the one-time project setup script. This is idempotent — safe to re-run.
 
 This script interactively prompts for each secret. It checks if each secret already exists and offers to update or skip.
 
-**Intelligence mode minimum:** Only `cesteral-jwt-secret-key` is required. Skip all platform-specific secrets.
+**Behind a governance layer:** Only `cesteral-jwt-secret-key` is required from this script. Skip all platform-specific secrets.
 
-**Self-hosted mode:** Populate all secrets for the platforms you need. Reference the [secret collection sheet](./secret-collection-sheet.md) for the full list of required values per platform.
+**Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (48 in all) and where each value comes from.
 
-<details>
-<summary>Full secret inventory (40 secrets)</summary>
+> **TTD:** the script and Terraform's `mcp_secret_env_vars` still create and map `cesteral-ttd-partner-id` / `cesteral-ttd-api-secret` (`TTD_PARTNER_ID`, `TTD_API_SECRET`), which ttd-mcp does not read. ttd-mcp authenticates with a pre-generated TTD API token: the `TTD-Auth` header in HTTP mode, or `TTD_API_TOKEN` when it falls back to environment credentials.
 
-| Platform          | Secrets                                                                                                                                                                                                    |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Shared**        | `cesteral-jwt-secret-key`                                                                                                                                                                                  |
-| **DBM**           | `cesteral-dbm-service-account-json`                                                                                                                                                                        |
-| **DV360**         | `cesteral-dv360-service-account-json`                                                                                                                                                                      |
-| **CM360**         | `cesteral-cm360-service-account-json`                                                                                                                                                                      |
-| **Google Ads**    | `cesteral-gads-developer-token`, `cesteral-gads-client-id`, `cesteral-gads-client-secret`, `cesteral-gads-refresh-token`, `cesteral-gads-login-customer-id`                                                |
-| **Meta**          | `cesteral-meta-app-id`, `cesteral-meta-app-secret`                                                                                                                                                         |
-| **TTD**           | `cesteral-ttd-partner-id`, `cesteral-ttd-api-secret`                                                                                                                                                       |
-| **LinkedIn**      | `cesteral-linkedin-access-token`, `cesteral-linkedin-client-id`, `cesteral-linkedin-client-secret`, `cesteral-linkedin-refresh-token`                                                                      |
-| **TikTok**        | `cesteral-tiktok-access-token`, `cesteral-tiktok-advertiser-id`, `cesteral-tiktok-app-id`, `cesteral-tiktok-app-secret`, `cesteral-tiktok-refresh-token`                                                   |
-| **SA360**         | `cesteral-sa360-client-id`, `cesteral-sa360-client-secret`, `cesteral-sa360-refresh-token`, `cesteral-sa360-login-customer-id`                                                                             |
-| **Pinterest**     | `cesteral-pinterest-access-token`, `cesteral-pinterest-ad-account-id`, `cesteral-pinterest-app-id`, `cesteral-pinterest-app-secret`, `cesteral-pinterest-refresh-token`                                    |
-| **Snapchat**      | `cesteral-snapchat-access-token`, `cesteral-snapchat-ad-account-id`, `cesteral-snapchat-org-id`, `cesteral-snapchat-app-id`, `cesteral-snapchat-app-secret`, `cesteral-snapchat-refresh-token`             |
-| **Amazon DSP**    | `cesteral-amazon-dsp-access-token`, `cesteral-amazon-dsp-profile-id`, `cesteral-amazon-dsp-client-id`, `cesteral-amazon-dsp-app-id`, `cesteral-amazon-dsp-app-secret`, `cesteral-amazon-dsp-refresh-token` |
-| **Microsoft Ads** | `cesteral-msads-access-token`, `cesteral-msads-developer-token`, `cesteral-msads-customer-id`, `cesteral-msads-account-id`                                                                                 |
-
-</details>
+The decision-token and `requestState` secrets are not created by this script; see the [first-deploy checklist](./first-deploy-checklist.md).
 
 ## Step 4: Build & Deploy
 
@@ -111,10 +93,10 @@ This script interactively prompts for each secret. It checks if each secret alre
 
 **What it does:**
 
-1. Builds all 13 server Docker images in parallel (tagged with git SHA + `{env}-latest`)
+1. Builds each deployable server's Docker image in turn for `linux/amd64` (tagged with the git SHA and `latest`)
 2. Pushes images to Artifact Registry (`europe-west2-docker.pkg.dev`)
-3. Initializes Terraform with the environment backend config
-4. Runs `terraform plan` with all 13 image variables
+3. Initializes Terraform with the environment backend config (importing the Artifact Registry repo on a fresh state)
+4. Runs `terraform plan`, pinning every service to the SHA-tagged image
 5. **Production only:** Displays the plan and requires manual `yes/no` confirmation
 6. Applies Terraform (creates/updates Cloud Run services, networking, monitoring)
 7. Runs post-deploy health checks (`/health` endpoint, up to 24 retries × 5s per service)
@@ -136,7 +118,7 @@ This script interactively prompts for each secret. It checks if each secret alre
 ./scripts/smoke-test.sh <dev|prod>
 ```
 
-**What it checks for each of the 13 servers:**
+**What it checks for each deployable server:**
 
 1. Resolves the Cloud Run service URL via `gcloud`
 2. `GET /health` — expects HTTP 200
@@ -144,13 +126,22 @@ This script interactively prompts for each secret. It checks if each secret alre
 
 Outputs `[PASS]`, `[FAIL]`, or `[INFO]` (skipped — not deployed) per server. Exits with code 1 if any server fails.
 
+## Promotion Gate (before deploying to prod)
+
+- `pnpm run build`, `pnpm run typecheck` and `pnpm run test` pass (or CI is green on the commit)
+- `terraform validate` and `tflint --recursive` pass
+- The `terraform plan` for the environment has been reviewed
+- Every required Secret Manager secret exists and holds a version
+- The dev deployment passes `./scripts/smoke-test.sh dev`, and Cloud Logging shows no startup or secret-resolution errors
+- Each service has a previous healthy revision to roll back to
+
 ## CI/CD Alternative
 
 Instead of the manual `deploy.sh` flow, use Cloud Build for automated deployments.
 
 ### Cloud Build Pipeline (`cloudbuild.yaml`)
 
-No trigger is configured; submit it by hand. It is **build-only by default**:
+No trigger is configured in this repo; submit it by hand. It is **build-only by default**:
 
 1. **Test**: `pnpm install`, registry checks, `build`, `typecheck`, `test` (two packages at a time)
 2. **Build images**: one at a time, so images after the first reuse the cached monorepo build
@@ -165,9 +156,9 @@ gcloud builds submit --config=cloudbuild.yaml --region=europe-west2 \
 
 `SHORT_SHA` is only filled in by triggers, so pass it on a manual submit.
 
-With `_DEPLOY=true` it also runs Terraform plan and apply (by image digest), then health checks with auto-rollback. That needs a build service account allowed to plan and apply the whole stack, including project IAM bindings, which is effectively Owner. The default compute service account only has `roles/cloudbuild.builds.builder`, so until such an identity is chosen, deploy with `scripts/deploy.sh`. A deploying run also needs the gitignored `terraform/<env>.tfvars` and `terraform/backend-<env>.conf` in the upload.
+With `_DEPLOY=true` it also runs Terraform plan and apply (by image digest), then health checks with auto-rollback. For `prod` the apply step is skipped unless `_CONFIRM_PROD_APPLY=true`; the reviewed plan is saved to the build-artifacts bucket. That needs a build service account allowed to plan and apply the whole stack, including project IAM bindings, which is effectively Owner. The default compute service account only has `roles/cloudbuild.builds.builder`, so until such an identity is chosen, deploy with `scripts/deploy.sh`. A deploying run also needs the gitignored `terraform/<env>.tfvars` and `terraform/backend-<env>.conf` in the upload.
 
-Machine: the default pool (`e2-standard-2`, covered by the free build-minutes). A full run took about 59 minutes; the timeout is 90 minutes.
+Machine: the default pool (`e2-standard-2`). The timeout is 90 minutes.
 
 > **Production note:** Add a [Cloud Build approval gate](https://cloud.google.com/build/docs/securing-builds/gate-builds-on-approval) before the `terraform-apply` step for production environments.
 
@@ -189,13 +180,13 @@ Cesteral uses a 3-tier credential model that keeps MCP servers stateless:
 ```
 ┌─────────────────────────────────────────────┐
 │  Tier 1: Storage                            │
-│  Intelligence KMS (hosted) or               │
+│  Control plane (hosted) or                  │
 │  GCP Secret Manager (self-hosted)           │
 └──────────────────┬──────────────────────────┘
                    │ decrypted per-request
 ┌──────────────────▼──────────────────────────┐
 │  Tier 2: Relay                              │
-│  HTTP headers (Intelligence mode) or        │
+│  HTTP headers (hosted) or                   │
 │  env vars (self-hosted mode)                │
 └──────────────────┬──────────────────────────┘
                    │ extracted by auth strategy

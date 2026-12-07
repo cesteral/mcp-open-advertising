@@ -71,11 +71,28 @@ describe("TikTokBearerAuthStrategy", () => {
       );
     });
 
-    it("throws when X-TikTok-Advertiser-Id header is missing", async () => {
+    // #447: a credential without an account opens an account-unbound session.
+    it("opens an account-unbound session when X-TikTok-Advertiser-Id is missing", async () => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, message: "OK", data: { display_name: "Test" } }),
+      } as unknown as Response);
       const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
-      await expect(strategy.verify({ authorization: "Bearer test-token" })).rejects.toThrow(
-        "Missing required X-TikTok-Advertiser-Id header"
-      );
+      const result = await strategy.verify({ authorization: "Bearer test-token" });
+      expect(result.accountUnbound).toBe(true);
+    });
+
+    it("binds the session to the advertiser when the header is present", async () => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ code: 0, message: "OK", data: { display_name: "Test" } }),
+      } as unknown as Response);
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const result = await strategy.verify({
+        authorization: "Bearer test-token",
+        "x-tiktok-advertiser-id": "1234567890",
+      });
+      expect(result.accountUnbound).toBeUndefined();
     });
 
     it("throws on invalid token (TikTok code != 0)", async () => {
@@ -201,6 +218,44 @@ describe("TikTokBearerAuthStrategy", () => {
         "x-tiktok-advertiser-id": "2222222222",
       });
       expect(fp1).not.toBe(fp2);
+    });
+  });
+
+  // The app id is public, and the fingerprint alone keys a 2026-07-28
+  // principal between full verifications: an id-only fingerprint let any
+  // caller with the app id ride the last-authenticated user's services.
+  describe("app-credential fingerprint binds every secret", () => {
+    const creds = (overrides: Record<string, string> = {}) => ({
+      "x-tiktok-app-id": "shared-public-app-id",
+      "x-tiktok-app-secret": "the-real-secret",
+      "x-tiktok-refresh-token": "the-real-grant",
+      "x-tiktok-advertiser-id": "1234567890",
+      ...overrides,
+    });
+
+    it("changes with the app secret", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const forged = await strategy.getCredentialFingerprint(
+        creds({ "x-tiktok-app-secret": "guessed-secret" })
+      );
+      expect(forged).not.toBe(real);
+    });
+
+    it("changes with the user's grant", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const other = await strategy.getCredentialFingerprint(
+        creds({ "x-tiktok-refresh-token": "another-users-grant" })
+      );
+      expect(other).not.toBe(real);
+    });
+
+    it("is stable for the same credentials", async () => {
+      const strategy = new TikTokBearerAuthStrategy("https://business-api.tiktok.com", mockLogger);
+      expect(await strategy.getCredentialFingerprint(creds())).toBe(
+        await strategy.getCredentialFingerprint(creds())
+      );
     });
   });
 });

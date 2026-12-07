@@ -57,6 +57,28 @@ describe("MsAdsBearerAuthStrategy", () => {
     await expect(strategy.verify(headers)).rejects.toThrow("Developer-Token");
   });
 
+  // #447: without an account the session opens for account-free tools only;
+  // the customer id stays required and is part of the principal.
+  it("opens an account-unbound session when X-MSAds-Account-Id is missing", async () => {
+    const base = {
+      authorization: "Bearer test-token",
+      "x-msads-developer-token": "dev-token",
+      "x-msads-customer-id": "cust-1",
+    };
+    const result = await strategy.verify(base);
+    expect(result.accountUnbound).toBe(true);
+    const other = await strategy.verify({ ...base, "x-msads-customer-id": "cust-2" });
+    expect(other.credentialFingerprint).not.toBe(result.credentialFingerprint);
+    const bound = await strategy.verify({ ...base, "x-msads-account-id": "acct-1" });
+    expect(bound.accountUnbound).toBeUndefined();
+  });
+
+  it("still requires the customer id", async () => {
+    await expect(
+      strategy.verify({ authorization: "Bearer t", "x-msads-developer-token": "d" })
+    ).rejects.toThrow("X-MSAds-Customer-Id");
+  });
+
   it("generates consistent fingerprints for same credentials", async () => {
     const headers = {
       authorization: "Bearer test-token",
