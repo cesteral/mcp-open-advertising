@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
 import { getDuplicateEntityTypeEnum, type PinterestEntityType } from "../utils/entity-mapping.js";
 import {
   runPinterestDuplicateDryRun,
@@ -17,6 +18,9 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -75,6 +79,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the duplicate did (read the source, create the copy): `applied` when Pinterest's answer carried the created copy and its id, `refused` (with evidence) when a check or the source read failed before the create request, otherwise `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -85,6 +94,18 @@ export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DuplicateEntityOutput> {
+  if (input.dry_run === true) return runDuplicateEntity(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runDuplicateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDuplicateEntity(
+  input: DuplicateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DuplicateEntityOutput> {
   const { pinterestService, boundAdAccountId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
@@ -116,7 +137,8 @@ export async function duplicateEntityLogic(
     { adAccountId: input.adAccountId },
     input.entityId,
     input.options,
-    context
+    context,
+    { onSend: markDispatched }
   )) as Record<string, unknown>;
 
   // The duplicate returns the full new entity, so normalize it directly for the
@@ -143,6 +165,7 @@ export async function duplicateEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -198,6 +221,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "pinterest.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic: read the source and project the PAUSED copy that
       // buildPinterestDuplicateCopy would create (empty new ID). `after` is
       // normalized from the returned new entity.
@@ -233,7 +258,7 @@ export const duplicateEntityTool = {
   responseFormatter: duplicateEntityResponseFormatter,
   // The dry run reads the source entity, so its expected post-state carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.newEntity", "$.dryRun", "$.after"],
+    structuredPaths: ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

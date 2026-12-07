@@ -830,19 +830,19 @@
   },
   "pinterest-mcp": {
     "pinterest_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_check_report_status": {
@@ -850,11 +850,11 @@
       "contentBlocks": []
     },
     "pinterest_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_delete_entity": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_download_report": {
@@ -868,7 +868,7 @@
       "contentBlocks": [0]
     },
     "pinterest_duplicate_entity": {
-      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_get_ad_preview": {
@@ -928,15 +928,15 @@
       "contentBlocks": []
     },
     "pinterest_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "pinterest_update_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "pinterest_upload_video": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "pinterest_validate_entity": {

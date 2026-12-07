@@ -3,7 +3,19 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import {
+  unconfirmedAnswerError,
+  withPinterestWriteOutcome,
+} from "../../../services/pinterest/write-outcome.js";
+import {
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  attachWriteOutcome,
+  sanitizeOperationId,
+} from "@cesteral/shared";
 import {
   downloadFileToBuffer,
   McpError,
@@ -83,6 +95,11 @@ export const UploadVideoOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the upload did (register the media, upload the file, wait for processing): `applied` when Pinterest registered the media and it reached `succeeded` (`operationId` is the media id), `refused` (with evidence) when a check or the download failed before the register request, otherwise `unknown`: a media that was registered but did not reach `succeeded`, a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm. Present on every answer of a real upload, error answers included; absent on a dry run, which uploads nothing."
+      ),
   })
   .describe("Uploaded Pinterest video info");
 
@@ -93,6 +110,18 @@ export async function uploadVideoLogic(
   input: UploadVideoInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UploadVideoOutput> {
+  if (input.dry_run === true) return runUploadVideo(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runUploadVideo(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUploadVideo(
+  input: UploadVideoInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UploadVideoOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `upload` with a null entity kind on every response.
@@ -122,6 +151,10 @@ export async function uploadVideoLogic(
   );
 
   // Step 1: Register the upload with Pinterest to get a pre-signed S3 URL.
+  // This is the first request that can change anything on Pinterest: from here
+  // on a failure is `unknown`, because the media may exist. A failure before it
+  // (the account scope, the download) sent nothing and is a refusal.
+  markDispatched();
   // The registration draws one write, and every status poll below one read,
   // from the session's account bucket (PinterestService).
   const registration = (await pinterestService.registerMediaUpload(
@@ -131,11 +164,11 @@ export async function uploadVideoLogic(
 
   const mediaId = registration.media_id;
   if (!mediaId || !registration.upload_url) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
+    throw unconfirmedAnswerError(
       "Pinterest video upload registration failed: missing media_id or upload_url"
     );
   }
+  const operationId = sanitizeOperationId(mediaId);
 
   // Step 2: Upload the file to S3 using the pre-signed URL and parameters
   await pinterestService.uploadMediaFile(
@@ -173,12 +206,22 @@ export async function uploadVideoLogic(
       uploadedAt: new Date().toISOString(),
       effect: buildUploadedEffect(mediaId),
       dispatchedCapability,
+      // The registration named the media and processing reached `succeeded`.
+      writeOutcome: writeOutcomeApplied(operationId),
     };
   } catch (error) {
     if (error instanceof ReportFailedError) {
-      throw new McpError(
-        JsonRpcErrorCode.InternalError,
-        `Pinterest video processing failed: status=${String(error.status)}`
+      // The media exists but Pinterest could not process it: the write took
+      // effect in part, so it is not a refusal and not an applied upload.
+      throw attachWriteOutcome(
+        new McpError(
+          JsonRpcErrorCode.InternalError,
+          `Pinterest video processing failed: status=${String(error.status)}`
+        ),
+        writeOutcomeUnknown(
+          `Pinterest registered media ${mediaId} but its processing ended as ${String(error.status)}`,
+          operationId
+        )
       );
     }
     if (error instanceof ReportTimeoutError) {
@@ -188,6 +231,11 @@ export async function uploadVideoLogic(
         uploadedAt: new Date().toISOString(),
         effect: buildUploadedEffect(mediaId),
         dispatchedCapability,
+        // Registered and sent, but not confirmed `succeeded`: the upload is not confirmed.
+        writeOutcome: writeOutcomeUnknown(
+          `Pinterest registered media ${mediaId} and the file was sent, but it did not reach succeeded within the poll window`,
+          operationId
+        ),
       };
     }
     throw error;
@@ -290,6 +338,8 @@ export const uploadVideoTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "pinterest.upload_video.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Pinterest has no
       // native upload validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -311,5 +361,8 @@ export const uploadVideoTool = {
   logic: uploadVideoLogic,
   responseFormatter: uploadVideoResponseFormatter,
   // mediaStatus is Pinterest's media_processing_record.status enum (succeeded/processing), not free text.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

@@ -1210,7 +1210,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/pinterest-mcp/src/services/pinterest/pinterest-service.ts:417"]
+      "codeRefs": ["packages/pinterest-mcp/src/services/pinterest/pinterest-service.ts:460"]
     }
   ]
 }
