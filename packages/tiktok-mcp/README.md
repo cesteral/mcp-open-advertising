@@ -205,9 +205,16 @@ Query one of TikTok's targeting endpoints.
 
 #### `tiktok_duplicate_entity`
 
-**Not available**: TikTok documents an asynchronous campaign copy task, but this server does not wrap it yet, and there is no copy endpoint for ad groups or ads, so this tool always returns an error.
-Duplicate by reading the entity with `tiktok_get_entity` and creating a new one with
-`tiktok_create_entity`. Parameters: `entityType`, `advertiserId`, `entityId`, `options`, `dry_run`.
+Copies a **campaign** with its ad groups and ads, through TikTok's asynchronous copy task
+(`/campaign/copy/task/create/`, then `/campaign/copy/task/check/` until the task finishes; the wait is
+bounded, about 3 minutes by default). The copy is always created `DISABLE`d, so it cannot deliver until
+you enable it. TikTok restricts the copy task to allowlisted apps. Ad groups and ads cannot be
+duplicated (TikTok has no copy endpoint for them): the tool refuses them, so read the source with
+`tiktok_get_entity` and create a new one with `tiktok_create_entity`. From 2027-01-01 TikTok fails the
+copy of non-Search Legacy Manual Flow Sales, App Promotion and Lead Generation campaigns; the Upgraded
+Smart+ copy task is not wrapped. Parameters: `entityType`, `advertiserId`, `entityId`, `options`
+(`campaign_name`, `budget`, and a shared ad group schedule `schedule_type` / `schedule_start_time` /
+`schedule_end_time`), `dry_run`.
 
 #### `tiktok_get_audience_estimate`
 
@@ -308,6 +315,7 @@ pnpm run test
 - `TIKTOK_ADVERTISER_ID`: Advertiser ID for stdio mode
 - `TIKTOK_REPORT_POLL_INTERVAL_MS` / `TIKTOK_REPORT_MAX_POLL_ATTEMPTS`: Async report polling (defaults: 2000 / 30)
 - `TIKTOK_VIDEO_UPLOAD_POLL_INTERVAL_MS` / `TIKTOK_VIDEO_UPLOAD_MAX_POLL_ATTEMPTS`: Video upload status polling (defaults: 20000 / 15)
+- `TIKTOK_COPY_TASK_POLL_INTERVAL_MS` / `TIKTOK_COPY_TASK_MAX_POLL_ATTEMPTS`: Campaign copy task polling for `tiktok_duplicate_entity` (defaults: 10000 / 18)
 
 - `TIKTOK_APP_ID` / `TIKTOK_APP_SECRET`: Optional, with `TIKTOK_ACCESS_TOKEN`. With both, `tiktok_list_advertisers`
   lists every advertiser the token is authorized for (`oauth2/advertiser/get/`). In HTTP mode send them as

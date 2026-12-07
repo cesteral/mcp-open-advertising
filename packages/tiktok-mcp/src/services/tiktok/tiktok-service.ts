@@ -11,7 +11,18 @@ import {
   McpError,
   JsonRpcErrorCode,
   CurrencyCache,
+  pollUntilComplete,
+  ReportTimeoutError,
 } from "@cesteral/shared";
+import {
+  buildCampaignCopyBody,
+  campaignCopyErrors,
+  campaignCopyOptionErrors,
+  CAMPAIGN_COPY_CUTOFF_HINT,
+  isCampaignCopyTaskFinished,
+  type CampaignCopyCheckData,
+  type CampaignCopyCreateData,
+} from "./campaign-copy.js";
 import {
   getEntityConfig,
   type TikTokEntityType,
@@ -71,11 +82,27 @@ export const TIKTOK_READ_TOKENS = 1;
 export const TIKTOK_WRITE_TOKENS = 3;
 
 export const TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE =
-  "tiktok_duplicate_entity is not implemented. TikTok documents an asynchronous campaign copy " +
-  "task (/campaign/copy/task/create/), which this server does not wrap yet, and TikTok's " +
-  "official Business API SDK has no copy endpoint for ad groups or ads. To duplicate, read the source with " +
-  "tiktok_get_entity and create a new entity with tiktok_create_entity (set operation_status " +
-  "to DISABLE so the copy does not start delivering).";
+  "tiktok_duplicate_entity copies campaigns only. TikTok's asynchronous copy task " +
+  "(/campaign/copy/task/create/) takes a campaign id and copies it with its ad groups and ads, " +
+  "and TikTok's Business API has no copy endpoint for a single ad group or ad. To duplicate an " +
+  "ad group or ad, read the source with tiktok_get_entity and create a new entity with " +
+  "tiktok_create_entity (set operation_status to DISABLE so the copy does not start delivering).";
+
+/** How long `tiktok_duplicate_entity` waits for TikTok's copy task. */
+export interface TikTokCopyPollOptions {
+  intervalMs: number;
+  maxAttempts: number;
+}
+
+/** What a finished campaign copy task reports, beside the new campaign. */
+export interface TikTokCampaignCopySummary {
+  taskId: string;
+  taskStatus: string;
+  totalAdCount: number | null;
+  successAdCount: number | null;
+  /** Ad-group-level problems TikTok reported; the campaign exists regardless. */
+  warnings: string[];
+}
 
 export const TIKTOK_AD_PREVIEW_UNSUPPORTED_MESSAGE =
   "Ad previews are not available: TikTok's official Business API SDK defines no ad-preview " +
@@ -615,20 +642,147 @@ export class TikTokService {
   // ─── Duplicate ──────────────────────────────────────────────────
 
   /**
-   * Not implemented. TikTok documents an asynchronous campaign copy task
-   * (`/campaign/copy/task/create/` + `/campaign/copy/task/check/`), which is not
-   * wrapped yet; the official v1.3 SDK has no copy endpoint for ad groups or
-   * ads (the `/{entity}/copy/` paths this used to derive do not exist), so
-   * duplication is refused rather than sent to a path that is not part of the API.
+   * Copy a campaign with TikTok's asynchronous copy task.
+   * `POST campaign/copy/task/create/` returns a `task_id`; `GET
+   * campaign/copy/task/check/` is then polled (bounded by `poll`) until
+   * `task_status` is `SUCCESS` or `FAILURE`.
+   *
+   * The copy is created `operation_status: "DISABLE"` (sent explicitly). The
+   * new campaign is then read back; were it not disabled (TikTok did not honour
+   * the request) it is disabled before this returns.
+   *
+   * Only campaigns can be copied: TikTok has no copy endpoint for an ad group
+   * or ad, so those refuse without a request.
+   *
+   * basis: see `campaign-copy.ts` for the cited TikTok docs.
    */
   async duplicateEntity(
     entityType: TikTokEntityType,
-    _entityId: string,
-    _options?: Record<string, unknown>,
-    _context?: RequestContext
-  ): Promise<never> {
-    this.logger.debug({ entityType }, "Duplicate refused: TikTok copy not implemented");
-    throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
+    entityId: string,
+    options: Record<string, unknown> | undefined,
+    context: RequestContext | undefined,
+    poll: TikTokCopyPollOptions
+  ): Promise<{ campaign: Record<string, unknown>; copy: TikTokCampaignCopySummary }> {
+    if (entityType !== "campaign") {
+      this.logger.debug({ entityType }, "Duplicate refused: TikTok copies campaigns only");
+      throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
+    }
+    const optionErrors = campaignCopyOptionErrors(options);
+    if (optionErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid copy options: ${optionErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    await consumeTikTokQuota(this.rateLimiter, this.httpClient, TIKTOK_WRITE_TOKENS);
+    const created = (await this.httpClient.post(
+      `/open_api/${this.apiVersion}/campaign/copy/task/create/`,
+      buildCampaignCopyBody(entityId, options, newSmartPlusRequestId()),
+      context
+    )) as CampaignCopyCreateData | undefined;
+
+    // No task id when any ad group could not be set up: nothing was copied.
+    const taskId = created?.task_id;
+    if (!taskId) {
+      const errors = (created?.adgroup_error_list ?? [])
+        .map((e) => `ad group ${e.adgroup_id ?? "?"}: ${e.error_message ?? "unknown error"}`)
+        .join("; ");
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `TikTok did not start the campaign copy task (no task_id), so nothing was copied${errors ? `: ${errors}` : "."}`
+      );
+    }
+
+    let finished: CampaignCopyCheckData;
+    try {
+      finished = await pollUntilComplete<CampaignCopyCheckData>({
+        fetchStatus: async () => {
+          await consumeTikTokQuota(this.rateLimiter, this.httpClient, TIKTOK_READ_TOKENS);
+          return ((await this.httpClient.get(
+            `/open_api/${this.apiVersion}/campaign/copy/task/check/`,
+            { task_id: taskId },
+            context
+          )) ?? {}) as CampaignCopyCheckData;
+        },
+        isComplete: isCampaignCopyTaskFinished,
+        initialDelayMs: poll.intervalMs,
+        maxDelayMs: poll.intervalMs,
+        maxAttempts: poll.maxAttempts,
+        backoffFactor: 1,
+      });
+    } catch (error) {
+      if (error instanceof ReportTimeoutError) {
+        // The task keeps running at TikTok: a copy may still appear.
+        throw new McpError(
+          JsonRpcErrorCode.Timeout,
+          `TikTok's campaign copy task ${taskId} had not finished after ${poll.maxAttempts} checks. ` +
+            "The copy may still complete (it is created disabled): look for a new campaign with " +
+            "tiktok_list_entities before copying again, or a duplicate will result.",
+          { taskId }
+        );
+      }
+      throw error;
+    }
+
+    const { campaign: campaignErrors, adGroups: warnings } = campaignCopyErrors(finished);
+    const newCampaignId = finished.task_result?.campaign_id;
+    if (finished.task_status === "FAILURE" || campaignErrors.length > 0 || !newCampaignId) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        `TikTok's campaign copy task ${taskId} failed${
+          campaignErrors.length > 0 ? `: ${campaignErrors.join("; ")}` : "."
+        }${
+          newCampaignId
+            ? ` TikTok names campaign ${newCampaignId} in the result: check it with tiktok_get_entity before retrying.`
+            : ""
+        } ${CAMPAIGN_COPY_CUTOFF_HINT}`,
+        { taskId, ...(newCampaignId ? { campaignId: newCampaignId } : {}) }
+      );
+    }
+
+    const campaign = await this.ensureCopyDisabled(newCampaignId, context);
+    return {
+      campaign,
+      copy: {
+        taskId,
+        taskStatus: String(finished.task_status),
+        totalAdCount: finished.task_info?.total_ad_count ?? null,
+        successAdCount: finished.task_info?.success_ad_count ?? null,
+        warnings,
+      },
+    };
+  }
+
+  /**
+   * Read the copy back and make sure it is not delivering. The request already
+   * said DISABLE; this is the check that it was honoured, and the fix if not.
+   * A read that fails leaves the copy as TikTok reported it (id and name only).
+   */
+  private async ensureCopyDisabled(
+    campaignId: string,
+    context: RequestContext | undefined
+  ): Promise<Record<string, unknown>> {
+    const isDisabled = (c: Record<string, unknown>) =>
+      typeof c.status === "string" ? c.status.endsWith("_DISABLE") : undefined;
+    let campaign: Record<string, unknown>;
+    try {
+      campaign = (await this.getEntity("campaign", campaignId, context)) as unknown as Record<
+        string,
+        unknown
+      >;
+    } catch (error) {
+      this.logger.warn({ campaignId, err: error }, "Copied campaign could not be read back");
+      return { campaign_id: campaignId };
+    }
+    if (isDisabled(campaign) === false) {
+      await this.updateEntityStatus("campaign", [campaignId], "DISABLE", context);
+      campaign = (await this.getEntity("campaign", campaignId, context)) as unknown as Record<
+        string,
+        unknown
+      >;
+    }
+    return campaign;
   }
 
   // ─── Bid Adjustment ─────────────────────────────────────────────

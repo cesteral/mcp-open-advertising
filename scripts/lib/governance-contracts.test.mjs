@@ -325,7 +325,7 @@ const extraGovernedSurfaces = [
     readTool: "tiktok_get_entity",
     contractToolSlug: "duplicate_entity",
     readContractToolSlug: "get_entity",
-    pairs: { duplicate: ["campaign", "ad_group", "ad"] },
+    pairs: { duplicate: ["campaign"] },
   },
   {
     packageDir: "dv360-mcp",
