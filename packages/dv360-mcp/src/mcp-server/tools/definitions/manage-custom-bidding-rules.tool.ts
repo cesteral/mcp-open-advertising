@@ -14,7 +14,6 @@ import {
   writeOutcomeSchema,
   writeOutcomeApplied,
   writeOutcomeUnknown,
-  refusedBeforeDispatch,
   attachWriteOutcome,
   attachWriteFailureOutcome,
   writeOutcomeOf,
@@ -164,7 +163,9 @@ export async function manageCustomBiddingRulesLogic(
   // classified by what DV360 answered (services/dv360/write-outcome.ts); a
   // failure of the later rules-resource create is `unknown`, because the bytes
   // are already uploaded (it states that itself, `writeOutcomeOf`). The other
-  // actions send no write, so a failure of theirs is a pre-dispatch refusal.
+  // actions (list, get, getActive) send no write and state no outcome at all,
+  // on success or on error, like a dry run. (An error from one still gets the
+  // factory's fallback `unknown`: the shared handler cannot tell a read action.)
   let dispatched = false;
   try {
     return await runManageCustomBiddingRules(input, context, sdkContext, () => {
@@ -172,6 +173,7 @@ export async function manageCustomBiddingRulesLogic(
     });
   } catch (error) {
     if (writeOutcomeOf(error)) throw error;
+    if (input.action !== "upload") throw error;
     throw attachWriteFailureOutcome(error, { dispatched, upstream: dv360WriteOutcomeOptions });
   }
 }
@@ -361,10 +363,6 @@ async function runManageCustomBiddingRules(
     }
   }
 
-  // `list`, `get` and `getActive` send no write.
-  result.writeOutcome ??= refusedBeforeDispatch(
-    `The ${input.action} action reads and sends no write to DV360`
-  );
   return result;
 }
 

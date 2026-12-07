@@ -34,7 +34,7 @@ Not in the set, so `unknown`: ABORTED (409, may be a retried request's own effec
 
 ## What is `refused` before dispatch (`pre_dispatch`)
 
-Input validation, the confirmation for an irreversible change that nobody can answer (`dv360_delete_entity`, `dv360_delete_assigned_targeting`, a bulk status change to an archived or deleted state), an entity that is not archived before a delete, the reads before a write (current entity, line item, reservation), a media fetch for an upload, and an SDK argument-validation error (`installWriteOutcomeBackstop`). The `list` and `get` actions of the two `manage_custom_bidding_*` tools send no write and state `refused`/`pre_dispatch`.
+Input validation, the confirmation for an irreversible change that nobody can answer (`dv360_delete_entity`, `dv360_delete_assigned_targeting`, a bulk status change to an archived or deleted state), an entity that is not archived before a delete, the reads before a write (current entity, line item, reservation), a media fetch for an upload, and an SDK argument-validation error (`installWriteOutcomeBackstop`). The `list`, `get` and `getActive` actions of the two `manage_custom_bidding_*` tools write nothing, so they state no outcome on success, like a dry run. If one fails, the error is not marked a refusal; the shared tool handler cannot tell a read action and adds `unknown`, which is the safe direction.
 
 The service reads the entity before it patches it. `onDispatch`, a trailing optional argument on the service write methods, is called just before the write request, so a failure in the read is `pre_dispatch` and one in the write is dispatched.
 

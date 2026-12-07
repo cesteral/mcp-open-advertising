@@ -1700,7 +1700,7 @@ describe("DV360 write tools state their write outcome (#444)", () => {
       expect(outcomeOf(await upload()).state).toBe("unknown");
     });
 
-    it("sends no write for a list action, and says so (a pre-dispatch refusal)", async () => {
+    it("states no outcome for a list action, which writes nothing", async () => {
       route({
         method: "GET",
         path: `${API}/customBiddingAlgorithms/7001/${sub}`,
@@ -1714,9 +1714,43 @@ describe("DV360 write tools state their write outcome (#444)", () => {
       });
       expect(result.isError).toBeFalsy();
       expect(posts()).toHaveLength(0);
-      const outcome = outcomeOf(result);
-      expect(outcome.state).toBe("refused");
-      expect(outcome.evidence).toMatchObject({ kind: "pre_dispatch" });
+      expect(result.structuredContent?.writeOutcome).toBeUndefined();
+    });
+
+    it("states no outcome for a get action", async () => {
+      route({
+        method: "GET",
+        path: new RegExp(`/customBiddingAlgorithms/7001/${sub}/8001$`),
+        response: created,
+      });
+      const result = await call(app, tool, {
+        customBiddingAlgorithmId: "7001",
+        action: "get",
+        [kind === "script" ? "customBiddingScriptId" : "customBiddingAlgorithmRulesId"]: "8001",
+        advertiserId: ADV,
+      });
+      expect(result.isError).toBeFalsy();
+      expect(posts()).toHaveLength(0);
+      expect(result.structuredContent?.writeOutcome).toBeUndefined();
+    });
+
+    it("states no outcome for a list answered with an error from the platform (no write left)", async () => {
+      route({
+        method: "GET",
+        path: `${API}/customBiddingAlgorithms/7001/${sub}`,
+        status: 403,
+        response: googleError(403, "PERMISSION_DENIED"),
+      });
+      const result = await call(app, tool, {
+        customBiddingAlgorithmId: "7001",
+        action: "list",
+        advertiserId: ADV,
+      });
+      expect(result.isError).toBe(true);
+      expect(posts()).toHaveLength(0);
+      // Not a refusal: the shared handler adds `unknown` to an error that states
+      // none (it cannot tell a read action), the safe direction.
+      expect(result.structuredContent?.writeOutcome?.state).not.toBe("refused");
     });
 
     it("states no outcome on a dry run", async () => {
