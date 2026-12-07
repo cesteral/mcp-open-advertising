@@ -10,6 +10,10 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -21,6 +25,10 @@ import {
   getSmartPlusEntityTypeEnum,
   type SmartPlusEntityType,
 } from "../utils/smart-plus-mapping.js";
+import {
+  outcomeOfSuccessData,
+  tiktokWriteOutcomeOptions,
+} from "../../../services/tiktok/write-outcome.js";
 import {
   runSmartPlusUpdateDryRun,
   resolveSmartPlusUpdateCapability,
@@ -82,6 +90,11 @@ export const UpdateSmartPlusEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (TikTok answered `code: 0` with a data object), `refused` (with evidence: a check before any TikTok request, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer without a data object). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Upgraded Smart+ entity update result");
 
@@ -114,52 +127,69 @@ export async function updateSmartPlusEntityLogic(
     };
   }
 
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+  // The write outcome (#422): a failure before the TikTok request is a refusal
+  // with evidence; a failure of the request is classified by what TikTok answered
+  // (tiktokWriteOutcomeOptions); anything that cannot show the write did not
+  // happen is unknown.
+  let dispatched = false;
+  let writeStart = 0;
+  try {
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to update a TikTok Upgraded Smart+ entity."
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to update a TikTok Upgraded Smart+ entity."
+      );
+    }
+    const errors = smartPlusUpdateErrors(input.data);
+    if (errors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid update payload: ${errors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    const pre = await captureSmartPlusEntity(tiktokService, entityType, input.entityId, context);
+    const before = pre?.snapshot;
+
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const updated = await tiktokService.updateSmartPlusEntity(
+      entityType,
+      input.entityId,
+      input.data,
+      context
     );
-  }
-  const errors = smartPlusUpdateErrors(input.data);
-  if (errors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid update payload: ${errors.map((e) => e.message).join("; ")}`
+    const writeOutcome = outcomeOfSuccessData(updated, "the update");
+
+    let after = smartPlusSnapshotFromEntity(
+      entityType,
+      input.entityId,
+      updated ?? {},
+      await resolveTiktokCurrency(tiktokService, entityType, updated ?? {}, context)
     );
+    if (!after) {
+      after = (await captureSmartPlusEntity(tiktokService, entityType, input.entityId, context))
+        ?.snapshot;
+    }
+
+    return {
+      entityId: input.entityId,
+      entityType,
+      updated: writeOutcome.state === "applied",
+      timestamp: new Date().toISOString(),
+      ...(before ? { before } : {}),
+      ...(after ? { after } : {}),
+      dispatchedCapability,
+      writeOutcome,
+    };
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
   }
-
-  const pre = await captureSmartPlusEntity(tiktokService, entityType, input.entityId, context);
-  const before = pre?.snapshot;
-
-  const updated = await tiktokService.updateSmartPlusEntity(
-    entityType,
-    input.entityId,
-    input.data,
-    context
-  );
-
-  let after = smartPlusSnapshotFromEntity(
-    entityType,
-    input.entityId,
-    updated ?? {},
-    await resolveTiktokCurrency(tiktokService, entityType, updated ?? {}, context)
-  );
-  if (!after) {
-    after = (await captureSmartPlusEntity(tiktokService, entityType, input.entityId, context))
-      ?.snapshot;
-  }
-
-  return {
-    entityId: input.entityId,
-    entityType,
-    updated: true,
-    timestamp: new Date().toISOString(),
-    ...(before ? { before } : {}),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
 }
 
 export function updateSmartPlusEntityResponseFormatter(
@@ -216,6 +246,8 @@ export const updateSmartPlusEntityTool = {
       },
       schemaVersion: 1,
       contractId: "tiktok.update_smart_plus_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
@@ -245,7 +277,7 @@ export const updateSmartPlusEntityTool = {
   logic: updateSmartPlusEntityLogic,
   responseFormatter: updateSmartPlusEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

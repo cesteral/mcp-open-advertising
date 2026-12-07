@@ -24,7 +24,15 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
 } from "@cesteral/shared";
+import {
+  outcomeOfSuccessData,
+  tiktokWriteOutcomeOptions,
+} from "../../../services/tiktok/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -79,6 +87,11 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (TikTok answered `code: 0` with a data object), `refused` (with evidence: a check before any TikTok request, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer without a data object). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity update result");
 
@@ -112,107 +125,129 @@ export async function updateEntityLogic(
     };
   }
 
-  // Fail fast on a mismatched account — but only on the real-execution path, so a
-  // dry-run preview with a different id is allowed (matches the other write tools).
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+  // The write outcome (#422): a failure before the TikTok request is a refusal
+  // with evidence, a failure of the request is classified by what TikTok answered
+  // (tiktokWriteOutcomeOptions), and anything that cannot show the write did not
+  // happen is unknown. The factory carries the attached outcome onto the error
+  // answer.
+  let dispatched = false;
+  let writeStart = 0;
+  try {
+    // Fail fast on a mismatched account — but only on the real-execution path, so a
+    // dry-run preview with a different id is allowed (matches the other write tools).
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  // Fail fast on an empty or invalid update payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses (finding M3) so
-  // a payload the tool reports "would FAIL" under dry-run can't execute for real.
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to update a TikTok entity."
-    );
-  }
-  const isStatusChange = "operation_status" in input.data;
-  const updateValidationErrors = [
-    ...symbolicValidate(input.data),
-    ...updateStatusShapeErrors(input.data),
-    ...(input.entityType === "ad" && !isStatusChange
-      ? adUpdateShapeErrors(input.entityId, input.data)
-      : []),
-  ];
-  if (updateValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
+    // Fail fast on an empty or invalid update payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses (finding M3) so
+    // a payload the tool reports "would FAIL" under dry-run can't execute for real.
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to update a TikTok entity."
+      );
+    }
+    const isStatusChange = "operation_status" in input.data;
+    const updateValidationErrors = [
+      ...symbolicValidate(input.data),
+      ...updateStatusShapeErrors(input.data),
+      ...(input.entityType === "ad" && !isStatusChange
+        ? adUpdateShapeErrors(input.entityId, input.data)
+        : []),
+    ];
+    if (updateValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
 
-  // R3-U4: capture pre-state before mutating. Best-effort — out-of-scope
-  // entity types and read failures leave `before` undefined.
-  const pre = await captureTiktokEntity(tiktokService, input.entityType, input.entityId, context);
-  const before = pre?.snapshot;
+    // R3-U4: capture pre-state before mutating. Best-effort — out-of-scope
+    // entity types and read failures leave `before` undefined.
+    const pre = await captureTiktokEntity(tiktokService, input.entityType, input.entityId, context);
+    const before = pre?.snapshot;
 
-  // A status change (pause / resume) goes to {entity}/status/update/: TikTok's
-  // update bodies have no operation_status (updateStatusShapeErrors), so sent
-  // to {entity}/update/ it changed nothing while the call reported a pause.
-  // The status endpoint returns no entity, so `after` is a re-read.
-  if (isStatusChange) {
-    await tiktokService.updateEntityStatus(
+    // A status change (pause / resume) goes to {entity}/status/update/: TikTok's
+    // update bodies have no operation_status (updateStatusShapeErrors), so sent
+    // to {entity}/update/ it changed nothing while the call reported a pause.
+    // The status endpoint returns no entity, so `after` is a re-read.
+    if (isStatusChange) {
+      dispatched = true;
+      writeStart = markUpstreamRecords();
+      const answer = await tiktokService.updateEntityStatus(
+        input.entityType as TikTokEntityType,
+        [input.entityId],
+        input.data.operation_status as "ENABLE" | "DISABLE",
+        context
+      );
+      const writeOutcome = outcomeOfSuccessData(answer, "the status change");
+      const after = await captureTiktokSnapshot(
+        tiktokService,
+        input.entityType,
+        input.entityId,
+        context
+      );
+      return {
+        entityId: input.entityId,
+        entityType: input.entityType,
+        updated: writeOutcome.state === "applied",
+        timestamp: new Date().toISOString(),
+        ...(before ? { before } : {}),
+        ...(after ? { after } : {}),
+        dispatchedCapability,
+        writeOutcome,
+      };
+    }
+
+    // TikTok's ad/update/ body needs the ad's adgroup_id (AdUpdateBody); the
+    // pre-read already has it, so the service need not read the ad again. When
+    // the pre-read failed, the service reads it itself.
+    const preAdgroupId = pre?.entity.adgroup_id;
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const updated = await tiktokService.updateEntity(
       input.entityType as TikTokEntityType,
-      [input.entityId],
-      input.data.operation_status as "ENABLE" | "DISABLE",
-      context
+      input.entityId,
+      input.data,
+      context,
+      input.entityType === "ad" && preAdgroupId != null && String(preAdgroupId)
+        ? { adgroupId: String(preAdgroupId) }
+        : undefined
     );
-    const after = await captureTiktokSnapshot(
-      tiktokService,
+    const writeOutcome = outcomeOfSuccessData(updated, "the update");
+
+    // R3-U4: the TikTok update POST returns the updated entity — normalize it
+    // directly, falling back to a re-read if the response shape is unexpected.
+    let after = snapshotFromTiktokEntity(
       input.entityType,
       input.entityId,
-      context
+      (updated as unknown as Record<string, unknown>) ?? {},
+      await resolveTiktokCurrency(
+        tiktokService,
+        input.entityType,
+        (updated as unknown as Record<string, unknown>) ?? {},
+        context
+      )
     );
+    if (!after) {
+      after = await captureTiktokSnapshot(tiktokService, input.entityType, input.entityId, context);
+    }
+
     return {
       entityId: input.entityId,
       entityType: input.entityType,
-      updated: true,
+      updated: writeOutcome.state === "applied",
       timestamp: new Date().toISOString(),
       ...(before ? { before } : {}),
       ...(after ? { after } : {}),
       dispatchedCapability,
+      writeOutcome,
     };
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
   }
-
-  // TikTok's ad/update/ body needs the ad's adgroup_id (AdUpdateBody); the
-  // pre-read already has it, so the service need not read the ad again. When
-  // the pre-read failed, the service reads it itself.
-  const preAdgroupId = pre?.entity.adgroup_id;
-  const updated = await tiktokService.updateEntity(
-    input.entityType as TikTokEntityType,
-    input.entityId,
-    input.data,
-    context,
-    input.entityType === "ad" && preAdgroupId != null && String(preAdgroupId)
-      ? { adgroupId: String(preAdgroupId) }
-      : undefined
-  );
-
-  // R3-U4: the TikTok update POST returns the updated entity — normalize it
-  // directly, falling back to a re-read if the response shape is unexpected.
-  let after = snapshotFromTiktokEntity(
-    input.entityType,
-    input.entityId,
-    (updated as unknown as Record<string, unknown>) ?? {},
-    await resolveTiktokCurrency(
-      tiktokService,
-      input.entityType,
-      (updated as unknown as Record<string, unknown>) ?? {},
-      context
-    )
-  );
-  if (!after) {
-    after = await captureTiktokSnapshot(tiktokService, input.entityType, input.entityId, context);
-  }
-
-  return {
-    entityId: input.entityId,
-    entityType: input.entityType,
-    updated: true,
-    timestamp: new Date().toISOString(),
-    ...(before ? { before } : {}),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
 }
 
 export function updateEntityResponseFormatter(result: UpdateEntityOutput): McpTextContent[] {
@@ -270,6 +305,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "tiktok.update_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // R3-U4: `dry_run` is symbolic apply — TikTok exposes no native validate
       // / preview / draft mode. Validation runs symbolic business rules;
       // expected post-state is the read-partner snapshot shallow-merged with
@@ -311,7 +348,7 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // The dry run reads the current entity, so its expected post-state carries platform text. The text names only the entity type and ID.
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

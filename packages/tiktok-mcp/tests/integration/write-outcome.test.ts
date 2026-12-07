@@ -1,0 +1,273 @@
+// Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
+// See LICENSE.md in the project root for full license terms.
+
+/**
+ * `tiktok_update_entity` states what its write did (#422, #444): applied,
+ * refused with evidence, or unknown. See write-outcome-harness.ts for the
+ * transport. The same cases run for the status endpoint a pause or resume takes.
+ */
+
+import { vi, describe, expect, it } from "vitest";
+
+vi.hoisted(() => {
+  process.env.TIKTOK_RATE_LIMIT_PER_MINUTE = "1000";
+});
+
+import { UNTRUSTED_RESULT_META_KEY } from "@cesteral/shared";
+import {
+  V,
+  REQUEST_ID,
+  TEST_ADVERTISER_ID,
+  envelopeError,
+  httpEnvelopeError,
+  lostReply,
+  okAnswer,
+  outcomeOf,
+  plainAnswer,
+  timeout,
+  unreadableAnswer,
+  useHarness,
+} from "../helpers/write-outcome-harness.js";
+
+const CAMPAIGN = "1800000000000001";
+const UPDATE_PATH = `${V}/campaign/update/`;
+
+describe("tiktok_update_entity write outcome (#422)", () => {
+  const h = useHarness();
+  const update = (data: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    h.call("tiktok_update_entity", {
+      entityType: "campaign",
+      advertiserId: TEST_ADVERTISER_ID,
+      entityId: CAMPAIGN,
+      data,
+      ...extra,
+    });
+  const updateRoute = (respond: () => Response) =>
+    h.route({ method: "POST", path: UPDATE_PATH, respond });
+
+  it("refuses an invalid payload before any TikTok write, with evidence", async () => {
+    const result = await update({});
+
+    expect(result.isError).toBe(true);
+    expect(h.writes()).toHaveLength(0);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.evidence).toMatchObject({ kind: "pre_dispatch" });
+    expect(outcome.evidence?.message).toContain("at least one field");
+    // The text answer carries the same outcome beside the error.
+    expect(JSON.parse(result.content[0].text).writeOutcome).toEqual(outcome);
+  });
+
+  it("refuses a mismatched account before any TikTok write", async () => {
+    const result = await update({ budget: 200 }, { advertiserId: "999" });
+
+    expect(result.isError).toBe(true);
+    expect(h.writes()).toHaveLength(0);
+    expect(outcomeOf(result).evidence).toMatchObject({ kind: "pre_dispatch" });
+  });
+
+  it("refuses a missing required argument before any TikTok write (SDK validation)", async () => {
+    const result = await h.call("tiktok_update_entity", {
+      entityType: "campaign",
+      advertiserId: TEST_ADVERTISER_ID,
+      data: { budget: 200 },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(h.writes()).toHaveLength(0);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.evidence).toMatchObject({ kind: "pre_dispatch" });
+  });
+
+  it("is unknown, with no refusal claimed, when the request times out", async () => {
+    updateRoute(timeout);
+
+    const result = await update({ budget: 200 });
+
+    expect(result.isError).toBe(true);
+    expect(h.writes()).toHaveLength(1); // a timeout is never re-sent
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("unknown");
+    expect(outcome.evidence).toBeUndefined();
+  });
+
+  it("is unknown when TikTok applies the write and the reply is lost", async () => {
+    const applied = { n: 0 };
+    updateRoute(lostReply(applied));
+
+    const result = await update({ budget: 200 });
+
+    expect(applied.n).toBe(1);
+    expect(h.writes()).toHaveLength(1);
+    expect(result.isError).toBe(true);
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is unknown for a 5xx, which is never re-sent, and keeps TikTok's request id", async () => {
+    updateRoute(httpEnvelopeError(503, 50000, "Service unavailable"));
+
+    const result = await update({ budget: 200 });
+
+    expect(h.writes()).toHaveLength(1); // a POST is not re-sent after a 5xx
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("unknown");
+    expect(outcome.operationId).toBe(REQUEST_ID);
+  });
+
+  it("is unknown for a plain-text proxy 502, which is never re-sent", async () => {
+    updateRoute(plainAnswer(502));
+
+    const result = await update({ budget: 200 });
+
+    expect(h.writes()).toHaveLength(1);
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is unknown for an error TikTok answers as HTTP 200, even for a throttle or token code", async () => {
+    // TikTok answers most errors as HTTP 200 with a non-zero envelope code. The
+    // outcome schema states upstream refusal evidence as a 4xx, so none is a refusal.
+    for (const code of [40002, 40105]) {
+      updateRoute(envelopeError(code));
+
+      const result = await update({ budget: 200 });
+
+      expect(result.isError).toBe(true);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("unknown");
+      expect(outcome.operationId).toBe(REQUEST_ID);
+      expect(outcome.evidence).toBeUndefined();
+    }
+  });
+
+  it("is refused, with TikTok's error body as evidence, on a real 4xx in its own envelope", async () => {
+    updateRoute(httpEnvelopeError(401, 40105, "Invalid access token"));
+
+    const result = await update({ budget: 200 });
+
+    expect(result.isError).toBe(true);
+    expect(h.writes()).toHaveLength(1);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.operationId).toBe(REQUEST_ID);
+    expect(outcome.evidence).toMatchObject({
+      kind: "upstream_rejection",
+      httpStatus: 401,
+      platformCode: 40105,
+    });
+    expect((outcome.evidence as { body?: string }).body).toContain("Invalid access token");
+    // The evidence carries TikTok's own text: the error result marks it untrusted.
+    const marker = (result._meta as any)?.[UNTRUSTED_RESULT_META_KEY];
+    expect(marker.structuredPaths).toContain("$.writeOutcome.evidence");
+    expect(marker.contentBlocks).toContain(0);
+  });
+
+  it("is unknown for a 4xx whose code is not in the definitive set", async () => {
+    updateRoute(httpEnvelopeError(400, 40002, "Parameter error"));
+
+    const result = await update({ budget: 200 });
+
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is unknown for a 4xx that is not TikTok's own format", async () => {
+    updateRoute(plainAnswer(400, "Bad Request"));
+
+    const result = await update({ budget: 200 });
+
+    expect(h.writes()).toHaveLength(1);
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is unknown when the throttle envelope that would be re-sent keeps coming", async () => {
+    // The client re-sends a write only after a throttle (40100), which TikTok
+    // answers without running the call. A re-sent write that fails is unknown.
+    updateRoute(envelopeError(40100, "Too frequent"));
+
+    const result = await update({ budget: 200 });
+
+    expect(h.writes().length).toBeGreaterThan(1);
+    expect(h.writes().length).toBeLessThanOrEqual(4);
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is refused after a real 429, which TikTok answers without running the call and the client re-sends", async () => {
+    updateRoute(httpEnvelopeError(429, 40100, "Too frequent"));
+
+    const result = await update({ budget: 200 });
+
+    // 429 is answered without processing, so the re-sends cannot have applied it.
+    expect(h.writes().length).toBeGreaterThan(1);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.evidence).toMatchObject({ httpStatus: 429, platformCode: 40100 });
+  });
+
+  it("is unknown when the 200 body is not readable", async () => {
+    updateRoute(unreadableAnswer);
+
+    const result = await update({ budget: 200 });
+
+    expect(result.isError).toBe(true);
+    expect(h.writes()).toHaveLength(1);
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is unknown when TikTok answers code 0 without a data object", async () => {
+    updateRoute(() => Response.json({ code: 0, message: "OK" }));
+
+    const result = await update({ budget: 200 });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent?.updated).toBe(false);
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is applied on a confirmed success", async () => {
+    updateRoute(okAnswer({ campaign_id: CAMPAIGN }));
+
+    const result = await update({ budget: 200 });
+
+    expect(result.isError).toBeFalsy();
+    expect(h.writes()).toHaveLength(1);
+    expect(result.structuredContent?.updated).toBe(true);
+    expect(outcomeOf(result)).toEqual({ version: 1, state: "applied" });
+  });
+
+  it("returns no outcome on a dry run", async () => {
+    const result = await update({ budget: 200 }, { dry_run: true });
+
+    expect(h.writes()).toHaveLength(0);
+    expect(result.structuredContent?.writeOutcome).toBeUndefined();
+  });
+
+  describe("a status change, sent to the status endpoint", () => {
+    const STATUS_PATH = `${V}/campaign/status/update/`;
+    const pause = () => update({ operation_status: "DISABLE" });
+
+    it("is unknown on a timeout and applied on a confirmed success", async () => {
+      h.route({ method: "POST", path: STATUS_PATH, respond: timeout });
+      expect(outcomeOf(await pause()).state).toBe("unknown");
+      expect(h.writes()).toHaveLength(1);
+
+      h.route({ method: "POST", path: STATUS_PATH, respond: okAnswer({}) });
+      const result = await pause();
+      expect(outcomeOf(result)).toEqual({ version: 1, state: "applied" });
+      expect(result.structuredContent?.updated).toBe(true);
+    });
+
+    it("is refused on a real 4xx and unknown when code 0 carries no data", async () => {
+      h.route({ method: "POST", path: STATUS_PATH, respond: httpEnvelopeError(401, 40102) });
+      expect(outcomeOf(await pause()).state).toBe("refused");
+
+      h.route({
+        method: "POST",
+        path: STATUS_PATH,
+        respond: () => Response.json({ code: 0, message: "OK" }),
+      });
+      const result = await pause();
+      expect(outcomeOf(result).state).toBe("unknown");
+      expect(result.structuredContent?.updated).toBe(false);
+    });
+  });
+});

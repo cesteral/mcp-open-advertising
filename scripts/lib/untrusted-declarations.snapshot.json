@@ -1164,19 +1164,19 @@
   },
   "tiktok-mcp": {
     "tiktok_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_check_report_status": {
@@ -1184,15 +1184,15 @@
       "contentBlocks": [0]
     },
     "tiktok_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_create_smart_plus_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_delete_entity": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "tiktok_download_report": {
@@ -1206,7 +1206,13 @@
       "contentBlocks": [0]
     },
     "tiktok_duplicate_entity": {
-      "structuredPaths": ["$.newEntity", "$.copy", "$.dryRun", "$.after"],
+      "structuredPaths": [
+        "$.newEntity",
+        "$.copy",
+        "$.dryRun",
+        "$.after",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "tiktok_get_ad_preview": {
@@ -1270,27 +1276,27 @@
       "contentBlocks": []
     },
     "tiktok_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "tiktok_update_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "tiktok_update_smart_plus_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "tiktok_update_smart_plus_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_upload_image": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "tiktok_upload_video": {
-      "structuredPaths": ["$.videoName"],
+      "structuredPaths": ["$.videoName", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_validate_entity": {

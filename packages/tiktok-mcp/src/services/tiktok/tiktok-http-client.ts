@@ -117,6 +117,28 @@ function buildTikTokHttpNextAction(
 }
 
 /**
+ * The platform's own error fields of a non-2xx answer, when its body is TikTok's
+ * envelope: a non-zero numeric `code`. A proxy's plain text or an HTML page
+ * yields none, so the write outcome never reads it as a platform rejection.
+ * `tiktokCode` and `tiktokRequestId` are the names the 200-envelope errors use.
+ */
+function tiktokEnvelopeErrorData(_status: number, errorBody: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(errorBody);
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null) return {};
+  const { code, request_id: requestId } = parsed as { code?: unknown; request_id?: unknown };
+  if (typeof code !== "number" || !Number.isInteger(code) || code === 0) return {};
+  return {
+    tiktokCode: code,
+    ...(typeof requestId === "string" ? { tiktokRequestId: requestId } : {}),
+  };
+}
+
+/**
  * Validate the TikTok response envelope.
  * Returns `json.data` on success (code === 0).
  * Throws McpError on failure, with `retryable = true` for rate-limit codes.
@@ -305,6 +327,7 @@ export class TikTokHttpClient {
         },
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
+        buildErrorData: tiktokEnvelopeErrorData,
       });
       span.setAttribute("http.response.status_code", 200);
       return result;
@@ -355,6 +378,7 @@ export class TikTokHttpClient {
         },
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
+        buildErrorData: tiktokEnvelopeErrorData,
       });
     });
   }
