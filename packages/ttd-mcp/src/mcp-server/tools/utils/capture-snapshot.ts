@@ -21,6 +21,10 @@
  * names no currency. `campaign` carries both budget
  * fields; `adGroup` budget lives in `RTBAttributes.BudgetSettings` which is
  * out of round-3 scope, so an `adGroup` snapshot carries no budget.
+ *
+ * A campaign's flight is `StartDate` / `EndDate`, UTC without a zone
+ * designator. An ad group is also switched off by `IsEnabled: false`, which
+ * leaves its `Availability` at "Available".
  */
 
 import { buildSnapshotParents, majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
@@ -53,9 +57,18 @@ const STATUS_MAP: Record<string, CanonicalStatus> = {
   Archived: "archived",
 };
 
-function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRaw: string } {
+function normalizeStatus(
+  raw: unknown,
+  disabled: boolean
+): { canonical: CanonicalStatus; platformRaw: string } {
   const platformRaw = typeof raw === "string" ? raw : "";
-  return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
+  const canonical = STATUS_MAP[platformRaw] ?? "unknown";
+  return { canonical: disabled && canonical !== "archived" ? "paused" : canonical, platformRaw };
+}
+
+function toUtc(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  return /(Z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : `${raw}Z`;
 }
 
 /** Normalize a TTD `{ Amount, CurrencyCode }` budget object → canonical money. */
@@ -110,15 +123,17 @@ export function buildTtdSnapshot(
     platformEntityId: entityId,
     displayName: typeof merged[nameField] === "string" ? merged[nameField] : null,
     accountId: typeof merged.AdvertiserId === "string" ? merged.AdvertiserId : null,
-    status: normalizeStatus(merged.Availability),
+    status: normalizeStatus(
+      merged.Availability,
+      entityKind === "ad_group" && merged.IsEnabled === false
+    ),
     budget: {
       daily,
       lifetime,
     },
     schedule: {
-      startAt:
-        typeof merged.StartDateInclusiveUTC === "string" ? merged.StartDateInclusiveUTC : null,
-      endAt: typeof merged.EndDateExclusiveUTC === "string" ? merged.EndDateExclusiveUTC : null,
+      startAt: entityKind === "campaign" ? toUtc(merged.StartDate) : null,
+      endAt: entityKind === "campaign" ? toUtc(merged.EndDate) : null,
     },
     ...(parents ? { parents } : {}),
   };

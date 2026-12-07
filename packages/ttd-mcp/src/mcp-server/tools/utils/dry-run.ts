@@ -91,14 +91,16 @@ export function resolveTtdDispatchedCapability(
   data: Record<string, unknown>
 ): DispatchedCapability {
   const availability = typeof data.Availability === "string" ? data.Availability : undefined;
+  // An ad group is also switched off and on by `IsEnabled`.
+  const isEnabled = entityType === "adGroup" ? data.IsEnabled : undefined;
   let operation: string;
-  if (availability === "Paused") {
-    operation = "pause";
-  } else if (availability === "Available") {
-    operation = "resume";
-  } else if (availability) {
+  if (availability && availability !== "Paused" && availability !== "Available") {
     // Archived and any other status transition.
     operation = "update_status";
+  } else if (availability === "Paused" || isEnabled === false) {
+    operation = "pause";
+  } else if (availability === "Available" || isEnabled === true) {
+    operation = "resume";
   } else if ("Budget" in data || "DailyBudget" in data) {
     operation = "update_budget";
   } else {

@@ -30,8 +30,8 @@ function campaignEntity(overrides: Record<string, unknown> = {}) {
     Availability: "Available",
     Budget: { Amount: 50000, CurrencyCode: "USD" },
     DailyBudget: { Amount: 500, CurrencyCode: "USD" },
-    StartDateInclusiveUTC: "2026-01-01T00:00:00Z",
-    EndDateExclusiveUTC: "2026-12-31T00:00:00Z",
+    StartDate: "2026-01-01T00:00:00Z",
+    EndDate: "2026-12-31T00:00:00Z",
     ...overrides,
   };
 }

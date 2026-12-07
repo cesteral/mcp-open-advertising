@@ -2558,21 +2558,21 @@ describe("REST POST-query reads", () => {
       response: { Result: [], TotalFilteredCount: 0 },
     });
     await listReportSchedulesLogic(
-      ListReportSchedulesInputSchema.parse({ advertiserIds: [ADV] }),
+      ListReportSchedulesInputSchema.parse({ nameContains: "weekly" }),
       ctx,
       sdk
     );
     const req = onlyRestWrite();
     // basis: OpenTTD Platform API reference, REST POST /v3/myreports/reportschedule/query (path, method);
     // OpenTTD Platform API reference, Appendix "Standard Pagination Parameters (REST)" (PageSize, PageStartIndex).
-    // AdvertiserFilters as [{ Type, Value }]: unverified (code-only) — note the
-    // schedule create sends AdvertiserFilters as a plain id array.
+    // NameContains: observed live 2026-12-07 (a name nothing matches returns no rows;
+    // advertiser filter fields were accepted and ignored).
     expect(req.url).toBe(`${API}/myreports/reportschedule/query`);
     expectRestAuth(req);
     expect(req.body).toEqual({
       PageSize: 50,
       PageStartIndex: 0,
-      AdvertiserFilters: [{ Type: "AdvertiserId", Value: ADV }],
+      NameContains: "weekly",
     });
   });
 });

@@ -168,14 +168,14 @@ describe("ttd schedule/context/template tools", () => {
     expect(text).toContain("No preview URL available");
   });
 
-  it("listReportSchedulesLogic maps advertiser filters to REST query shape", async () => {
+  it("listReportSchedulesLogic maps the name filter to REST query shape", async () => {
     mockTtdReportingService.listReportSchedules.mockResolvedValueOnce({
       Result: [{ ReportScheduleId: 1 }],
       TotalFilteredCount: 1,
     });
 
     const result = await listReportSchedulesLogic(
-      { advertiserIds: ["adv-1"], pageSize: 25, pageStartIndex: 10 },
+      { nameContains: "weekly", pageSize: 25, pageStartIndex: 10 },
       createMockContext(),
       createMockSdkContext()
     );
@@ -192,7 +192,7 @@ describe("ttd schedule/context/template tools", () => {
       {
         PageSize: 25,
         PageStartIndex: 10,
-        AdvertiserFilters: [{ Type: "AdvertiserId", Value: "adv-1" }],
+        NameContains: "weekly",
       },
       expect.any(Object)
     );
@@ -247,7 +247,7 @@ describe("ttd schedule/context/template tools", () => {
         where: {
           executions: {
             some: {
-              lastStatusChangeDate: { gte: "2026-03-01" },
+              lastStatusChangeDate: { gte: "2026-03-01T00:00:00Z" },
             },
           },
         },
