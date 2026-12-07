@@ -15,6 +15,9 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -24,6 +27,10 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 
+import {
+  linkedinWriteOutcomeOptions,
+  outcomeOfCreateAnswer,
+} from "../../../services/linkedin/write-outcome.js";
 const TOOL_NAME = "linkedin_duplicate_entity";
 const TOOL_TITLE = "Duplicate LinkedIn Ads Entity";
 /**
@@ -88,16 +95,38 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any LinkedIn request, or a 429 QUOTA_EXCEEDED answer) or `unknown` (a timeout, a lost reply, a 5xx, any other 4xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Duplication result");
 
 type DuplicateEntityInput = z.infer<typeof DuplicateEntityInputSchema>;
 type DuplicateEntityOutput = z.infer<typeof DuplicateEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure or decline before the LinkedIn
+ * requests is a refusal with evidence; a failure of a request is classified by
+ * what LinkedIn answered (`linkedinWriteOutcomeOptions`); a dry run states none.
+ */
 export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DuplicateEntityOutput> {
+  if (input.dry_run === true) return runDuplicateEntity(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runDuplicateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDuplicateEntity(
+  input: DuplicateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DuplicateEntityOutput> {
   const { linkedInService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveLinkedInDuplicateCapability(input.entityType);
@@ -130,7 +159,10 @@ export async function duplicateEntityLogic(
     input.entityUrn,
     input.adAccountUrn,
     { newName: input.newName },
-    context
+    context,
+    // The copy is read first (a GET), so a failure of that read is a refusal:
+    // the create below is the first request that writes.
+    { beforeWrite: () => void markDispatched() }
   )) as unknown as Record<string, unknown>;
 
   // The duplicate returns the full new entity, so normalize it directly for the
@@ -150,6 +182,7 @@ export async function duplicateEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: outcomeOfCreateAnswer(newEntity, "the copy"),
   };
 }
 
@@ -214,6 +247,7 @@ export const duplicateEntityTool = {
       // (the LinkedIn duplicate re-creates and returns it). No `before`.
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       requiresValidation: true,
       requiresSimulation: true,
     } satisfies CesteralWriteToolAnnotations,
@@ -240,7 +274,7 @@ export const duplicateEntityTool = {
   logic: duplicateEntityLogic,
   responseFormatter: duplicateEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.newEntity", "$.dryRun", "$.after"],
+    structuredPaths: ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

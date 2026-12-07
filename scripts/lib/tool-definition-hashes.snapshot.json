@@ -113,13 +113,13 @@
     "gads_validate_entity": "b29c579f0e7419595a14d335d7916a9090fbf0ec444e516776605f26f1aaf9bf"
   },
   "linkedin-mcp": {
-    "linkedin_adjust_bids": "4db8f7c4da7d9dabfb2380ef8de64ff812040e9afdf2e43a0c7cbe2e52243df2",
-    "linkedin_bulk_create_entities": "97d4884c579cc3fbfef1de29bb7912349ed12ff919f0d55d0f82d02047ee1dff",
-    "linkedin_bulk_update_entities": "04e2ad9c68440b75215a7224ad2a1e7454dcc0aa91fbfb0f1fbe963326cc8954",
-    "linkedin_bulk_update_status": "28b1700f7490d277f4fb54b01e11b3eb0295cfb27ae650418873ac0729e29cc0",
-    "linkedin_create_entity": "4d504400e6ecf69a7ae188417b9fd3db4b4629ddee2cddcf86d098c42cda28f1",
-    "linkedin_delete_entity": "9061998145ef0d3574d6abb15ed10098d9cb233896d45563f0fc9ad7709cec83",
-    "linkedin_duplicate_entity": "27e0edde974865688ad6e3edb1f779d04ffddeb5b4eecc11edc108ea39612b64",
+    "linkedin_adjust_bids": "005c0dcc422d3634ffa3603d573751cbebaa9a4a6b398afa247d4998facbf2fe",
+    "linkedin_bulk_create_entities": "ee84396590cf6215d60e10c5b39dfd611739075132405e506495a3f8c1ee9440",
+    "linkedin_bulk_update_entities": "1cc15d665a4ee9df9f13ff1ed68f8315faad6a5e604e08c6e9a9c0ff6ae15c2e",
+    "linkedin_bulk_update_status": "4b5acba257ecd6994d8fe673173575e6370e0d69e26550ad23c32b7085173237",
+    "linkedin_create_entity": "d25a46f9c178543420ae2eb0ed492d35b8a344d51a322e684c1ec4e24e90df8f",
+    "linkedin_delete_entity": "0c953156e653d2593ba5d2882566d7a357103d1b74a8c01abe54350e4fa18b35",
+    "linkedin_duplicate_entity": "fd68a4318042d5af72df6341f4f5f0b54c8071d4457b4060872570e0cf608ab1",
     "linkedin_get_ad_preview": "7c5f32473bf062d5bb799a8e092ee67cb8667c462e73317b6942aaabed28e873",
     "linkedin_get_analytics": "88f35b8f52aaf553e08402f4be784fc20faa29d55dd6c50385d15f494ff712b2",
     "linkedin_get_analytics_breakdowns": "79a3e8e15bbd51a935c9f6131af1371757263c16900d7d5df2718cdb9bd16d94",
@@ -132,9 +132,9 @@
     "linkedin_list_entities": "5c4519c5c341803c16b57ff226c6063ba5390416abcbbedcee71664618deb032",
     "linkedin_search_targeting": "122d44d80742fcd99d948b91509c2f95e55290ea058a7efca2a979cf294c7d5d",
     "linkedin_search_tools": "55b6eeee67de3bbaba4c480fbde0b1a9241c13b4f721c1772773c896cdaed277",
-    "linkedin_update_entity": "f45dbe237dc23b98dfbf5479d5f26a6ec95fe8502e6600930a7edbe7a6315cd2",
-    "linkedin_upload_image": "16f500070162c991405f3550d8b1fac28a41c6a5cecbc598ae091192a522099b",
-    "linkedin_upload_video": "791ee76f41ad80d2d0f527e7036da59df97ef4b4da7ec9ea4dd5d4d265c492e8",
+    "linkedin_update_entity": "cbae16dd2c1e87a1337c55afa465ee0dd8e3441f05eb943808d8c545c5085638",
+    "linkedin_upload_image": "5283428f263e19d078b37943f6dea05bdf2206f497572018c1b4f239861bd716",
+    "linkedin_upload_video": "553e961ea62292c2aa38801d1fb765f4f17af1a892b2f3b56bb3eb99ecebc390",
     "linkedin_validate_entity": "1f69ec7a62a5db50cadd26ace637a41d77be82e9c252b9732772a3ae752100cc"
   },
   "meta-mcp": {
