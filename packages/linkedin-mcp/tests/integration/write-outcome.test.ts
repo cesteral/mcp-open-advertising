@@ -210,7 +210,7 @@ describe.each(SINGLE_WRITES)("$tool write outcome (#444)", (w) => {
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
-  it("is unknown for a 4xx in LinkedIn's format, which is not in the definitive set", async () => {
+  it("is unknown for a 4xx in LinkedIn's format", async () => {
     for (const [status, code] of [
       [400, "INVALID_VALUE"],
       [401, "REVOKED_ACCESS_TOKEN"],
@@ -237,25 +237,20 @@ describe.each(SINGLE_WRITES)("$tool write outcome (#444)", (w) => {
     expect(outcomeOf(await run()).state).toBe("unknown");
   });
 
-  it("is refused, with LinkedIn's error body as evidence, on a 429 QUOTA_EXCEEDED", async () => {
+  it("is unknown on a 429 QUOTA_EXCEEDED: the definitive set is empty", async () => {
     answer(() => quotaExceeded());
 
     const result = await run();
 
     expect(result.isError).toBe(true);
-    // The throttle is re-sent (the platform did not run the call), then ends the call.
+    // The throttle is re-sent by the shared policy, then ends the call.
     expect(h.writes().length).toBeGreaterThan(1);
     const outcome = outcomeOf(result);
-    expect(outcome.state).toBe("refused");
-    expect(outcome.evidence).toMatchObject({
-      kind: "upstream_rejection",
-      httpStatus: 429,
-      platformCode: "QUOTA_EXCEEDED",
-    });
-    expect(outcome.evidence?.body).toContain("QUOTA_EXCEEDED");
+    expect(outcome.state).toBe("unknown");
+    expect(outcome.evidence).toBeUndefined();
   });
 
-  it("is unknown for a 429 that is not LinkedIn's QUOTA_EXCEEDED", async () => {
+  it("is unknown for a 429 that is not in LinkedIn's format", async () => {
     answer(() => plainAnswer(429, "Too Many Requests")());
     expect(outcomeOf(await run()).state).toBe("unknown");
 

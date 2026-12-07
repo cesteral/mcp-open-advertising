@@ -175,7 +175,7 @@ describe.each(BULK_WRITES)("$tool write outcome (#444)", (w) => {
     const result = await run();
 
     const rows = w.rows(result).map((r) => r.outcome);
-    expect([...rows].sort()).toEqual(["applied", "refused"]);
+    expect([...rows].sort()).toEqual(["applied", "unknown"]);
     const outcome = outcomeOf(result);
     expect(outcome.state).toBe("unknown");
     expect(outcome.reason).toContain("1 of 2 rows did not apply");
@@ -218,12 +218,15 @@ describe.each(BULK_WRITES)("$tool write outcome (#444)", (w) => {
     }
   });
 
-  it("is unknown at batch level even when every row was definitively rejected", async () => {
+  it("is unknown at batch level, and on every row, when every row met a 429 QUOTA_EXCEEDED", async () => {
     w.route(h, [() => quotaExceeded(), () => quotaExceeded()]);
 
     const result = await run();
 
-    expect(w.rows(result).map((r) => r.outcome)).toEqual(["refused", "refused"]);
+    expect(w.rows(result).map((r) => r.outcome)).toEqual(
+      // adjust_bids stops at a throttle and sends nothing for the rest.
+      w.tool === "linkedin_adjust_bids" ? ["unknown", "refused"] : ["unknown", "unknown"]
+    );
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
@@ -254,7 +257,7 @@ describe.each(BULK_WRITES)("$tool write outcome (#444)", (w) => {
 describe("linkedin_adjust_bids stops at a rate limit and states what it did not send", () => {
   const h = useHarness();
 
-  it("states the skipped rows refused: nothing was sent for them", async () => {
+  it("states the throttled row unknown and the skipped rows refused: nothing was sent for them", async () => {
     updateRoute(h, [() => quotaExceeded(), () => noContent()]);
     // Sequential: the first row's throttle ends the batch.
     const result = await h.call("linkedin_adjust_bids", {
@@ -266,7 +269,7 @@ describe("linkedin_adjust_bids stops at a rate limit and states what it did not 
     });
 
     expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
-      "refused",
+      "unknown",
       "refused",
     ]);
     expect(h.writes().every((r) => r.path === PATH1)).toBe(true);
@@ -427,21 +430,16 @@ describe.each(UPLOADS)("$tool write outcome (#444)", (u) => {
     }
   });
 
-  it("is refused, with LinkedIn's error body as evidence, on a 429 QUOTA_EXCEEDED at initialize", async () => {
+  it("is unknown on a 429 QUOTA_EXCEEDED at initialize: the definitive set is empty", async () => {
     init(() => quotaExceeded());
 
     const result = await run();
 
     expect(result.isError).toBe(true);
-    // Nothing was created, so no PUT left.
     expect(h.stub.requests.some((r) => r.method === "PUT")).toBe(false);
     const outcome = outcomeOf(result);
-    expect(outcome.state).toBe("refused");
-    expect(outcome.evidence).toMatchObject({
-      kind: "upstream_rejection",
-      httpStatus: 429,
-      platformCode: "QUOTA_EXCEEDED",
-    });
+    expect(outcome.state).toBe("unknown");
+    expect(outcome.evidence).toBeUndefined();
   });
 
   it("is unknown when the initialize answers 2xx without the media it should name", async () => {

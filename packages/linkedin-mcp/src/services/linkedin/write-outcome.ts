@@ -13,25 +13,25 @@ import { McpError } from "@cesteral/shared";
  * How a failed LinkedIn write reads for the write outcome (#422, #444). The rules
  * are written out in `docs/write-outcome.md`.
  *
- * The definitive set is one code: a 429 whose body is LinkedIn's own error
- * object with `code: "QUOTA_EXCEEDED"`.
- *
- * basis: the client re-sends a write after a 429 and after nothing else
- * (`linkedin-http-client.ts` uses the shared retry policy, which re-sends a POST
- * only on a 429, because the platform answered a 429 without running the call),
- * and platform-facts `linkedin.rate_limit_default` records that throttling
- * returns 429 QUOTA_EXCEEDED, "shape confirmed by the official
- * linkedin-api-js-client test fixture". Not in the set, so `unknown`: every other
- * 4xx (400 validation, 401, 403, 404, 409, 422), a 429 with any other body, and
- * every 5xx. Nothing the repo cites says LinkedIn decides those before running
- * any part of a request, and the client's retry logic does not treat them as
- * "not processed".
+ * The definitive-rejection set is EMPTY: no upstream 4xx is `refused`, so the
+ * only refusals are `pre_dispatch` ones. Every 4xx, including a 429, is
+ * `unknown`. The one candidate is a 429 with `code: "QUOTA_EXCEEDED"`:
+ * platform-facts `linkedin.rate_limit_default` records it, but the ledger marks
+ * that fact `unverified`, and the client's 429 re-send is the shared generic
+ * retry policy, not LinkedIn-specific evidence. Once `linkedin.rate_limit_default`
+ * is verified it can ground 429 `QUOTA_EXCEEDED` here (`linkedinCode` is already
+ * kept on the error data by `linkedin-http-client.ts`). A wrong `refused` would
+ * release a hold, so nothing is added without a cited basis.
  */
-export const LINKEDIN_DEFINITIVE_REJECTION_CODES: ReadonlySet<string> = new Set(["QUOTA_EXCEEDED"]);
+export const LINKEDIN_DEFINITIVE_REJECTION_CODES: ReadonlySet<string> = new Set();
 
 /** `McpError.data` marker: this failure came after an earlier request of the same upload left. */
 export const LINKEDIN_LATER_UPLOAD_STEP = "linkedinLaterUploadStep";
 
+/**
+ * A rejection is definitive only for a code in the (empty) set, and never on a
+ * later step of an upload, whose asset already exists upstream.
+ */
 function isLinkedInDefinitiveRejection(data: Record<string, unknown>): boolean {
   return (
     data.httpStatus === 429 &&
