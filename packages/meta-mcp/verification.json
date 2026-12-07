@@ -1,7 +1,7 @@
 {
-  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the manifest, so only they are listed.",
+  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the release manifest; the others are listed for docs/verification-status.md.",
   "package": "meta-mcp",
-  "$evidence": "A supervised live run on 2026-12-02 against a Meta test ad account (every write created PAUSED, dry-run first, and only objects created in the run were updated or deleted). The per-tool record is kept outside this repository. No governed meta tool's definitionHash changed between the commit the run used and v1.15.0. A hash covers the definition, not the implementation: the campaign and ad set writes ran on Graph v26.0, before the v27.0 move in #431.",
+  "$evidence": "A supervised live run on 2026-12-02. Writes went only to a Meta test ad account (campaigns and ad sets created PAUSED, and only objects created in the run were updated or deleted); some reads also ran, read-only, against other accounts. The sources are PRs #423-#426, #429, #432, #433 and #437, and the findings report #437 added (removed from the tree by #460, kept in git history). No governed meta tool's definitionHash changed between the commit the run used and v1.15.0. Ungoverned tools are bound to the hash at af1b6e26, the commit the run started from. A hash covers the definition, not the implementation: the campaign and ad set writes ran on Graph v26.0, before the v27.0 move in #431, and the run's own fixes (#429) changed some behaviour.",
   "tools": {
     "meta_get_entity": {
       "status": "live-verified",
@@ -17,6 +17,7 @@
     },
     "meta_create_entity": {
       "status": "declared",
+      "testedAt": "2026-12-02",
       "note": "Live 2026-12-02: campaign, ad set and creative created on TEST. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account and never ran, so the tool is not promoted."
     },
     "meta_update_entity": {
@@ -82,6 +83,90 @@
     "meta_attach_creative": {
       "status": "declared",
       "note": "Not run on 2026-12-02: it needs an ad, and the TEST account has no payment method to create one."
+    },
+    "meta_list_ad_accounts": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "57dd73cbfa0aa5f61dac158acc6e617294cdecb463e202dfc12a05d6ced6803e",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+    },
+    "meta_list_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b0c1f716cc4e48834d58ec068a6ef8c313fc11e43804fc9d47980de452e5e00c",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+    },
+    "meta_get_insights": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "6bb4fe625dc0828b46ada5cfb2b3f889b2ab8d76f88df4586c36194805bda76a",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open)."
+    },
+    "meta_get_insights_breakdowns": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "8fd052ca503c9f6e6022eeb8dadea725fe0327ffab8892c3f104eac0febcb7c1",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+    },
+    "meta_get_available_metrics": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "5b3f0593f98bb988232fca376dc6175448f5d13d1e74cd0de05ec597ca108b06",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02, before #431 changed the definition."
+    },
+    "meta_get_delivery_estimate": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "d7fa19a63d74798896071d7eba03ce991e717f8ef43a29400f046bc428621ac5",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+    },
+    "meta_get_pacing_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "bc06cc2b09e315ca831d4c5081494577a5cb2a16396e16a418b1be4cea36bdd6",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+    },
+    "meta_get_ad_preview": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "fbadd89444a15c1b15af014080ab2a6ea614e8bdf726062c69f8bac043a16b25",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+    },
+    "meta_get_targeting_options": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "7c047c50bfc1ae812d2d8704256cc5c277516ef591e419b11d3ef2dfaf575475",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; returned about 200k characters (open)."
+    },
+    "meta_search_targeting": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "5187d08b57b5cb877662ae8276375ef81aa7f80efc0b073d4cf9e8dbd81704b9",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02. adinterestsuggestion and adinterestvalid failed, and were confirmed live with the #429 fix, which also changed the definition. Bound to the definition from before that fix."
+    },
+    "meta_check_report_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "dbb1788c371ec7169f3119b9b0f4595cb82ac4fbc856d84dcb812920b13f2731",
+      "verifiedAt": "2026-12-02",
+      "evidence": "2026-12-02 live run: async runs polled to Job Completed."
+    },
+    "meta_download_report": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "a0692e2e8c7cbf8579f414911c95d7c72ae236d63f6edc650c60058fd7709e5a",
+      "verifiedAt": "2026-12-02",
+      "evidence": "2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix."
+    },
+    "meta_validate_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "86bfebff6b81b69a3cb65ef85308f9955ac1901cee3e2e3f2e6605f865dcc3b8",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+    },
+    "meta_search_tools": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "95d64ba7d203b55ac5b47a4000dd3f970f7057d0477c81aab9fdd1dbd9a0fbdd",
+      "verifiedAt": "2026-12-02",
+      "evidence": "Ran on 2026-12-02; the report gives no further detail."
     }
   }
 }
