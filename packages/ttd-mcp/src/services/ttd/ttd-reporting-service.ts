@@ -89,7 +89,7 @@ export interface TtdReportConfig {
  * TTD's only REST report-execution query is
  * `POST /v3/myreports/reportexecution/query/advertisers` — "Report Executions
  * that match the Advertisers ... in the specified query"
- * (docs/api/ttd-api-reference-part4.md, My Reports). A schedule created
+ * (OpenTTD Platform API reference, My Reports). A schedule created
  * without `AdvertiserFilters` therefore can never be polled here: the blocking
  * `runReport` used to create it and only then throw, orphaning a schedule in
  * the account; `ttd_submit_report` returned an id `ttd_check_report_status`

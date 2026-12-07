@@ -47,7 +47,7 @@ This tool only works for bulk query jobs submitted via \`ttd_graphql_query_bulk\
 // the poll. `status` is not in the example's selection, so it is not asked of the
 // payload; it is read afterwards from the documented `bulkJob` poll fields.
 // `errors` keeps the payload-error selection this server uses for every bulk-job
-// mutation (TTD's mutation payload convention, docs/api/thetradedesk_graphql_api_docs.md
+// mutation (TTD's mutation payload convention, TTD GraphQL API docs
 // "Mutation Errors"), so a refused cancel is reported by TTD's own message.
 function cancelBulkJobMutation(jobId: string): string {
   return `mutation CancelBulkJob {
