@@ -148,7 +148,7 @@ export async function withAdvertiserId(
   service: TtdServiceLike,
   entityType: string,
   entity: Record<string, unknown>,
-  context: RequestContext
+  context?: RequestContext
 ): Promise<Record<string, unknown>> {
   const campaignId = entity?.CampaignId;
   if (

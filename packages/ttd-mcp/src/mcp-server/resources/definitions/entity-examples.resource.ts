@@ -47,10 +47,10 @@ function advertiserExamplesMarkdown(): string {
 \`\`\`json
 {
   "entityType": "advertiser",
-  "filters": {}
+  "partnerId": "your-partner-id"
 }
 \`\`\`
-> Lists all advertisers under your partner ID (automatically scoped).
+> Lists all advertisers under the partner.
 
 ## Update Advertiser
 
@@ -127,9 +127,7 @@ function campaignExamplesMarkdown(): string {
 \`\`\`json
 {
   "entityType": "campaign",
-  "filters": {
-    "AdvertiserIds": ["abc123"]
-  }
+  "advertiserId": "abc123"
 }
 \`\`\`
 
@@ -224,9 +222,8 @@ function adGroupExamplesMarkdown(): string {
 \`\`\`json
 {
   "entityType": "adGroup",
-  "filters": {
-    "CampaignId": "camp456"
-  }
+  "advertiserId": "abc123",
+  "campaignId": "camp456"
 }
 \`\`\`
 

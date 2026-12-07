@@ -2533,6 +2533,39 @@ describe("REST POST-query reads", () => {
     expect(remaining()).toBe(LIMIT - 1);
   });
 
+  it("ttd_list_entities adGroup + campaignId → POST /v3/adgroup/query/campaign", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/adgroup/query/campaign`,
+      response: { Result: [] },
+    });
+    await listEntitiesLogic(
+      ListEntitiesInputSchema.parse({
+        entityType: "adGroup",
+        advertiserId: ADV,
+        campaignId: "camp001",
+        pageSize: 10,
+      }),
+      ctx,
+      sdk
+    );
+    // basis: entity-hierarchy://ttd query table (by-campaign ad group query takes
+    // CampaignId). Live, 2026-12-07: the by-advertiser query ignores CampaignId.
+    const req = onlyRestWrite();
+    expect(req.url).toBe(`${API}/adgroup/query/campaign`);
+    expect(req.body).toMatchObject({ CampaignId: "camp001" });
+  });
+
+  it("ttd_list_entities refuses campaignId on anything but ad groups", () => {
+    expect(() =>
+      ListEntitiesInputSchema.parse({
+        entityType: "campaign",
+        advertiserId: ADV,
+        campaignId: "camp001",
+      })
+    ).toThrow(/only filters adGroup/);
+  });
+
   it("ttd_check_report_status → GET the schedule's AdvertiserFilters, then POST the execution query", async () => {
     stub.route({
       method: "GET",

@@ -25,7 +25,7 @@ const TOOL_NAME = "ttd_cancel_report_execution";
 const TOOL_TITLE = "Cancel TTD Report Execution (GraphQL)";
 const TOOL_DESCRIPTION = `Cancel an in-progress TTD report execution via GraphQL (\`myReportsReportExecutionCancel\`).
 
-Use this to stop a report that is currently generating. Only reports in the \`IN_PROGRESS\` state can be cancelled.
+Use this to stop a report that is currently generating. A run that is queued or in progress can be cancelled.
 
 **Important distinctions:**
 - This tool cancels a **report execution** (an in-progress run), not a report schedule

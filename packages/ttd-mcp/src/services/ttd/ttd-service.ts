@@ -10,6 +10,7 @@ import {
   getEntityConfig,
   type TtdEntityType,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
+import { withAdvertiserId } from "../../mcp-server/tools/utils/capture-snapshot.js";
 import { throwIfGraphqlErrors } from "../../mcp-server/tools/utils/graphql-errors.js";
 import { consumeTtdQuota, ttdQuotaBucket } from "./rate-limit-keys.js";
 import type {
@@ -110,7 +111,12 @@ export class TtdService {
     const startIndex = pageToken ? parseInt(pageToken, 10) || 0 : 0;
     body.PageStartIndex = startIndex;
 
-    const result = (await this.httpClient.fetch(config.queryPath, context, {
+    // The by-advertiser query ignores `CampaignId` and returns every campaign's
+    // ad groups, so a campaign filter needs the by-campaign query.
+    const queryPath =
+      entityType === "adGroup" && body.CampaignId ? "/adgroup/query/campaign" : config.queryPath;
+
+    const result = (await this.httpClient.fetch(queryPath, context, {
       method: "POST",
       body: JSON.stringify(body),
     })) as Record<string, unknown>;
@@ -525,7 +531,7 @@ export class TtdService {
     );
     if (fromBid) return fromBid;
 
-    const advertiserId = adGroup?.AdvertiserId;
+    const advertiserId = (await withAdvertiserId(this, "adGroup", adGroup, context)).AdvertiserId;
     if (typeof advertiserId === "string" && advertiserId.length > 0) {
       let pending = advertiserCurrency.get(advertiserId);
       if (!pending) {

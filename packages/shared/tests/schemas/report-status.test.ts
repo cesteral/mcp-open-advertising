@@ -181,3 +181,9 @@ describe("fromMicrosoftStatus", () => {
     ).toBe("https://bingads/r.csv");
   });
 });
+
+describe("fromTtdStatus cancellation", () => {
+  it.each(["Canceled", "Cancelled"])("maps %s to cancelled", (ExecutionState) => {
+    expect(fromTtdStatus({ ExecutionState }).state).toBe("cancelled");
+  });
+});

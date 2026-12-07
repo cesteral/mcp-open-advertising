@@ -26,6 +26,7 @@ const TOOL_TITLE = "Execute TTD Entity Report (GraphQL)";
 const TOOL_DESCRIPTION = `Execute an immediate dimension-specific report for an entity via TTD GraphQL.
 
 Returns a **direct download URL** with no polling required — unlike the MyReports async flow.
+The file is an Excel workbook, which \`ttd_download_report\` cannot parse.
 These are pre-built report types tied to specific entities (ad group, campaign, or advertiser).
 
 **Report types** vary by entity. Use \`ttd_get_entity_report_types\` to discover available types

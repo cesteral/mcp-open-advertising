@@ -1449,7 +1449,7 @@
       "contentBlocks": [0]
     },
     "ttd_list_report_schedules": {
-      "structuredPaths": ["$.schedules", "$.raw"],
+      "structuredPaths": ["$.schedules"],
       "contentBlocks": [0]
     },
     "ttd_list_report_templates": {
