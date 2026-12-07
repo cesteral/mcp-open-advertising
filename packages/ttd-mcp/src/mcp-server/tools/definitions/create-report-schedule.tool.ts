@@ -41,7 +41,7 @@ For a one-off blocking report use \`ttd_get_report\`.
 For a one-off non-blocking report use \`ttd_submit_report\`.
 
 **Recurring schedules** (Daily/Weekly/Monthly) persist in TTD and run automatically.
-Use \`ttd_list_report_schedules\` to view and \`ttd_delete_report_schedule\` to remove them.
+Use \`ttd_list_report_schedules\` to view and \`ttd_delete_report_schedule\` to stop them.
 
 For custom date ranges pass \`ReportStartDate\` / \`ReportEndDate\` in \`additionalConfig\`.`;
 

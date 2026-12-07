@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { summarizeTtdEntity } from "../utils/summarize-entity.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getBulkEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
 import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
@@ -210,9 +211,13 @@ export async function bulkUpdateEntitiesLogic(
     totalRequested: items.length,
     successCount: succeeded,
     failureCount,
-    results: results.map((r) => ({
+    results: results.map((r, i) => ({
       success: r.success,
-      entity: r.entity as Record<string, any> | undefined,
+      entity: summarizeTtdEntity(
+        input.entityType as TtdEntityType,
+        r.entity,
+        Object.keys(items[i].data)
+      ),
       error: r.error,
     })),
     timestamp: new Date().toISOString(),

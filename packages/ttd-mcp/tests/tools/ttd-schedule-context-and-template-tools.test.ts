@@ -263,7 +263,6 @@ describe("ttd schedule/context/template tools", () => {
       mode: "single",
       scheduleId: "sched-1",
       schedule: {},
-      rawResponse: { data: {} },
       timestamp: new Date().toISOString(),
     })[0].text;
 

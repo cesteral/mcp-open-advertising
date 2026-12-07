@@ -30,7 +30,7 @@ Use this to stop a report that is currently generating. A run that is queued or 
 **Important distinctions:**
 - This tool cancels a **report execution** (an in-progress run), not a report schedule
 - The \`executionId\` is distinct from a schedule ID — use \`ttd_list_report_schedules\` or execution history to find execution IDs
-- To delete a schedule entirely, use \`ttd_delete_report_schedule\` instead
+- To stop a schedule from running again, use \`ttd_delete_report_schedule\`
 - Cancelled report executions remain accessible; only the generation process is stopped
 
 **Workflow:**
