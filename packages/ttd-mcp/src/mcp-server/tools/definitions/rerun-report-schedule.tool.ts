@@ -25,10 +25,10 @@ const TOOL_NAME = "ttd_rerun_report_schedule";
 const TOOL_TITLE = "Rerun TTD Report Schedule Immediately (GraphQL)";
 const TOOL_DESCRIPTION = `Immediately rerun a report from an existing TTD schedule via GraphQL (\`myReportsReportScheduleCreate\` with \`singleRunFromExistingScheduleInput\`).
 
-Use this when a download link has expired or the report errored — it creates a fresh execution of an existing schedule without creating a new schedule.
+Use this when a download link has expired or the report errored. TTD does not add an execution to the schedule you name: it **creates a new one-off schedule** copied from it (named \`<name>_clone\`) and runs that.
 
 **Important distinctions:**
-- This tool triggers a **new single execution** of an existing schedule — it does not modify or replace the schedule
+- The original schedule is not changed
 - The regenerated report uses the **most recent date range** (not the original run's dates)
 - The \`scheduleId\` is the ID of an existing report schedule — use \`ttd_list_report_schedules\` to find schedule IDs
 - To create a brand-new recurring schedule, use \`ttd_create_report_schedule\` instead
@@ -36,7 +36,7 @@ Use this when a download link has expired or the report errored — it creates a
 **Workflow:**
 1. Identify the \`scheduleId\` of the schedule you want to rerun
 2. Call this tool with the schedule ID
-3. Use \`ttd_get_report_executions\` with the schedule ID to check execution status and retrieve the download link when complete`;
+3. Use \`ttd_get_report_executions\` with the **new** schedule ID (\`newExecutionData.id\`) to check status and retrieve the download link`;
 
 const EFFECT_KIND = "report_requested";
 
@@ -62,7 +62,7 @@ export const RerunReportScheduleOutputSchema = z
     newExecutionData: z
       .unknown()
       .optional()
-      .describe("The data scalar returned by TTD for the new execution"),
+      .describe("`{ id }` of the new one-off schedule TTD created for this run"),
     errors: z
       .array(z.object({ field: z.string().optional(), message: z.string() }))
       .optional()

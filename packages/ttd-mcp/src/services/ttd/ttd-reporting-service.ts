@@ -349,7 +349,7 @@ export class TtdReportingService {
         // A cancelled execution (e.g. via ttd_cancel_report_execution) never
         // completes; without this, polling ran on to maxPollAttempts.
         isFailed: (exec) =>
-          exec.ReportExecutionState === "Failed" || exec.ReportExecutionState === "Cancelled",
+          ["Failed", "Canceled", "Cancelled"].includes(exec.ReportExecutionState ?? ""),
         initialDelayMs: this.pollIntervalMs,
         maxDelayMs: DEFAULT_REPORT_MAX_BACKOFF_MS,
         maxAttempts: this.maxPollAttempts,

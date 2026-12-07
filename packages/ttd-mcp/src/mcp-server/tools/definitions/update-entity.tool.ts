@@ -36,7 +36,9 @@ const TOOL_DESCRIPTION = `Update an existing The Trade Desk entity.
 
 **Supported entity types:** ${getEntityTypeEnum().join(", ")}
 
-Uses TTD API v3 PUT endpoint. Provide the entity ID and a data object with the fields to update.`;
+Uses TTD API v3 PUT endpoint. Provide the entity ID and a data object with the fields to update.
+
+To switch an ad group off or on, set \`IsEnabled\`. \`Availability\` has no \`Paused\` value, and campaigns cannot be paused.`;
 
 export const UpdateEntityInputSchema = z
   .object({

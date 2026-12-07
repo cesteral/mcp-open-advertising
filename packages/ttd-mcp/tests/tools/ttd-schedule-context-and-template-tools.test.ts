@@ -181,8 +181,8 @@ describe("ttd schedule/context/template tools", () => {
     );
 
     // Schedules are now normalized to ReportScheduleSummary; raw envelopes
-    // stay on `result.raw` for debugging.
-    expect(result.raw).toEqual([{ ReportScheduleId: 1 }]);
+    // TTD's own records (hundreds of IDs, staff emails) are left to get_report_schedule.
+    expect(result).not.toHaveProperty("raw");
     expect(result.schedules[0]).toMatchObject({
       scheduleId: "1",
       platform: "ttd",

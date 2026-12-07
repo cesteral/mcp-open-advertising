@@ -20,7 +20,7 @@ const TOOL_DESCRIPTION = `List report schedules (saved recurring or one-time rep
 Returns all report schedules accessible to the authenticated partner.
 Filter by name to narrow results. TTD's schedule query has no working advertiser filter.
 
-Use \`ttd_get_report_schedule\` to fetch full details for a specific schedule.
+Returns a summary per schedule. Use \`ttd_get_report_schedule\` to fetch TTD's full record for one.
 Use \`ttd_delete_report_schedule\` to remove a schedule.`;
 
 export const ListReportSchedulesInputSchema = z
@@ -53,10 +53,6 @@ export const ListReportSchedulesOutputSchema = z
     schedules: z
       .array(ReportScheduleSummarySchema)
       .describe("Canonical ReportScheduleSummary entries"),
-    raw: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Raw TTD schedule envelopes (kept for platform-specific debugging)"),
     pagination: PaginationOutputSchema,
     timestamp: z.string().datetime(),
   })
@@ -103,7 +99,6 @@ export async function listReportSchedulesLogic(
 
   return {
     schedules,
-    raw: rawSchedules,
     pagination: buildPaginationOutput({
       nextCursor: nextPageStartIndex ?? null,
       pageSize: schedules.length,
@@ -166,7 +161,7 @@ export const listReportSchedulesTool = {
   logic: listReportSchedulesLogic,
   responseFormatter: listReportSchedulesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.schedules", "$.raw"],
+    structuredPaths: ["$.schedules"],
     contentBlocks: [0],
   },
 };
