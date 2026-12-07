@@ -16,7 +16,13 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { cm360WriteOutcomeOptions, hasEntityId } from "../../../services/cm360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -64,6 +70,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (CM360 answered 2xx with the created entity, which carries its `id`), `refused` (a check before any CM360 request; CM360's own 4xx answers are never stated refused, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 4xx or 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity creation result");
 
@@ -74,6 +85,22 @@ export async function createEntityLogic(
   input: CreateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateEntityOutput> {
+  // The write outcome (#422): a failure before the create request is a refusal
+  // with evidence, a failure of the request is `unknown` (CM360 has no grounded
+  // definitive-rejection set, see services/cm360/write-outcome.ts); a dry run
+  // states none.
+  if (input.dry_run === true) return runCreateEntity(input, context, sdkContext, () => {});
+  return withWriteFailureOutcome(cm360WriteOutcomeOptions, (markDispatched) =>
+    runCreateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateEntity(
+  input: CreateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<CreateEntityOutput> {
   const { cm360Service } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveCm360CreateCapability(input.entityType);
@@ -113,7 +140,10 @@ export async function createEntityLogic(
     input.entityType as CM360EntityType,
     input.profileId,
     input.data,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   )) as unknown as Record<string, any>;
 
   // Normalize the created entity for the canonical `after` snapshot. Create has
@@ -131,6 +161,13 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // CM360 answers an insert with the created resource, which carries its id.
+    // Any other 2xx body does not confirm the create.
+    writeOutcome: hasEntityId(entity)
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "CM360 answered 2xx without the created entity's id, so the create is not confirmed"
+        ),
   };
 }
 
@@ -187,6 +224,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "cm360.create_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Symbolic create dry-run — CM360 has no native validate mode. Validation
       // runs symbolic status-boolean rules; expected post-state is the
       // would-be-created entity. `after` is normalized from the created entity
@@ -230,7 +269,7 @@ export const createEntityTool = {
   responseFormatter: createEntityResponseFormatter,
   // The create dry run is symbolic (built from the caller's payload over an empty base, no read), so $.dryRun is not declared.
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

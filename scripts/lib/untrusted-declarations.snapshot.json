@@ -133,15 +133,15 @@
   },
   "cm360-mcp": {
     "cm360_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "cm360_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "cm360_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "cm360_check_report_status": {
@@ -149,19 +149,19 @@
       "contentBlocks": [0]
     },
     "cm360_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "cm360_create_report_schedule": {
-      "structuredPaths": ["$.reportName", "$.schedule"],
+      "structuredPaths": ["$.reportName", "$.schedule", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "cm360_delete_entity": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "cm360_delete_report_schedule": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "cm360_download_report": {
@@ -215,11 +215,11 @@
       "contentBlocks": []
     },
     "cm360_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "cm360_update_entity": {
-      "structuredPaths": ["$.entity", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.entity", "$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "cm360_validate_entity": {
