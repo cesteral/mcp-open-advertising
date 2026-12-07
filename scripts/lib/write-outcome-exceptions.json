@@ -150,50 +150,6 @@
       "tool": "dv360_upload_video"
     },
     {
-      "package": "gads-mcp",
-      "tool": "gads_adjust_bids"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_attach_creative"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_bulk_create_entities"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_bulk_mutate"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_bulk_update_status"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_create_entity"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_duplicate_entity"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_remove_entity"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_update_entity"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_upload_image"
-    },
-    {
-      "package": "gads-mcp",
-      "tool": "gads_upload_video"
-    },
-    {
       "package": "linkedin-mcp",
       "tool": "linkedin_adjust_bids"
     },

@@ -371,31 +371,31 @@
   },
   "gads-mcp": {
     "gads_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_attach_creative": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "gads_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_bulk_mutate": {
-      "structuredPaths": ["$.mutateResult"],
+      "structuredPaths": ["$.mutateResult", "$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_create_entity": {
-      "structuredPaths": ["$.mutateResult", "$.after", "$.dryRun"],
+      "structuredPaths": ["$.mutateResult", "$.after", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_duplicate_entity": {
-      "structuredPaths": ["$.result", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.result", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_gaql_search": {
@@ -439,7 +439,13 @@
       "contentBlocks": [0]
     },
     "gads_remove_entity": {
-      "structuredPaths": ["$.mutateResult", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": [
+        "$.mutateResult",
+        "$.dryRun",
+        "$.before",
+        "$.after",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "gads_search_tools": {
@@ -447,15 +453,21 @@
       "contentBlocks": []
     },
     "gads_update_entity": {
-      "structuredPaths": ["$.mutateResult", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": [
+        "$.mutateResult",
+        "$.dryRun",
+        "$.before",
+        "$.after",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "gads_upload_image": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "gads_upload_video": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "gads_validate_entity": {
