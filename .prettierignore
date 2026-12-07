@@ -17,6 +17,7 @@ packages/*/tests/live/last-run.json
 # If you want these formatted, pipe the generators through prettier at emit
 # time; do not re-add them here.
 packages/*/src/generated/
+docs/verification-status.md
 packages/*/dist/
 **/*.generated.ts
 

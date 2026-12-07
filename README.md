@@ -103,6 +103,9 @@ Intelligence layers governance and orchestration on top:
 Thirteen servers, 324 tools. Tool counts are the live registered total per
 server, including each server's `*_search_tools` discovery tool.
 
+Which tools have been run against a live ad account, and when, is listed in
+[docs/verification-status.md](docs/verification-status.md).
+
 ### What Every Server Ships
 
 Every server speaks MCP protocol revisions `2025-03-26`, `2025-06-18`,
