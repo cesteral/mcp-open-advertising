@@ -345,34 +345,12 @@ export class ErrorHandler {
         }
       }
 
-      // Fall back to message-based classification
-      const errorMessage = error.message.toLowerCase();
-
-      if (errorMessage.includes("not found")) {
-        return new McpError(JsonRpcErrorCode.NotFound, error.message, undefined, { cause: error });
-      }
-      if (errorMessage.includes("unauthorized") || errorMessage.includes("authentication")) {
-        return new McpError(JsonRpcErrorCode.Unauthorized, error.message, undefined, {
-          cause: error,
-        });
-      }
-      if (errorMessage.includes("forbidden") || errorMessage.includes("permission")) {
-        return new McpError(JsonRpcErrorCode.Forbidden, error.message, undefined, { cause: error });
-      }
-      if (errorMessage.includes("timeout") || errorMessage.includes("timed out")) {
-        return new McpError(JsonRpcErrorCode.Timeout, error.message, undefined, { cause: error });
-      }
-      if (errorMessage.includes("rate limit") || errorMessage.includes("too many requests")) {
-        return new McpError(JsonRpcErrorCode.RateLimited, error.message, undefined, {
-          cause: error,
-        });
-      }
-      if (errorMessage.includes("validation") || errorMessage.includes("invalid")) {
-        return new McpError(JsonRpcErrorCode.ValidationError, error.message, undefined, {
-          cause: error,
-        });
-      }
-
+      // No message-text classification (#448). A plain Error carries no
+      // structured outcome, and one thrown after a write request was sent can
+      // contain "invalid" or "not found" for reasons unrelated to the platform
+      // refusing it. Reading that as a refusal would tell the caller the write
+      // did not happen. Typed errors (McpError, HTTP status) map above; anything
+      // else is an InternalError, which a caller treats as outcome unknown.
       return new McpError(JsonRpcErrorCode.InternalError, error.message, undefined, {
         cause: error,
       });

@@ -138,6 +138,14 @@ interface CesteralWriteToolAnnotationsBase extends CesteralToolAnnotationsBase {
    * is `unknown` to the caller.
    */
   writeOutcomeVersion?: typeof WRITE_OUTCOME_VERSION;
+  /**
+   * The tool honours the `Idempotency-Key` request header: it deduplicates on
+   * the header and, for a repeated key, replays the stored result instead of
+   * writing again (CROSS_SERVER_CONTRACT.md, "Idempotency key"). Absent means
+   * `false`: a caller must never resend a write whose answer was lost. No tool
+   * declares it today.
+   */
+  acceptsIdempotencyKey?: boolean;
 }
 
 /**
@@ -327,6 +335,8 @@ const writeBaseFields = {
   executableArgsExclude: z.array(z.string()).optional(),
   /** Opt-in to the versioned write outcome (see `write-outcome.ts`). */
   writeOutcomeVersion: z.literal(WRITE_OUTCOME_VERSION).optional(),
+  /** See `CesteralWriteToolAnnotationsBase.acceptsIdempotencyKey`. Optional, default false. */
+  acceptsIdempotencyKey: z.boolean().optional(),
   // `supportsDryRun` / `supportsBeforeAfterSnapshot` are NOT shared here: each
   // write arm pins them to arm-specific values (entity → `true`/`true`; effect →
   // optional/`false`) so the schema enforces the authoring contract's promise
@@ -417,6 +427,7 @@ interface CesteralParsedWriteAnnotationBase extends CesteralParsedAnnotationBase
   operation: CesteralWriteOperation[];
   executableArgsExclude?: string[];
   writeOutcomeVersion?: typeof WRITE_OUTCOME_VERSION;
+  acceptsIdempotencyKey?: boolean;
   // `supportsDryRun` / `supportsBeforeAfterSnapshot` live on each arm below with
   // arm-specific values — kept in exact lockstep with the schema shapes (the
   // `z.ZodType<CesteralAnnotation>` export assignments fail to typecheck on drift).

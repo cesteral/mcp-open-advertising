@@ -291,6 +291,11 @@ describe("createMcpHttpTransport — auth & session binding", () => {
     active = makeHarness();
     const res = await post(active.app, { "mcp-session-id": VICTIM_SID, "x-fake-cred": "mallory" });
     expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({
+      jsonrpc: "2.0",
+      error: { code: -32001, message: "Session not found or expired" },
+      id: null,
+    });
     expect(active.createSessionForAuth).not.toHaveBeenCalled();
     expect(active.store.get(VICTIM_SID)).toBeUndefined();
     expect(active.store.getFingerprint(VICTIM_SID)).toBeUndefined();
