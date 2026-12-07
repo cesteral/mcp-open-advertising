@@ -23,7 +23,7 @@
  */
 
 import { WRITE_OUTCOME_VERSION, writeOutcomeSchema } from "@cesteral/contract-schema";
-import type { WriteOutcome } from "@cesteral/contract-schema";
+import type { BulkRowOutcome, WriteOutcome } from "@cesteral/contract-schema";
 import { McpError } from "../mcp-errors.js";
 import { ConfirmationRequired } from "./confirmation-rounds.js";
 import { EARLIER_ATTEMPT_MAY_HAVE_APPLIED } from "../http/retryable-fetch.js";
@@ -273,6 +273,26 @@ export function attachWriteFailureOutcome<E>(
       : refusedBeforeDispatch(error)
   );
 }
+
+/**
+ * The outcome of one bulk row that failed, for its `results[]` entry. Same rules
+ * as a whole write: `refused` only for a check that ran before the row's
+ * request left (`dispatched: false`) or the platform's definitive rejection of
+ * it ({@link classifyUpstreamWriteError}); anything else, including a row whose
+ * request never got an answer, is `unknown`. A succeeded row is `applied`:
+ * {@link bulkRowApplied}.
+ */
+export function bulkRowOutcomeOfFailure(
+  error: unknown,
+  state: { dispatched: boolean; upstream?: UpstreamWriteErrorOptions }
+): Exclude<BulkRowOutcome, "applied"> {
+  const outcome = state.dispatched
+    ? classifyUpstreamWriteError(error, state.upstream)
+    : refusedBeforeDispatch(error);
+  return outcome.state === "refused" ? "refused" : "unknown";
+}
+
+export const bulkRowApplied = "applied" as const satisfies BulkRowOutcome;
 
 // ---------------------------------------------------------------------------
 // Backstop for failures the factory's callback never sees

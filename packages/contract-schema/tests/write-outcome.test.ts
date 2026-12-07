@@ -3,7 +3,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { WRITE_OUTCOME_VERSION, writeOutcomeSchema } from "../src/index.js";
+import {
+  WRITE_OUTCOME_VERSION,
+  bulkRowOutcomeFieldsSchema,
+  writeOutcomeSchema,
+} from "../src/index.js";
 
 const V = WRITE_OUTCOME_VERSION;
 
@@ -63,5 +67,19 @@ describe("writeOutcomeSchema", () => {
   it("rejects an unknown version and an unknown state", () => {
     expect(writeOutcomeSchema.safeParse({ version: 2, state: "applied" }).success).toBe(false);
     expect(writeOutcomeSchema.safeParse({ version: V, state: "failed" }).success).toBe(false);
+  });
+});
+
+describe("bulkRowOutcomeFieldsSchema", () => {
+  it("ties applied to success", () => {
+    const ok = (success: boolean, outcome: string) =>
+      bulkRowOutcomeFieldsSchema.safeParse({ success, outcome }).success;
+    expect(ok(true, "applied")).toBe(true);
+    expect(ok(false, "refused")).toBe(true);
+    expect(ok(false, "unknown")).toBe(true);
+    expect(ok(false, "applied")).toBe(false);
+    expect(ok(true, "unknown")).toBe(false);
+    expect(ok(true, "refused")).toBe(false);
+    expect(ok(false, "maybe")).toBe(false);
   });
 });

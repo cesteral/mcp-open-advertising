@@ -64,6 +64,8 @@ export {
   attachWriteFailureOutcome,
   writeOutcomeOf,
   fallbackWriteOutcome,
+  bulkRowOutcomeOfFailure,
+  bulkRowApplied,
   type WriteOutcome,
   type UpstreamWriteErrorOptions,
 } from "./utils/mcp/write-outcome.js";

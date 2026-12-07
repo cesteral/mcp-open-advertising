@@ -52,4 +52,6 @@ Before the request, a check that refuses (input validation, an unconfirmed irrev
 3. Give the platform's own fields to `UpstreamWriteErrorOptions` (`definitiveRejection`, `ambiguous`, `platformCode`, `operationId`, `operationIdHeader`, `sinceRecord`), and make sure its client does not retry a write on an ambiguous answer.
 4. Test through the real transport with only `fetch` replaced, the four cases of `packages/meta-mcp/tests/integration/write-outcome.test.ts`: a refusal before any upstream write, a timeout, a write applied with a lost reply, and a definite 4xx. Also a non-platform 4xx, an ambiguous answer that would be retried, a missing required argument, and an unreadable 200 body.
 
-Not covered: bulk tools and automatic replay of an `unknown` write (a separate decision, per tool, with a test that proves one upstream write).
+Bulk tools state the outcome per row (`outcome` on each `results[]` entry, `bulkRowOutcomeOfFailure` in shared; see the Bulk Result Conventions in CROSS_SERVER_CONTRACT.md). The ratchet `scripts/lib/write-outcome-declaration.test.mjs` requires every `kind: write` tool to declare `writeOutcomeVersion` or be in `write-outcome-exceptions.json`, which may only shrink.
+
+Not covered: automatic replay of an `unknown` write (a separate decision, per tool, with a test that proves one upstream write).
