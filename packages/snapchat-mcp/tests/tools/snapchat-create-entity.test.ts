@@ -77,7 +77,8 @@ describe("snapchat_create_entity tool", () => {
           status: "ACTIVE",
           daily_budget_micro: 100000000,
         },
-        baseContext
+        baseContext,
+        { onSend: expect.any(Function) }
       );
     });
 
