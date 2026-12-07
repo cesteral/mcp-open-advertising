@@ -356,7 +356,7 @@ export interface ToolSdkContext {
  * A concrete input example for a tool. Not forwarded to MCP clients via
  * the SDK (which has no inputExamples field). Instead, consumed by:
  *  - `createToolExamplesResource()` to generate on-demand MCP Resources
- *  - The cesteral-intelligence frontend for Anthropic API `input_examples`
+ *  - The downstream governance frontend for Anthropic API `input_examples`
  */
 export interface ToolInputExample {
   /** Short label describing the scenario, e.g. "Create a TTD campaign" */
@@ -412,7 +412,7 @@ export interface ToolDefinitionForFactory {
   /**
    * Input examples for this tool. Not forwarded to the MCP SDK during registration.
    * Consumed by `createToolExamplesResource()` for on-demand MCP Resources and
-   * by the cesteral-intelligence frontend for Anthropic API `input_examples`.
+   * by the downstream governance frontend for Anthropic API `input_examples`.
    */
   inputExamples?: ToolInputExample[];
   /**

@@ -317,7 +317,7 @@ publish_to_npm() {
 # `npm install @cesteral/shared` (and therefore every server that depends on
 # shared) breaks. So both leaf libraries are published BEFORE shared, and a
 # real failure of either aborts before shared is published. Both are also
-# standalone libraries consumed directly by the cesteral-intelligence
+# standalone libraries consumed directly by the downstream
 # governance layer (contract-hash for the canonical definition hash,
 # contract-schema for the canonical annotation/manifest surface).
 log "Publishing @cesteral/contract-hash to npm..."
@@ -344,7 +344,7 @@ fi
 
 # --- Contracts-only lane stops here ---
 # The two contract libraries are standalone libraries consumed directly by the
-# cesteral-intelligence governance layer; neither is an MCP server, so there is
+# governance layer; neither is an MCP server, so there is
 # nothing to publish to the MCP Registry and no reason to re-ship shared or the
 # 13 servers. Stopping here is what lets a security fix in the canonicalizer
 # reach governance without waiting for a fleet release (issues #165, #171, #94).
@@ -352,7 +352,7 @@ if [ "$CONTRACTS_ONLY" = true ]; then
   log ""
   log "✅ Contract libraries published (contracts-only lane)."
   log ""
-  log "NEXT: bump the exact pin in cesteral-intelligence / cesteral-governance-layer"
+  log "NEXT: bump the exact pin in the downstream governance layer"
   log "      in lockstep, refresh its lockfile, and re-run its cross-repo hash test."
   log "      Until that lands, the two repos still compute against different bytes."
   exit 0
