@@ -11,7 +11,7 @@ import {
 } from "../utils/bulk-capacity.js";
 import { getEntityTypeEnum, type SnapchatEntityType } from "../utils/entity-mapping.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
   elicitBulkMutationConfirmation,
   hasSensitiveBulkField,
   assertGovernedEffectDryRun,
@@ -19,7 +19,12 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
+import { withSnapchatWriteOutcome } from "../../../services/snapchat/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -90,7 +95,7 @@ export const BulkUpdateEntitiesOutputSchema = z
     successCount: z.number(),
     failureCount: z.number(),
     results: z.array(
-      BulkOperationResultSchema.extend({
+      BulkOperationResultWithOutcomeSchema.extend({
         entityId: z.string(),
       })
     ),
@@ -104,16 +109,39 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Snapchat write request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk update result");
 
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the Snapchat write requests
+ * (validation, capacity, a declined confirmation, the account scope) is a
+ * refusal with evidence; the batch's own outcome follows from its rows
+ * (`bulkWriteOutcome`); a failure of a request is `unknown`; a dry run states
+ * none.
+ */
 export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateEntitiesOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runBulkUpdateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkUpdateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -183,12 +211,15 @@ export async function bulkUpdateEntitiesLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { snapchatService, boundAdAccountId } = session;
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
 
+  // The service's leading rate-limiter take, its reads and the PUTs all follow.
+  markDispatched();
   const bulkResult = await snapchatService.bulkUpdateEntities(
     input.entityType as SnapchatEntityType,
     {
@@ -223,6 +254,7 @@ export async function bulkUpdateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(bulkResult.results),
   };
 }
 
@@ -343,6 +375,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "snapchat.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -366,7 +400,7 @@ export const bulkUpdateEntitiesTool = {
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   // Service never fills results[].entity today, but the schema slot is open and error is platform text.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

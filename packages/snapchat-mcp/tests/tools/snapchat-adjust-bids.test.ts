@@ -33,7 +33,9 @@ describe("snapchat_adjust_bids governance contract (effect class)", () => {
     vi.clearAllMocks();
     svc = {
       adjustBids: vi.fn().mockResolvedValue({
-        results: [{ adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5 }],
+        results: [
+          { adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5, outcome: "applied" },
+        ],
       }),
     };
     mockResolveSessionServices.mockReturnValue({ snapchatService: svc, boundAdAccountId: "1" });
@@ -127,7 +129,9 @@ describe("snapchat_adjust_bids description", () => {
     mockResolveSessionServices.mockReturnValue({
       snapchatService: {
         adjustBids: vi.fn().mockResolvedValue({
-          results: [{ adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5 }],
+          results: [
+            { adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5, outcome: "applied" },
+          ],
         }),
       },
       boundAdAccountId: "1",
