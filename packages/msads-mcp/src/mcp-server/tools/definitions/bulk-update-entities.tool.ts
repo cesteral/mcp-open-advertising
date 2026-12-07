@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   assertMsAdsChunkedBulkCapacity,
@@ -109,6 +110,7 @@ export async function bulkUpdateEntitiesLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<BulkUpdateEntitiesOutput> {
+  assertMsAdsAccountScope(sdkContext, input.accountId);
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
   // deferred to a future `bulkEntity` contract (see project memory).

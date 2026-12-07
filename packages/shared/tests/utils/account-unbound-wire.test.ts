@@ -66,10 +66,9 @@ const authStrategy: AuthStrategy = {
 
 const tools: ToolDefinitionForFactory[] = [
   {
-    name: "probe_list_accounts",
+    name: "pinterest_list_ad_accounts",
     description: "Lists the accounts a grant reaches",
     inputSchema: z.object({}),
-    accountFree: true,
     logic: async () => ({ accounts: ["a1", "a2"] }),
   },
   {
@@ -232,7 +231,7 @@ describe.each([
 
   it("runs the account-free listing tool", async () => {
     active = makeHarness();
-    const result = await call(active.app, "probe_list_accounts", { "x-fake-cred": "alice" });
+    const result = await call(active.app, "pinterest_list_ad_accounts", { "x-fake-cred": "alice" });
     expect(result.isError).toBeFalsy();
     expect(JSON.stringify(result.content)).toContain("a2");
   });
@@ -248,7 +247,7 @@ describe.each([
     expect(JSON.parse(result.content[0].text)).toEqual({
       error: expect.stringContaining("probe_list_campaigns needs an ad account"),
       code: -32600,
-      data: { reason: "account_not_selected", accountFreeTools: ["probe_list_accounts"] },
+      data: { reason: "account_not_selected", accountFreeTools: ["pinterest_list_ad_accounts"] },
     });
   });
 

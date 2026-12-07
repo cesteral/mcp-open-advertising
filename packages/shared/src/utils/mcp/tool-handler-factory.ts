@@ -64,6 +64,11 @@ import { canonicalizeExecutableArgs } from "@cesteral/contract-hash";
 import { resolveTokenMode } from "../../governance/config.js";
 import { verifyDecisionToken } from "../../governance/decision-token.js";
 import type { ManifestEntryRef } from "../../governance/manifest-resolver.js";
+import {
+  ACCOUNT_LISTING_TOOLS,
+  assertAccountAllowed,
+  isAccountFreeTool,
+} from "./assert-account-scope.js";
 import { logDecisionTokenVerdict } from "../../governance/audit.js";
 import { InMemoryJtiStore, type JtiStore } from "../../governance/jti-store.js";
 import { getGovernanceJtiStore } from "../../governance/runtime.js";
@@ -418,13 +423,6 @@ export interface ToolDefinitionForFactory {
    * does not move `definitionHash`.
    */
   untrustedContent?: ToolUntrustedDeclaration;
-  /**
-   * The tool needs no ad account: it lists the accounts a grant reaches, or
-   * only reads this server's own registry. It is the only kind of tool that
-   * runs in an account-unbound session (`SessionAuthContext.accountUnbound`,
-   * #447). Not forwarded to the SDK, so it does not move `definitionHash`.
-   */
-  accountFree?: boolean;
   logic: (input: any, context: any, sdkContext?: any) => Promise<any>;
   responseFormatter?: (result: any, input: any) => McpTextContent[];
 }
@@ -750,7 +748,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
   // operations are refused rather than confirmed by nobody.
   let confirmationGuardInstalled = false;
   // The tools an account-unbound session may run (#447), named in its refusal.
-  const accountFreeToolNames = tools.filter((t) => t.accountFree).map((t) => t.name);
+  const accountFreeToolNames = tools.filter((t) => isAccountFreeTool(t.name)).map((t) => t.name);
 
   // Deployment footgun guard (review P3): if any governed write resolves to
   // `enforce` while the jti store in use gives no CROSS-PROCESS consume-once
@@ -952,24 +950,26 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
             });
             requestId = context.requestId;
 
+            // ── Account-unbound session gate ─────────────────────────────
+            // An account-unbound session (#447) runs only the tools that need
+            // no ad account. Its services were built for no account, so any
+            // other tool is refused here, before admission or logic.
+            if (authContextResolver?.()?.accountUnbound && !isAccountFreeTool(tool.name)) {
+              throw new McpError(
+                JsonRpcErrorCode.InvalidRequest,
+                `${tool.name} needs an ad account, and this session was opened without one. ` +
+                  `Without an account only ${accountFreeToolNames.join(", ") || "no tool"} can run: ` +
+                  "list the accounts, then connect again naming one.",
+                { reason: "account_not_selected", accountFreeTools: accountFreeToolNames }
+              );
+            }
+
             const validatedInput = tool.inputSchema.parse(args);
             setSpanAttribute("tool.input.validated", true);
 
             // ── Authorization check ──────────────────────────────────────
             if (authContextResolver) {
               resolvedAuthContext = authContextResolver();
-              // An account-unbound session (#447) runs only the tools that need
-              // no ad account. Its services were built for no account, so any
-              // other tool is refused here, before admission or logic.
-              if (resolvedAuthContext?.accountUnbound && !tool.accountFree) {
-                throw new McpError(
-                  JsonRpcErrorCode.InvalidRequest,
-                  `${tool.name} needs an ad account, and this session was opened without one. ` +
-                    `Without an account only ${accountFreeToolNames.join(", ") || "no tool"} can run: ` +
-                    "list the accounts, then connect again naming one.",
-                  { reason: "account_not_selected", accountFreeTools: accountFreeToolNames }
-                );
-              }
               if (resolvedAuthContext && resolvedAuthContext.allowedAdvertisers !== undefined) {
                 const input = validatedInput as Record<string, unknown>;
                 const allowedAdvertisers =
@@ -1018,6 +1018,23 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
                     };
                   }
                 }
+              }
+            }
+
+            // ── Per-call account allowlist (X-Cesteral-Allowed-Accounts) ──
+            // Absent header: no restriction. Present but empty or malformed:
+            // refuse every call. Otherwise every account the input names must be
+            // on the list. Raised before the logic starts, so a declared write
+            // tool answers a refusal. Tools that name no account in the input
+            // are checked against their bound account by `assertAccountScope`.
+            // `partnerId` is not an account the connection selects, so it is
+            // not tested here.
+            // Account-listing tools are exempt: they run before an account is chosen.
+            if (!ACCOUNT_LISTING_TOOLS.has(tool.name)) {
+              assertAccountAllowed(undefined, "account");
+              for (const identifier of collectScopedIdentifiers(validatedInput)) {
+                if (identifier.path.endsWith("partnerId")) continue;
+                assertAccountAllowed(identifier.value, identifier.path);
               }
             }
 

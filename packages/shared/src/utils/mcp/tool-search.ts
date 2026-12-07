@@ -345,8 +345,6 @@ If the result is empty or low-confidence, fall back to listing all tools.`;
     // Results are this server's own tool metadata; the only other text is the
     // caller's query.
     untrustedContent: NO_UNTRUSTED_CONTENT,
-    // Reads only this server's registry, so it runs before an account is chosen (#447).
-    accountFree: true,
     responseFormatter: (result: SearchOutput): McpTextContent[] => {
       if (result.results.length === 0) {
         return [

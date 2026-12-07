@@ -19,6 +19,7 @@ import type { SessionServices } from "../../src/services/session-services.js";
 
 function createMockServices(): SessionServices {
   return {
+    boundAccountId: "123",
     msadsService: {
       listEntities: vi.fn().mockResolvedValue({
         entities: [

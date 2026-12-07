@@ -60,7 +60,10 @@ export async function listAdvertisersLogic(
     source = "bound";
     result = await tiktokService.listAdvertisers([boundAdvertiserId], context);
   } else {
-    throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_LISTING_NEEDS_APP_MESSAGE);
+    // Without the app there is nothing to list in a session opened without an advertiser.
+    throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_LISTING_NEEDS_APP_MESSAGE, {
+      reason: "account_not_selected",
+    });
   }
 
   const advertisers = (result?.list ?? []) as Record<string, unknown>[];
@@ -102,8 +105,6 @@ export const listAdvertisersTool = {
   ],
   logic: listAdvertisersLogic,
   responseFormatter: listAdvertisersResponseFormatter,
-  // Lists the advertisers the grant reaches, so it runs before one is chosen (#447).
-  accountFree: true,
   untrustedContent: {
     structuredPaths: ["$.advertisers"],
     contentBlocks: [0],

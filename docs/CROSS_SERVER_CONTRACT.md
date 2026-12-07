@@ -132,6 +132,22 @@ TTD **can** host video creatives (they need not be third-party VAST-hosted). `tt
 
 A DSP video creative references an `assetId` and version from the account's Creative Asset Library. `amazon_dsp_upload_video` runs the three-step flow: `POST /assets/upload {fileName}` (presigned URL, 15-min TTL) → `PUT` the bytes → `POST /assets/register {url, name, assetType: "VIDEO", registrationContext.associatedPrograms[AMAZON_DSP + dspAdvertiserId], …}` (returns `assetId` and `versionId`). Both POSTs send `Amazon-Ads-AccountId`. **Verification note:** built from the Creative Assets OpenAPI file (found through a third-party link); the `PUT` content type is not documented and nothing has been run against Amazon.
 
+## Per-call account allowlist (`X-Cesteral-Allowed-Accounts`)
+
+A caller may send `X-Cesteral-Allowed-Accounts: <id>,<id>,...` on any `/mcp` request, naming the accounts the connection selected. It works in every auth mode and is read per request, so it needs no session state.
+
+| Header                                                     | Effect                                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| absent                                                     | No restriction. Existing clients are unaffected.                                        |
+| present, ids listed                                        | A tool that targets an account outside the list is refused before any upstream request. |
+| present but empty, or any entry empty or not an account id | Every call is refused (fail closed), except the listing tools below.                    |
+
+- **Enforcement.** `assertAccountScope` (the single-account session guard) also checks the account the call acts on, the declared one or else the session-bound one. The tool handler factory checks every account the input names under `advertiserId`, `customerId`, `adAccountId`, `adAccountUrn` and `accountId` (and the plural array forms) before the tool logic starts. `partnerId` is not tested: a partner is not the account a connection selects. Ids compare after dropping `act_`, `urn:li:sponsoredAccount:`, `customers/` and the dashes of `123-456-7890`.
+- **Refusal.** The error is `InvalidParams`, and a write tool that declares a write outcome states `refused` (nothing was sent).
+- **Exempt: account-listing tools** (`ACCOUNT_LISTING_TOOLS` in `@cesteral/shared`): `amazon_dsp_list_advertisers`, `cm360_list_user_profiles`, `gads_list_accounts`, `linkedin_list_ad_accounts`, `meta_list_ad_accounts`, `msads_list_accounts`, `pinterest_list_ad_accounts`, `sa360_list_accounts`, `snapchat_list_ad_accounts`, `tiktok_list_advertisers`. They run during account discovery, before an account is selected.
+- **Not yet covered.** A tool that states no account in its input and relies on the session-bound account is checked only on tiktok, pinterest, snapchat and amazon-dsp (they call `assertAccountScope`), and on msads. On the other platforms such a tool (for example `meta_get_entity`, and most cm360 tools, which name a `profileId`) is checked only for the empty-header case. Closing that needs each platform's bound account exposed to the guard.
+- **msads.** Microsoft Ads pins the account in the `CustomerAccountId` header; a tool's `accountId` argument (or a body `AccountId` in `data` / `additionalParams`) must equal it, else the call is refused before any upstream request.
+
 ## Required Tool Structure
 
 Every tool definition object passed to `registerToolsFromDefinitions()` must include these required fields:

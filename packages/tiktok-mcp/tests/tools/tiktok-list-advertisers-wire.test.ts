@@ -45,7 +45,11 @@ vi.mock("../../src/utils/platform.js", async (importOriginal) => {
   };
 });
 
-import { runWithRequestContext, getRecordedUpstreamRequests } from "@cesteral/shared";
+import {
+  isAccountFreeTool,
+  runWithRequestContext,
+  getRecordedUpstreamRequests,
+} from "@cesteral/shared";
 import { mcpConfig } from "../../src/config/index.js";
 import { TikTokAccessTokenAdapter } from "../../src/auth/tiktok-auth-adapter.js";
 import { createSessionServices, sessionServiceStore } from "../../src/services/session-services.js";
@@ -137,7 +141,7 @@ afterEach(() => {
 
 describe("tiktok_list_advertisers", () => {
   it("is account-free, so it runs on a session opened without an advertiser", () => {
-    expect(listAdvertisersTool.accountFree).toBe(true);
+    expect(isAccountFreeTool(listAdvertisersTool.name)).toBe(true);
   });
 
   it("with the app's credentials and no advertiser, lists the grant's advertisers", async () => {
@@ -181,6 +185,7 @@ describe("tiktok_list_advertisers", () => {
     await expect(call(openSession(""))).rejects.toMatchObject({
       code: -32600,
       message: expect.stringContaining("X-TikTok-App-Secret"),
+      data: { reason: "account_not_selected" },
     });
     expect(stub.requests).toHaveLength(0);
   });

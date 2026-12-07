@@ -88,7 +88,7 @@ beforeEach(() => {
     pino({ level: "silent" }),
     { userId: "u1", customerId: "c1" }
   );
-  mockResolveSessionServices.mockReturnValue({ msadsService });
+  mockResolveSessionServices.mockReturnValue({ boundAccountId: "100", msadsService });
   mockElicitBulk.mockResolvedValue(true);
   mockElicitBid.mockResolvedValue(true);
 });
@@ -103,7 +103,7 @@ describe("single-entity writes throw on PartialErrors", () => {
     const call = createEntityLogic(
       {
         entityType: "campaign",
-        data: { AccountId: 1, Campaigns: [{ Name: "x".repeat(200), DailyBudget: 5 }] },
+        data: { AccountId: 100, Campaigns: [{ Name: "x".repeat(200), DailyBudget: 5 }] },
       } as any,
       ctx,
       sdk
@@ -126,7 +126,7 @@ describe("single-entity writes throw on PartialErrors", () => {
         {
           entityType: "campaign",
           entityId: "1",
-          accountId: "9",
+          accountId: "100",
           data: { DailyBudget: 0.01 },
         } as any,
         ctx,
@@ -221,7 +221,7 @@ describe("bulk writes report per-item failures", () => {
     const result = await bulkUpdateEntitiesLogic(
       {
         entityType: "campaign",
-        accountId: "9",
+        accountId: "100",
         items: [
           { Id: 1, DailyBudget: 10 },
           { Id: 2, DailyBudget: 20 },
