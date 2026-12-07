@@ -39,8 +39,8 @@ describe("snapchat_bulk_update_status governance contract (effect class)", () =>
     svc = {
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
-          { entityId: "1800111111111", success: true },
-          { entityId: "1800222222222", success: false, error: "x" },
+          { entityId: "1800111111111", success: true, outcome: "applied" },
+          { entityId: "1800222222222", success: false, error: "x", outcome: "unknown" },
         ],
       }),
     };

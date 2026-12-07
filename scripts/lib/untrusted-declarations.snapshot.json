@@ -1044,19 +1044,19 @@
   },
   "snapchat-mcp": {
     "snapchat_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_check_report_status": {
@@ -1064,11 +1064,11 @@
       "contentBlocks": []
     },
     "snapchat_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_delete_entity": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_download_report": {
@@ -1082,7 +1082,7 @@
       "contentBlocks": [0]
     },
     "snapchat_duplicate_entity": {
-      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_get_ad_preview": {
@@ -1142,19 +1142,19 @@
       "contentBlocks": []
     },
     "snapchat_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_update_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_upload_image": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_upload_video": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_validate_entity": {

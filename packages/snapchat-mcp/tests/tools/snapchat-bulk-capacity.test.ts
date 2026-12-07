@@ -139,7 +139,7 @@ describe("snapchat bulk capacity pre-check (real default limiter: 10/min, 120s b
       get: vi.fn().mockImplementation(async (path: string) => fakeGet(path)),
       post: vi.fn().mockImplementation(async (p: string, b: any) => fakeWrite(p, b)),
       put: vi.fn().mockImplementation(async (p: string, b: any) => fakeWrite(p, b)),
-      delete: vi.fn().mockResolvedValue({}),
+      delete: vi.fn().mockResolvedValue({ request_status: "SUCCESS" }),
     };
     mockResolveSessionServices.mockReturnValue({
       snapchatService: new SnapchatService(http as any, "org-1", ACCOUNT, rateLimiter),
