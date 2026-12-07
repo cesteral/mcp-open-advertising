@@ -85,16 +85,12 @@
       "note": "Not run on 2026-12-02: it needs an ad, and the TEST account has no payment method to create one."
     },
     "meta_list_ad_accounts": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "57dd73cbfa0aa5f61dac158acc6e617294cdecb463e202dfc12a05d6ced6803e",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_list_entities": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "b0c1f716cc4e48834d58ec068a6ef8c313fc11e43804fc9d47980de452e5e00c",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_get_insights": {
       "status": "live-verified",
@@ -103,34 +99,24 @@
       "evidence": "Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open)."
     },
     "meta_get_insights_breakdowns": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "8fd052ca503c9f6e6022eeb8dadea725fe0327ffab8892c3f104eac0febcb7c1",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_get_available_metrics": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "5b3f0593f98bb988232fca376dc6175448f5d13d1e74cd0de05ec597ca108b06",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02, before #431 changed the definition."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_get_delivery_estimate": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "d7fa19a63d74798896071d7eba03ce991e717f8ef43a29400f046bc428621ac5",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_get_pacing_status": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "bc06cc2b09e315ca831d4c5081494577a5cb2a16396e16a418b1be4cea36bdd6",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_get_ad_preview": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "fbadd89444a15c1b15af014080ab2a6ea614e8bdf726062c69f8bac043a16b25",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_get_targeting_options": {
       "status": "live-verified",
@@ -157,16 +143,12 @@
       "evidence": "2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix."
     },
     "meta_validate_entity": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "86bfebff6b81b69a3cb65ef85308f9955ac1901cee3e2e3f2e6605f865dcc3b8",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     },
     "meta_search_tools": {
-      "status": "live-verified",
-      "verifiedDefinitionHash": "95d64ba7d203b55ac5b47a4000dd3f970f7057d0477c81aab9fdd1dbd9a0fbdd",
-      "verifiedAt": "2026-12-02",
-      "evidence": "Ran on 2026-12-02; the report gives no further detail."
+      "status": "declared",
+      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
     }
   }
 }
