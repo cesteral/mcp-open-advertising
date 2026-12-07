@@ -8,7 +8,15 @@ import {
   snapchatBulkCost,
   snapchatBulkCapacityDryRunErrors,
 } from "../utils/bulk-capacity.js";
-import { assertAccountScope } from "@cesteral/shared";
+import {
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  bulkRowOutcomeSchema,
+} from "@cesteral/shared";
+import { withSnapchatWriteOutcome } from "../../../services/snapchat/write-outcome.js";
 import {
   elicitBidChangeConfirmation,
   assertGovernedEffectDryRun,
@@ -80,6 +88,9 @@ export const AdjustBidsOutputSchema = z
         previousBid: z.number().optional(),
         newBid: z.number().optional(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (the read or a check failed before the bid update was sent) or `unknown` (the update may have been applied)."
+        ),
       })
     ),
     timestamp: z.string().datetime(),
@@ -92,16 +103,39 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Snapchat write request stopped it (capacity, a declined confirmation, the account scope), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bid adjustment results");
 
 type AdjustBidsInput = z.infer<typeof AdjustBidsInputSchema>;
 type AdjustBidsOutput = z.infer<typeof AdjustBidsOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the bid updates (capacity, a
+ * declined confirmation, the account scope) is a refusal with evidence; each
+ * row states its own outcome (a failed read is refused, a failed update is
+ * classified) and the batch's follows from its rows (`bulkWriteOutcome`); a dry
+ * run states none.
+ */
 export async function adjustBidsLogic(
   input: AdjustBidsInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<AdjustBidsOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runAdjustBids(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runAdjustBids(
+  input: AdjustBidsInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<AdjustBidsOutput> {
   // Effect-class write: no canonical entity snapshot. Capability is
   // `adjust_bids` with a null entity kind on every response.
@@ -162,12 +196,14 @@ export async function adjustBidsLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { snapchatService, boundAdAccountId } = session;
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
 
+  markDispatched();
   const result = await snapchatService.adjustBids(
     input.adjustments.map((a) => ({
       adGroupId: a.adGroupId,
@@ -197,6 +233,7 @@ export async function adjustBidsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -306,6 +343,8 @@ export const adjustBidsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "snapchat.adjust_bids.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -335,7 +374,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

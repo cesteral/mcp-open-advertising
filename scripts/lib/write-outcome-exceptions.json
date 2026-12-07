@@ -358,50 +358,6 @@
       "tool": "sa360_update_conversions"
     },
     {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_adjust_bids"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_bulk_create_entities"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_bulk_update_entities"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_bulk_update_status"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_create_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_delete_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_duplicate_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_submit_report"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_update_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_upload_image"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_upload_video"
-    },
-    {
       "package": "tiktok-mcp",
       "tool": "tiktok_adjust_bids"
     },

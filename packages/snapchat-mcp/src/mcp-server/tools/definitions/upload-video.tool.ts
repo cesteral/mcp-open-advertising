@@ -15,8 +15,17 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  attachWriteOutcome,
 } from "@cesteral/shared";
+import {
+  envelopeRequestId,
+  unconfirmedAnswerError,
+  withSnapchatWriteOutcome,
+} from "../../../services/snapchat/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -81,16 +90,40 @@ export const UploadVideoOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the upload did (media create, binary upload, processing): `applied` when Snapchat confirmed the media and it reached READY, `refused` (with evidence) when a check or the download failed before any Snapchat request, otherwise `unknown`: a media that was created but did not reach READY, a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm. Present on every answer of a real upload, error answers included; absent on a dry run, which uploads nothing. `operationId` is the `request_id` of Snapchat's media create answer."
+      ),
   })
   .describe("Uploaded Snapchat video info");
 
 type UploadVideoInput = z.infer<typeof UploadVideoInputSchema>;
 type UploadVideoOutput = z.infer<typeof UploadVideoOutputSchema>;
 
+/**
+ * The write outcome (#422, #444). The upload is several steps: download the file
+ * (no Snapchat request), create the media, send the binary, wait for READY. A
+ * failure before the media create request leaves (the account scope, the
+ * download, a size check) is a refusal with evidence. From the create request
+ * on, a later failure is `unknown`: the media may exist. `applied` needs the
+ * media to be confirmed and READY. A dry run states none.
+ */
 export async function uploadVideoLogic(
   input: UploadVideoInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UploadVideoOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runUploadVideo(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUploadVideo(
+  input: UploadVideoInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UploadVideoOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `upload` with a null entity kind on every response.
@@ -128,6 +161,7 @@ export async function uploadVideoLogic(
   }
 
   // Step 1: Create the media entity
+  markDispatched();
   const createResult = await snapchatService.createMedia(
     input.adAccountId,
     { name: input.name ?? filename, type: "VIDEO" },
@@ -136,10 +170,13 @@ export async function uploadVideoLogic(
 
   const mediaItem = createResult.media?.[0]?.media;
   const mediaId = mediaItem?.id;
+  const operationId = envelopeRequestId(createResult);
   if (!mediaId) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      "Snapchat video upload failed: no media id returned from create step"
+    throw unconfirmedAnswerError(
+      "Snapchat video upload failed: no media id returned from create step",
+      operationId,
+      {},
+      JsonRpcErrorCode.InternalError
     );
   }
 
@@ -166,12 +203,22 @@ export async function uploadVideoLogic(
       uploadedAt: new Date().toISOString(),
       effect: buildUploadedEffect(mediaId),
       dispatchedCapability,
+      // The media was confirmed by the create answer and has reached READY.
+      writeOutcome: writeOutcomeApplied(operationId),
     };
   } catch (error) {
     if (error instanceof ReportFailedError) {
-      throw new McpError(
-        JsonRpcErrorCode.InternalError,
-        `Snapchat video processing failed: status=${String(error.status)}`
+      // The media exists but Snapchat could not process it: the write took
+      // effect in part, so it is not a refusal and not an applied upload.
+      throw attachWriteOutcome(
+        new McpError(
+          JsonRpcErrorCode.InternalError,
+          `Snapchat video processing failed: status=${String(error.status)}`
+        ),
+        writeOutcomeUnknown(
+          `Snapchat created media ${mediaId} but its processing ended as ${String(error.status)}`,
+          operationId
+        )
       );
     }
     if (error instanceof ReportTimeoutError) {
@@ -181,6 +228,11 @@ export async function uploadVideoLogic(
         uploadedAt: new Date().toISOString(),
         effect: buildUploadedEffect(mediaId),
         dispatchedCapability,
+        // Created and sent, but not confirmed READY: the upload is not confirmed.
+        writeOutcome: writeOutcomeUnknown(
+          `Snapchat created media ${mediaId} and the binary was sent, but it did not reach READY within the poll window`,
+          operationId
+        ),
       };
     }
     throw error;
@@ -283,6 +335,8 @@ export const uploadVideoTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "snapchat.upload_video.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Snapchat has no
       // native upload validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -304,5 +358,8 @@ export const uploadVideoTool = {
   logic: uploadVideoLogic,
   responseFormatter: uploadVideoResponseFormatter,
   // mediaStatus is Snapchat's media_status enum; on poll timeout the tool returns without mediaStatus.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };
