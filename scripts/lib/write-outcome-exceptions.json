@@ -250,62 +250,6 @@
       "tool": "meta_upload_video"
     },
     {
-      "package": "msads-mcp",
-      "tool": "msads_adjust_bids"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_bulk_create_entities"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_bulk_update_entities"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_bulk_update_status"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_create_entity"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_create_report_schedule"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_delete_entity"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_delete_report_schedule"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_duplicate_entity"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_import_from_google"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_manage_ad_extensions"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_manage_criterions"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_submit_report"
-    },
-    {
-      "package": "msads-mcp",
-      "tool": "msads_update_entity"
-    },
-    {
       "package": "pinterest-mcp",
       "tool": "pinterest_adjust_bids"
     },
