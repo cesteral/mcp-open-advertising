@@ -35,6 +35,8 @@ export interface BearerAdapterResult {
   authFlow: string;
   /** Additional context for debug log (e.g., { personId }) */
   logContext?: Record<string, unknown>;
+  /** The request named no ad account (see `AuthResult.accountUnbound`, #447). */
+  accountUnbound?: boolean;
 }
 
 export abstract class BearerAuthStrategyBase implements AuthStrategy {
@@ -112,6 +114,7 @@ export abstract class BearerAuthStrategyBase implements AuthStrategy {
       },
       platformAuthAdapter: branch.adapter,
       credentialFingerprint: branch.fingerprint,
+      ...(branch.accountUnbound ? { accountUnbound: true } : {}),
     };
   }
 

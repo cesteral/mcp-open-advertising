@@ -515,8 +515,7 @@ export const AMAZON_DSP_CANONICAL_ENTITY_TYPES = Object.keys(
  *            dimensions: ["ORDER","LINE_ITEM","CREATIVE"], metrics: ["impressions", …] }
  *   GET  {api_url}/accounts/{dspAccountId}/dsp/reports/{reportId}
  *     Accept: application/vnd.dspgetreports.v3+json
- * The 2026-05-15 live run (docs/plans/2026-05-15-amazon-dsp-live-test-findings.md)
- * also recorded `POST /accounts/{accountId}/dsp/reports` with the create
+ * A 2026-05-15 live run also recorded `POST /accounts/{accountId}/dsp/reports` with the create
  * media type returning 202, and that `accountId` is the DSP advertiser ID
  * (not the profile ID).
  *

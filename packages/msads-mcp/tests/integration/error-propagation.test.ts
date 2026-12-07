@@ -16,6 +16,7 @@ const mockState = vi.hoisted(() => ({
 }));
 
 const mockServices = {
+  boundAccountId: "789012",
   msadsService: mockState.msadsService,
   msadsCustomerService: mockState.msadsCustomerService,
   msadsReportingService: mockState.msadsReportingService,

@@ -1,6 +1,6 @@
 # Identity for the scheduled Terraform state drift check.
 #
-# Why (runbook 2026-07-27-dev-fleet-lb-recovery): a closed billing account had
+# Why (docs/runbooks/load-balancer-recovery.md): a closed billing account had
 # GCP reclaim 43 resources — the load balancer, VPC, serverless subnet, Cloud
 # Router, Cloud NAT and 3 firewall rules. State still listed every one as
 # existing, nothing noticed for a week, and mcp.cesteral.com was dead

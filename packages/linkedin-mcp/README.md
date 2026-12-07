@@ -1,26 +1,29 @@
 # @cesteral/linkedin-mcp
 
-LinkedIn Ads MCP Server - Campaign management via the LinkedIn Marketing API (versioned `/rest/` surface, `LinkedIn-Version: 202610`; see Current Status).
+LinkedIn Ads MCP server: entity CRUD, analytics, targeting discovery, bulk operations, delivery forecasts, audience counts, ad previews and media uploads through the versioned LinkedIn Marketing API (`/rest/`, `LinkedIn-Version: 202610`). Default port 3006.
 
-## Purpose
+## Choose Your Path
 
-Management server for LinkedIn Ads. Provides full CRUD operations, analytics
-reporting, targeting discovery, bulk operations, and specialized features like
-entity duplication and delivery forecasts. Designed for AI agents to manage
-LinkedIn Ads campaigns programmatically through the Model Context Protocol with
-per-session Bearer token authentication.
+- **Self-host this connector** when you want direct control of credentials,
+  infrastructure, and LinkedIn Marketing API access.
+- **Use Cesteral Intelligence** when the workflow needs approvals before spend
+  commits, credential brokering, auditability, and cross-platform execution.
+
+[Self-host quickstart](../../docs/guides/quickstart.md) | [Compare OSS vs Cesteral Intelligence](https://cesteral.com/compare?utm_source=github&utm_medium=package-readme&utm_campaign=linkedin-mcp) | [Book a workflow demo](mailto:sales@cesteral.com?subject=Workflow%20demo%20-%20LinkedIn%20Ads%20MCP)
 
 ## Features
 
 - **Per-session Bearer token auth** via `LinkedInBearerAuthStrategy` (validates tokens against LinkedIn API)
 - **Streamable HTTP + stdio transports** via Hono + the MCP SDK's web-standard transport
 - **OpenTelemetry** instrumentation for traces and metrics
-- **Rate limiting** via shared `RateLimiter` class (10/min default, writes cost 3x)
+- **Rate limiting** via the shared `RateLimiter` (10 tokens/min by default; a write draws 3)
+- **Dry runs**: every write tool takes `dry_run: true` to preview the change without calling LinkedIn
 - **Structured logging** via Pino
-- **MCP Resources** for entity schemas, examples, analytics reference, and targeting reference
-- **MCP Prompts** for campaign setup, analytics reporting, troubleshooting, and schema exploration
+- **MCP Resources** and **MCP Prompts** (listed below) for entity schemas, examples, analytics and targeting reference, and multi-step workflows
 
 ## MCP Tools
+
+23 tools: 22 business tools plus `linkedin_search_tools`.
 
 ### Core CRUD
 
@@ -72,7 +75,7 @@ Delete a LinkedIn entity. LinkedIn deletes only DRAFT entities this way (a creat
 
 **Parameters:**
 
-- `entityType` (string, required): Type of entity to delete
+- `entityType` (string, required): Type of entity to delete (any type but `conversionRule`)
 - `entityUrn` (string, required): The entity URN to delete
 - `adAccountUrn` (string, required except for `adAccount`): The ad account that owns the entity; LinkedIn addresses every other entity under its account
 
@@ -96,10 +99,13 @@ Get delivery metrics for LinkedIn Ads entities via `/rest/adAnalytics` (Rest.li 
 **Parameters:**
 
 - `adAccountUrn` (string, required): Ad Account URN
-- `startDate` (string, required): Start date (YYYY-MM-DD)
-- `endDate` (string, required): End date (YYYY-MM-DD)
+- `datePreset` (enum, optional): `TODAY`, `YESTERDAY`, `LAST_7_DAYS`, `LAST_14_DAYS`, `LAST_30_DAYS`, `THIS_MONTH`, `LAST_MONTH` or `LAST_90_DAYS`. Use this or `startDate` + `endDate`
+- `startDate` / `endDate` (string, YYYY-MM-DD): Required when `datePreset` is not given
 - `metrics` (string[], optional): LinkedIn metric names (e.g., `impressions`, `clicks`, `costInUsd`). At most 20 fields: `dateRange` and `pivotValues` are added so each row says what it belongs to and count toward the limit, so pass at most 18. There is no `conversions`, `reach`, `frequency` or CTR field (use `externalWebsiteConversions`, `approximateMemberReach`, `videoStarts`; set `includeComputedMetrics` for rates)
-- `pivot` (enum, optional): Pivot dimension (e.g., `CAMPAIGN`, `CREATIVE`). The geo pivots are `MEMBER_COUNTRY_V2` / `MEMBER_REGION_V2`
+- `pivot` (enum, optional): Pivot dimension (default `CAMPAIGN`; e.g. `CREATIVE`). The geo pivots are `MEMBER_COUNTRY_V2` / `MEMBER_REGION_V2`
+- `timeGranularity` (enum, optional): `DAILY` (default), `MONTHLY`, `YEARLY` or `ALL`
+- `includeComputedMetrics` (boolean, optional): Append CTR, CPC, CPM, CPA and ROAS
+- `columns`, `offset`, `maxRows`, `aggregateBy` (optional): Shape the returned rows
 
 LinkedIn does not paginate this endpoint and returns at most 15,000 rows; a warning is added when that many come back.
 
@@ -110,11 +116,11 @@ Get delivery metrics broken down by dimension (geo, device, member demographics,
 **Parameters:**
 
 - `adAccountUrn` (string, required): Ad Account URN
-- `startDate` (string, required): Start date (YYYY-MM-DD)
-- `endDate` (string, required): End date (YYYY-MM-DD)
+- `datePreset` (enum, optional): Same presets as `linkedin_get_analytics`. Use this or `startDate` + `endDate`
+- `startDate` / `endDate` (string, YYYY-MM-DD): Required when `datePreset` is not given
 - `pivots` (enum[], required): Breakdown dimensions (e.g., `['MEMBER_COMPANY_SIZE', 'MEMBER_INDUSTRY']`). One independent query per pivot, so results are not cross-tabulated
-- `metrics` (string[], optional): Metrics to return
-- `datePreset` (string, optional): Date preset
+- `metrics` (string[], optional): Metrics to return (at most 18, as for `linkedin_get_analytics`)
+- `includeComputedMetrics` (boolean, optional): Append computed rates
 
 ### Bulk Operations
 
@@ -189,7 +195,7 @@ Duplicate a campaign group, campaign, creative or conversion rule (read, then cr
 
 **Parameters:**
 
-- `entityType` (string, required): `campaignGroup`, `campaign` or `conversionRule`
+- `entityType` (string, required): `campaignGroup`, `campaign`, `creative` or `conversionRule`
 - `entityUrn` (string, required): URN of the entity to duplicate
 - `adAccountUrn` (string, required): The ad account that owns the source
 - `newName` (string, optional): Name for the copy (defaults to `Copy of {name}`)
@@ -224,9 +230,20 @@ Preview an existing creative (`GET /rest/adPreviews`). Each preview is an `<ifra
 - `creativeUrn` (string, required): Creative URN to preview
 - `adAccountUrn` (string, required): The ad account the creative belongs to
 
-### Validation
+### Media
 
-#### 19. `linkedin_validate_entity`
+#### 19. `linkedin_upload_image` / 20. `linkedin_upload_video`
+
+Upload an image or video from a public URL to LinkedIn's Images or Videos API and return its `urn:li:image:…` / `urn:li:video:…`. A creative cannot reference the asset directly: it goes in a post's `content.media.id` (Posts API, not wrapped here), and the creative is created from the post.
+
+**Parameters:**
+
+- `ownerUrn` (string, required): The owning organization (`urn:li:organization:…`) or person (`urn:li:person:…`), **not** the ad account
+- `mediaUrl` (string, required): Publicly accessible URL of the file
+
+### Validation and Pacing
+
+#### 21. `linkedin_validate_entity`
 
 Client-side validation of entity payloads without making API calls.
 
@@ -235,6 +252,24 @@ Client-side validation of entity payloads without making API calls.
 - `entityType` (string, required): Type of entity to validate
 - `mode` (string, required): Validation mode (`create` or `update`)
 - `data` (object, required): Entity data to validate
+
+#### 22. `linkedin_get_pacing_status`
+
+Client-side pacing calculation from spend, budget and flight dates you pass in (no API call). Get spend from `linkedin_get_analytics` and budget and flight dates from `linkedin_get_entity` first.
+
+**Parameters:**
+
+- `accountId` (string, required): Numeric part of the sponsored account URN
+- `campaignId` (string, required): Numeric part of the sponsored campaign URN
+- `spendToDate`, `budgetTotal` (number, required): In account currency
+- `flightStartDate`, `flightEndDate` (string, required): YYYY-MM-DD
+- `currency` (string, optional): Default `USD`
+
+### Discovery
+
+#### 23. `linkedin_search_tools`
+
+Rank this server's tools against a natural-language `query` (optional `limit`, default 10, max 50).
 
 ## Supported Entity Types
 
@@ -248,10 +283,35 @@ Client-side validation of entity payloads without making API calls.
 
 **Entity Hierarchy:** Ad Account > Campaign Group > Campaign > Creative (+ Conversion Rules)
 
-## Current Status
+## MCP Resources
 
-**Phase: not verified against LinkedIn.** No tool on this server has been
-exercised against a live LinkedIn account. Each endpoint is recorded in
+| URI                                                                         | Content                                   |
+| --------------------------------------------------------------------------- | ----------------------------------------- |
+| `entity-hierarchy://linkedin`                                               | Entity hierarchy and parent/child rules   |
+| `entity-schema://linkedin/{entityType}`, `entity-schema://linkedin/all`     | Field schemas per entity type             |
+| `entity-examples://linkedin/{entityType}`, `entity-examples://linkedin/all` | Example payloads per entity type          |
+| `analytics-reference://linkedin`                                            | Analytics metrics and pivots              |
+| `targeting-reference://linkedin`                                            | Targeting facets and value URN namespaces |
+| `tool-examples://linkedin/all`                                              | Example calls for every tool              |
+| `server-capabilities://linkedin`                                            | Server capabilities summary               |
+
+## MCP Prompts
+
+- `linkedin_campaign_setup_workflow`
+- `linkedin_analytics_reporting_workflow`
+- `linkedin_bulk_operations_workflow`
+- `linkedin_entity_update_workflow`
+- `linkedin_entity_duplication_workflow`
+- `linkedin_targeting_discovery_workflow`
+- `linkedin_creative_upload_workflow`
+- `linkedin_troubleshoot_entity`
+- `linkedin_tool_schema_exploration`
+- `cross_platform_campaign_setup`, `cross_platform_performance_comparison` (shared across the fleet)
+
+## Verification Status
+
+**Not verified against a live LinkedIn account.** No tool on this server has
+been exercised against the live API. Each endpoint is recorded in
 `platform-facts.json`: `verified` where it was read from LinkedIn's own
 documentation, `unverified` where it was not.
 
@@ -262,7 +322,7 @@ previews use the versioned `/rest/` surface, every search finder pages with
 a cursor (`pageSize`/`pageToken`), and the image/video uploads use the Images
 and Videos APIs (`/rest/images`, `/rest/videos`). Sessions are validated with
 `GET /rest/adAccountUsers?q=authenticatedUser`, which needs only `r_ads`. Targeting, forecast, audience-count and preview calls follow LinkedIn's
-documentation (read 2026-10-01) but have not been run against a live account.
+documentation (read 2026-10-01).
 
 ## Development
 
@@ -287,12 +347,14 @@ pnpm run typecheck
 
 - `LINKEDIN_MCP_PORT`: Server port (default: 3006)
 - `LINKEDIN_MCP_HOST`: Server host (default: `127.0.0.1` in development, `0.0.0.0` in production)
-- `MCP_AUTH_MODE`: Authentication mode - `linkedin-bearer` (default), `jwt`, or `none`
+- `MCP_AUTH_MODE`: Authentication mode - `linkedin-bearer` (default; the LinkedIn token in `Authorization: Bearer`), `jwt`, `oauth`, or `none`
 - `MCP_AUTH_SECRET_KEY`: Required when `MCP_AUTH_MODE=jwt`
+- `MCP_OAUTH_ISSUER`, `MCP_JWKS_URI`, `MCP_RESOURCE_URI`: Required when `MCP_AUTH_MODE=oauth` (token issuer, its JWKS, and this server's resource URI as the token audience)
 - `LINKEDIN_API_BASE_URL`: LinkedIn API base URL (default: `https://api.linkedin.com`)
-- `LINKEDIN_API_VERSION`: API version header override (default: the pin in `src/config/api-version.ts`, currently `202610`)
-- `LINKEDIN_RATE_LIMIT_PER_MINUTE`: Rate limit ceiling (default: 10)
-- `LINKEDIN_ACCESS_TOKEN`: Access token for stdio mode
+- `LINKEDIN_API_VERSION`: API version header override, `YYYYMM` (default: the pin in `src/config/api-version.ts`, currently `202610`)
+- `LINKEDIN_RATE_LIMIT_PER_MINUTE`: Rate limit ceiling per process (default: 10)
+- `LINKEDIN_ACCESS_TOKEN`: Access token for stdio mode (also used in `jwt` / `oauth` / `none` HTTP modes when no refresh-token credentials are set)
+- `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_REFRESH_TOKEN`: Refresh-token flow for `jwt` / `oauth` / `none` HTTP modes; preferred over `LINKEDIN_ACCESS_TOKEN` when all three are set
 
 ## Architecture
 
@@ -302,8 +364,8 @@ pnpm run typecheck
 - **`LinkedInService`** - CRUD, bulk ops, duplication, targeting, audience counts, delivery forecasts, ad previews
 - **`LinkedInReportingService`** - Analytics queries with breakdowns and pivots
 - **`LinkedInBearerAuthStrategy`** - Bearer token auth via LinkedIn API validation
-- **`LinkedInAuthAdapter`** - Token management for per-session API calls
-- **`SessionServiceStore`** - Per-session service instances keyed by session ID
+- **`LinkedInAccessTokenAdapter`** / **`LinkedInRefreshTokenAdapter`** - Implementations of the `LinkedInAuthAdapter` interface (static token, or refresh-token exchange)
+- **`SessionServiceStore`** - Per-session service instances
 
 ### Key Gotchas
 
@@ -313,11 +375,11 @@ pnpm run typecheck
 - Budget values are `CurrencyAmount` objects with `currencyCode` and `amount` (amount is a decimal string in major units, e.g. `"100.00"`)
 - `ARCHIVED` is reversible; only DRAFT entities can be deleted, anything else goes to `PENDING_DELETION`
 - Get, update, delete, duplicate, the bulk updates and bid adjustments take the owning `adAccountUrn`
-- `linkedin_upload_image` / `linkedin_upload_video` take an `ownerUrn` (an organization or person, **not** the ad account) and return a `urn:li:image:…` / `urn:li:video:…`. A creative cannot reference it directly: put it in a post's `content.media.id` (Posts API, not wrapped here) and create the creative from the post. Images are `initializeUpload` + one PUT; videos are `initializeUpload` (with the file size), one PUT per 4 MB part (ETags collected), then `finalizeUpload`
+- Uploads: images are `initializeUpload` + one PUT; videos are `initializeUpload` (with the file size), one PUT per part (ETags collected), then `finalizeUpload`. The owner is an organization or person, never the ad account
 
 ### Transport
 
-Streamable HTTP via Hono + the MCP SDK's web-standard transport. Health check at `/health`.
+Streamable HTTP via Hono + the MCP SDK's web-standard transport, or stdio. Health check at `/health`.
 
 ## Contributing
 

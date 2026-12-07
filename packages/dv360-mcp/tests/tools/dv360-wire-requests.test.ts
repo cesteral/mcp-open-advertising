@@ -1029,7 +1029,7 @@ describe("dv360_bulk_update_entities → <collection>.get then <collection>.patc
  * used to draw no token at all (#236, dv360 #24).
  * basis: DV360 counts every API request against its quotas (per advertiser
  * per project, and per project — developers.google.com/display-video/api/limits,
- * corroboration only, docs/reviews/2026-09-fleet-review/_quotas-google.md);
+ * corroboration only);
  * `media.upload` is a method of the same API (Discovery `media.upload`).
  */
 describe("custom bidding", () => {

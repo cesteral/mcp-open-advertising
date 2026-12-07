@@ -11,8 +11,7 @@ import type { BulkCapacityBucket, RateLimiter } from "@cesteral/shared";
  * a rate limit category will share rate limit quota" (pinterest/api-description
  * v5/openapi.json 5.28.0 + extensions.md:13 — primary). The scope of a
  * category's quota is "per user per app" only in search snippets
- * (docs/reviews/2026-09-fleet-review/_quotas-social.md §4 — corroboration
- * only), and no number is primary-sourced; platform-facts
+ * (corroboration only), and no number is primary-sourced; platform-facts
  * `pinterest.rate_limit_default` stays `unverified`.
  *
  * So every bucket belongs to the session's Pinterest user, and the split the

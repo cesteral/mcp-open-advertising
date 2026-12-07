@@ -55,13 +55,54 @@ describe("AmazonDspBearerAuthStrategy", () => {
     expect(result.authInfo.authType).toBe("amazon-dsp-bearer");
   });
 
-  it("rejects when Amazon-Advertising-API-Scope header is missing", async () => {
+  // #447: a credential without a profile opens an account-unbound session, so
+  // the client can list the advertisers the grant reaches.
+  it("opens an account-unbound session when Amazon-Advertising-API-Scope is missing", async () => {
     const strategy = new AmazonDspBearerAuthStrategy(baseUrl);
-    await expect(
-      strategy.verify({
-        authorization: "Bearer static_token",
-        // no amazon-advertising-api-scope
-      })
-    ).rejects.toThrow("Amazon-Advertising-API-Scope");
+    const result = await strategy.verify({ authorization: "Bearer static_token" });
+    expect(result.accountUnbound).toBe(true);
+    const bound = await strategy.verify({
+      authorization: "Bearer static_token",
+      "amazon-advertising-api-scope": "profile_123",
+    });
+    expect(bound.accountUnbound).toBeUndefined();
+  });
+
+  // The app id is public, and the fingerprint alone keys a 2026-07-28
+  // principal between full verifications: an id-only fingerprint let any
+  // caller with the app id ride the last-authenticated user's services.
+  describe("app-credential fingerprint binds every secret", () => {
+    const creds = (overrides: Record<string, string> = {}) => ({
+      "x-amazondsp-app-id": "shared-public-app-id",
+      "x-amazondsp-app-secret": "the-real-secret",
+      "x-amazondsp-refresh-token": "the-real-grant",
+      "amazon-advertising-api-scope": "profile_456",
+      ...overrides,
+    });
+
+    it("changes with the app secret", async () => {
+      const strategy = new AmazonDspBearerAuthStrategy(baseUrl);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const forged = await strategy.getCredentialFingerprint(
+        creds({ "x-amazondsp-app-secret": "guessed-secret" })
+      );
+      expect(forged).not.toBe(real);
+    });
+
+    it("changes with the user's grant", async () => {
+      const strategy = new AmazonDspBearerAuthStrategy(baseUrl);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const other = await strategy.getCredentialFingerprint(
+        creds({ "x-amazondsp-refresh-token": "another-users-grant" })
+      );
+      expect(other).not.toBe(real);
+    });
+
+    it("is stable for the same credentials", async () => {
+      const strategy = new AmazonDspBearerAuthStrategy(baseUrl);
+      expect(await strategy.getCredentialFingerprint(creds())).toBe(
+        await strategy.getCredentialFingerprint(creds())
+      );
+    });
   });
 });

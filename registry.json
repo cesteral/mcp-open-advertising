@@ -392,7 +392,7 @@
           {
             "tool": "ttd_graphql_mutation_bulk",
             "operations": ["bulk_job"],
-            "note": "Runs up to 100 arbitrary GraphQL mutations as one job, including delete/archive mutations. Treat the job as not cancellable. No tool on this server reverses them, so treat every run as potentially terminal. Refused against production unless the operator opts in (TTD_ALLOW_UNVERIFIED_MUTATION_BULK)."
+            "note": "Runs up to 25 arbitrary GraphQL mutations as one job, including delete/archive mutations. Treat the job as not cancellable. No tool on this server reverses them, so treat every run as potentially terminal. Refused against production unless the operator opts in (TTD_ALLOW_UNVERIFIED_MUTATION_BULK)."
           },
           {
             "tool": "ttd_graphql_query",
@@ -956,6 +956,18 @@
               "requirement": "required",
               "secret": false,
               "description": "Advertiser ID the session works on."
+            },
+            {
+              "name": "TIKTOK_APP_ID",
+              "requirement": "optional",
+              "secret": false,
+              "description": "TikTok app ID, needed with TIKTOK_APP_SECRET to list every advertiser the token reaches."
+            },
+            {
+              "name": "TIKTOK_APP_SECRET",
+              "requirement": "optional",
+              "secret": true,
+              "description": "TikTok app secret, needed with TIKTOK_APP_ID to list every advertiser the token reaches."
             }
           ]
         },
@@ -973,6 +985,18 @@
               "requirement": "required",
               "env": "TIKTOK_ADVERTISER_ID",
               "description": "Advertiser ID."
+            },
+            {
+              "name": "X-TikTok-App-Id",
+              "requirement": "optional",
+              "env": "TIKTOK_APP_ID",
+              "description": "TikTok app ID, to list advertisers."
+            },
+            {
+              "name": "X-TikTok-App-Secret",
+              "requirement": "optional",
+              "env": "TIKTOK_APP_SECRET",
+              "description": "TikTok app secret, to list advertisers."
             }
           ]
         }

@@ -10,7 +10,7 @@ cross-platform execution from one governed environment.
 [**Try Meta Ads MCP locally (~10 min)**](docs/guides/quickstart.md#path-a-meta-ads-recommended) | [**Compare OSS vs Cesteral Intelligence**](https://cesteral.com/compare?utm_source=github&utm_medium=readme&utm_campaign=hero) | [**Book a workflow demo**](mailto:sales@cesteral.com?subject=Workflow%20demo%20-%20Cesteral%20MCP%20Servers)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE.md)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue)](https://www.typescriptlang.org/)
 [![MCP](https://img.shields.io/badge/MCP-2026--07--28-green)](https://modelcontextprotocol.io/)
 
 <p align="center">
@@ -100,8 +100,8 @@ Intelligence layers governance and orchestration on top:
 | [msads-mcp](packages/msads-mcp)           | Microsoft Advertising API v13     | 28    | Access token + developer token  |
 | [dbm-mcp](packages/dbm-mcp)               | Bid Manager API v2                | 6     | Google OAuth2                   |
 
-Thirteen servers, 290+ tools. Tool counts are the live registered total per
-server, including the `*_search_tools` discovery tool where present.
+Thirteen servers, 324 tools. Tool counts are the live registered total per
+server, including each server's `*_search_tools` discovery tool.
 
 ### What Every Server Ships
 
@@ -143,8 +143,7 @@ Beyond raw tool calls, every server ships:
   sees one URI for two servers' content.
 - **Tool discovery** — a `<platform>_search_tools` tool that lets an agent
   search the server's own catalog by intent instead of paging the full list.
-  On 10 of the 13 servers (all except the small `gads-mcp` and `sa360-mcp` /
-  reporting-only `dbm-mcp`).
+  Present on all 13 servers.
 - **Server discovery cards** — SEP-2127 metadata at
   `/.well-known/mcp/server-card.json` (name, version, transports, auth modes,
   capabilities) on every server, in every auth mode.
@@ -156,19 +155,19 @@ Beyond raw tool calls, every server ships:
 
 | Server         | Discovery | Prompts | Resources | CSV spill |
 | -------------- | :-------: | :-----: | :-------: | :-------: |
-| gads-mcp       |           |   ✅    |    ✅     |           |
+| gads-mcp       |    ✅     |   ✅    |    ✅     |           |
 | meta-mcp       |    ✅     |   ✅    |    ✅     |           |
 | dv360-mcp      |    ✅     |   ✅    |    ✅     |           |
 | ttd-mcp        |    ✅     |   ✅    |    ✅     |    ✅     |
 | linkedin-mcp   |    ✅     |   ✅    |    ✅     |           |
 | tiktok-mcp     |    ✅     |   ✅    |    ✅     |    ✅     |
 | cm360-mcp      |    ✅     |   ✅    |    ✅     |           |
-| sa360-mcp      |           |   ✅    |    ✅     |           |
+| sa360-mcp      |    ✅     |   ✅    |    ✅     |           |
 | pinterest-mcp  |    ✅     |   ✅    |    ✅     |    ✅     |
 | snapchat-mcp   |    ✅     |   ✅    |    ✅     |    ✅     |
 | amazon-dsp-mcp |    ✅     |   ✅    |    ✅     |    ✅     |
 | msads-mcp      |    ✅     |   ✅    |    ✅     |    ✅     |
-| dbm-mcp        |           |   ✅    |    ✅     |           |
+| dbm-mcp        |    ✅     |   ✅    |    ✅     |           |
 
 ---
 
@@ -184,7 +183,7 @@ production without hand-rolling guardrails:
   Query it directly in BigQuery for hosted deployments, or pipe stdout to
   your existing log stack for self-host.
   [Read the observability guide](docs/guides/observability.md).
-- **Destructive-action elicitation gates**. 51 destructive tools across the
+- **Destructive-action elicitation gates**. Destructive tools on the
   twelve write-capable servers (`dbm-mcp` is reporting-only) prompt the user
   before deletes, bulk status changes, bid adjustments, budget changes,
   conversion uploads, and async Workflows batch jobs. Stdio and clients
@@ -213,7 +212,7 @@ For a guided walkthrough, see the [10-minute quickstart](docs/guides/quickstart.
 - **Node.js** >= 26.0.0
 - **pnpm** 10.34.5, the repo's `packageManager` -- Node 26 no longer bundles corepack, so `npm install -g pnpm@10.34.5`
 - **Docker** (for containerization)
-- **Terraform** >= 1.6.0 _(for deployment)_
+- **Terraform** >= 1.5.0 _(for deployment)_
 
 ### 1. Clone and install
 
@@ -242,32 +241,20 @@ pnpm run build
 
 ### 4. Configure your AI agent
 
-```json
-{
-  "mcpServers": {
-    "cesteral-gads": {
-      "url": "https://gads.your-domain.com/mcp",
-      "apiKey": "your-gads-api-key"
-    },
-    "cesteral-meta": {
-      "url": "https://meta.your-domain.com/mcp",
-      "apiKey": "your-meta-api-key"
-    }
-  }
-}
-```
+Point your MCP client at `http://localhost:<port>/mcp` and send the platform
+credentials the server's auth mode expects. [Connect your AI client](docs/guides/connect-clients.md)
+has ready-made configs for every server, and
+[client-config-reference.md](docs/guides/client-config-reference.md) has the
+generated per-client snippets.
 
 Add as many servers as you need. Each runs independently and can be deployed separately.
 
 ### 5. Deploy
 
-```bash
-cd terraform
-terraform init
-terraform apply -var-file=dev.tfvars
-```
-
-See the [deployment guide](docs/guides/deployment-instructions.md) for production setup.
+The fleet deploys to GCP Cloud Run with Terraform. Start with the
+[deployment guide](docs/guides/deployment-instructions.md); a fresh GCP project
+needs the one-time [first-deploy checklist](docs/guides/first-deploy-checklist.md)
+first.
 
 ---
 
@@ -277,7 +264,7 @@ Cesteral uses a **GCP-native architecture** with thirteen independently deployab
 
 **Key design decisions:**
 
-- **Single cloud provider (GCP)**: Cloud Run, BigQuery, Pub/Sub, Secret Manager -- unified monitoring, ~$150-220/month
+- **Single cloud provider (GCP)**: Cloud Run, Secret Manager, Cloud Monitoring and Cloud Logging
 - **Direct HTTP transport**: No edge gateway layer needed
 - **Independent deployment**: Each server can be deployed and scaled separately
 - **Composable**: Use one server or all thirteen -- they work independently or together
@@ -336,8 +323,8 @@ pnpm run lint
 ### Testing MCP Tools
 
 ```bash
-# Use MCP Inspector
-npx @modelcontextprotocol/inspector packages/gads-mcp
+# Use MCP Inspector against a running server
+npx @modelcontextprotocol/inspector   # then connect to http://localhost:3004/mcp
 
 # Or use curl
 curl -X POST http://localhost:3004/mcp \
@@ -347,9 +334,9 @@ curl -X POST http://localhost:3004/mcp \
 
 ### Technology Stack
 
-- **Runtime**: TypeScript 5.0+, Node.js 26 LTS, Hono (HTTP + MCP transport)
-- **Validation**: Zod schemas
-- **Infrastructure**: GCP Cloud Run, BigQuery, Pub/Sub, Secret Manager, Terraform
+- **Runtime**: TypeScript 5.9, Node.js 26, Hono (HTTP + MCP transport)
+- **Validation**: Zod 4 schemas
+- **Infrastructure**: GCP Cloud Run, Secret Manager, Cloud Monitoring, Terraform
 - **Build**: Turborepo, pnpm workspaces, Docker
 
 ---

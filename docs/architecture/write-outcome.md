@@ -1,6 +1,6 @@
 # Write outcome (#422)
 
-A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code (cesteral-governance-layer#3481, the contract and the owner ruling; #3479, the sandbox proof). Declared so far: `meta_update_entity`, `meta_create_entity`, `meta_delete_entity`, `meta_bulk_create_entities`, `meta_bulk_update_entities`, `meta_bulk_update_status` and `meta_adjust_bids`. The tools that do not yet are listed in `scripts/lib/write-outcome-exceptions.json`, which may only shrink.
+A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code. Declared so far: `meta_update_entity`, `meta_create_entity`, `meta_delete_entity`, `meta_bulk_create_entities`, `meta_bulk_update_entities`, `meta_bulk_update_status` and `meta_adjust_bids`. The tools that do not yet are listed in `scripts/lib/write-outcome-exceptions.json`, which may only shrink.
 
 ## The field
 
@@ -47,7 +47,7 @@ Before the request, a check that refuses (input validation, an unconfirmed irrev
 
 ## Adding it to another tool
 
-1. Add `writeOutcomeVersion: WRITE_OUTCOME_VERSION` to the tool's `cesteral` annotation, `writeOutcome: writeOutcomeSchema.optional()` to its `outputSchema`, and `$.writeOutcome.evidence` to its `untrustedContent.structuredPaths` (`pnpm sync:untrusted-declarations`). Both move the tool's `definitionHash`: run `pnpm sync:tool-definition-hashes`, and the governance repo must admit the new hash.
+1. Add `writeOutcomeVersion: WRITE_OUTCOME_VERSION` to the tool's `cesteral` annotation, `writeOutcome: writeOutcomeSchema.optional()` to its `outputSchema`, and `$.writeOutcome.evidence` to its `untrustedContent.structuredPaths` (`pnpm sync:untrusted-declarations`). Both move the tool's `definitionHash`: run `pnpm sync:tool-definition-hashes`, and the downstream governance layer must admit the new hash.
 2. In the logic, wrap everything from the first check to the upstream call in `try`/`catch (error)` and `throw attachWriteFailureOutcome(error, { dispatched, upstream })`, with `dispatched` set just before the upstream call. Return `writeOutcomeApplied(operationId)` or `writeOutcomeUnknown(reason, operationId)` on the success path.
 3. Give the platform's own fields to `UpstreamWriteErrorOptions` (`definitiveRejection`, `ambiguous`, `platformCode`, `operationId`, `operationIdHeader`, `sinceRecord`), and make sure its client does not retry a write on an ambiguous answer.
 4. Test through the real transport with only `fetch` replaced, the four cases of `packages/meta-mcp/tests/integration/write-outcome.test.ts`: a refusal before any upstream write, a timeout, a write applied with a lost reply, and a definite 4xx. Also a non-platform 4xx, an ambiguous answer that would be retried, a missing required argument, and an unreadable 200 body.

@@ -3,8 +3,7 @@
  * DV360 API version watch.
  *
  * Tells us when to start moving `packages/dv360-mcp` off the DV360 API version
- * it targets (v4 at the time of writing). The design and rationale are in
- * docs/plans/2026-11-25-dv360-v5-migration.md ("Weekly watch").
+ * it targets (v4 at the time of writing).
  *
  * Signals (any one exits 1):
  *   1. The release notes say "Latest API version: vX" and vX is not our pin
@@ -179,9 +178,7 @@ async function main() {
   for (const line of result.info) console.log(`info: ${line}`);
   if (result.signals.length > 0) {
     for (const s of result.signals) console.error(`SIGNAL: ${s}`);
-    console.error(
-      "Time to plan the dv360-mcp API version migration (docs/plans/2026-11-25-dv360-v5-migration.md)."
-    );
+    console.error("Time to plan the dv360-mcp API version migration.");
     return EXIT_SIGNAL;
   }
   console.log(`dv360-mcp targets ${pinned}; release notes say latest is ${latest}`);

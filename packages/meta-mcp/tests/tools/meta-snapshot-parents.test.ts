@@ -31,10 +31,10 @@ describe("Meta snapshot schedule end", () => {
   it("reports an epoch start_time as unset", () => {
     const snapshot = buildMetaSnapshot(
       "campaign",
-      "52600089752844",
+      "120000000000",
       { status: "PAUSED", start_time: "1970-01-01T00:59:59+0100" },
       {},
-      "NOK"
+      "EUR"
     );
     expect(snapshot?.schedule).toEqual({ startAt: null, endAt: null });
   });

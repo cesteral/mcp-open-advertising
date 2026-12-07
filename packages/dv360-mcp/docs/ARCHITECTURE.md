@@ -7,7 +7,7 @@ How `dv360-mcp` is put together and why. For the repo-wide server pattern (tool 
 ```text
 src/
 ├── index.ts                      # entry point; stdio credentials from env, or HTTP transport
-├── config/                       # env parsing (MCP_AUTH_MODE: google-headers | jwt | none)
+├── config/                       # env parsing (MCP_AUTH_MODE: google-headers | jwt | oauth | none)
 ├── generated/schemas/            # types.ts + zod.ts generated from Google's Discovery document (committed)
 ├── mcp-server/
 │   ├── server.ts
@@ -29,7 +29,7 @@ config/schema-extraction.config.ts
 
 ## Request flow
 
-1. The client connects over streamable HTTP (or stdio). In HTTP mode the `google-headers` auth strategy builds a Google auth adapter from the request's credentials; `jwt` and `none` are the other modes.
+1. The client connects over streamable HTTP (or stdio). In HTTP mode the `google-headers` auth strategy builds a Google auth adapter from the request's credentials; `jwt`, `oauth` and `none` are the other modes.
 2. On a new session, `createSessionServices()` builds a `DV360HttpClient` around that adapter and a `DV360Service` on top of it. Tools reach them through `resolveSessionServices()`.
 3. Tools call `DV360Service` (entity CRUD, duplication, custom bidding, targeting), which goes through `DV360HttpClient` to `displayvideo.googleapis.com`. Reporting is not here; it lives in `dbm-mcp`.
 
@@ -46,6 +46,7 @@ The full discriminated union of every entity schema is over 1 MB, which breaks s
 | `entity-examples://dv360/{entityType}`     | Curated payloads with correct `updateMask` values |
 | `targeting-schema://dv360/{targetingType}` | Schema for an assigned-targeting type             |
 | `targeting-types://dv360`                  | The supported targeting types                     |
+| `server-capabilities://dv360`              | What this server supports                         |
 
 Entity types are declared in `STATIC_ENTITY_API_METADATA` in `src/mcp-server/tools/utils/entity-mapping-dynamic.ts`: API path, the parent IDs the path needs, which IDs are query parameters, and parent-child relationships. Adding an entity type is one entry there; the schema, field and example resources follow from it.
 
@@ -61,7 +62,7 @@ Entity types are declared in `STATIC_ENTITY_API_METADATA` in `src/mcp-server/too
 
 - **Delete is a hard delete** for most entities. Line items must be archived first; archiving cannot be undone. See the dv360 note in CLAUDE.md.
 - **`dv360_duplicate_entity`** always leaves the copy non-running (line items use the native `lineItems:duplicate`; insertion orders are copied GET → POST as `DRAFT`).
-- **Writes are governed**: create, update, delete and duplicate carry the `cesteral.*` annotation and a native dry run, so `dryRun` returns the planned change without sending it.
+- **Writes are governed**: every write tool carries the `cesteral.*` annotation and takes `dry_run`, which returns the planned change without sending it.
 
 ## Related docs
 

@@ -199,10 +199,9 @@ describe("getTikTokAdvertiserIdFromHeaders", () => {
     expect(id).toBe("1234567890");
   });
 
-  it("throws when header is missing", () => {
-    expect(() => getTikTokAdvertiserIdFromHeaders({})).toThrow(
-      "Missing required X-TikTok-Advertiser-Id header"
-    );
+  // #447: an absent account header opens an account-unbound session.
+  it("returns undefined when header is missing", () => {
+    expect(getTikTokAdvertiserIdFromHeaders({})).toBeUndefined();
   });
 });
 

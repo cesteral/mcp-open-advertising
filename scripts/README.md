@@ -8,13 +8,22 @@ Most scripts have a `pnpm run` alias in the root `package.json`; use the alias w
 
 ### Run, build and test locally
 
-| Script                | Run it as                                       | What it does                                                                                                     |
-| --------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `dev-server.sh`       | `./scripts/dev-server.sh <server>`              | Runs one server locally on its registry port.                                                                    |
-| `build-all.sh`        | `./scripts/build-all.sh`                        | Cleans, then builds every package with Turborepo.                                                                |
-| `ci-local.mjs`        | `pnpm ci:local`                                 | Runs the PR CI workflow's steps locally. The steps are read from `.github/workflows/ci.yml` at run time.         |
-| `conformance-test.sh` | `pnpm test:conformance` / `test:conformance:ci` | Runs the MCP conformance suite against one or all servers (`--full` runs the slow active suite).                 |
-| `fleet.mjs`           | `node scripts/fleet.mjs servers`                | Prints the fleet's server list (or one server's `port`) from `registry.json`, for shell scripts and Cloud Build. |
+| Script                | Run it as                                       | What it does                                                                                                                                                 |
+| --------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dev-server.sh`       | `./scripts/dev-server.sh <server>`              | Runs one server locally on its registry port.                                                                                                                |
+| `build-all.sh`        | `./scripts/build-all.sh`                        | Cleans, then builds every package with Turborepo.                                                                                                            |
+| `ci-local.mjs`        | `pnpm ci:local`                                 | Runs the PR CI workflow's steps locally. The steps are read from `.github/workflows/ci.yml` at run time.                                                     |
+| `conformance-test.sh` | `pnpm test:conformance` / `test:conformance:ci` | Runs the MCP conformance suite against one or all servers (`--full` runs the slow active suite).                                                             |
+| `fleet.mjs`           | `node scripts/fleet.mjs servers`                | Prints the fleet's server list (`deployable`: stable servers only; `port <pkg>`: one server's port) from `registry.json`, for shell scripts and Cloud Build. |
+
+### Add a server
+
+| Script               | Run it as                   | What it does                                                                                                                                                                 |
+| -------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new-server.mjs`     | `pnpm new:server <key> ...` | Scaffolds an experimental, read-only server from `templates/server/` (`--type`, `--with-writes`; `--add-write-stubs` adds governed write stubs later). Logic in `scaffold/`. |
+| `promote-server.mjs` | `pnpm promote:server <key>` | Makes an experimental server stable (published and deployed) once it meets its type's contract.                                                                              |
+
+See [adding-a-new-server.md](../docs/guides/adding-a-new-server.md).
 
 ### Deploy and operate (GCP)
 
@@ -23,7 +32,9 @@ Most scripts have a `pnpm run` alias in the root `package.json`; use the alias w
 | `init-gcp-project.sh` | `./scripts/init-gcp-project.sh <env>`                    | One-time bootstrap of a GCP project. [Details](#1-init-gcp-projectsh).        |
 | `create-secrets.sh`   | `./scripts/create-secrets.sh <env>`                      | Creates the Secret Manager entries. [Details](#2-create-secretssh).           |
 | `deploy.sh`           | `./scripts/deploy.sh <env> [--skip-build] [--plan-only]` | Builds and pushes the images, then applies Terraform. [Details](#3-deploysh). |
-| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`                    | For each deployed service, checks `/health` and an MCP `ping` on `/mcp`.      |
+| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`                    | For each stable server, checks `/health` and an MCP `ping` on `/mcp`.         |
+
+Each takes `dev` or `prod` and reads the project ID from `GCP_PROJECT_DEV` or `GCP_PROJECT_PROD`.
 
 ### Release
 
@@ -65,11 +76,12 @@ The sync scripts and `generate-server-json.mjs` take `--check` (or have a `check
 | `sync-untrusted-declarations.mjs` | `sync:untrusted-declarations`                     | `scripts/lib/untrusted-declarations.snapshot.json`; run after an intended `untrustedContent` change.                                      |
 | `sync-tool-definition-hashes.mjs` | `sync:tool-definition-hashes`                     | `scripts/lib/tool-definition-hashes.snapshot.json`; run after an intended change to any tool's name, description, schemas or annotations. |
 
-### `lib/` and `__tests__/`
+### `lib/`, `__tests__/` and `scaffold/`
 
 - `lib/` holds the modules the scripts share (server boot harness and fleet snapshot, manifest building, ledger and audit logic) and the repo-wide invariant tests that read every server, such as write-tool governance coverage and the script-path guard. Their allowlists and snapshots (`*.json`) live beside them.
 - `__tests__/` holds the tests for the scripts in `check/`, for `ci-local.mjs` and `publish-all.sh`, and the pin on the release workflow's identity.
-- Both are run by `pnpm test:scripts` (Vitest, config in `vitest.config.scripts.ts`), which CI runs on every pull request. These tests read built servers, so run `pnpm run build` first.
+- `scaffold/` holds the logic behind `new-server.mjs` and `promote-server.mjs` and its tests.
+- All three are run by `pnpm test:scripts` (Vitest, config in `vitest.config.scripts.ts`), which CI runs on every pull request. These tests read built servers, so run `pnpm run build` first.
 
 #### Booting servers in the suite: use the fleet snapshot
 
@@ -120,14 +132,15 @@ Initializes a GCP project with all required resources and configurations.
 - Enables required GCP APIs (Cloud Run, Secret Manager, etc.)
 - Creates Artifact Registry repository for container images
 - Creates GCS bucket for Terraform state with versioning
-- Creates Terraform service account with necessary permissions
 - Creates GCS bucket for build artifacts
+- Creates the `terraform-deployer` service account and grants it its roles
+- Grants the Cloud Build builder role to the Compute Engine default service account
 
 **Prerequisites:**
 
 - gcloud CLI installed and authenticated
 - Project Owner or Editor role in the target GCP project
-- Update project IDs in the script before running
+- `GCP_PROJECT_DEV` (or `GCP_PROJECT_PROD`) set to the project ID
 
 ### 2. `create-secrets.sh`
 
@@ -190,74 +203,30 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 
 **What it does:**
 
-- Builds Docker images for all 13 servers: `dbm-mcp`, `dv360-mcp`, `ttd-mcp`, `gads-mcp`, `meta-mcp`, `linkedin-mcp`, `tiktok-mcp`, `cm360-mcp`, `sa360-mcp`, `pinterest-mcp`, `snapchat-mcp`, `amazon-dsp-mcp`, and `msads-mcp`
-- Pushes images to Artifact Registry
-- Initializes Terraform with environment-specific backend
-- Runs Terraform plan
-- Applies Terraform configuration (creates/updates infrastructure)
-- Displays service URLs and helpful commands
+- Builds `linux/amd64` Docker images for every stable server in `registry.json` (`node scripts/fleet.mjs deployable`) and pushes them to Artifact Registry, tagged with the git SHA and `latest`
+- Initializes Terraform with `backend-<env>.conf` and runs a plan with `<env>.tfvars`; a tfvars entry for an undeclared variable fails the run
+- Applies the plan (on `prod`, only after you confirm it)
+- Checks each service's `/health`, rolls a failing service back to its previous revision, and prints the deployment summary
 
 **Prerequisites:**
 
 - Docker installed and running
 - Terraform installed (>= 1.5.0)
 - `init-gcp-project.sh` and `create-secrets.sh` must be run first
-- Update project IDs in tfvars files
+- `terraform/backend-<env>.conf` and `terraform/<env>.tfvars`, copied from the `.example` files and filled in (see [terraform/README.md](../terraform/README.md))
 
 **Flags:**
 
-- `--skip-build`: Skip Docker build and push, use existing image
+- `--skip-build`: Skip Docker build and push; deploy the images currently tagged `latest`
 - `--plan-only`: Only run `terraform plan`, don't apply changes
 
 ## Deployment Workflow
 
-### Initial Setup (One-time per environment)
-
-1. **Initialize GCP Project**
-
-   ```bash
-   ./scripts/init-gcp-project.sh dev
-   ```
-
-2. **Create Secrets**
-
-   ```bash
-   ./scripts/create-secrets.sh dev
-   ```
-
-3. **Initial Deployment**
-   ```bash
-   ./scripts/deploy.sh dev
-   ```
-
-### Regular Deployments
-
-For code changes or configuration updates:
-
-```bash
-# Full deployment
-./scripts/deploy.sh dev
-
-# Or for faster deployment if image hasn't changed:
-./scripts/deploy.sh dev --skip-build
-```
-
-### Production Deployment
-
-Production deployments require extra confirmation:
-
-```bash
-# Always test with plan first
-./scripts/deploy.sh prod --plan-only
-
-# Review plan, then deploy
-./scripts/deploy.sh prod
-# (will prompt for confirmation)
-```
+One-time per environment: `init-gcp-project.sh`, then `create-secrets.sh`, then `deploy.sh`. After that, run `deploy.sh` for each change (`--skip-build` if the images have not changed). For production, run `./scripts/deploy.sh prod --plan-only` first, review the plan, then `./scripts/deploy.sh prod`, which asks for confirmation before applying.
 
 ## Alternative: Cloud Build
 
-`cloudbuild.yaml` tests, builds, scans and pushes the images. It is build-only unless `_DEPLOY=true`, which needs a service account allowed to apply the Terraform stack; see `docs/guides/deployment-instructions.md`.
+`cloudbuild.yaml` tests, builds, scans and pushes the images. It is build-only unless `_DEPLOY=true`, which needs a service account allowed to apply the Terraform stack; see [deployment-instructions.md](../docs/guides/deployment-instructions.md).
 
 ```bash
 gcloud builds submit \
@@ -315,7 +284,7 @@ gcloud secrets list --project=YOUR_GCP_PROJECT_DEV
 ### View Cloud Run services
 
 ```bash
-for SERVICE in dbm-mcp dv360-mcp ttd-mcp gads-mcp meta-mcp linkedin-mcp tiktok-mcp cm360-mcp sa360-mcp pinterest-mcp snapchat-mcp amazon-dsp-mcp msads-mcp; do
+for SERVICE in $(node scripts/fleet.mjs deployable); do
   gcloud run services describe "$SERVICE" \
     --region=europe-west2 \
     --project=YOUR_GCP_PROJECT_DEV
@@ -326,7 +295,7 @@ done
 
 ```bash
 gcloud logging read \
-  'resource.type=cloud_run_revision AND resource.labels.service_name=~"(dbm|dv360|ttd|gads|meta|linkedin|tiktok|cm360|sa360|pinterest|snapchat|amazon-dsp|msads)-mcp"' \
+  'resource.type=cloud_run_revision AND resource.labels.service_name=~".*-mcp"' \
   --limit 50 \
   --project=YOUR_GCP_PROJECT_DEV
 ```
@@ -334,7 +303,7 @@ gcloud logging read \
 ### Test health endpoints
 
 ```bash
-for SERVICE in dbm-mcp dv360-mcp ttd-mcp gads-mcp meta-mcp linkedin-mcp tiktok-mcp cm360-mcp sa360-mcp pinterest-mcp snapchat-mcp amazon-dsp-mcp msads-mcp; do
+for SERVICE in $(node scripts/fleet.mjs deployable); do
   SERVICE_URL=$(gcloud run services describe "$SERVICE" \
     --region=europe-west2 \
     --project=YOUR_GCP_PROJECT_DEV \

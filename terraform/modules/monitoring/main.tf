@@ -508,7 +508,7 @@ resource "google_monitoring_alert_policy" "fleet_lb_failure" {
       1. Do the LB resources still exist?
          `gcloud compute forwarding-rules list --global`
          `gcloud compute addresses list --global`
-         If empty, follow docs/runbooks/2026-07-27-dev-fleet-lb-recovery.md —
+         If empty, follow docs/runbooks/load-balancer-recovery.md —
          recovery reallocates the IP and needs a DNS update plus certificate
          re-provisioning.
       2. Does DNS still resolve to the current LB address?

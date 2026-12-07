@@ -8,9 +8,8 @@ import type { BulkCapacityBucket, RateLimiter } from "@cesteral/shared";
  *
  * Meta scores Marketing API calls per ad account (read 1 point, write 3) and
  * also throttles per user and per app (codes 17 "API User Too Many Calls" and
- * 4). basis: the rate-limiting page as mirrored in
- * docs/reviews/2026-09-fleet-review/_quotas-social.md §1 (corroboration only;
- * the vendor host is blocked) and the throttle codes Meta's own SDKs map
+ * 4). basis: Meta's rate-limiting page as mirrored by third parties
+ * (corroboration only) and the throttle codes Meta's own SDKs map
  * (`meta-graph-api-client.ts` RATE_LIMIT_CODES). No number is primary-sourced;
  * platform-facts `meta.rate_limit_default` stays `unverified`.
  *

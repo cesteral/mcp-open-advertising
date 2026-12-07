@@ -218,7 +218,7 @@ export const getReportBreakdownsTool = {
     {
       label: "ORDER-level CAMPAIGN report broken down by CREATIVE",
       input: {
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         datePreset: "LAST_7_DAYS",
         type: "CAMPAIGN",
         dimensions: ["ORDER"],
@@ -230,7 +230,7 @@ export const getReportBreakdownsTool = {
     {
       label: "ORDER-level CAMPAIGN summary broken down by LINE_ITEM",
       input: {
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         startDate: "2026-03-01",
         endDate: "2026-03-04",
         type: "CAMPAIGN",
