@@ -1085,6 +1085,20 @@
       "codeRefs": ["packages/tiktok-mcp/src/mcp-server/tools/utils/smart-plus-mapping.ts:19"]
     },
     {
+      "id": "tiktok.campaign_copy_task",
+      "package": "tiktok-mcp",
+      "class": "behavioral-constraint",
+      "claim": "TikTok copies a Manual Campaign with an asynchronous task: `POST /campaign/copy/task/create/` (advertiser_id, campaign_id and request_id required; operation_status ENABLE|DISABLE, default DISABLE; campaign_name, budget, one shared ad group schedule; deep_copy_mode DEFAULT|CUSTOM) returns data.task_id, which is empty when adgroup_error_list is not empty; `GET /campaign/copy/task/check/` (advertiser_id, task_id) returns data.task_status RUNNING|SUCCESS|FAILURE and task_result.campaign_id, campaign_error_infos and adgroup_result_list. TikTok recommends waiting about a minute before the first check. There is no copy endpoint for an ad group or ad, and the official SDK defines none. The feature is allowlist-only. Read in a rendered browser, 2026-12-07.",
+      "value": "campaign/copy/task/create/",
+      "sourceUrl": "https://business-api.tiktok.com/portal/docs?id=1788434394151938",
+      "status": "verified",
+      "verifiedAt": "2026-12-07",
+      "verifyBy": "2027-06-05",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:680"]
+    },
+    {
       "id": "ttd.rate_limit_default",
       "package": "ttd-mcp",
       "class": "behavioral-constraint",
@@ -1168,7 +1182,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:576"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:603"]
     },
     {
       "id": "snapchat.ad_account_currency",

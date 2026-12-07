@@ -1206,7 +1206,7 @@
       "contentBlocks": [0]
     },
     "tiktok_duplicate_entity": {
-      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.newEntity", "$.copy", "$.dryRun", "$.after"],
       "contentBlocks": [0]
     },
     "tiktok_get_ad_preview": {
