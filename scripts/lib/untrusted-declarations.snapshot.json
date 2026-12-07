@@ -565,7 +565,7 @@
   },
   "meta-mcp": {
     "meta_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_attach_creative": {
@@ -573,15 +573,15 @@
       "contentBlocks": []
     },
     "meta_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_check_report_status": {
@@ -589,11 +589,11 @@
       "contentBlocks": [0]
     },
     "meta_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_delete_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "meta_download_report": {

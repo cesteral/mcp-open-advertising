@@ -22,15 +22,19 @@
  * as they were.
  */
 
-import { WRITE_OUTCOME_VERSION, writeOutcomeSchema } from "@cesteral/contract-schema";
+import {
+  WRITE_OUTCOME_VERSION,
+  bulkRowOutcomeSchema,
+  writeOutcomeSchema,
+} from "@cesteral/contract-schema";
 import type { BulkRowOutcome, WriteOutcome } from "@cesteral/contract-schema";
 import { McpError } from "../mcp-errors.js";
 import { ConfirmationRequired } from "./confirmation-rounds.js";
 import { EARLIER_ATTEMPT_MAY_HAVE_APPLIED } from "../http/retryable-fetch.js";
 import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
 
-export { WRITE_OUTCOME_VERSION, writeOutcomeSchema };
-export type { WriteOutcome };
+export { WRITE_OUTCOME_VERSION, writeOutcomeSchema, bulkRowOutcomeSchema };
+export type { WriteOutcome, BulkRowOutcome };
 
 export function writeOutcomeApplied(operationId?: string): WriteOutcome {
   return {
@@ -290,6 +294,50 @@ export function bulkRowOutcomeOfFailure(
     ? classifyUpstreamWriteError(error, state.upstream)
     : refusedBeforeDispatch(error);
   return outcome.state === "refused" ? "refused" : "unknown";
+}
+
+/**
+ * The outcome of a whole bulk write from its rows. Every row applied is
+ * `applied`. Anything else is `unknown`: the batch holds a mix, or only rows
+ * that did not apply, and each row's own `outcome` says which. Fails closed: a
+ * batch with a row that may have landed never reads as "nothing changed".
+ */
+export function bulkWriteOutcome(rows: ReadonlyArray<{ outcome?: BulkRowOutcome }>): WriteOutcome {
+  const total = rows.length;
+  const applied = rows.filter((r) => r.outcome === "applied").length;
+  if (total > 0 && applied === total) return writeOutcomeApplied();
+  const refused = rows.filter((r) => r.outcome === "refused").length;
+  return writeOutcomeUnknown(
+    `${total - applied} of ${total} rows did not apply (${refused} refused, ${total - applied - refused} unknown); each row's outcome says which`
+  );
+}
+
+/**
+ * Run the body of a write tool and attach the write outcome to whatever it
+ * throws: a refusal before `markDispatched()` is called, a classified upstream
+ * failure after. The body calls `markDispatched()` just before its first
+ * upstream request; it returns the recorder position to pass to
+ * `recordedUpstreamTraceId`. For the tools that are not a single upstream call this is
+ * the whole `try`/`catch (error)` of docs/architecture/write-outcome.md.
+ */
+export async function withWriteFailureOutcome<T>(
+  upstream: UpstreamWriteErrorOptions | ((dispatchedAt: number) => UpstreamWriteErrorOptions),
+  run: (markDispatched: () => number) => Promise<T>
+): Promise<T> {
+  let dispatched = false;
+  let since = 0;
+  try {
+    return await run(() => {
+      dispatched = true;
+      since = markUpstreamRecords();
+      return since;
+    });
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: typeof upstream === "function" ? upstream(since) : upstream,
+    });
+  }
 }
 
 export const bulkRowApplied = "applied" as const satisfies BulkRowOutcome;

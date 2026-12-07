@@ -22,7 +22,15 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
+  recordedUpstreamTraceId,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -80,6 +88,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response — dry-run and real create alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any Graph request, or a Graph 4xx rejection) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity creation result");
 
@@ -115,30 +128,40 @@ export async function createEntityLogic(
     );
   }
 
-  // Fail fast on an empty or invalid create payload before hitting the Graph API,
-  // applying the same symbolic validation the dry-run path uses (finding 6.20).
-  // Without this, `data: z.record(z.any())` let any shape through to the API on
-  // the execute path while dry_run silently validated more strictly.
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to create a Meta Ads entity."
-    );
-  }
-  const validationErrors = symbolicValidate(input.data);
-  if (validationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid create payload: ${validationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
+  // The write outcome (#422): a failure before the Graph request is a refusal
+  // with evidence; a failure of the request is classified by what Graph answered
+  // (metaWriteOutcomeOptions); anything that cannot show the create did not
+  // happen is unknown. The factory carries the attached outcome onto the error.
+  let operationId: string | undefined;
+  const entity = await withWriteFailureOutcome(metaWriteOutcomeOptions, async (markDispatched) => {
+    // Fail fast on an empty or invalid create payload before hitting the Graph API,
+    // applying the same symbolic validation the dry-run path uses (finding 6.20).
+    // Without this, `data: z.record(z.any())` let any shape through to the API on
+    // the execute path while dry_run silently validated more strictly.
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to create a Meta Ads entity."
+      );
+    }
+    const validationErrors = symbolicValidate(input.data);
+    if (validationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid create payload: ${validationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
 
-  const entity = (await metaService.createEntity(
-    input.entityType as MetaEntityType,
-    input.adAccountId,
-    input.data,
-    context
-  )) as unknown as Record<string, unknown>;
+    const since = markDispatched();
+    const created = (await metaService.createEntity(
+      input.entityType as MetaEntityType,
+      input.adAccountId,
+      input.data,
+      context
+    )) as unknown as Record<string, unknown>;
+    operationId = sanitizeOperationId(recordedUpstreamTraceId("x-fb-trace-id", since));
+    return created;
+  });
 
   // Re-read the created entity by its new ID for the canonical `after` snapshot
   // (Meta's create returns the id; a full read normalizes the snapshot). Create
@@ -148,6 +171,15 @@ export async function createEntityLogic(
     ? await captureMetaSnapshot(metaService, input.entityType, createdId, context)
     : undefined;
 
+  // Graph answered 2xx. Only an answer that names the new entity confirms the
+  // create; any other body leaves it unsettled, so it is unknown, never refused.
+  const writeOutcome = createdId
+    ? writeOutcomeApplied(operationId)
+    : writeOutcomeUnknown(
+        "Graph answered 2xx without the created entity's id, so the create is not confirmed",
+        operationId
+      );
+
   return attachMetaWarnings(
     {
       entity,
@@ -155,6 +187,7 @@ export async function createEntityLogic(
       timestamp: new Date().toISOString(),
       ...(after ? { after } : {}),
       dispatchedCapability,
+      writeOutcome,
     },
     targetingWarnings
   );
@@ -218,6 +251,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "meta.create_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic apply (expected post-state =
       // the would-be-created entity). `after` is re-read by the new ID on
       // execute (create has no `before`).
@@ -266,7 +301,7 @@ export const createEntityTool = {
   logic: createEntityLogic,
   responseFormatter: createEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

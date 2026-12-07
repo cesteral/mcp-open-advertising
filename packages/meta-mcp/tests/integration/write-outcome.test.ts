@@ -521,6 +521,14 @@ describe("meta_update_entity write outcome (#422)", () => {
     const declared = tools
       .filter((t) => t.annotations?.cesteral?.writeOutcomeVersion !== undefined)
       .map((t) => t.name);
-    expect(declared).toEqual(["meta_update_entity"]);
+    expect([...declared].sort()).toEqual([
+      "meta_adjust_bids",
+      "meta_bulk_create_entities",
+      "meta_bulk_update_entities",
+      "meta_bulk_update_status",
+      "meta_create_entity",
+      "meta_delete_entity",
+      "meta_update_entity",
+    ]);
   });
 });

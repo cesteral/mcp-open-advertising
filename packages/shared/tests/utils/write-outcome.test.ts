@@ -12,6 +12,7 @@ import {
   attachWriteFailureOutcome,
   attachWriteOutcome,
   bulkRowOutcomeOfFailure,
+  bulkWriteOutcome,
   classifyUpstreamWriteError,
   fallbackWriteOutcome,
   refusedBeforeDispatch,
@@ -249,5 +250,23 @@ describe("bulkRowOutcomeOfFailure", () => {
         upstream: rejection,
       })
     ).toBe("unknown");
+  });
+});
+
+describe("bulkWriteOutcome", () => {
+  it("is applied only when every row applied", () => {
+    expect(bulkWriteOutcome([{ outcome: "applied" }, { outcome: "applied" }]).state).toBe(
+      "applied"
+    );
+  });
+  it("is unknown for any other mix, an empty batch, or rows without an outcome", () => {
+    expect(bulkWriteOutcome([{ outcome: "applied" }, { outcome: "refused" }]).state).toBe(
+      "unknown"
+    );
+    expect(bulkWriteOutcome([{ outcome: "refused" }, { outcome: "refused" }]).state).toBe(
+      "unknown"
+    );
+    expect(bulkWriteOutcome([]).state).toBe("unknown");
+    expect(bulkWriteOutcome([{}]).state).toBe("unknown");
   });
 });
