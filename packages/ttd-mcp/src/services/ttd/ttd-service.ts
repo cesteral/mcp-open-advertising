@@ -829,6 +829,7 @@ export const CAMPAIGN_DUPLICATE_FIELDS = [
   "EndDate",
   "TimeZone",
   "PacingMode",
+  "Objective",
   "PrimaryChannel",
   "PrimaryGoal",
   "SecondaryGoal",

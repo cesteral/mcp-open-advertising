@@ -24,7 +24,13 @@ import type {
   NormalizedEntitySnapshot,
   RequestContext,
 } from "@cesteral/shared";
-import { buildTtdSnapshot, ENTITY_KIND_MAP, type TtdServiceLike } from "./capture-snapshot.js";
+import {
+  buildTtdSnapshot,
+  ENTITY_KIND_MAP,
+  withAdvertiserId,
+  type TtdServiceLike,
+} from "./capture-snapshot.js";
+import { findTtdCreateRuleViolations } from "../../resources/utils/field-rules.js";
 import type { TtdEntityType } from "./entity-mapping.js";
 import { buildDuplicateCreateBody } from "../../../services/ttd/ttd-service.js";
 
@@ -63,6 +69,24 @@ export function symbolicValidate(data: Record<string, unknown>): DryRunValidatio
   }
 
   return errors;
+}
+
+/**
+ * `symbolicValidate` plus what TTD requires of a create. For the dry run only:
+ * the real create leaves these to TTD, which names what is missing. Pure.
+ */
+function validateTtdCreate(
+  entityType: string,
+  data: Record<string, unknown>
+): DryRunValidationError[] {
+  return [
+    ...symbolicValidate(data),
+    ...findTtdCreateRuleViolations(entityType, data).map(({ field, message }) => ({
+      code: "MISSING_REQUIRED_FIELD",
+      message,
+      field: `data.${field}`,
+    })),
+  ];
 }
 
 /**
@@ -192,8 +216,7 @@ export interface TtdCreateDryRunArgs {
 
 /**
  * Symbolic create dry-run. TTD exposes no native validate mode for the create
- * endpoints, so both axes are symbolic: validation runs the same business
- * rules as update; the expected post-state is the would-be-created entity
+ * endpoints, so both axes are symbolic: validation runs `validateTtdCreate`; the expected post-state is the would-be-created entity
  * (symbolic apply of the create payload over an empty base — create has no
  * `before`). Pure (no I/O).
  */
@@ -202,7 +225,7 @@ export async function runTtdCreateDryRun(
   _service: TtdServiceLike,
   _context: RequestContext
 ): Promise<DryRunResult> {
-  const validationErrors = symbolicValidate(input.data);
+  const validationErrors = validateTtdCreate(input.entityType, input.data);
 
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
@@ -254,7 +277,8 @@ export async function runTtdUpdateDryRun(
       | Record<string, unknown>
       | undefined;
     if (current && typeof current === "object") {
-      const snapshot = buildTtdSnapshot(input.entityType, input.entityId, current, input.data);
+      const record = await withAdvertiserId(service, input.entityType, current, context);
+      const snapshot = buildTtdSnapshot(input.entityType, input.entityId, record, input.data);
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";
@@ -316,7 +340,8 @@ export async function runTtdDeleteDryRun(
       | Record<string, unknown>
       | undefined;
     if (current && typeof current === "object") {
-      const snapshot = buildTtdSnapshot(input.entityType, input.entityId, current, {
+      const record = await withAdvertiserId(service, input.entityType, current, context);
+      const snapshot = buildTtdSnapshot(input.entityType, input.entityId, record, {
         Availability: "Archived",
       });
       if (snapshot) {

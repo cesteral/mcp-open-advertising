@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
-import { buildTtdSnapshot } from "../utils/capture-snapshot.js";
+import { buildTtdSnapshot, withAdvertiserId } from "../utils/capture-snapshot.js";
 import { readPartnerSnapshotShape } from "@cesteral/shared";
 import type { McpTextContent, RequestContext } from "@cesteral/shared";
 import type { SdkContext, CesteralReadToolAnnotations } from "@cesteral/shared";
@@ -51,7 +51,12 @@ export async function getEntityLogic(
 
   const record = entity as unknown as Record<string, any>;
   // Null for a type outside the governed kinds (advertiser, creative, ...).
-  const snapshot = buildTtdSnapshot(input.entityType, input.entityId, record, {});
+  const snapshot = buildTtdSnapshot(
+    input.entityType,
+    input.entityId,
+    await withAdvertiserId(ttdService, input.entityType, record, context),
+    {}
+  );
 
   return {
     entity: record,

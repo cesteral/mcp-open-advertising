@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
+import { getEntityConfig, getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
 import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
 import {
   runTtdCreateDryRun,
@@ -11,7 +11,7 @@ import {
   symbolicValidate,
 } from "../utils/dry-run.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
-import { snapshotFromTtdEntity } from "../utils/capture-snapshot.js";
+import { snapshotFromTtdEntity, withAdvertiserId } from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -152,11 +152,13 @@ export async function createEntityLogic(
 
   // Normalize the created entity for the canonical `after` snapshot. Create has
   // no `before`. Best-effort: undefined for out-of-scope kinds.
-  const createdId = String(entity?.CampaignId ?? entity?.AdGroupId ?? entity?.Id ?? "");
+  // The type's own ID field: an ad group also carries its parent's CampaignId.
+  const { idField } = getEntityConfig(input.entityType as TtdEntityType);
+  const createdId = String(entity?.[idField] ?? entity?.Id ?? "");
   const after: NormalizedEntitySnapshot | undefined = snapshotFromTtdEntity(
     input.entityType,
     createdId,
-    entity
+    await withAdvertiserId(ttdService, input.entityType, entity, context)
   );
 
   return {
@@ -254,6 +256,11 @@ export const createEntityTool = {
           StartDate: "2025-01-15T00:00:00Z",
           EndDate: "2025-03-31T23:59:59Z",
           PacingMode: "PaceAhead",
+          Objective: "Awareness",
+          PrimaryChannel: "Video",
+          PrimaryGoal: { MaximizeReach: true },
+          SeedId: "seed789ghi",
+          CampaignConversionReportingColumns: [],
         },
       },
     },
@@ -266,7 +273,10 @@ export const createEntityTool = {
         data: {
           AdGroupName: "Prospecting - Display",
           RTBAttributes: {
-            BudgetSettings: { DailyBudget: { Amount: 500, CurrencyCode: "USD" } },
+            BudgetSettings: {
+              DailyBudget: { Amount: 500, CurrencyCode: "USD" },
+              PacingMode: "PaceAhead",
+            },
             BaseBidCPM: { Amount: 3.5, CurrencyCode: "USD" },
           },
         },
