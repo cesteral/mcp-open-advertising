@@ -8,8 +8,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -138,16 +142,38 @@ export const CreateReportScheduleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `create_schedule` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the create did: `applied` (TTD answered 2xx with a ReportScheduleId), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx without a ReportScheduleId). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+      ),
   })
   .describe("Created report schedule");
 
 type CreateReportScheduleInput = z.infer<typeof CreateReportScheduleInputSchema>;
 type CreateReportScheduleOutput = z.infer<typeof CreateReportScheduleOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function createReportScheduleLogic(
   input: CreateReportScheduleInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateReportScheduleOutput> {
+  if (input.dry_run === true) return runCreateReportSchedule(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runCreateReportSchedule(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateReportSchedule(
+  input: CreateReportScheduleInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateReportScheduleOutput> {
   // Effect-class write: a report schedule is not a canonical ad entity, so there
   // is no entity snapshot. The capability is `create_schedule` with a null kind.
@@ -188,6 +214,7 @@ export async function createReportScheduleLogic(
     ...input.additionalConfig,
   };
 
+  markDispatched();
   const result = await ttdReportingService.createReportSchedule(config, context);
 
   const effect: EffectResult = {
@@ -202,6 +229,8 @@ export async function createReportScheduleLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // `createReportSchedule` returns only when TTD's 2xx carried a ReportScheduleId.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -304,6 +333,8 @@ export const createReportScheduleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.create_report_schedule.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -339,5 +370,9 @@ export const createReportScheduleTool = {
   ],
   logic: createReportScheduleLogic,
   responseFormatter: createReportScheduleResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries the platform's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

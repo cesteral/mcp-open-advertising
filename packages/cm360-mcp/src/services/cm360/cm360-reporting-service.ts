@@ -92,8 +92,12 @@ export class CM360ReportingService {
   async createReport(
     profileId: string,
     config: CM360ReportConfig,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<{ reportId: string; fileId: string }> {
+    // The first request of the write is about to be drawn; a failure from here
+    // on is no longer shown not to have sent it (#422).
+    onDispatch?.();
     await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
 
     const report = (await this.httpClient.fetch(`/userprofiles/${profileId}/reports`, context, {
@@ -205,8 +209,10 @@ export class CM360ReportingService {
   async createReportSchedule(
     profileId: string,
     config: CM360ReportConfig & { schedule: Record<string, unknown> },
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<{ reportId: string; reportName: string; schedule: Record<string, unknown> }> {
+    onDispatch?.();
     await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
 
     const report = (await this.httpClient.fetch(`/userprofiles/${profileId}/reports`, context, {
@@ -264,8 +270,10 @@ export class CM360ReportingService {
   async deleteReportSchedule(
     profileId: string,
     reportId: string,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<void> {
+    onDispatch?.();
     await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
 
     await this.httpClient.fetch(`/userprofiles/${profileId}/reports/${reportId}`, context, {

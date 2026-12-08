@@ -29,7 +29,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 |
 | [tiktok-mcp](#tiktok-mcp) | 29 | 0 | 0 | 0 | 29 |
-| [ttd-mcp](#ttd-mcp) | 46 | 25 | 10 | 3 | 8 |
+| [ttd-mcp](#ttd-mcp) | 46 | 16 | 19 | 3 | 8 |
 
 ## amazon-dsp-mcp
 
@@ -373,22 +373,22 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `ttd_adjust_bids` | ✅ Live-verified | 2026-12-07 | One ad group, base and max bid. |
-| `ttd_archive_entities` | ✅ Live-verified | 2026-12-07 | One ad group. Campaigns not run. |
-| `ttd_bulk_create_entities` | ✅ Live-verified | 2026-12-07 | Two ad groups. Campaigns not run. |
+| `ttd_adjust_bids` | ⚠️ Changed since test | 2026-12-07 | One ad group, base and max bid. |
+| `ttd_archive_entities` | ⚠️ Changed since test | 2026-12-07 | One ad group. Campaigns not run. |
+| `ttd_bulk_create_entities` | ⚠️ Changed since test | 2026-12-07 | Two ad groups. Campaigns not run. |
 | `ttd_bulk_manage_bid_lists` | Not verified |  | Never run. |
-| `ttd_bulk_update_entities` | ✅ Live-verified | 2026-12-07 | Two ad groups. Campaigns not run. |
-| `ttd_bulk_update_status` | ✅ Live-verified | 2026-12-07 | Ad groups paused and resumed. |
+| `ttd_bulk_update_entities` | ⚠️ Changed since test | 2026-12-07 | Two ad groups. Campaigns not run. |
+| `ttd_bulk_update_status` | ⚠️ Changed since test | 2026-12-07 | Ad groups paused and resumed. |
 | `ttd_cancel_report_execution` | ⚠️ Changed since test | 2026-12-07 | One queued run. |
 | `ttd_check_report_status` | ✅ Live-verified | 2026-12-07 | Pending, complete and cancelled runs. |
-| `ttd_create_entity` | ✅ Live-verified | 2026-12-07 | Campaign and ad group. Creative and conversion tracker not created. |
+| `ttd_create_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group. Creative and conversion tracker not created. |
 | `ttd_create_report_schedule` | ⚠️ Changed since test | 2026-12-07 | One daily schedule. |
 | `ttd_create_report_template` | Not verified |  | Never run. Templates cannot be deleted through this server. |
 | `ttd_create_template_schedule` | ⚠️ Changed since test | 2026-12-07 | One daily schedule. |
-| `ttd_delete_entity` | ✅ Live-verified | 2026-12-07 | Campaign and ad group, archived. |
+| `ttd_delete_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group, archived. |
 | `ttd_delete_report_schedule` | ⚠️ Changed since test | 2026-12-07 | TTD disables the schedule; it does not remove it. |
 | `ttd_download_report` | ◐ Partly tested | 2026-12-07 | Only an empty file; real rows have never been parsed. |
-| `ttd_duplicate_entity` | ✅ Live-verified | 2026-12-07 | One campaign. |
+| `ttd_duplicate_entity` | ⚠️ Changed since test | 2026-12-07 | One campaign. |
 | `ttd_execute_entity_report` | ⚠️ Changed since test | 2026-12-07 | Ad group report. |
 | `ttd_get_ad_preview` | ✅ Live-verified | 2026-12-07 | One creative. |
 | `ttd_get_context` | ✅ Live-verified | 2026-12-07 | Resolved the partner for the credential. |
@@ -413,7 +413,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `ttd_manage_seed` | Not verified |  | Never run. |
 | `ttd_rerun_report_schedule` | ⚠️ Changed since test | 2026-12-07 | One rerun. |
 | `ttd_search_tools` | ✅ Live-verified | 2026-12-07 | One search. |
-| `ttd_submit_report` | ✅ Live-verified | 2026-12-07 | One report to completion. |
+| `ttd_submit_report` | ⚠️ Changed since test | 2026-12-07 | One report to completion. |
 | `ttd_update_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group. |
 | `ttd_update_report_schedule` | ⚠️ Changed since test | 2026-12-07 | Disabled and enabled. |
 | `ttd_update_report_template` | Not verified |  | Never run. |

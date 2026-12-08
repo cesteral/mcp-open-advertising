@@ -13,7 +13,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  outcomeOfEntityAnswer,
+  ttdWriteOutcomeOptions,
+} from "../../../services/ttd/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -101,6 +108,11 @@ export const UploadVideoOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the upload did: `applied` (TTD answered 2xx to the creative POST with the new CreativeId), `refused` (with evidence: a failure before any request to TTD, such as an unreadable `mediaUrl`) or `unknown` (any failure from the first TTD request on, a timeout, a lost reply, a 5xx, any 4xx, a 2xx without the CreativeId). Present on every answer of a real upload, error answers included; absent on a dry run, which uploads nothing."
+      ),
   })
   .describe("Uploaded The Trade Desk hosted video creative");
 
@@ -130,23 +142,31 @@ export async function uploadVideoLogic(
 
   const { ttdService } = resolveSessionServices(sdkContext);
 
-  const { buffer, contentType, filename } = await downloadFileToBuffer(
-    input.mediaUrl,
-    300_000, // 5 min for large videos
-    context
-  );
+  // The write outcome (#422): the download and the file-name check send nothing
+  // to TTD, so a failure there is a refusal with evidence. From the first request
+  // (the generate-URL POST) on, a failure is `unknown`: the three steps are one
+  // upload and only the creative POST's own 2xx with a CreativeId confirms it.
+  const creative = await withWriteFailureOutcome(ttdWriteOutcomeOptions, async (markDispatched) => {
+    const { buffer, contentType, filename } = await downloadFileToBuffer(
+      input.mediaUrl,
+      300_000, // 5 min for large videos
+      context
+    );
+    const fileName = toVideoFileName(filename, contentType);
 
-  const creative = await ttdService.uploadVideoCreative(
-    input.advertiserId,
-    toVideoFileName(filename, contentType),
-    buffer,
-    {
-      creativeName: input.creativeName,
-      clickThroughUrl: input.clickThroughUrl,
-      landingPageUrl: input.landingPageUrl,
-    },
-    context
-  );
+    markDispatched();
+    return ttdService.uploadVideoCreative(
+      input.advertiserId,
+      fileName,
+      buffer,
+      {
+        creativeName: input.creativeName,
+        clickThroughUrl: input.clickThroughUrl,
+        landingPageUrl: input.landingPageUrl,
+      },
+      context
+    );
+  });
 
   const creativeId = creative?.CreativeId;
 
@@ -161,6 +181,7 @@ export async function uploadVideoLogic(
     uploadedAt: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: outcomeOfEntityAnswer(creative, "CreativeId"),
   };
 }
 
@@ -254,6 +275,8 @@ export const uploadVideoTool = {
       entityIdArgs: ["advertiserId"],
       schemaVersion: 1,
       contractId: "ttd.upload_video.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. TTD has no
       // native asset-upload validate/preview, so both axes are symbolic.
       supportsDryRun: true,
@@ -278,7 +301,7 @@ export const uploadVideoTool = {
   responseFormatter: uploadVideoResponseFormatter,
   // The text names only the new creative's ID.
   untrustedContent: {
-    structuredPaths: ["$.creative"],
+    structuredPaths: ["$.creative", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

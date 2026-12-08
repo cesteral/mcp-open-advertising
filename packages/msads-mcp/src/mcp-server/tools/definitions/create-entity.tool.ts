@@ -20,7 +20,16 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  markUpstreamRecords,
 } from "@cesteral/shared";
+import {
+  addAnswerConfirmsWrite,
+  attachMsAdsWriteFailureOutcome,
+  guardBeforeWrite,
+  outcomeOfConfirmedAnswer,
+} from "../../../services/msads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -97,6 +106,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` when Microsoft Ads' answer confirms it, `refused` (with evidence: a check before any write request, or a 4xx throttle rejection in Microsoft's own error format) or `unknown` (a timeout, a lost reply, a 5xx, an item listed in PartialErrors, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is the TrackingId when Microsoft gave one."
+      ),
   })
   .describe("Entity creation result");
 
@@ -108,10 +122,14 @@ export async function createEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<CreateEntityOutput> {
-  assertMsAdsPayloadAccountScope(sdkContext, input.data, "data");
-  const { msadsService } = resolveSessionServices(sdkContext);
-  const dispatchedCapability = resolveMsAdsCreateCapability(input.entityType);
-  const entityItem = unwrapEntityItem(input.entityType as MsAdsEntityType, input.data);
+  const { msadsService, dispatchedCapability, entityItem } = guardBeforeWrite(input.dry_run, () => {
+    assertMsAdsPayloadAccountScope(sdkContext, input.data, "data");
+    return {
+      msadsService: resolveSessionServices(sdkContext).msadsService,
+      dispatchedCapability: resolveMsAdsCreateCapability(input.entityType),
+      entityItem: unwrapEntityItem(input.entityType as MsAdsEntityType, input.data),
+    };
+  });
 
   if (input.dry_run === true) {
     const dryRun = await runMsAdsCreateDryRun(
@@ -128,28 +146,51 @@ export async function createEntityLogic(
     };
   }
 
-  // Fail fast on an empty or invalid create payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses on the unwrapped
-  // entity item (finding 6.20).
-  if (Object.keys(entityItem).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to create a Microsoft Ads entity."
-    );
-  }
-  const createValidationErrors = symbolicValidate(entityItem);
-  if (createValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
+  // The write outcome (#422, #444): see updateEntityLogic. The try ends at the
+  // write; the currency lookup after it is not the write.
+  let dispatched = false;
+  let since = 0;
+  let result: Record<string, unknown>;
+  try {
+    // Fail fast on an empty or invalid create payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses on the unwrapped
+    // entity item (finding 6.20).
+    if (Object.keys(entityItem).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to create a Microsoft Ads entity."
+      );
+    }
+    const createValidationErrors = symbolicValidate(entityItem);
+    if (createValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
 
-  const result = (await msadsService.createEntity(
-    input.entityType as MsAdsEntityType,
-    input.data,
-    context
-  )) as Record<string, unknown>;
+    dispatched = true;
+    since = markUpstreamRecords();
+    result = (await msadsService.createEntity(
+      input.entityType as MsAdsEntityType,
+      input.data,
+      context
+    )) as Record<string, unknown>;
+  } catch (error) {
+    throw attachMsAdsWriteFailureOutcome(error, { dispatched, sinceRecord: since });
+  }
+  // An Add is confirmed by the id the platform minted for each submitted item.
+  const config = getEntityConfig(input.entityType as MsAdsEntityType);
+  const writeOutcome = outcomeOfConfirmedAnswer(
+    addAnswerConfirmsWrite(result, {
+      idsField: config.idsField,
+      requested: Array.isArray(input.data[config.pluralName])
+        ? (input.data[config.pluralName] as unknown[]).length || 1
+        : 1,
+    }),
+    "Microsoft Ads answered 2xx without an id for every created item, so the write is not confirmed",
+    since
+  );
 
   // Normalize the submitted payload for the canonical `after` snapshot. The Add
   // response returns only IDs, so the entity fields come from the request item;
@@ -168,6 +209,7 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -226,6 +268,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "msads.create_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Symbolic create dry-run — Microsoft Ads has no native validate mode for
       // Add operations. Validation runs symbolic business rules; expected
       // post-state is the would-be-created entity. `after` is normalized from
@@ -259,7 +303,7 @@ export const createEntityTool = {
   responseFormatter: createEntityResponseFormatter,
   // result is the raw Add response (IDs plus BatchErrors text), printed in block 0. dryRun not declared: runMsAdsCreateDryRun is purely symbolic over caller data (no read).
   untrustedContent: {
-    structuredPaths: ["$.result", "$.after"],
+    structuredPaths: ["$.result", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

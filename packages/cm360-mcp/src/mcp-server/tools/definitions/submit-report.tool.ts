@@ -6,11 +6,16 @@ import { Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   assertGovernedEffectDryRun,
-  NO_UNTRUSTED_CONTENT,
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -95,6 +100,11 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (both the report create and its run answered 2xx with an id), `refused` (a check before any CM360 request, such as a declined confirmation; CM360's own 4xx answers are never stated refused, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 4xx or 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Report submission result");
 
@@ -105,6 +115,23 @@ export async function submitReportLogic(
   input: SubmitReportInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<SubmitReportOutput> {
+  // The write outcome (#422): a failure before the first request (the report
+  // create) is a refusal with evidence; once it has left, a failure of either
+  // request (the create or the run) is `unknown` (no grounded
+  // definitive-rejection set, see services/cm360/write-outcome.ts); a dry run
+  // states none.
+  if (input.dry_run === true) return runSubmitReport(input, context, sdkContext, () => {});
+  return withWriteFailureOutcome(cm360WriteOutcomeOptions, (markDispatched) =>
+    runSubmitReport(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runSubmitReport(
+  input: SubmitReportInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<SubmitReportOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `submit_report` with a null entity kind on every response.
@@ -131,20 +158,39 @@ export async function submitReportLogic(
   const result = (await cm360ReportingService.createReport(
     input.profileId,
     reportConfig,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   )) as Record<string, string>;
 
-  const effect: EffectResult = {
-    effectKind: "report_requested",
-    summary: { report_type: input.type, report_handle: result.reportId },
-  };
+  // The report was created (POST /reports) and its run started (POST
+  // /reports/{id}/run); each answer's id is what the next step needs. Without
+  // both ids the submission is not confirmed, and there is no handle to name.
+  const confirmed =
+    typeof result.reportId === "string" &&
+    result.reportId.length > 0 &&
+    typeof result.fileId === "string" &&
+    result.fileId.length > 0;
+
+  const effect: EffectResult | undefined = confirmed
+    ? {
+        effectKind: "report_requested",
+        summary: { report_type: input.type, report_handle: result.reportId },
+      }
+    : undefined;
 
   return {
     reportId: result.reportId,
     fileId: result.fileId,
     timestamp: new Date().toISOString(),
-    effect,
+    ...(effect ? { effect } : {}),
     dispatchedCapability,
+    writeOutcome: confirmed
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "CM360 answered 2xx without the report id or the file id, so the submission is not confirmed"
+        ),
   };
 }
 
@@ -231,6 +277,8 @@ export const submitReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "cm360.submit_report.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. CM360 has no
       // native report validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -271,5 +319,6 @@ export const submitReportTool = {
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
   // Returns only platform-generated report and file IDs; the dry run is symbolic and the text names only IDs.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence can carry the platform's own error text.
+  untrustedContent: { structuredPaths: ["$.writeOutcome.evidence"], contentBlocks: [] },
 };

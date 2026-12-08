@@ -5,7 +5,7 @@ import type { Logger } from "pino";
 import type { TtdHttpClient } from "./ttd-http-client.js";
 import type { BulkCapacityCheck, RateLimiter } from "@cesteral/shared";
 import { type RequestContext, executeBulkConcurrent, fetchWithTimeout } from "@cesteral/shared";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { McpError, JsonRpcErrorCode, attachWriteOutcome } from "@cesteral/shared";
 import {
   getEntityConfig,
   type TtdEntityType,
@@ -13,6 +13,13 @@ import {
 import { withAdvertiserId } from "../../mcp-server/tools/utils/capture-snapshot.js";
 import { throwIfGraphqlErrors } from "../../mcp-server/tools/utils/graphql-errors.js";
 import { consumeTtdQuota, ttdQuotaBucket } from "./rate-limit-keys.js";
+import {
+  assertRowConfirmed,
+  outcomeOfBidListMutation,
+  refusedRow,
+  ttdRowFailureOutcome,
+} from "./write-outcome.js";
+import type { BulkRowOutcome } from "@cesteral/shared";
 import type {
   TtdAdvertiser,
   TtdCampaign,
@@ -22,6 +29,22 @@ import type {
 } from "./types.js";
 
 export type { TtdAdvertiser, TtdCampaign, TtdAdGroup, TtdCreative, TtdConversionTracker };
+
+/** A row of a bulk create or update: the shared executor's row with its outcome stated. */
+export interface BulkWriteRow {
+  success: boolean;
+  entity?: unknown;
+  error?: string;
+  outcome?: BulkRowOutcome;
+}
+
+/** A row of a bulk status change or archive. */
+export interface BulkStatusRow {
+  entityId: string;
+  success: boolean;
+  error?: string;
+  outcome: BulkRowOutcome;
+}
 
 interface GraphqlQueryOptions {
   betaFeatures?: string;
@@ -267,7 +290,9 @@ export class TtdService {
     entityType: T,
     entityId: string,
     options?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    /** Called after the source was read and the copy's body built, just before the create is sent. */
+    beforeWrite?: () => void
   ): Promise<TtdEntityMap[T]> {
     const config = getEntityConfig(entityType);
     if (!config.supportsDuplicate) {
@@ -282,11 +307,9 @@ export class TtdService {
       unknown
     >;
 
-    return this.createEntity(
-      entityType,
-      buildDuplicateCreateBody(entityType, source, options),
-      context
-    );
+    const body = buildDuplicateCreateBody(entityType, source, options);
+    beforeWrite?.();
+    return this.createEntity(entityType, body, context);
   }
 
   async updateEntity<T extends TtdEntityType>(
@@ -309,17 +332,18 @@ export class TtdService {
     }) as Promise<TtdEntityMap[T]>;
   }
 
+  /** Archive the entity. Resolves to TTD's answer to the PUT, which confirms the write. */
   async deleteEntity(
     entityType: TtdEntityType,
     entityId: string,
     context?: RequestContext
-  ): Promise<void> {
+  ): Promise<unknown> {
     // TTD's Platform API does not expose REST DELETE for advertiser, campaign,
     // adGroup, creative, or conversionTracker (returns 405 Method Not Allowed).
     // The platform's data model uses Availability="Archived" as soft-delete —
     // this is TTD's documented end-state for retired entities. We delegate to
     // updateAvailability so callers get the semantic they expect without a 405.
-    await this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context);
+    return this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context);
   }
 
   // ─── Bulk Operations ──────────────────────────────────────────────
@@ -332,13 +356,15 @@ export class TtdService {
     entityType: TtdEntityType,
     items: Record<string, unknown>[],
     context?: RequestContext
-  ): Promise<{ results: Array<{ success: boolean; entity?: unknown; error?: string }> }> {
+  ): Promise<{ results: BulkWriteRow[] }> {
+    const { idField } = getEntityConfig(entityType);
     const results = await executeBulkConcurrent(
       items,
       async (data) => {
-        return this.createEntity(entityType, data, context);
+        // A 2xx that does not carry the created entity's id is not a confirmed create.
+        return assertRowConfirmed(await this.createEntity(entityType, data, context), idField);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
     return { results };
   }
@@ -351,13 +377,18 @@ export class TtdService {
     entityType: TtdEntityType,
     items: Array<{ entityId: string; data: Record<string, unknown> }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ success: boolean; entity?: unknown; error?: string }> }> {
+  ): Promise<{ results: BulkWriteRow[] }> {
+    const { idField } = getEntityConfig(entityType);
     const results = await executeBulkConcurrent(
       items,
       async (item) => {
-        return this.updateEntity(entityType, item.entityId, item.data, context);
+        return assertRowConfirmed(
+          await this.updateEntity(entityType, item.entityId, item.data, context),
+          idField,
+          item.entityId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
     return { results };
   }
@@ -372,13 +403,18 @@ export class TtdService {
     entityType: TtdEntityType,
     entityIds: string[],
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkStatusRow[] }> {
+    const { idField } = getEntityConfig(entityType);
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
-        return this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context);
+        return assertRowConfirmed(
+          await this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context),
+          idField,
+          entityId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
 
     return {
@@ -386,6 +422,7 @@ export class TtdService {
         entityId: entityIds[i],
         success: r.success,
         error: r.error,
+        outcome: r.outcome!,
       })),
     };
   }
@@ -402,7 +439,8 @@ export class TtdService {
     entityIds: string[],
     status: "Available" | "Paused" | "Archived",
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkStatusRow[] }> {
+    const { idField } = getEntityConfig(entityType);
     const fields =
       entityType === "adGroup" && status !== "Archived"
         ? { IsEnabled: status === "Available" }
@@ -410,9 +448,13 @@ export class TtdService {
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
-        return this.writeStatusFields(entityType, entityId, fields, context);
+        return assertRowConfirmed(
+          await this.writeStatusFields(entityType, entityId, fields, context),
+          idField,
+          entityId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
 
     return {
@@ -420,6 +462,7 @@ export class TtdService {
         entityId: entityIds[i],
         success: r.success,
         error: r.error,
+        outcome: r.outcome!,
       })),
     };
   }
@@ -464,7 +507,13 @@ export class TtdService {
     }>,
     context?: RequestContext
   ): Promise<{
-    results: Array<{ adGroupId: string; success: boolean; entity?: unknown; error?: string }>;
+    results: Array<{
+      adGroupId: string;
+      success: boolean;
+      entity?: unknown;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
   }> {
     const adGroupConfig = getEntityConfig("adGroup");
     // One advertiser lookup per batch, shared by every ad group under it.
@@ -479,9 +528,16 @@ export class TtdService {
     const putResults = await executeBulkConcurrent(
       adjustments,
       async (adj) => {
-        const cc =
-          adj.currencyCode ||
-          (await this.resolveAdGroupBidCurrency(adj.adGroupId, advertiserCurrency, context));
+        // The currency lookup is a read: a failure there sent no write, so the row
+        // is refused. Everything from the PUT on is classified as a write.
+        let cc: string;
+        try {
+          cc =
+            adj.currencyCode ||
+            (await this.resolveAdGroupBidCurrency(adj.adGroupId, advertiserCurrency, context));
+        } catch (error) {
+          throw refusedRow(error);
+        }
         const rtb: Record<string, unknown> = {};
         if (adj.baseBidCpm !== undefined)
           rtb.BaseBidCPM = { Amount: adj.baseBidCpm, CurrencyCode: cc };
@@ -489,12 +545,16 @@ export class TtdService {
           rtb.MaxBidCPM = { Amount: adj.maxBidCpm, CurrencyCode: cc };
 
         await consumeTtdQuota(this.rateLimiter, this.httpClient);
-        return this.httpClient.fetch(adGroupConfig.apiPath, context, {
-          method: "PUT",
-          body: JSON.stringify({ AdGroupId: adj.adGroupId, RTBAttributes: rtb }),
-        });
+        return assertRowConfirmed(
+          await this.httpClient.fetch(adGroupConfig.apiPath, context, {
+            method: "PUT",
+            body: JSON.stringify({ AdGroupId: adj.adGroupId, RTBAttributes: rtb }),
+          }),
+          adGroupConfig.idField,
+          adj.adGroupId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
 
     return {
@@ -503,6 +563,7 @@ export class TtdService {
         success: r.success,
         entity: r.entity,
         error: r.error,
+        outcome: r.outcome!,
       })),
     };
   }
@@ -802,17 +863,37 @@ export class TtdService {
     items: Record<string, unknown>[],
     context?: RequestContext,
     selection = "id name"
-  ): Promise<Array<{ index: number; success: boolean; data?: unknown; error?: string }>> {
+  ): Promise<
+    Array<{
+      index: number;
+      success: boolean;
+      data?: unknown;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>
+  > {
     const results = await executeBulkConcurrent(
       items,
-      async (input) => this.updateBidList(input, context, selection),
-      { logger: this.logger }
+      async (input) => {
+        const raw = await this.updateBidList(input, context, selection);
+        const outcome = outcomeOfBidListMutation(raw, "bidListUpdate");
+        if (outcome.state !== "applied") {
+          // A 200 that does not show the written list is not a confirmed update.
+          throw attachWriteOutcome(
+            new Error("TTD did not confirm this bid list update; it may have been applied"),
+            outcome
+          );
+        }
+        return raw;
+      },
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
     return results.map((r, i) => ({
       index: i,
       success: r.success,
       data: r.entity,
       error: r.error,
+      outcome: r.outcome!,
     }));
   }
 }

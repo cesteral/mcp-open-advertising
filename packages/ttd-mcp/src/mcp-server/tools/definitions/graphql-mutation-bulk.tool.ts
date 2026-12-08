@@ -12,8 +12,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -167,6 +171,11 @@ export const GraphqlMutationBulkOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the submission did. Never `applied`: a submitted job has not yet run its mutations, and it cannot be cancelled, so anything short of a confirmed result from `ttd_graphql_bulk_job` is `unknown` (a submitted job carries its id as `operationId`). `refused` (with evidence) when a check before any TTD request stopped it (the production gate, a declined confirmation). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+      ),
     timestamp: z.string().datetime(),
   })
   .describe("Bulk mutation job submission result");
@@ -210,10 +219,27 @@ function extractMutationBulkJobOrThrow(result: Record<string, any>): {
   return { id: String(job.id), status: String(job.status) };
 }
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function graphqlMutationBulkLogic(
   input: GraphqlMutationBulkInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<GraphqlMutationBulkOutput> {
+  if (input.dry_run === true) return runGraphqlMutationBulk(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runGraphqlMutationBulk(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runGraphqlMutationBulk(
+  input: GraphqlMutationBulkInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<GraphqlMutationBulkOutput> {
   // Effect-class write: a bulk job submission has no canonical entity snapshot.
   const dispatchedCapability: DispatchedCapability = {
@@ -261,6 +287,7 @@ export async function graphqlMutationBulkLogic(
   });
   if (!confirmed) throw irreversibleNotConfirmedError("the bulk mutation job");
 
+  markDispatched();
   const result = (await ttdService.graphqlQuery(
     CREATE_MUTATION_BULK_MUTATION,
     variables,
@@ -286,6 +313,13 @@ export async function graphqlMutationBulkLogic(
     status: job.status,
     effect,
     dispatchedCapability,
+    // A job TTD accepted has not run its mutations, and a mutation job cannot be
+    // cancelled: only the job's own result (`ttd_graphql_bulk_job`) confirms what
+    // it did, so a submission is never `applied`.
+    writeOutcome: writeOutcomeUnknown(
+      `TTD accepted the bulk mutation job (status ${job.status}); its mutations are not confirmed until ttd_graphql_bulk_job reports a result, and the job cannot be cancelled`,
+      job.id
+    ),
     timestamp: new Date().toISOString(),
   };
 }
@@ -366,6 +400,8 @@ export const graphqlMutationBulkTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.graphql_mutation_bulk.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -423,5 +459,9 @@ export const graphqlMutationBulkTool = {
   ],
   logic: graphqlMutationBulkLogic,
   responseFormatter: graphqlMutationBulkResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries the platform's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

@@ -39,7 +39,9 @@ describe("amazon_dsp_adjust_bids governance contract (effect class)", () => {
     vi.clearAllMocks();
     svc = {
       adjustBids: vi.fn().mockResolvedValue({
-        results: [{ lineItemId: "li-1", success: true, previousBid: 1, newBid: 1.5 }],
+        results: [
+          { lineItemId: "li-1", success: true, outcome: "applied", previousBid: 1, newBid: 1.5 },
+        ],
       }),
     };
     mockResolveSession.mockReturnValue({ amazonDspService: svc, boundProfileId: "1" } as any);

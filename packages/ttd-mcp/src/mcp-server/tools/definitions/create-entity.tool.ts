@@ -16,7 +16,14 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  outcomeOfEntityAnswer,
+  ttdWriteOutcomeOptions,
+} from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -98,6 +105,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the create did: `applied` (TTD answered 2xx with the created entity's id), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx without the created entity's id). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+      ),
   })
   .describe("Entity creation result");
 
@@ -129,32 +141,39 @@ export async function createEntityLogic(
     };
   }
 
-  // Fail fast on an empty or invalid create payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses on the merged
-  // data (finding 6.20).
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to create a Trade Desk entity."
-    );
-  }
-  const createValidationErrors = symbolicValidate(data);
-  if (createValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
+  // The write outcome (#422): a failure before the request is a refusal with
+  // evidence; once it is sent, anything but a confirmed create is classified as
+  // unknown (`docs/write-outcome.md`).
+  const entity = await withWriteFailureOutcome(ttdWriteOutcomeOptions, async (markDispatched) => {
+    // Fail fast on an empty or invalid create payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses on the merged
+    // data (finding 6.20).
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to create a Trade Desk entity."
+      );
+    }
+    const createValidationErrors = symbolicValidate(data);
+    if (createValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
 
-  const entity = (await ttdService.createEntity(input.entityType as TtdEntityType, data, context, {
-    strictMode: input.strictMode,
-  })) as unknown as Record<string, any>;
+    markDispatched();
+    return (await ttdService.createEntity(input.entityType as TtdEntityType, data, context, {
+      strictMode: input.strictMode,
+    })) as unknown as Record<string, any>;
+  });
 
   // Normalize the created entity for the canonical `after` snapshot. Create has
   // no `before`. Best-effort: undefined for out-of-scope kinds.
   // The type's own ID field: an ad group also carries its parent's CampaignId.
   const { idField } = getEntityConfig(input.entityType as TtdEntityType);
   const createdId = String(entity?.[idField] ?? entity?.Id ?? "");
+  const writeOutcome = outcomeOfEntityAnswer(entity, idField);
   const after: NormalizedEntitySnapshot | undefined = snapshotFromTtdEntity(
     input.entityType,
     createdId,
@@ -167,6 +186,7 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -223,6 +243,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "ttd.create_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Symbolic create dry-run — TTD has no native validate mode. Validation
       // runs symbolic business rules; expected post-state is the
       // would-be-created entity. `after` is normalized from the created entity
@@ -286,7 +308,7 @@ export const createEntityTool = {
   logic: createEntityLogic,
   responseFormatter: createEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

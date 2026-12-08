@@ -280,7 +280,8 @@ describe("mcp transport CRUD integration (CM360)", () => {
       "12345",
       "1001",
       { name: "Updated Campaign" },
-      expect.anything()
+      expect.anything(),
+      expect.any(Function)
     );
     expect(mockState.cm360Service.updateEntity).not.toHaveBeenCalled();
     // PATCH preserved the field the update did not send.

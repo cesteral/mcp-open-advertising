@@ -96,6 +96,16 @@ let sdk: ReturnType<typeof acceptingSdkContext>;
 
 beforeEach(async () => {
   stub = installFetchStub();
+  // dfareporting answers an insert, patch or update with the written resource,
+  // which carries its id: the write outcome (#422) needs it to state `applied`.
+  // A test's own route takes precedence over these.
+  for (const method of ["POST", "PATCH", "PUT"]) {
+    stub.route({
+      method,
+      path: /^\/dfareporting\//,
+      response: (req) => ({ id: req.query.id ?? "written-1" }),
+    });
+  }
   session = await createWireSession();
   sdk = acceptingSdkContext(session.sessionId);
 });

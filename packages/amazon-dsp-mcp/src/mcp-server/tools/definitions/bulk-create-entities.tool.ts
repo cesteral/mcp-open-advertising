@@ -2,6 +2,9 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { WRITE_OUTCOME_VERSION, bulkWriteOutcome } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { BulkWriteOutcomeField, RowOutcomeField } from "../utils/write-outcome-fields.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
@@ -73,6 +76,7 @@ export const BulkCreateEntitiesOutputSchema = z
     results: z.array(
       BulkOperationResultSchema.extend({
         index: z.number(),
+        outcome: RowOutcomeField,
       })
     ),
     timestamp: z.string().datetime(),
@@ -85,16 +89,34 @@ export const BulkCreateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: BulkWriteOutcomeField,
   })
   .describe("Bulk create result");
 
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+/**
+ * The write outcome (#444): a failure before the Amazon requests (validation,
+ * capacity, the confirmation prompt, a mismatched account) is a refusal with
+ * evidence; the batch's own outcome follows from its rows (`bulkWriteOutcome`);
+ * a failure from `markDispatched` on is `unknown`. A dry run states none.
+ */
 export async function bulkCreateEntitiesLogic(
   input: BulkCreateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkCreateEntitiesOutput> {
+  return withAmazonDspFailureOutcome((markDispatched) =>
+    runBulkCreateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkCreateEntities(
+  input: BulkCreateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<BulkCreateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -139,6 +161,8 @@ export async function bulkCreateEntitiesLogic(
   const { amazonDspService, boundProfileId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.profileId, boundProfileId, "profileId");
 
+  // The rows run from here; a failure of a row's own checks is that row's.
+  markDispatched();
   const bulkResult = await amazonDspService.bulkCreateEntities(
     input.entityType as AmazonDspEntityType,
     input.accountId,
@@ -149,6 +173,7 @@ export async function bulkCreateEntitiesLogic(
   const results = bulkResult.results.map((r, i) => ({
     index: i,
     success: r.success,
+    outcome: r.outcome,
     entity: r.entity,
     error: r.error,
   }));
@@ -175,6 +200,7 @@ export async function bulkCreateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -287,6 +313,8 @@ export const bulkCreateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "amazon_dsp.bulk_create_entities.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -310,7 +338,7 @@ export const bulkCreateEntitiesTool = {
   logic: bulkCreateEntitiesLogic,
   responseFormatter: bulkCreateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

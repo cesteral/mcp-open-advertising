@@ -611,7 +611,7 @@ describe("delete", () => {
     expect(reqs).toHaveLength(1);
     expectUnifiedPost(reqs[0], "/adsApi/v1/delete/targets", { targetIds: ["603456789012345"] });
     expect(result.results).toEqual([
-      { entityId: "603456789012345", success: true, mode: "unified_delete" },
+      { entityId: "603456789012345", success: true, outcome: "applied", mode: "unified_delete" },
     ]);
   });
 
@@ -637,6 +637,14 @@ describe("delete", () => {
     // basis: NONE in the Unified spec — unified-api-dsp.json declares delete only for targets
     // and adAssociations, and DSPUpdateState is [ENABLED, PAUSED] (no ARCHIVED). This asserts the
     // pre-#234 legacy archive call is still what is sent (code-only basis; never verified live).
+    // The answer echoes the state it was asked for: that is what confirms the archive
+    // (the legacy answer shape is cited nowhere, see docs/write-outcome.md).
+    stub.route({
+      method: "PUT",
+      host: ADS_HOST,
+      path,
+      response: { state: "ARCHIVED" },
+    });
     const input = DeleteEntityInputSchema.parse({
       entityType,
       profileId: PROFILE,
@@ -654,7 +662,11 @@ describe("delete", () => {
     expect(reqs[0].headers["amazon-advertising-api-scope"]).toBe(PROFILE);
     expect(reqs[0].headers["amazon-advertising-api-clientid"]).toBe(TEST_CREDENTIALS.appId);
     expect(reqs[0].headers["amazon-ads-accountid"]).toBeUndefined();
-    expect(result.results[0].mode).toBe("legacy_archive");
+    expect(result.results[0]).toMatchObject({
+      mode: "legacy_archive",
+      success: true,
+      outcome: "applied",
+    });
   });
 
   it("refuses creative at the schema (no delete/ads in the DSP spec)", () => {

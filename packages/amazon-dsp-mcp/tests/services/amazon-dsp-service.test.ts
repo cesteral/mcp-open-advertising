@@ -373,7 +373,7 @@ describe("AmazonDspService (Unified API)", () => {
         ...V1_ARGS,
       ]);
       expect(result.results).toEqual([
-        { lineItemId: "ag1", success: true, previousBid: 1.25, newBid: 2.5 },
+        { lineItemId: "ag1", success: true, outcome: "applied", previousBid: 1.25, newBid: 2.5 },
       ]);
     });
   });

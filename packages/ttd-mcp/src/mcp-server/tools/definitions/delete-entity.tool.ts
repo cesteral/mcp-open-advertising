@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
+import { getEntityConfig, getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import { runTtdDeleteDryRun, resolveTtdDeleteCapability } from "../utils/dry-run.js";
 import {
@@ -18,7 +18,15 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
+import {
+  outcomeOfEntityAnswer,
+  ttdWriteOutcomeOptions,
+} from "../../../services/ttd/write-outcome.js";
 
 const logger = createLogger("ttd-delete-entity");
 import type {
@@ -90,6 +98,11 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response — dry-run, decline, and real archive alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the delete (an archive: TTD has no REST delete) did: `applied` (TTD answered 2xx with the entity), `refused` (with evidence: a declined confirmation or another check before any TTD write; the pre-delete read is not a write) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a re-sent PUT, a 2xx without the entity). Present on every answer of a real delete, error answers included; absent on a dry run, which archives nothing."
+      ),
   })
   .describe("Entity deletion result");
 
@@ -113,10 +126,27 @@ async function readTtdEntityRaw(
   }
 }
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function deleteEntityLogic(
   input: DeleteEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteEntityOutput> {
+  if (input.dry_run === true) return runDeleteEntity(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runDeleteEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteEntity(
+  input: DeleteEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DeleteEntityOutput> {
   const { ttdService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveTtdDeleteCapability(input.entityType);
@@ -153,6 +183,7 @@ export async function deleteEntityLogic(
       entityId: input.entityId,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
     };
   }
 
@@ -164,7 +195,12 @@ export async function deleteEntityLogic(
     ? (buildTtdSnapshot(input.entityType, input.entityId, beforeRaw, {}) ?? undefined)
     : undefined;
 
-  await ttdService.deleteEntity(input.entityType as TtdEntityType, input.entityId, context);
+  markDispatched();
+  const answer = await ttdService.deleteEntity(
+    input.entityType as TtdEntityType,
+    input.entityId,
+    context
+  );
 
   // Record the operator-supplied audit reason (finding M2). This is a
   // snapshot-class write with no effect summary, so the reason is emitted to the
@@ -189,6 +225,11 @@ export async function deleteEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: outcomeOfEntityAnswer(
+      answer,
+      getEntityConfig(input.entityType as TtdEntityType).idField,
+      input.entityId
+    ),
   };
 }
 
@@ -254,6 +295,8 @@ export const deleteEntityTool = {
       },
       schemaVersion: 1,
       contractId: "ttd.delete_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic apply (expected post-state is the
       // entity with canonical status `archived`). before/after captured via the
       // read partner around the real archive.
@@ -278,7 +321,7 @@ export const deleteEntityTool = {
   responseFormatter: deleteEntityResponseFormatter,
   // The text names only the caller's entityType and entityId.
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

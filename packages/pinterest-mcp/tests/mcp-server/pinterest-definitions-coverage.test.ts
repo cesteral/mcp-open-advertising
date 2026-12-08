@@ -23,22 +23,31 @@ const pinterestService = {
   updateEntity: vi.fn(async () => ({ id: "123" })),
   deleteEntity: vi.fn(async () => ({
     removal: "archived",
-    results: [{ entityId: "1800123456789", success: true }],
+    results: [{ entityId: "1800123456789", success: true, outcome: "applied" }],
   })),
   listAdAccounts: vi.fn(async () => ({ entities: [{ id: "123" }], nextCursor: undefined })),
   bulkUpdateStatus: vi.fn(async (_entityType: string, _filters: unknown, entityIds: string[]) => ({
-    results: entityIds.map((entityId) => ({ entityId, success: true })),
+    results: entityIds.map((entityId) => ({ entityId, success: true, outcome: "applied" })),
   })),
   bulkCreateEntities: vi.fn(async (_entityType: string, _filters: unknown, items: unknown[]) => ({
-    results: items.map(() => ({ success: true, entity: { id: "new" } })),
+    results: items.map(() => ({ success: true, entity: { id: "new" }, outcome: "applied" })),
   })),
   bulkUpdateEntities: vi.fn(
     async (_entityType: string, _filters: unknown, items: Array<{ entityId: string }>) => ({
-      results: items.map((item) => ({ entityId: item.entityId, success: true })),
+      results: items.map((item) => ({
+        entityId: item.entityId,
+        success: true,
+        outcome: "applied",
+      })),
     })
   ),
   adjustBids: vi.fn(async (_filters: unknown, adjustments: Array<{ adGroupId: string }>) => ({
-    results: adjustments.map((a) => ({ adGroupId: a.adGroupId, success: true, newBid: 1 })),
+    results: adjustments.map((a) => ({
+      adGroupId: a.adGroupId,
+      success: true,
+      newBid: 1,
+      outcome: "applied",
+    })),
   })),
   searchTargeting: vi.fn(async () => [{ id: "US", name: "United States" }]),
   getTargetingOptions: vi.fn(async () => ({
