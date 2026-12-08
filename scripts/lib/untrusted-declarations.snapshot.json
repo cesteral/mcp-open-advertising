@@ -1336,31 +1336,31 @@
   },
   "ttd-mcp": {
     "ttd_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_archive_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_bulk_manage_bid_lists": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_cancel_report_execution": {
-      "structuredPaths": ["$.errors", "$.rawResponse"],
+      "structuredPaths": ["$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_check_report_status": {
@@ -1368,11 +1368,11 @@
       "contentBlocks": [0]
     },
     "ttd_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_create_report_schedule": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_create_report_template": {
@@ -1381,20 +1381,21 @@
         "$.templateName",
         "$.errors",
         "$.rawResponse",
-        "$.effect"
+        "$.effect",
+        "$.writeOutcome.evidence"
       ],
       "contentBlocks": [0]
     },
     "ttd_create_template_schedule": {
-      "structuredPaths": ["$.errors", "$.rawResponse"],
+      "structuredPaths": ["$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_delete_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_delete_report_schedule": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_download_report": {
@@ -1408,11 +1409,11 @@
       "contentBlocks": [0]
     },
     "ttd_duplicate_entity": {
-      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_execute_entity_report": {
-      "structuredPaths": ["$.userErrors", "$.rawResponse"],
+      "structuredPaths": ["$.userErrors", "$.rawResponse", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_get_ad_preview": {
@@ -1465,19 +1466,19 @@
       "contentBlocks": [0]
     },
     "ttd_graphql_cancel_bulk_job": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_graphql_mutation_bulk": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_graphql_query": {
-      "structuredPaths": ["$.data", "$.errors"],
+      "structuredPaths": ["$.data", "$.errors", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_graphql_query_bulk": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_list_entities": {
@@ -1497,15 +1498,20 @@
       "contentBlocks": [0]
     },
     "ttd_manage_bid_list": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_manage_seed": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_rerun_report_schedule": {
-      "structuredPaths": ["$.newExecutionData", "$.errors", "$.rawResponse"],
+      "structuredPaths": [
+        "$.newExecutionData",
+        "$.errors",
+        "$.rawResponse",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "ttd_search_tools": {
@@ -1513,23 +1519,23 @@
       "contentBlocks": []
     },
     "ttd_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_update_entity": {
-      "structuredPaths": ["$.entity", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.entity", "$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_update_report_schedule": {
-      "structuredPaths": ["$.errors", "$.rawResponse"],
+      "structuredPaths": ["$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_update_report_template": {
-      "structuredPaths": ["$.templateData", "$.errors", "$.rawResponse"],
+      "structuredPaths": ["$.templateData", "$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "ttd_upload_video": {
-      "structuredPaths": ["$.creative"],
+      "structuredPaths": ["$.creative", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "ttd_validate_entity": {

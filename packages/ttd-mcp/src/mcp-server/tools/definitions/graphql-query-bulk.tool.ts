@@ -10,8 +10,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -121,6 +125,11 @@ export const GraphqlQueryBulkOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the submission did: `applied` (TTD answered 200 with the new job's id and status and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without the job). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+      ),
     timestamp: z.string().datetime(),
   })
   .describe("Bulk query job submission result");
@@ -164,10 +173,27 @@ function extractBulkJobOrThrow(
   return { id: String(job.id), status: String(job.status) };
 }
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function graphqlQueryBulkLogic(
   input: GraphqlQueryBulkInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<GraphqlQueryBulkOutput> {
+  if (input.dry_run === true) return runGraphqlQueryBulk(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runGraphqlQueryBulk(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runGraphqlQueryBulk(
+  input: GraphqlQueryBulkInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<GraphqlQueryBulkOutput> {
   // Effect-class write: a bulk job submission has no canonical entity snapshot.
   const dispatchedCapability: DispatchedCapability = {
@@ -199,6 +225,7 @@ export async function graphqlQueryBulkLogic(
     },
   };
 
+  markDispatched();
   const result = (await ttdService.graphqlQuery(CREATE_QUERY_BULK_MUTATION, variables, context, {
     betaFeatures: input.betaFeatures,
   })) as Record<string, any>;
@@ -222,6 +249,8 @@ export async function graphqlQueryBulkLogic(
     status: job.status,
     effect,
     dispatchedCapability,
+    // `extractBulkJobOrThrow` returned only for a 200 with no errors and the job's id and status.
+    writeOutcome: writeOutcomeApplied(),
     timestamp: new Date().toISOString(),
   };
 }
@@ -297,6 +326,8 @@ export const graphqlQueryBulkTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.graphql_query_bulk.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -330,5 +361,9 @@ export const graphqlQueryBulkTool = {
   ],
   logic: graphqlQueryBulkLogic,
   responseFormatter: graphqlQueryBulkResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries the platform's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

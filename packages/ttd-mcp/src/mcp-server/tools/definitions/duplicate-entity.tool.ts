@@ -10,7 +10,14 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  outcomeOfEntityAnswer,
+  ttdWriteOutcomeOptions,
+} from "../../../services/ttd/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -64,6 +71,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the duplicate did: `applied` (TTD answered 2xx for the copy's create with the new campaign's id), `refused` (with evidence: a check before any TTD write; reading the source is not a write) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx on the create, a 2xx without the new campaign's id). Present on every answer of a real duplicate, error answers included; absent on a dry run, which creates nothing."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -94,12 +106,19 @@ export async function duplicateEntityLogic(
     };
   }
 
-  const newEntity = (await ttdService.duplicateEntity(
-    input.entityType as TtdEntityType,
-    input.entityId,
-    input.options,
-    context
+  // The write outcome (#422): reading the source is not a write, so a failure
+  // there is a refusal with evidence; a failure of the create is classified by what
+  // TTD answered (`docs/write-outcome.md`).
+  const newEntity = (await withWriteFailureOutcome(ttdWriteOutcomeOptions, async (markDispatched) =>
+    ttdService.duplicateEntity(
+      input.entityType as TtdEntityType,
+      input.entityId,
+      input.options,
+      context,
+      markDispatched
+    )
   )) as unknown as Record<string, any>;
+  const writeOutcome = outcomeOfEntityAnswer(newEntity, "CampaignId");
 
   // The duplicate returns the full new entity, so normalize it directly for the
   // canonical `after` snapshot (no re-read needed). Duplicate has no `before`.
@@ -117,6 +136,7 @@ export async function duplicateEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -172,6 +192,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "ttd.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic: read the source and project it as the copy (empty
       // new ID). `after` is normalized from the returned new entity. No `before`.
       supportsDryRun: true,
@@ -201,7 +223,7 @@ export const duplicateEntityTool = {
   responseFormatter: duplicateEntityResponseFormatter,
   // The dry run reads the source entity, so its expected post-state carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.newEntity", "$.dryRun", "$.after"],
+    structuredPaths: ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

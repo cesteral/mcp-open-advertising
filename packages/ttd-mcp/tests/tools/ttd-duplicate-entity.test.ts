@@ -41,7 +41,13 @@ describe("ttd_duplicate_entity", () => {
       sdk
     );
 
-    expect(mockDuplicateEntity).toHaveBeenCalledWith("campaign", "src-1", undefined, ctx);
+    expect(mockDuplicateEntity).toHaveBeenCalledWith(
+      "campaign",
+      "src-1",
+      undefined,
+      ctx,
+      expect.any(Function)
+    );
     expect(result.newEntity.CampaignId).toBe("new-1");
     expect(result.sourceEntityId).toBe("src-1");
     expect(result.dispatchedCapability).toEqual({

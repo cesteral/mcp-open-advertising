@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
+import { getEntityConfig, getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
 import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
 import {
   runTtdUpdateDryRun,
@@ -24,7 +24,14 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  outcomeOfEntityAnswer,
+  ttdWriteOutcomeOptions,
+} from "../../../services/ttd/write-outcome.js";
 import type { McpTextContent, RequestContext } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -96,6 +103,11 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the update did: `applied` (TTD answered 2xx with the updated entity's id), `refused` (with evidence: a check before any TTD request, such as an empty or invalid payload or a declined irreversible change) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx without the updated entity's id, a re-sent PUT). Present on every answer of a real update, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity update result");
 
@@ -132,41 +144,53 @@ export async function updateEntityLogic(
 
   const data = mergeParentIdsIntoData(input.data, input as Record<string, unknown>);
 
-  // Fail fast on an empty or invalid update payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses (finding M3) so
-  // a payload the tool reports "would FAIL" under dry-run can't execute for real.
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to update a Trade Desk entity."
-    );
-  }
-  const updateValidationErrors = symbolicValidate(data);
-  if (updateValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
+  // The write outcome (#422): a failure before the request (validation, a
+  // declined irreversible change) is a refusal with evidence; once it is sent,
+  // anything but a confirmed update is classified as unknown
+  // (`docs/write-outcome.md`).
+  const entity = await withWriteFailureOutcome(ttdWriteOutcomeOptions, async (markDispatched) => {
+    // Fail fast on an empty or invalid update payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses (finding M3) so
+    // a payload the tool reports "would FAIL" under dry-run can't execute for real.
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to update a Trade Desk entity."
+      );
+    }
+    const updateValidationErrors = symbolicValidate(data);
+    if (updateValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
 
-  // A terminal status (registry.json `terminalStatusValues`) is a one-way door:
-  // confirm it as irreversible before the first write. An update that sets no
-  // terminal value does not prompt.
-  await assertTerminalTransitionsConfirmed({
-    count: 1,
-    entityLabel: input.entityType,
-    terminalItems: findTerminalTransitions(TERMINAL_STATUS_VALUES, [
-      { id: input.entityId, payload: data },
-    ]),
-    sdkContext,
+    // A terminal status (registry.json `terminalStatusValues`) is a one-way door:
+    // confirm it as irreversible before the first write. An update that sets no
+    // terminal value does not prompt.
+    await assertTerminalTransitionsConfirmed({
+      count: 1,
+      entityLabel: input.entityType,
+      terminalItems: findTerminalTransitions(TERMINAL_STATUS_VALUES, [
+        { id: input.entityId, payload: data },
+      ]),
+      sdkContext,
+    });
+
+    markDispatched();
+    return ttdService.updateEntity(
+      input.entityType as TtdEntityType,
+      input.entityId,
+      data,
+      context,
+      { strictMode: input.strictMode }
+    );
   });
-
-  const entity = await ttdService.updateEntity(
-    input.entityType as TtdEntityType,
-    input.entityId,
-    data,
-    context,
-    { strictMode: input.strictMode }
+  const writeOutcome = outcomeOfEntityAnswer(
+    entity,
+    getEntityConfig(input.entityType as TtdEntityType).idField,
+    input.entityId
   );
 
   // R3-U2: the TTD PUT returns the full updated entity — normalize it
@@ -191,6 +215,7 @@ export async function updateEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -249,6 +274,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "ttd.update_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // R3-U2: `dry_run` is symbolic apply — TTD exposes no native validate /
       // preview / draft mode. Validation runs symbolic business rules;
       // expected post-state is the read-partner snapshot shallow-merged with
@@ -292,7 +319,7 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // The dry run reads the current entity, so its expected post-state carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.entity", "$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };
