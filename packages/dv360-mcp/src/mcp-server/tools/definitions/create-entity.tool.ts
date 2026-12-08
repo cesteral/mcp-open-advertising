@@ -22,7 +22,12 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -184,6 +189,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any DV360 request, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the create). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity creation result");
 
@@ -197,6 +207,20 @@ export async function createEntityLogic(
   input: CreateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateEntityOutput> {
+  // The write outcome (#422): a failure before the create request is a refusal
+  // with evidence, a failure of the request is classified by what DV360
+  // answered (services/dv360/write-outcome.ts).
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runCreateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateEntity(
+  input: CreateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateEntityOutput> {
   // Server-side validation using full schema
   const validatedInput = FullCreateEntityInputSchema.parse(input);
@@ -259,7 +283,10 @@ export async function createEntityLogic(
     validatedInput.entityType,
     parentIds,
     mergedData,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   )) as Record<string, any>;
 
   // Normalize the created entity for the canonical `after` snapshot. The new
@@ -289,6 +316,9 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // The create answered 2xx and its body parsed as the entity (the service
+    // validates it), which is the documented success shape.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -429,6 +459,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "dv360.create_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Symbolic create dry-run: the DV360 create Zod schema is the validator;
       // expected post-state is the would-be-created entity (no native validate
       // mode). `after` is normalized from the created resource (no `before`).
@@ -441,5 +473,8 @@ export const createEntityTool = {
   logic: createEntityLogic,
   responseFormatter: createEntityResponseFormatter,
   // Create dry run is symbolic (no read; expectedPostState built from caller data), so $.dryRun is not declared.
-  untrustedContent: { structuredPaths: ["$.entity", "$.after"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

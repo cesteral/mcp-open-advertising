@@ -4,16 +4,29 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  assertMutateOpSupported,
+  getEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import { runGAdsRemoveDryRun, resolveGAdsRemoveCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
 import {
   elicitDeleteConfirmation,
+  refusedBeforeDispatch,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
 } from "@cesteral/shared";
+import {
+  gadsRequestId,
+  gadsWriteOutcomeOptions,
+  mutateAnswerOutcome,
+} from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -78,6 +91,11 @@ export const RemoveEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Google Ads confirmed it with a resource name), `refused` (with evidence: a check that ran before any Google Ads request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx that does not confirm the write; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Google's request id when it gave one."
+      ),
   })
   .describe("Entity removal result");
 
@@ -110,59 +128,69 @@ export async function removeEntityLogic(
     };
   }
 
-  const confirmed = await elicitDeleteConfirmation({
-    entityLabel: input.entityType,
-    entityId: input.entityId,
-    sdkContext,
-  });
-  if (!confirmed) {
+  // The write outcome (#444): a decline or a failure before the :mutate request
+  // is a refusal with evidence; the answer decides the rest.
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    const confirmed = await elicitDeleteConfirmation({
+      entityLabel: input.entityType,
+      entityId: input.entityId,
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        mutateResult: {},
+        entityType: input.entityType,
+        entityId: input.entityId,
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch("The removal was declined at the confirmation prompt"),
+      };
+    }
+
+    // Capture pre-state (best-effort; undefined for out-of-scope kinds).
+    const before: NormalizedEntitySnapshot | undefined = await captureGAdsSnapshot(
+      gadsService,
+      input.entityType,
+      input.customerId,
+      input.entityId,
+      context
+    );
+
+    assertMutateOpSupported(input.entityType as GAdsEntityType, "remove");
+
+    const since = markDispatched();
+    const result = await gadsService.removeEntity(
+      input.entityType as GAdsEntityType,
+      input.customerId,
+      input.entityId,
+      context
+    );
+    const writeOutcome = mutateAnswerOutcome(result, 1, gadsRequestId(since));
+
+    // Google Ads retains REMOVED entities, so a re-read reflects the new status
+    // (REMOVED → canonical `deleted`). Best-effort.
+    const after: NormalizedEntitySnapshot | undefined = await captureGAdsSnapshot(
+      gadsService,
+      input.entityType,
+      input.customerId,
+      input.entityId,
+      context
+    );
+
     return {
-      confirmed: false,
-      declineReason: "user_declined",
-      mutateResult: {},
+      confirmed: true,
+      mutateResult: result as Record<string, any>,
       entityType: input.entityType,
       entityId: input.entityId,
       timestamp: new Date().toISOString(),
+      ...(before ? { before } : {}),
+      ...(after ? { after } : {}),
       dispatchedCapability,
+      writeOutcome,
     };
-  }
-
-  // Capture pre-state (best-effort; undefined for out-of-scope kinds).
-  const before: NormalizedEntitySnapshot | undefined = await captureGAdsSnapshot(
-    gadsService,
-    input.entityType,
-    input.customerId,
-    input.entityId,
-    context
-  );
-
-  const result = await gadsService.removeEntity(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    input.entityId,
-    context
-  );
-
-  // Google Ads retains REMOVED entities, so a re-read reflects the new status
-  // (REMOVED → canonical `deleted`). Best-effort.
-  const after: NormalizedEntitySnapshot | undefined = await captureGAdsSnapshot(
-    gadsService,
-    input.entityType,
-    input.customerId,
-    input.entityId,
-    context
-  );
-
-  return {
-    confirmed: true,
-    mutateResult: result as Record<string, any>,
-    entityType: input.entityType,
-    entityId: input.entityId,
-    timestamp: new Date().toISOString(),
-    ...(before ? { before } : {}),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
+  });
 }
 
 export function removeEntityResponseFormatter(result: RemoveEntityOutput): McpTextContent[] {
@@ -231,6 +259,8 @@ export const removeEntityTool = {
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -263,7 +293,13 @@ export const removeEntityTool = {
   responseFormatter: removeEntityResponseFormatter,
   // The dry run reads the entity (expectedPostState.displayName) and validationErrors carry Google's raw validateOnly error body, printed in the dry-run text.
   untrustedContent: {
-    structuredPaths: ["$.mutateResult", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: [
+      "$.mutateResult",
+      "$.dryRun",
+      "$.before",
+      "$.after",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

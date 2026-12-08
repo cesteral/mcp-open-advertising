@@ -30,7 +30,12 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 
 const logger = createLogger("dv360-update-entity");
 import type {
@@ -105,6 +110,11 @@ export const UpdateEntityOutputSchema = z.object({
   dispatchedCapability: DispatchedCapabilitySchema.describe(
     "The concrete (operation, entityKind) this call resolved to, derived from the `data` + `updateMask` payload. Present on every response — dry-run and real write alike."
   ),
+  writeOutcome: writeOutcomeSchema
+    .optional()
+    .describe(
+      "What the write did: `applied`, `refused` (with evidence: a check before any DV360 write request, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+    ),
 });
 
 type UpdateEntityInput = z.infer<typeof UpdateEntityInputSchema>;
@@ -114,6 +124,20 @@ export async function updateEntityLogic(
   input: UpdateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UpdateEntityOutput> {
+  // The write outcome (#422): a failure before the PATCH request is a refusal
+  // with evidence, a failure of the request is classified by what DV360
+  // answered (services/dv360/write-outcome.ts).
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runUpdateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUpdateEntity(
+  input: UpdateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UpdateEntityOutput> {
   // Server-side validation using full schema
   const validatedInput = FullUpdateEntityInputSchema.parse(input);
@@ -229,7 +253,10 @@ export async function updateEntityLogic(
       mergedData,
       validatedInput.updateMask,
       context,
-      current
+      current,
+      () => {
+        markDispatched();
+      }
     );
 
     // Record the operator-supplied audit reason (finding M1). This is a
@@ -269,6 +296,9 @@ export async function updateEntityLogic(
       ...(before ? { before } : {}),
       ...(after ? { after } : {}),
       dispatchedCapability,
+      // The PATCH answered 2xx and its body parsed as the entity (the service
+      // validates it), which is the documented success shape.
+      writeOutcome: writeOutcomeApplied(),
     };
   } catch (error: any) {
     // Enhance error message with example suggestions
@@ -390,6 +420,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "dv360.update_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // PR-C wires `dry_run` (symbolic Zod validator + symbolic apply via the
       // read partner). PR-D normalizes the pre-read entity into `before` and
       // the patched resource returned by the PATCH call into `after`.
@@ -404,7 +436,14 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // The dry run reads the live entity, so its expected post-state carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.previousValues", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: [
+      "$.entity",
+      "$.previousValues",
+      "$.dryRun",
+      "$.before",
+      "$.after",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

@@ -198,7 +198,8 @@ describe("createReportScheduleLogic", () => {
           startDate: "2026-04-01",
         },
       },
-      mockContext
+      mockContext,
+      expect.any(Function)
     );
   });
 });

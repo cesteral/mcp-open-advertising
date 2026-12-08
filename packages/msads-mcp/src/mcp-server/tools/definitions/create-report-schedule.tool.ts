@@ -5,7 +5,9 @@ import { z } from "zod";
 import {
   McpError,
   JsonRpcErrorCode,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  attachWriteFailureOutcome,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
@@ -90,6 +92,11 @@ export const CreateReportScheduleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `create_schedule` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did. This tool never calls Microsoft Advertising (it has no report schedules), so every real call is `refused` with `pre_dispatch` evidence and nothing was changed. Present on every answer of a real call, error answers included; absent on a dry run."
+      ),
   })
   .describe("Created report schedule");
 
@@ -120,11 +127,15 @@ export async function createReportScheduleLogic(
 
   // No Microsoft Advertising operation creates a report schedule; refuse
   // rather than submit a one-off report and call it a schedule.
-  throw new McpError(JsonRpcErrorCode.InvalidRequest, MSADS_NO_REPORT_SCHEDULES_MESSAGE, {
-    platform: "msads",
-    tool: TOOL_NAME,
-    unsupported: true,
-  });
+  // Nothing is sent, so the write outcome is a refusal with `pre_dispatch` evidence (#444).
+  throw attachWriteFailureOutcome(
+    new McpError(JsonRpcErrorCode.InvalidRequest, MSADS_NO_REPORT_SCHEDULES_MESSAGE, {
+      platform: "msads",
+      tool: TOOL_NAME,
+      unsupported: true,
+    }),
+    { dispatched: false }
+  );
 }
 
 /**
@@ -236,6 +247,8 @@ export const createReportScheduleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.create_report_schedule.v1",
+      // States what the write did on every answer of a real call (#422): always a pre-dispatch refusal.
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       // Honest contract booleans: the request is validated symbolically, but
@@ -266,6 +279,6 @@ export const createReportScheduleTool = {
   ],
   logic: createReportScheduleLogic,
   responseFormatter: createReportScheduleResponseFormatter,
-  // scheduleId is a ReportRequestId; scheduleName is the caller's own input echoed back; dryRun is symbolic.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // No platform call: scheduleName is the caller's own input echoed back and dryRun is symbolic. The refusal evidence is this server's own text, declared like every declared write's.
+  untrustedContent: { structuredPaths: ["$.writeOutcome.evidence"], contentBlocks: [] },
 };

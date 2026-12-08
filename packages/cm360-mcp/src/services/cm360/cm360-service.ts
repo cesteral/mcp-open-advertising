@@ -8,9 +8,17 @@ import type { BulkCapacityCheck, BulkResult, RateLimiter } from "@cesteral/share
 import {
   McpError,
   JsonRpcErrorCode,
+  attachWriteFailureOutcome,
   executeBulkConcurrent,
+  type BulkRowOutcome,
   type RequestContext,
 } from "@cesteral/shared";
+import {
+  cm360ClassifyRowFailure,
+  cm360WriteOutcomeOptions,
+  hasEntityId,
+  unconfirmedRowError,
+} from "./write-outcome.js";
 import type { CM360EntityType } from "../../mcp-server/tools/utils/entity-mapping.js";
 import { getEntityConfig } from "../../mcp-server/tools/utils/entity-mapping.js";
 import type { components } from "../../generated/types.js";
@@ -257,7 +265,8 @@ export class CM360Service {
     entityType: T,
     profileId: string,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<CM360EntityMap[T]> {
     const config = getEntityConfig(entityType);
     if (config.supportsCreate === false) {
@@ -268,6 +277,9 @@ export class CM360Service {
           `${config.apiCollection}.insert method. Update an existing one with cm360_update_entity.`
       );
     }
+    // Every check that refuses before a request is behind us; from here a
+    // failure is no longer shown not to have sent the write (#422).
+    onDispatch?.();
     await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const path = `/userprofiles/${profileId}/${config.apiCollection}`;
     return this.httpClient.fetch(path, context, {
@@ -288,10 +300,12 @@ export class CM360Service {
     entityType: T,
     profileId: string,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<CM360EntityMap[T]> {
-    await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const config = getEntityConfig(entityType);
+    onDispatch?.();
+    await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const path = `/userprofiles/${profileId}/${config.apiCollection}`;
     return this.httpClient.fetch(path, context, {
       method: "PUT",
@@ -313,10 +327,12 @@ export class CM360Service {
     profileId: string,
     entityId: string,
     patch: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<CM360EntityMap[T]> {
-    await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const config = getEntityConfig(entityType);
+    onDispatch?.();
+    await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const query = new URLSearchParams({ id: entityId }).toString();
     const path = `/userprofiles/${profileId}/${config.apiCollection}?${query}`;
     return this.httpClient.fetch(path, context, {
@@ -393,9 +409,9 @@ export class CM360Service {
     entityType: CM360EntityType,
     profileId: string,
     entityId: string,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<unknown> {
-    await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const config = getEntityConfig(entityType);
     if (!config.supportsDelete) {
       throw new McpError(
@@ -403,6 +419,8 @@ export class CM360Service {
         `Delete is not supported for entity type: ${entityType}`
       );
     }
+    onDispatch?.();
+    await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const path = `/userprofiles/${profileId}/${config.apiCollection}/${entityId}`;
     return this.httpClient.fetch(path, context, { method: "DELETE" });
   }
@@ -418,12 +436,33 @@ export class CM360Service {
     profileId: string,
     items: Record<string, unknown>[],
     context?: RequestContext
-  ): Promise<BulkResult<CM360EntityMap[T]>[]> {
-    return executeBulkConcurrent(
+  ): Promise<Array<BulkResult<CM360EntityMap[T]> & { outcome: BulkRowOutcome }>> {
+    const results = await executeBulkConcurrent(
       items,
-      (item) => this.createEntity(entityType, profileId, item, context),
-      { logger: this.logger }
+      async (item) => {
+        // Rows run concurrently: each states its own outcome from its own
+        // error, so no row borrows another's answer (#422).
+        let dispatched = false;
+        let entity: CM360EntityMap[T];
+        try {
+          entity = await this.createEntity(entityType, profileId, item, context, () => {
+            dispatched = true;
+          });
+        } catch (error) {
+          throw attachWriteFailureOutcome(error, {
+            dispatched,
+            upstream: cm360WriteOutcomeOptions,
+          });
+        }
+        if (!hasEntityId(entity)) throw unconfirmedRowError("created entity");
+        return entity;
+      },
+      { logger: this.logger, classifyFailure: cm360ClassifyRowFailure }
     );
+    return results.map((r) => ({
+      ...r,
+      outcome: r.outcome ?? (r.success ? "applied" : "unknown"),
+    }));
   }
 
   async bulkUpdateEntities<T extends CM360EntityType>(
@@ -432,18 +471,47 @@ export class CM360Service {
     items: Array<{ entityId: string; data: Record<string, unknown> }>,
     context?: RequestContext
   ): Promise<
-    Array<{ entityId: string; success: boolean; entity?: CM360EntityMap[T]; error?: string }>
+    Array<{
+      entityId: string;
+      success: boolean;
+      entity?: CM360EntityMap[T];
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>
   > {
     const bulkResults = await executeBulkConcurrent(
       items,
-      (item) => this.patchEntity(entityType, profileId, item.entityId, item.data, context),
-      { logger: this.logger }
+      async (item) => {
+        let dispatched = false;
+        let entity: CM360EntityMap[T];
+        try {
+          entity = await this.patchEntity(
+            entityType,
+            profileId,
+            item.entityId,
+            item.data,
+            context,
+            () => {
+              dispatched = true;
+            }
+          );
+        } catch (error) {
+          throw attachWriteFailureOutcome(error, {
+            dispatched,
+            upstream: cm360WriteOutcomeOptions,
+          });
+        }
+        if (!hasEntityId(entity)) throw unconfirmedRowError("updated entity");
+        return entity;
+      },
+      { logger: this.logger, classifyFailure: cm360ClassifyRowFailure }
     );
     return bulkResults.map((r, i) => ({
       entityId: items[i]!.entityId,
       success: r.success,
       entity: r.entity,
       error: r.error,
+      outcome: r.outcome ?? (r.success ? "applied" : "unknown"),
     }));
   }
 
@@ -453,6 +521,9 @@ export class CM360Service {
    * is a full replacement, which is safe here only because the body is the
    * whole entity just read. The caller provides the per-entity-type status
    * mapping via the `applyStatus` transform.
+   *
+   * A row whose GET or status mapping fails sent no write (`refused`,
+   * `pre_dispatch`); one whose PUT fails is classified from the PUT's answer.
    */
   async bulkUpdateStatus<T extends CM360EntityType>(
     entityType: T,
@@ -461,23 +532,46 @@ export class CM360Service {
     status: string,
     applyStatus: (current: Record<string, unknown>, status: string) => Record<string, unknown>,
     context?: RequestContext
-  ): Promise<Array<{ entityId: string; success: boolean; error?: string }>> {
+  ): Promise<
+    Array<{ entityId: string; success: boolean; error?: string; outcome: BulkRowOutcome }>
+  > {
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
-        const current = (await this.getEntity(entityType, profileId, entityId, context)) as Record<
-          string,
-          unknown
-        >;
-        await this.updateEntity(entityType, profileId, applyStatus(current, status), context);
+        let dispatched = false;
+        let updated: CM360EntityMap[T];
+        try {
+          const current = (await this.getEntity(
+            entityType,
+            profileId,
+            entityId,
+            context
+          )) as Record<string, unknown>;
+          updated = await this.updateEntity(
+            entityType,
+            profileId,
+            applyStatus(current, status),
+            context,
+            () => {
+              dispatched = true;
+            }
+          );
+        } catch (error) {
+          throw attachWriteFailureOutcome(error, {
+            dispatched,
+            upstream: cm360WriteOutcomeOptions,
+          });
+        }
+        if (!hasEntityId(updated)) throw unconfirmedRowError("updated entity");
         return entityId;
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: cm360ClassifyRowFailure }
     );
     return bulkResults.map((r, i) => ({
       entityId: entityIds[i]!,
       success: r.success,
       error: r.error,
+      outcome: r.outcome ?? (r.success ? "applied" : "unknown"),
     }));
   }
 }
