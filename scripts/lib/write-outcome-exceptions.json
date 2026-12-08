@@ -66,46 +66,6 @@
       "tool": "meta_upload_video"
     },
     {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_adjust_bids"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_bulk_create_entities"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_bulk_update_entities"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_bulk_update_status"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_create_entity"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_delete_entity"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_duplicate_entity"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_submit_report"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_update_entity"
-    },
-    {
-      "package": "pinterest-mcp",
-      "tool": "pinterest_upload_video"
-    },
-    {
       "package": "sa360-mcp",
       "tool": "sa360_insert_conversions"
     },
