@@ -9,7 +9,12 @@ import { extractEntityIds } from "../utils/entity-id-extraction.js";
 import { getEntitySchemaForOperation } from "../utils/entity-mapping-dynamic.js";
 import { mergeIdsIntoData } from "../utils/parent-id-validation.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
   elicitBulkMutationConfirmation,
   findTerminalTransitions,
   terminalStatusValuesFor,
@@ -20,6 +25,10 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
 } from "@cesteral/shared";
+import {
+  dv360WriteOutcomeOptions,
+  dv360RowFailureOutcome,
+} from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -100,7 +109,7 @@ export const BulkUpdateEntitiesOutputSchema = z
     failureCount: z.number().describe("Total items that failed"),
     results: z
       .array(
-        BulkOperationResultSchema.extend({
+        BulkOperationResultWithOutcomeSchema.extend({
           index: z.number().describe("Index of the item in the input array"),
           entityId: z.string().describe("Entity ID that was targeted"),
         })
@@ -116,6 +125,11 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any DV360 write request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk update entities result");
 
@@ -129,6 +143,21 @@ export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateEntitiesOutput> {
+  // The write outcome (#422): a failure before the first DV360 write request
+  // (validation, capacity, a declined or unanswerable confirmation) is a
+  // refusal with evidence; the batch's own outcome follows from its rows
+  // (`bulkWriteOutcome`); a dry run states none.
+  if (input.dry_run === true) return runBulkUpdateEntities(input, context, sdkContext);
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, () =>
+    runBulkUpdateEntities(input, context, sdkContext)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined
 ): Promise<BulkUpdateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -203,6 +232,7 @@ export async function bulkUpdateEntitiesLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
@@ -212,6 +242,9 @@ export async function bulkUpdateEntitiesLogic(
 
   for (let i = 0; i < input.items.length; i++) {
     const item = input.items[i];
+    // Whether this row's PATCH request was about to leave: the read of the
+    // entity and the schema checks before it send nothing that changes DV360.
+    let dispatched = false;
 
     try {
       // Merge advertiserId and entity-specific ID into data
@@ -238,13 +271,18 @@ export async function bulkUpdateEntitiesLogic(
         entityIds,
         mergedData,
         item.updateMask,
-        context
+        context,
+        undefined,
+        () => {
+          dispatched = true;
+        }
       );
 
       results.push({
         index: i,
         entityId: item.entityId,
         success: true,
+        outcome: "applied",
         entity: updated as Record<string, any>,
       });
       successCount++;
@@ -253,6 +291,7 @@ export async function bulkUpdateEntitiesLogic(
         index: i,
         entityId: item.entityId,
         success: false,
+        outcome: dv360RowFailureOutcome(error, dispatched),
         error: error.message || String(error),
       });
       failureCount++;
@@ -283,6 +322,7 @@ export async function bulkUpdateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -531,6 +571,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "dv360.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -539,5 +581,8 @@ export const bulkUpdateEntitiesTool = {
   },
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
-  untrustedContent: { structuredPaths: ["$.results"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

@@ -195,8 +195,13 @@ describe("bulk writes report per-item failures", () => {
     );
 
     expect(result.results).toEqual([
-      { index: 0, entityId: "101", success: true },
-      expect.objectContaining({ index: 1, success: false, errorCode: "DuplicateAdGroupName" }),
+      { index: 0, entityId: "101", success: true, outcome: "applied" },
+      expect.objectContaining({
+        index: 1,
+        success: false,
+        errorCode: "DuplicateAdGroupName",
+        outcome: "unknown",
+      }),
     ]);
     expect(result.effect?.summary).toMatchObject({
       requested: 2,
@@ -264,8 +269,8 @@ describe("bulk writes report per-item failures", () => {
     );
 
     expect(result.results).toEqual([
-      expect.objectContaining({ entityId: "1", success: false }),
-      { entityId: "2", success: true },
+      expect.objectContaining({ entityId: "1", success: false, outcome: "unknown" }),
+      { entityId: "2", success: true, outcome: "applied" },
     ]);
     expect(result.response?.PartialErrors).toHaveLength(1);
     expect(result.effect?.summary).toMatchObject({

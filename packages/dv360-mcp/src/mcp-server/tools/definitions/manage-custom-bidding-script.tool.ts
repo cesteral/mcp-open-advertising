@@ -10,7 +10,15 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  attachWriteOutcome,
+  attachWriteFailureOutcome,
+  writeOutcomeOf,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -128,6 +136,11 @@ export const ManageCustomBiddingScriptOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did. `upload` is two requests (the bytes, then the script resource): `applied` when the resource was created, `refused` (with evidence) when a check or the bytes upload failed before anything was written (or DV360 rejected the bytes upload with a 4xx in Google's error format), `unknown` for a timeout, a lost reply, a 5xx, or any failure after the bytes were uploaded. `list`, `get` and `getActive` send no write: `refused` with `pre_dispatch` evidence that says so. Present on every answer of a real call, error answers included; absent on a dry run."
+      ),
   })
   .describe("Manage custom bidding script result");
 
@@ -141,6 +154,32 @@ export async function manageCustomBiddingScriptLogic(
   input: ManageCustomBiddingScriptInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<ManageCustomBiddingScriptOutput> {
+  // The write outcome (#422): only `upload` writes. A failure before the bytes
+  // are sent is a refusal with evidence; a failure of the bytes upload is
+  // classified by what DV360 answered (services/dv360/write-outcome.ts); a
+  // failure of the later script-resource create is `unknown`, because the bytes
+  // are already uploaded (it states that itself, `writeOutcomeOf`). The other
+  // actions (list, get, getActive) send no write and state no outcome at all,
+  // on success or on error, like a dry run. (An error from one still gets the
+  // factory's fallback `unknown`: the shared handler cannot tell a read action.)
+  let dispatched = false;
+  try {
+    return await runManageCustomBiddingScript(input, context, sdkContext, () => {
+      dispatched = true;
+    });
+  } catch (error) {
+    if (writeOutcomeOf(error)) throw error;
+    if (input.action !== "upload") throw error;
+    throw attachWriteFailureOutcome(error, { dispatched, upstream: dv360WriteOutcomeOptions });
+  }
+}
+
+async function runManageCustomBiddingScript(
+  input: ManageCustomBiddingScriptInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<ManageCustomBiddingScriptOutput> {
   // Effect-class write: custom bidding scripts are not a canonical entity.
   const dispatchedCapability: DispatchedCapability = {
@@ -205,16 +244,29 @@ export async function manageCustomBiddingScriptLogic(
         algorithmId,
         input.scriptContent,
         scope,
-        context
+        context,
+        markDispatched
       );
 
       // Step 2: Create script resource
-      const script = await dv360Service.createCustomBiddingScript(
-        algorithmId,
-        uploadResult.resourceName,
-        scope,
-        context
-      );
+      let script: Awaited<ReturnType<typeof dv360Service.createCustomBiddingScript>>;
+      try {
+        script = await dv360Service.createCustomBiddingScript(
+          algorithmId,
+          uploadResult.resourceName,
+          scope,
+          context
+        );
+      } catch (error) {
+        // The bytes are uploaded: whatever this request answered, the write is
+        // no longer shown not to have happened.
+        throw attachWriteOutcome(
+          error,
+          writeOutcomeUnknown(
+            "The script bytes were uploaded, but creating the script resource failed or was not confirmed"
+          )
+        );
+      }
 
       result.script = {
         customBiddingScriptId: script.customBiddingScriptId,
@@ -228,6 +280,9 @@ export async function manageCustomBiddingScriptLogic(
           errorMessage: e.errorMessage,
         })),
       };
+      // The script resource was created: DV360 answered 2xx with it (its state,
+      // PENDING until processed or REJECTED with errors, is in the result).
+      result.writeOutcome = writeOutcomeApplied();
       break;
     }
 
@@ -480,6 +535,8 @@ export const manageCustomBiddingScriptTool = {
       entityIdArgs: ["customBiddingAlgorithmId", "advertiserId", "partnerId"],
       schemaVersion: 1,
       contractId: "dv360.manage_custom_bidding_script.v1",
+      // States what the write did on every answer of a real call (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -488,5 +545,8 @@ export const manageCustomBiddingScriptTool = {
   },
   logic: manageCustomBiddingScriptLogic,
   responseFormatter: manageCustomBiddingScriptResponseFormatter,
-  untrustedContent: { structuredPaths: ["$.script", "$.scripts"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.script", "$.scripts", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };
