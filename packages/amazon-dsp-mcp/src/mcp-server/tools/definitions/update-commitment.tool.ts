@@ -44,8 +44,8 @@ validated, and the response carries canonical \`before\` / \`after\` /
 \`dispatchedCapability\` blocks so the governance control plane can audit
 the change without an out-of-band pairing.
 
-When \`dry_run: true\` the call returns a \`dryRun\` payload (symbolic
-validation + symbolic post-state) without touching the commitment.`;
+Preview change returns the symbolic validation and the expected commitment
+without touching the commitment.`;
 
 /**
  * Patch shape for the `data` field. Mirrors DSPCommitmentUpdate from the spec
@@ -299,12 +299,11 @@ export const updateCommitmentTool = {
       },
     },
     {
-      label: "Dry run a name change",
+      label: "Rename a commitment",
       input: {
         profileId: "1234567890",
         commitmentId: "c-001",
         data: { commitmentName: "Q3 Upfront (revised)" },
-        dry_run: true,
       },
     },
   ],

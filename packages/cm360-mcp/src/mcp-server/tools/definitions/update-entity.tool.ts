@@ -303,7 +303,7 @@ export const updateEntityTool = {
       },
     },
     {
-      label: "Pause an ad (dry run)",
+      label: "Pause an ad",
       input: {
         profileId: "123456",
         entityType: "ad",
@@ -311,7 +311,6 @@ export const updateEntityTool = {
         data: {
           active: false,
         },
-        dry_run: true,
       },
     },
   ],

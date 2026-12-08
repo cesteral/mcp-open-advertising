@@ -159,7 +159,7 @@ All API paths follow: `GET/POST/PUT/DELETE /userprofiles/{profileId}/{collection
 | `cm360_delete_entity`   | Delete entity (floodlightActivity only)                | `profileId`, `entityType`, `entityId`                              |
 | `cm360_validate_entity` | Dry-run validate payload (no API call)                 | `entityType`, `mode`, `data`                                       |
 
-**CM360 update pattern**: `cm360_update_entity` and `cm360_bulk_update_entities` call CM360's `PATCH ?id=` endpoint (v5 `{collection}.patch`), so send only the fields you want to change -- omitted fields keep their current values, nested objects are merged, and arrays are replaced whole. Use `dry_run: true` to preview the merged result. Only `cm360_bulk_update_status` uses the full-replacement `PUT`, and it GETs each entity first and sends the whole object back.
+**CM360 update pattern**: `cm360_update_entity` and `cm360_bulk_update_entities` call CM360's `PATCH ?id=` endpoint (v5 `{collection}.patch`), so send only the fields you want to change -- omitted fields keep their current values, nested objects are merged, and arrays are replaced whole. Preview change shows the merged result before the write (technically, the `dry_run: true` parameter). Only `cm360_bulk_update_status` uses the full-replacement `PUT`, and it GETs each entity first and sends the whole object back.
 
 ### Reporting
 
@@ -188,7 +188,7 @@ CM360 reports are asynchronous. Two workflows available:
 
 ### Bulk Operations
 
-No native batch API: bulk tools make one call per item (two per entity for status changes), paced by the per-user rate limit. A batch that cannot clear the limit within the 2-minute queue budget is refused before anything is sent, with `itemsThatFit` and `retryAfterMs`. At the default 5/min, that is 15 creates/updates or 7 status changes. Use `dry_run` to check first.
+No native batch API: bulk tools make one call per item (two per entity for status changes), paced by the per-user rate limit. A batch that cannot clear the limit within the 2-minute queue budget is refused before anything is sent, with `itemsThatFit` and `retryAfterMs`. At the default 5/min, that is 15 creates/updates or 7 status changes. Preview change checks a batch first (technically, the `dry_run` parameter).
 
 | Tool                         | Description                      | Key Parameters                                     |
 | ---------------------------- | -------------------------------- | -------------------------------------------------- |

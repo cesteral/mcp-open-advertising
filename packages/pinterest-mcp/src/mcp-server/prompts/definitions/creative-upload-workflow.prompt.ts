@@ -50,7 +50,7 @@ pinterest_upload_video({
 
 The tool registers the upload, sends the file, then polls until Pinterest reports \`succeeded\` or \`failed\` (up to 10 minutes). Media status values are \`registered\`, \`processing\`, \`succeeded\` and \`failed\`. A \`failed\` video raises an error. If polling times out, the tool still returns the \`mediaId\` but no \`mediaStatus\`: the video may still be processing.
 
-Pass \`dry_run: true\` first to validate the request without downloading or uploading anything.
+Preview change first to validate the request without downloading or uploading anything.
 
 ## Step 2: Create the Pin
 

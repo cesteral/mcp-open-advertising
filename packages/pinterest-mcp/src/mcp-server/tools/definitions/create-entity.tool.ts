@@ -56,7 +56,7 @@ Campaigns, ad groups and ads are sent to Pinterest's batch create endpoints (\`P
 - \`targeting_spec\` keys are UPPERCASE (\`LOCATION\`, \`AGE_BUCKET\`, \`GENDER\`, \`INTEREST\`, …)
 - \`status\` is one of ${ENTITY_STATUSES.join(", ")}. Create PAUSED and activate after review.
 - Pinterest answers a rejected item with HTTP 200 and per-item exceptions; the tool raises them as an error
-- Check a payload first with \`pinterest_validate_entity\`. \`dry_run: true\` only checks \`status\` and the budget values.`;
+- Check a payload first with \`pinterest_validate_entity\`. Preview change only checks \`status\` and the budget values.`;
 
 export const CreateEntityInputSchema = z
   .object({
