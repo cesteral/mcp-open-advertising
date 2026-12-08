@@ -1,6 +1,6 @@
 # Write outcome (#422)
 
-A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code. Declared so far: `meta_update_entity`, `meta_create_entity`, `meta_delete_entity`, `meta_duplicate_entity`, `meta_attach_creative`, `meta_bulk_create_entities`, `meta_bulk_update_entities`, `meta_bulk_update_status` and `meta_adjust_bids`. The tools that do not yet are listed in `scripts/lib/write-outcome-exceptions.json`, which may only shrink.
+A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation states what its write did, on every success and every error answer of a real write. The governance layer reads it instead of inferring the outcome from a status code. Every governed write tool declares it (#444) except four Meta tools, `meta_manage_budget_schedule`, `meta_submit_report`, `meta_upload_image` and `meta_upload_video`. They are live-verified, and declaring the version moves their definition hash, so they wait for a fresh live run. They are listed in `scripts/lib/write-outcome-exceptions.json`, which may only shrink.
 
 ## The field
 
@@ -44,6 +44,17 @@ Before the request, a check that refuses (input validation, an unconfirmed irrev
 - `operationId` is the error's `fbtrace_id`, or the `x-fb-trace-id` header of the answer.
 - A POST is retried only on a 429 whose Graph code is in the definitive set, so a timeout or 5xx is never re-sent (`retryable-fetch.ts`).
 - A failure raised locally after the tool started but before a request left (the token fetch, the local rate limiter) is `unknown`. That is conservative: the app keeps the hold, and the write was not sent.
+
+### Other platforms
+
+Each package writes its own rules in `packages/<pkg>/docs/write-outcome.md`. A definitive rejection needs a basis the package cites. A platform fact marked `unverified` is not one, and neither is the shared retry-after-429 policy on its own. Without such a basis, every upstream 4xx is `unknown`, and only `pre_dispatch` refusals exist.
+
+| Package                                                                                            | Definitive upstream rejections                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| dv360-mcp                                                                                          | A 4xx in Google's error format with `error.status` INVALID_ARGUMENT, FAILED_PRECONDITION, OUT_OF_RANGE, UNAUTHENTICATED, PERMISSION_DENIED, NOT_FOUND, ALREADY_EXISTS or RESOURCE_EXHAUSTED (Google's API error model, cited by the vendored `Status` type) |
+| tiktok-mcp                                                                                         | A real 4xx in TikTok's envelope with code 40100, 40132, 40102, 40104 or 40105 (the vendor code table the client cites). An HTTP 200 envelope error is `unknown`                                                                                             |
+| msads-mcp                                                                                          | Throttle codes 117 and 4204 in the platform's error format with a `TrackingId` (`MSADS_THROTTLE_WAITS`, citing MicrosoftDocs "Handle Throttling"). A write is re-sent after a 429 only for those codes                                                      |
+| amazon-dsp-mcp, cm360-mcp, gads-mcp, linkedin-mcp, pinterest-mcp, sa360-mcp, snapchat-mcp, ttd-mcp | None                                                                                                                                                                                                                                                        |
 
 ## Adding it to another tool
 
