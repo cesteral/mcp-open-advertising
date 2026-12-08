@@ -20,6 +20,7 @@ import {
   ttdRowFailureOutcome,
 } from "./write-outcome.js";
 import type { BulkRowOutcome } from "@cesteral/shared";
+import { isReadOnlyGraphqlDocument } from "../../mcp-server/tools/utils/graphql-document.js";
 import type {
   TtdAdvertiser,
   TtdCampaign,
@@ -139,10 +140,16 @@ export class TtdService {
     const queryPath =
       entityType === "adGroup" && body.CampaignId ? "/adgroup/query/campaign" : config.queryPath;
 
-    const result = (await this.httpClient.fetch(queryPath, context, {
-      method: "POST",
-      body: JSON.stringify(body),
-    })) as Record<string, unknown>;
+    const result = (await this.httpClient.fetch(
+      queryPath,
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      // The /query/* endpoints list entities; they write nothing.
+      { readOnly: true }
+    )) as Record<string, unknown>;
 
     const entities = (Array.isArray(result.Result) ? result.Result : []) as TtdEntityMap[T][];
 
@@ -629,11 +636,16 @@ export class TtdService {
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
 
     // GraphQL lives on a different host (desk.thetradedesk.com) from the REST API
-    return this.httpClient.fetchDirect(this.graphqlUrl, context, {
-      method: "POST",
-      headers: options?.betaFeatures ? { "TTD-GQL-Beta": options.betaFeatures } : undefined,
-      body: JSON.stringify({ query, variables }),
-    });
+    return this.httpClient.fetchDirect(
+      this.graphqlUrl,
+      context,
+      {
+        method: "POST",
+        headers: options?.betaFeatures ? { "TTD-GQL-Beta": options.betaFeatures } : undefined,
+        body: JSON.stringify({ query, variables }),
+      },
+      { readOnly: isReadOnlyGraphqlDocument(query) }
+    );
   }
 
   /**
@@ -707,10 +719,15 @@ export class TtdService {
         }
       }
     `;
-    return this.httpClient.fetchDirect(this.graphqlUrl, context, {
-      method: "POST",
-      body: JSON.stringify({ query, variables }),
-    });
+    return this.httpClient.fetchDirect(
+      this.graphqlUrl,
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify({ query, variables }),
+      },
+      { readOnly: isReadOnlyGraphqlDocument(query) }
+    );
   }
 
   // ─── Bid Lists (GraphQL) ──────────────────────────────────────────
@@ -741,10 +758,15 @@ export class TtdService {
     context?: RequestContext
   ): Promise<Record<string, unknown>> {
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
-    return (await this.httpClient.fetchDirect(this.graphqlUrl, context, {
-      method: "POST",
-      body: JSON.stringify(body),
-    })) as Record<string, unknown>;
+    return (await this.httpClient.fetchDirect(
+      this.graphqlUrl,
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      { readOnly: isReadOnlyGraphqlDocument(body.query) }
+    )) as Record<string, unknown>;
   }
 
   async createBidList(

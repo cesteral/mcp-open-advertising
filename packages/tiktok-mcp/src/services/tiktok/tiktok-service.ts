@@ -1032,7 +1032,9 @@ export class TikTokService {
     return this.httpClient.post(
       `/open_api/${this.apiVersion}/tool/targeting/search/`,
       criteria,
-      context
+      context,
+      // A targeting search reads; it writes nothing.
+      { readOnly: true }
     );
   }
 
@@ -1190,7 +1192,9 @@ export class TikTokService {
     return this.httpClient.post(
       `/open_api/${this.apiVersion}/ad/audience_size/estimate/`,
       targetingConfig,
-      context
+      context,
+      // An audience size estimate; it writes nothing.
+      { readOnly: true }
     );
   }
 

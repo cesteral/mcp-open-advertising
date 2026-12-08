@@ -228,7 +228,9 @@ export class TtdReportingService {
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      // An execution query lists runs; it writes nothing.
+      { readOnly: true }
     );
     const result = parseOrThrow(
       ReportExecutionQueryResponseSchema,
@@ -261,10 +263,16 @@ export class TtdReportingService {
     context?: RequestContext
   ): Promise<unknown> {
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
-    return this.httpClient.fetch("/myreports/reportschedule/query", context, {
-      method: "POST",
-      body: JSON.stringify(query),
-    });
+    return this.httpClient.fetch(
+      "/myreports/reportschedule/query",
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(query),
+      },
+      // A schedule query lists schedules; it writes nothing.
+      { readOnly: true }
+    );
   }
 
   /**
@@ -336,7 +344,8 @@ export class TtdReportingService {
           const raw = await this.httpClient.fetch(
             "/myreports/reportexecution/query/advertisers",
             context,
-            { method: "POST", body: JSON.stringify(body) }
+            { method: "POST", body: JSON.stringify(body) },
+            { readOnly: true }
           );
           const result = parseOrThrow(
             ReportExecutionQueryResponseSchema,

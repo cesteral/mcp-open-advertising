@@ -391,6 +391,44 @@ describe("executeWithRetry — method-aware default 5xx retry (review C3)", () =
     expect(calls()).toBe(1);
   });
 
+  it("re-sends a readOnly POST after a 429 and after a 5xx, like a GET, without marking it", async () => {
+    for (const status of [429, 503]) {
+      const { fetchFn, calls } = countingFetch(status);
+
+      const result = await executeWithRetry(
+        { ...baseConfig, maxRetries: 1 },
+        {
+          url: "https://api.example.com/search",
+          fetchOptions: { method: "POST", body: "{}" },
+          logger,
+          getHeaders: async () => ({}),
+          fetchFn,
+          readOnly: true,
+        }
+      );
+
+      expect(result).toEqual({ success: true });
+      expect(calls()).toBe(2);
+    }
+  });
+
+  it("a readOnly POST that keeps failing ends without earlierAttemptMayHaveApplied", async () => {
+    const fetchFn: FetchWithTimeoutFn = async () => new Response("bad", { status: 503 });
+    const error = await executeWithRetry(
+      { ...baseConfig, maxRetries: 1 },
+      {
+        url: "https://api.example.com/search",
+        fetchOptions: { method: "POST", body: "{}" },
+        logger,
+        getHeaders: async () => ({}),
+        fetchFn,
+        readOnly: true,
+      }
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(McpError);
+    expect((error as McpError).data?.earlierAttemptMayHaveApplied).toBeUndefined();
+  });
+
   it("still re-sends a PUT after a 429 without any hook", async () => {
     const { fetchFn, calls } = countingFetch(429);
 

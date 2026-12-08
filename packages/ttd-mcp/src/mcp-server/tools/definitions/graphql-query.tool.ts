@@ -23,6 +23,7 @@ import {
   ttdWriteOutcomeOptions,
 } from "../../../services/ttd/write-outcome.js";
 import { bulkJobSubmissionFields } from "../utils/graphql-bulk-job.js";
+import { mutationOperations } from "../utils/graphql-document.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -115,20 +116,7 @@ function fingerprintQuery(input: GraphqlInput): string {
   return `gql-${hash}`;
 }
 
-/**
- * The named operations of a document that defines a mutation, or null when it
- * defines none. Block strings, strings and comments are blanked first, so the
- * word inside them does not count. It errs towards "mutation": a false positive
- * costs one confirmation.
- */
-export function mutationOperations(query: string): string[] | null {
-  const code = query
-    .replace(/"""[\s\S]*?"""/g, '""')
-    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
-    .replace(/#[^\n]*/g, "");
-  if (!/(^|[^\w$])mutation\b/.test(code)) return null;
-  return [...code.matchAll(/(?:^|[^\w$])mutation\s+([A-Za-z_]\w*)/g)].map((m) => m[1]!);
-}
+export { mutationOperations };
 
 type GraphqlResult = GraphqlOutput & { _spillResult?: SpillResult; _fullText?: string };
 

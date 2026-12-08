@@ -1265,7 +1265,9 @@ export class SnapchatService {
     return this.httpClient.post(
       `/v1/adaccounts/${effectiveAdAccountId}/audience_size_v2`,
       targetingConfig,
-      context
+      context,
+      // An audience size estimate; it writes nothing.
+      { readOnly: true }
     );
   }
 

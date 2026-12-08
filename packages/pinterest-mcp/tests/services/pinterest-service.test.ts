@@ -432,7 +432,8 @@ describe("PinterestService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/v5/ad_accounts/549755813599/ad_groups/audience_sizing",
         { targeting_spec: spec },
-        undefined
+        undefined,
+        { readOnly: true }
       );
       expect(result).toEqual({ audience_size_lower_bound: 100, audience_size_upper_bound: 200 });
     });
@@ -449,7 +450,8 @@ describe("PinterestService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/v5/ad_accounts/549755813599/ad_previews",
         { pin_id: "7389", creative_type: "MAX_VIDEO" },
-        undefined
+        undefined,
+        { readOnly: true }
       );
       expect(result).toEqual({
         pinId: "7389",

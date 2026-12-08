@@ -56,7 +56,8 @@ describe("AmazonDspService (Unified API)", () => {
           stateFilter: { include: ["ENABLED", "PAUSED"] },
           maxResults: 25,
         },
-        ...V1_ARGS
+        ...V1_ARGS,
+        { readOnly: true }
       );
       expect(page).toEqual({ entities: [{ campaignId: "c1" }], nextToken: "tok-2" });
       expect(mockRateLimiter.consume).toHaveBeenCalledWith("amazon_dsp:read");
@@ -124,7 +125,8 @@ describe("AmazonDspService (Unified API)", () => {
           adIdFilter: { include: ["ad1"] },
           maxResults: 1,
         },
-        ...V1_ARGS
+        ...V1_ARGS,
+        { readOnly: true }
       );
       expect(ad).toEqual({ adId: "ad1", name: "A" });
     });
@@ -388,7 +390,11 @@ describe("AmazonDspService (Unified API)", () => {
       expect(mockHttpClient.post).toHaveBeenCalledWith(
         "/adsApi/v1/query/advertiserAccounts",
         { isGlobalAccountFilter: { include: [false] }, maxResults: 10 },
-        undefined
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { readOnly: true }
       );
       expect(r.accounts).toHaveLength(1);
       expect(r.nextToken).toBe("tok-2");
@@ -400,7 +406,11 @@ describe("AmazonDspService (Unified API)", () => {
       expect(mockHttpClient.post).toHaveBeenCalledWith(
         "/adsApi/v1/query/advertiserAccounts",
         {},
-        undefined
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { readOnly: true }
       );
       expect(r).toEqual({ accounts: [], nextToken: undefined });
     });

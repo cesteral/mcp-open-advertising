@@ -285,9 +285,10 @@ export class MsAdsHttpClient {
         mapStatusCode: mapMsAdsStatusCode,
         throttleDelayMs: msadsThrottleDelayMs,
         // A write POST is re-sent after a 429 only on this proof (the shared default is
-        // never). A POST that is a read (Query/Search/Poll) cannot duplicate anything.
-        isPlatformThrottle: (_status, errorBody) =>
-          !isMsAdsWriteRequest(method, url) || isMsAdsPlatformThrottle(errorBody),
+        // never).
+        isPlatformThrottle: (_status, errorBody) => isMsAdsPlatformThrottle(errorBody),
+        // A POST to a Query/Search/Poll path is a read: re-sent like a GET.
+        ...(isMsAdsWriteRequest(method, url) ? {} : { readOnly: true }),
         ...(isMsAdsWriteRequest(method, url) ? { isRetryable: writeIsRetryable } : {}),
         buildErrorData: (_status, errorBody) => msadsErrorFacts(errorBody),
         getHeaders: async () => {

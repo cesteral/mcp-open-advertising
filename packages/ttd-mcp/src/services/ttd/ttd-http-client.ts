@@ -34,6 +34,11 @@ export function ttdThrottleDelayMs(status: number): number | undefined {
  * token caching, refresh, and mutex internally). Provides retry logic with
  * exponential backoff and consistent error handling.
  */
+/** Per-request retry options. `readOnly` marks a POST that provably carries no write. */
+export interface TtdRetryOptions {
+  readOnly?: boolean;
+}
+
 export class TtdHttpClient {
   constructor(
     private authAdapter: TtdAuthAdapter,
@@ -56,7 +61,12 @@ export class TtdHttpClient {
    * - Retries on 429 and 5xx with exponential backoff (respects Retry-After).
    * - Parses JSON or returns `{}` for 204 No Content.
    */
-  async fetch(path: string, context?: RequestContext, options?: RequestInit): Promise<unknown> {
+  async fetch(
+    path: string,
+    context?: RequestContext,
+    options?: RequestInit,
+    retry?: TtdRetryOptions
+  ): Promise<unknown> {
     const url = `${this.baseUrl}${path}`;
     const method = options?.method || "GET";
 
@@ -72,6 +82,7 @@ export class TtdHttpClient {
         logger: this.logger,
         fetchFn: fetchWithTimeout,
         throttleDelayMs: ttdThrottleDelayMs,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();
           return {
@@ -93,7 +104,8 @@ export class TtdHttpClient {
   async fetchDirect(
     fullUrl: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: TtdRetryOptions
   ): Promise<unknown> {
     const method = options?.method || "GET";
 
@@ -112,6 +124,7 @@ export class TtdHttpClient {
         logger: this.logger,
         fetchFn: fetchWithTimeout,
         throttleDelayMs: ttdThrottleDelayMs,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();
           return {

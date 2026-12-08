@@ -196,7 +196,8 @@ describe("TikTokService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/open_api/v1.3/ad/audience_size/estimate/",
         { location_ids: ["6252001"] },
-        undefined
+        undefined,
+        { readOnly: true }
       );
     });
   });
@@ -337,7 +338,8 @@ describe("TikTokService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/open_api/v1.3/tool/targeting/search/",
         body,
-        undefined
+        undefined,
+        { readOnly: true }
       );
       expect(result).toEqual({ targeting_tag_list: [{ name: "Stockholm" }] });
     });

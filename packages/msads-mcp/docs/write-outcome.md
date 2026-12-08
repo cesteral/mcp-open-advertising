@@ -111,7 +111,7 @@ and every PUT and DELETE, is a write.
   platform's format with code 117 or 4204). A proxy's plain-text 429 or a 429 with another
   code is never re-sent, so a later definitive answer cannot stand in for it. (Before #444
   every write was re-sent after any 429.)
-- Reads keep the default and are re-sent after a 429 or a 5xx. The client passes the shared `isPlatformThrottle` hook (`isMsAdsPlatformThrottle`; a read POST such as `/Query` always passes), because the shared default never re-sends a POST after a 429.
+- Reads keep the default and are re-sent after a 429 or a 5xx. The client passes the shared `isPlatformThrottle` hook (`isMsAdsPlatformThrottle`), and marks a read POST (`/Query`, `/Search`, `/Poll`) `readOnly`, because the shared default never re-sends a POST after a 429.
 - Throttle bodies arrive in the JSON body with whatever status Microsoft uses (the client's
   `msadsThrottleDelayMs` reads the code, not the status). A 5xx with such a body is still
   ambiguous and `unknown`.

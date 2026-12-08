@@ -118,6 +118,17 @@ export interface RetryableRequestOptions {
    */
   isPlatformThrottle?: (status: number, errorBody: string) => boolean;
   /**
+   * The request cannot change anything upstream although its method is POST
+   * (a GraphQL query, a search or report-read endpoint, a batch GET). It is
+   * treated like a GET for retry: a 429 and a 5xx are both re-sent, and a
+   * re-send is not marked `earlierAttemptMayHaveApplied`.
+   *
+   * Set it ONLY where the caller can prove the request carries no write. When
+   * in doubt it is a write: a wrongly marked write is re-sent and can be
+   * duplicated.
+   */
+  readOnly?: boolean;
+  /**
    * Allow retrying methods that are not idempotent by HTTP semantics (POST).
    *
    * Off by default. Set this ONLY for endpoints whose re-send cannot duplicate
@@ -468,7 +479,7 @@ export async function executeWithRetry(
 
   const method = fetchOptions?.method ?? "GET";
   const requestBodyRedacted = truncateBody(fetchOptions?.body as unknown);
-  const isWrite = !READ_ONLY_METHODS.has(method.toUpperCase());
+  const isWrite = !READ_ONLY_METHODS.has(method.toUpperCase()) && options.readOnly !== true;
   // Status of the first attempt of a write that was re-sent although the
   // platform did not clearly reject it (anything but a 429, which the platform
   // answers without processing). Absent until such a re-send is decided.
@@ -717,6 +728,7 @@ export async function executeWithRetry(
     const retryable =
       statusRetryable &&
       (options.retryNonIdempotent === true ||
+        options.readOnly === true ||
         isMethodSafeToResend(response.status, method, platformThrottleConfirmed));
 
     markEarlier(mcpError);

@@ -153,14 +153,20 @@ export class SnapchatHttpClient {
   async post(
     path: string,
     data?: Record<string, unknown> | unknown[],
-    context?: RequestContext
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const url = this.buildUrl(path);
-    return this.executeRequest(url, context, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    return this.executeRequest(
+      url,
+      context,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      },
+      retry
+    );
   }
 
   /** Make an authenticated PUT request with JSON body. Returns raw Snapchat envelope. */
@@ -277,7 +283,8 @@ export class SnapchatHttpClient {
   private async executeRequest(
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
 
@@ -286,6 +293,7 @@ export class SnapchatHttpClient {
       span.setAttribute("http.url", url);
       return executeWithRetry(SNAPCHAT_RETRY_CONFIG, {
         url,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         // The bearer token rides on every request: never follow a redirect.
         fetchOptions: { ...options, redirect: "error" },
         context,

@@ -183,8 +183,10 @@ const RETRY_NOTE =
   "A retryable status is re-sent for `resendSafeMethodsOn5xx` (idempotent methods). A POST is " +
   "never re-sent after a 5xx or an unconfirmed 429; `resendNonIdempotentOnConfirmedThrottle` " +
   "lists the statuses it IS re-sent on, only when the response body carries the platform's own " +
-  "throttle code, and is empty for a server with no verified throttle code. Individual endpoints " +
-  "may opt a POST in where a re-send is provably inert.";
+  "throttle code, and is empty for a server with no verified throttle code. A POST that carries " +
+  "no write (a search, a query, an estimate or a poll, marked `readOnly` at its call site) is " +
+  "re-sent like a GET, after a 429 or a 5xx. Individual endpoints may opt a POST in where a " +
+  "re-send is provably inert.";
 
 const ROLLBACK_NOTE =
   "There is no undo surface. `terminalOperations` names operations whose effect cannot be " +
