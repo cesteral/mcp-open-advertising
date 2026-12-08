@@ -47,6 +47,20 @@ export interface ServerCardOptions {
    * the platform cannot undo. Omit when the server declares none.
    */
   terminalTools?: readonly string[];
+  /**
+   * The server's shared-layer `RetryConfig` (the one its HTTP client runs).
+   * The suite asserts `operational.writeDuration` is a bound that covers it:
+   * attempts, per-attempt timeout, backoff and queue wait. Omit it only for a
+   * server with no write tool, and say so with `noWriteTools`.
+   */
+  retryConfig?: { timeoutMs?: number; maxRetries?: number; maxBackoffMs?: number };
+  /** The server has no write tool: its card must publish `worstCaseMs: null` with a reason. */
+  noWriteTools?: boolean;
+  /**
+   * The slowest per-attempt timeout any single-entity write uses, when it is
+   * above `retryConfig.timeoutMs` (DV360's high-latency methods).
+   */
+  slowestWriteTimeoutMs?: number;
 }
 
 /** `registry.json` sits at the repo root; find it from the running package. */
@@ -132,6 +146,49 @@ export function describeServerCard(options: ServerCardOptions): void {
       expect(body.documentation_url).toBe(entry.documentation_url);
       expect(body.mcp_protocol_versions).toContain(registry.protocol_version);
       expect(body.transports).toEqual([{ type: "streamable_http", endpoint: "/mcp" }]);
+    });
+
+    it("publishes a write duration that covers the server's retry config", async () => {
+      const { retryConfig, noWriteTools } = options;
+      const body = await readServerCard(options);
+      const wd = body.operational?.writeDuration;
+      expect(wd, "operational.writeDuration is missing from the card").toBeDefined();
+      expect(wd.notCovered.length).toBeGreaterThan(0);
+      expect(wd.note).toEqual(expect.any(String));
+
+      if (noWriteTools) {
+        expect(wd.worstCaseMs).toBeNull();
+        expect(wd.reason).toEqual(expect.any(String));
+        return;
+      }
+      expect(retryConfig, `${options.packageName} must pass its retryConfig`).toBeDefined();
+      const { timeoutMs, maxRetries, maxBackoffMs } = retryConfig as Required<
+        NonNullable<typeof retryConfig>
+      >;
+      const slowest = Math.max(timeoutMs, options.slowestWriteTimeoutMs ?? 0);
+      const attempts = maxRetries + 1;
+      const queue: number = wd.maxQueueWaitMs;
+
+      expect(wd.reason).toBeNull();
+      expect(wd.maxAttempts).toBe(attempts);
+      expect(wd.perAttemptTimeoutMs).toBe(slowest);
+      // Every sleep between attempts is at most the platform's longest wait,
+      // which the retry layer jitters up by 20% and refuses above the cap.
+      expect(wd.maxBackoffWaitMs).toBeGreaterThanOrEqual(maxRetries * maxBackoffMs);
+      // Queue wait is the live limiter's, not a literal.
+      expect(queue).toBeGreaterThanOrEqual(0);
+      // One before read, one write, one after read: each pays the queue, every
+      // attempt, and every backoff. A bound below this understates a write.
+      const floor =
+        (wd.upstreamCallsPerWrite - 1) *
+          (queue + attempts * timeoutMs + maxRetries * maxBackoffMs) +
+        (queue + attempts * slowest + maxRetries * maxBackoffMs);
+      expect(wd.upstreamCallsPerWrite).toBeGreaterThanOrEqual(3);
+      expect(wd.worstCaseMs).toBeGreaterThanOrEqual(floor);
+      expect(wd.worstCaseExcludingQueueMs).toBeGreaterThanOrEqual(
+        floor - wd.upstreamCallsPerWrite * queue
+      );
+      expect(wd.worstCaseMs).toBeGreaterThanOrEqual(wd.worstCaseExcludingQueueMs);
     });
 
     const { terminalTools } = options;

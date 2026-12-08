@@ -53,6 +53,12 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     // `executeWithRetry`, so no retry policy can be observed from it. The card
     // publishes `retry: null` instead of the shared defaults it does not run.
     retryDescriptor: { usesSharedRetryLayer: false },
+    // cesteral-governance-layer#3689: every dbm tool is read-only, so there is
+    // no governed write whose duration to bound.
+    writeDuration: {
+      unboundedReason:
+        "dbm-mcp exposes no write tool: all tools are read-only report and query reads, so no governed write can run on this server.",
+    },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,
       adapterFromAuth: (authResult) =>

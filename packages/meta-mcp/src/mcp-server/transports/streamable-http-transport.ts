@@ -58,6 +58,8 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
       maxRetries: META_RETRY_CONFIG.maxRetries,
       confirmsPlatformThrottle: true,
     },
+    // cesteral-governance-layer#3689: the card's worst-case write duration is derived from this config.
+    writeDuration: { retryConfig: META_RETRY_CONFIG },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,
       adapterFromAuth: (authResult) =>

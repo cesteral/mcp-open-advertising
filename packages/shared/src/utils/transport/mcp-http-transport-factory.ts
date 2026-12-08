@@ -33,6 +33,7 @@ import {
 } from "../mcp/assert-account-scope.js";
 import { runInServingEra } from "../mcp/serving-era.js";
 import { buildOperationalEnvelope, type TerminalOperation } from "./operational-envelope.js";
+import type { WriteDurationInput } from "./write-duration.js";
 import { resolveInteractionLogMode } from "../observability/interaction-logger.js";
 import type { RateLimiter } from "../http/rate-limiter.js";
 
@@ -263,6 +264,14 @@ export interface TransportFactoryConfig {
     /** Set false for a server that does not route through `executeWithRetry`. */
     usesSharedRetryLayer?: boolean;
   };
+  /**
+   * The inputs to `operational.writeDuration`: pass the SAME `RetryConfig` the
+   * platform HTTP client uses, so the published worst-case write duration is
+   * derived from it (cesteral-governance-layer#3689). Omit it and the card
+   * publishes `worstCaseMs: null` rather than a guess; a server with no write
+   * tool passes `unboundedReason` instead.
+   */
+  writeDuration?: Omit<WriteDurationInput, "rateLimiter">;
   /**
    * Create session services from the auth result.
    * Called when a new session is created. Must call sessionServiceStore.set() internally.
@@ -853,6 +862,7 @@ export function createMcpHttpTransport(
         usesSharedRetryLayer: platformConfig.retryDescriptor?.usesSharedRetryLayer,
         interactionLogMode: resolveInteractionLogMode({ gcsBucket: config.gcsBucketName }),
         terminalOperations: extras?.terminalOperations ?? [],
+        writeDuration: platformConfig.writeDuration,
       }),
     };
     return c.json(body, 200);
