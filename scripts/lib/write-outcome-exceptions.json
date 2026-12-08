@@ -86,70 +86,6 @@
       "tool": "cm360_update_entity"
     },
     {
-      "package": "dv360-mcp",
-      "tool": "dv360_adjust_line_item_bids"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_attach_creative"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_bulk_create_entities"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_bulk_update_entities"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_bulk_update_status"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_create_assigned_targeting"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_create_custom_bidding_algorithm"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_create_entity"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_delete_assigned_targeting"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_delete_entity"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_duplicate_entity"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_manage_custom_bidding_rules"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_manage_custom_bidding_script"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_update_entity"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_upload_image"
-    },
-    {
-      "package": "dv360-mcp",
-      "tool": "dv360_upload_video"
-    },
-    {
       "package": "linkedin-mcp",
       "tool": "linkedin_adjust_bids"
     },
@@ -312,50 +248,6 @@
     {
       "package": "sa360-mcp",
       "tool": "sa360_update_conversions"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_adjust_bids"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_bulk_create_entities"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_bulk_update_entities"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_bulk_update_status"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_create_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_delete_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_duplicate_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_submit_report"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_update_entity"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_upload_image"
-    },
-    {
-      "package": "snapchat-mcp",
-      "tool": "snapchat_upload_video"
     },
     {
       "package": "tiktok-mcp",

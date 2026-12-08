@@ -402,8 +402,8 @@ describe("SnapchatService", () => {
       undefined
     );
     expect(result.results).toEqual([
-      { entityId: "c1", success: true, error: undefined },
-      { entityId: "c2", success: false, error: "Budget too low" },
+      { entityId: "c1", success: true, error: undefined, outcome: "applied" },
+      { entityId: "c2", success: false, error: "Budget too low", outcome: "unknown" },
     ]);
   });
 
@@ -457,8 +457,8 @@ describe("SnapchatService", () => {
     );
 
     expect(result.results).toEqual([
-      { entityId: "c1", success: true, error: undefined },
-      { entityId: "c2", success: true, error: undefined },
+      { entityId: "c1", success: true, error: undefined, outcome: "applied" },
+      { entityId: "c2", success: true, error: undefined, outcome: "applied" },
     ]);
   });
 });

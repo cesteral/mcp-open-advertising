@@ -3,7 +3,13 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import {
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+} from "@cesteral/shared";
+import { withSnapchatWriteOutcome } from "../../../services/snapchat/write-outcome.js";
 import {
   DATE_PRESET_VALUES,
   assertGovernedEffectDryRun,
@@ -103,16 +109,39 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Snapchat answered with the report run id), `refused` (with evidence: a check before any Snapchat request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the write). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing. `operationId` is Snapchat's `request_id` when it sent one."
+      ),
   })
   .describe("Report submission result");
 
 type SubmitReportInput = z.infer<typeof SubmitReportInputSchema>;
 type SubmitReportOutput = z.infer<typeof SubmitReportOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the stats request leaves (the
+ * account scope, the date preset, the hour-boundary check) is a refusal with
+ * evidence; a failure of the request is `unknown` (no 4xx is a definitive
+ * rejection, see docs/write-outcome.md); an answer naming the report run id is
+ * `applied`; a dry run states none.
+ */
 export async function submitReportLogic(
   input: SubmitReportInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<SubmitReportOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runSubmitReport(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runSubmitReport(
+  input: SubmitReportInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<SubmitReportOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `submit_report` with a null entity kind on every response.
@@ -152,7 +181,8 @@ export async function submitReportLogic(
       end_time: resolvedEndTime!,
       ...(input.dimensionType ? { dimension_type: input.dimensionType } : {}),
     },
-    context
+    context,
+    { onSend: markDispatched }
   );
 
   const effect: EffectResult = {
@@ -168,6 +198,8 @@ export async function submitReportLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // The service throws when the answer names no report run id.
+    writeOutcome: writeOutcomeApplied(result.request_id),
   };
 }
 
@@ -254,6 +286,8 @@ export const submitReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "snapchat.submit_report.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Snapchat has
       // no native report validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -276,5 +310,9 @@ export const submitReportTool = {
   ],
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // The formatter prints the report run id and a timestamp; the outcome's refusal evidence can carry platform text.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

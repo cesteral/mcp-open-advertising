@@ -51,8 +51,8 @@ describe("dv360_bulk_create_entities governance contract (effect class)", () => 
     svc = {
       bulkCapacityChecks: unlimitedBulkCapacityChecks,
       bulkCreateEntities: vi.fn().mockResolvedValue([
-        { success: true, entity: {} },
-        { success: true, entity: {} },
+        { success: true, entity: {}, outcome: "applied" },
+        { success: true, entity: {}, outcome: "applied" },
       ]),
     };
     mockResolveSessionServices.mockReturnValue({ dv360Service: svc });

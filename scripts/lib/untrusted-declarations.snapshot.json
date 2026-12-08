@@ -261,47 +261,58 @@
   },
   "dv360-mcp": {
     "dv360_adjust_line_item_bids": {
-      "structuredPaths": ["$.successful", "$.failed"],
+      "structuredPaths": ["$.successful", "$.failed", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_attach_creative": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "dv360_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.successful", "$.failed"],
+      "structuredPaths": ["$.results", "$.successful", "$.failed", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_create_assigned_targeting": {
-      "structuredPaths": ["$.createdTargetingOption"],
+      "structuredPaths": ["$.createdTargetingOption", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_create_custom_bidding_algorithm": {
-      "structuredPaths": ["$.algorithm", "$.scriptUpload", "$.rulesUpload"],
+      "structuredPaths": [
+        "$.algorithm",
+        "$.scriptUpload",
+        "$.rulesUpload",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "dv360_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_delete_assigned_targeting": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "dv360_delete_entity": {
-      "structuredPaths": ["$.deletedEntity", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": [
+        "$.deletedEntity",
+        "$.dryRun",
+        "$.before",
+        "$.after",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "dv360_duplicate_entity": {
-      "structuredPaths": ["$.duplicatedEntity", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.duplicatedEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_get_ad_preview": {
@@ -337,11 +348,11 @@
       "contentBlocks": [0]
     },
     "dv360_manage_custom_bidding_rules": {
-      "structuredPaths": ["$.rules", "$.rulesList"],
+      "structuredPaths": ["$.rules", "$.rulesList", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_manage_custom_bidding_script": {
-      "structuredPaths": ["$.script", "$.scripts"],
+      "structuredPaths": ["$.script", "$.scripts", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_search_tools": {
@@ -349,15 +360,22 @@
       "contentBlocks": []
     },
     "dv360_update_entity": {
-      "structuredPaths": ["$.entity", "$.previousValues", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": [
+        "$.entity",
+        "$.previousValues",
+        "$.dryRun",
+        "$.before",
+        "$.after",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "dv360_upload_image": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "dv360_upload_video": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "dv360_validate_entity": {
@@ -1056,19 +1074,19 @@
   },
   "snapchat-mcp": {
     "snapchat_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_check_report_status": {
@@ -1076,11 +1094,11 @@
       "contentBlocks": []
     },
     "snapchat_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_delete_entity": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_download_report": {
@@ -1094,7 +1112,7 @@
       "contentBlocks": [0]
     },
     "snapchat_duplicate_entity": {
-      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_get_ad_preview": {
@@ -1154,19 +1172,19 @@
       "contentBlocks": []
     },
     "snapchat_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_update_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_upload_image": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_upload_video": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "snapchat_validate_entity": {

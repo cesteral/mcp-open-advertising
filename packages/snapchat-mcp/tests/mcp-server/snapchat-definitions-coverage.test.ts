@@ -20,25 +20,34 @@ const snapchatService = {
   getEntity: vi.fn(async () => ({ campaign_id: "123" })),
   createEntity: vi.fn(async () => ({ campaign_id: "new" })),
   updateEntity: vi.fn(async () => ({})),
-  deleteEntity: vi.fn(async () => ({})),
+  deleteEntity: vi.fn(async () => ({ request_status: "SUCCESS" })),
   duplicateEntity: vi.fn(async () => ({ id: "new", name: "Copy", status: "PAUSED" })),
   listAdAccounts: vi.fn(async () => ({
     entities: [{ ad_account_id: "123" }],
     nextCursor: undefined,
   })),
   bulkUpdateStatus: vi.fn(async (_entityType: string, _filters: unknown, entityIds: string[]) => ({
-    results: entityIds.map((entityId) => ({ entityId, success: true })),
+    results: entityIds.map((entityId) => ({ entityId, success: true, outcome: "applied" })),
   })),
   bulkCreateEntities: vi.fn(async (_entityType: string, _filters: unknown, items: unknown[]) => ({
-    results: items.map(() => ({ success: true, entity: { id: "new" } })),
+    results: items.map(() => ({ success: true, entity: { id: "new" }, outcome: "applied" })),
   })),
   bulkUpdateEntities: vi.fn(
     async (_entityType: string, _filters: unknown, items: Array<{ entityId: string }>) => ({
-      results: items.map((item) => ({ entityId: item.entityId, success: true })),
+      results: items.map((item) => ({
+        entityId: item.entityId,
+        success: true,
+        outcome: "applied",
+      })),
     })
   ),
   adjustBids: vi.fn(async (adjustments: Array<{ adGroupId: string }>) => ({
-    results: adjustments.map((a) => ({ adGroupId: a.adGroupId, success: true, newBid: 1 })),
+    results: adjustments.map((a) => ({
+      adGroupId: a.adGroupId,
+      success: true,
+      newBid: 1,
+      outcome: "applied",
+    })),
   })),
   searchTargeting: vi.fn(async () => ({
     results: [{ id: "targeting-1" }],
