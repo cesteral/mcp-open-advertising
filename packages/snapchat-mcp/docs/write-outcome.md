@@ -10,7 +10,7 @@ There is **no definitive-rejection set**. A 4xx is `refused` only when the answe
 
 - Snap publishes no Ads API spec or SDK (`src/services/snapchat/rate-limit-keys.ts`, `basis:` comment), so the shape of an error body is not pinned. `packages/snapchat-mcp` never parses one: the HTTP client keeps only `errorBody` text.
 - `platform-facts.json` has no Snapchat error code. Its Snapchat entries are the API base, the rate limit default (`snapchat.rate_limit_default`, `unverified`, corroboration only), the stats parameters, the ad-account currency and the campaign objective.
-- The client's retry logic treats 429 as safe to re-send for every method (`executeWithRetry`, shared), which is a reason a 429 might qualify. It does not qualify here, because without Snap's error format a Snap 429 cannot be told from a proxy's.
+- The client's shared retry logic re-sends a 429 for idempotent methods only, and never a POST unless an `isPlatformThrottle` hook confirms it. There is no hook here, and a 429 does not qualify as a refusal, because without Snap's error format a Snap 429 cannot be told from a proxy's.
 
 So every upstream 4xx is `unknown`, and the only refusals are the checks that ran before any request left (`pre_dispatch`). To add a definitive set later: cite the vendor's error table in a `basis:` comment, parse the error body in the client (`buildErrorData`), and pass `definitiveRejection` to `snapchatWriteOutcomeOptions`.
 
@@ -67,16 +67,16 @@ Snapchat's `request_id`, from the answer's envelope: on a success, from the conf
 
 `SnapchatHttpClient` calls `executeWithRetry` with `maxRetries: 3`, the shared default for retryable statuses (429 and 5xx), and no `isRetryable` override. The shared method guard applies on top (`retryable-fetch.ts`, `isMethodSafeToResend`):
 
-| Request                                           | Timeout or network error | 5xx                     | 429                     |
-| ------------------------------------------------- | ------------------------ | ----------------------- | ----------------------- |
-| POST (create, bulk create, media create, uploads) | never re-sent            | never re-sent           | re-sent (up to 3 times) |
-| PUT (update, bulk update)                         | never re-sent            | re-sent (up to 3 times) | re-sent                 |
-| DELETE                                            | never re-sent            | re-sent (up to 3 times) | re-sent                 |
-| GET (stats submit)                                | never re-sent            | re-sent (up to 3 times) | re-sent                 |
+| Request                                           | Timeout or network error | 5xx                     | 429           |
+| ------------------------------------------------- | ------------------------ | ----------------------- | ------------- |
+| POST (create, bulk create, media create, uploads) | never re-sent            | never re-sent           | never re-sent |
+| PUT (update, bulk update)                         | never re-sent            | re-sent (up to 3 times) | re-sent       |
+| DELETE                                            | never re-sent            | re-sent (up to 3 times) | re-sent       |
+| GET (stats submit)                                | never re-sent            | re-sent (up to 3 times) | re-sent       |
 
 - A POST is never re-sent after a timeout or a 5xx, so a lost reply cannot duplicate a create. Nothing was changed in this package: the shared guard already did this, and the tests in `tests/integration/` pin it.
 - A PUT or DELETE re-sent after a 5xx is marked `earlierAttemptMayHaveApplied` by the shared client when the call then ends in an error, so its outcome is `unknown` whatever the final status. When the re-sent request is confirmed (a 200 with `SUCCESS` and the entity) the outcome is `applied`: the state after it is known.
-- A 429 is re-sent for every method, POST included, on the shared rule that a 429 is answered without processing the request. This is the one place a POST can go out twice, and it is not grounded by a Snap source (platform-facts `snapchat.rate_limit_default` is corroboration only). It is left as it was; if Snap's behaviour on 429 is ever found to differ, `isRetryable` is the place to narrow it.
+- A POST is not re-sent after a 429: a 429 from a proxy is not shown to be unprocessed, and no Snap source grounds a throttle code (platform-facts `snapchat.rate_limit_default` is corroboration only), so there is no `isPlatformThrottle` hook. A PUT, DELETE or GET is re-sent after a 429.
 - `snapchat_submit_report` is a `GET` (`/v1/adaccounts/{id}/stats?async=true`), so the client re-sends it after a 5xx. A re-sent request can leave a second report run behind, which is harmless; the outcome after a failed re-send is `unknown`.
 
 ## Sources

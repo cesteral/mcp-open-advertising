@@ -310,14 +310,95 @@ describe("executeWithRetry — method-aware default 5xx retry (review C3)", () =
     expect(calls()).toBe(1);
   });
 
-  it("still retries a POST on 429 (request was rejected, not processed)", async () => {
+  it("does NOT re-send a POST after a plain-text 429 — a proxy's 429 does not show the call never ran", async () => {
     const { fetchFn, calls } = countingFetch(429);
+
+    const error = await executeWithRetry(
+      { ...baseConfig, maxRetries: 2 },
+      {
+        url: "https://api.example.com/entities",
+        fetchOptions: { method: "POST" },
+        logger,
+        getHeaders: async () => ({}),
+        fetchFn,
+      }
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(McpError);
+    expect((error as McpError).data?.httpStatus).toBe(429);
+    expect(calls()).toBe(1);
+  });
+
+  it("re-sends a POST after a 429 the isPlatformThrottle hook confirms", async () => {
+    const { fetchFn, calls } = countingFetch(429);
+    const seen: Array<[number, string]> = [];
 
     const result = await executeWithRetry(
       { ...baseConfig, maxRetries: 1 },
       {
         url: "https://api.example.com/entities",
         fetchOptions: { method: "POST" },
+        logger,
+        getHeaders: async () => ({}),
+        fetchFn,
+        isPlatformThrottle: (status, body) => {
+          seen.push([status, body]);
+          return true;
+        },
+      }
+    );
+
+    expect(result).toEqual({ success: true });
+    expect(calls()).toBe(2);
+    expect(seen).toEqual([[429, "upstream error"]]);
+  });
+
+  it("does NOT re-send a POST when the isPlatformThrottle hook rejects the 429", async () => {
+    const { fetchFn, calls } = countingFetch(429);
+
+    await expect(
+      executeWithRetry(
+        { ...baseConfig, maxRetries: 2 },
+        {
+          url: "https://api.example.com/entities",
+          fetchOptions: { method: "POST" },
+          logger,
+          getHeaders: async () => ({}),
+          fetchFn,
+          isPlatformThrottle: () => false,
+        }
+      )
+    ).rejects.toThrow();
+    expect(calls()).toBe(1);
+  });
+
+  it("the hook never makes a POST re-sendable after a 5xx", async () => {
+    const { fetchFn, calls } = countingFetch(503);
+
+    await expect(
+      executeWithRetry(
+        { ...baseConfig, maxRetries: 2 },
+        {
+          url: "https://api.example.com/entities",
+          fetchOptions: { method: "POST" },
+          logger,
+          getHeaders: async () => ({}),
+          fetchFn,
+          isPlatformThrottle: () => true,
+        }
+      )
+    ).rejects.toThrow();
+    expect(calls()).toBe(1);
+  });
+
+  it("still re-sends a PUT after a 429 without any hook", async () => {
+    const { fetchFn, calls } = countingFetch(429);
+
+    const result = await executeWithRetry(
+      { ...baseConfig, maxRetries: 1 },
+      {
+        url: "https://api.example.com/entities/1",
+        fetchOptions: { method: "PUT", body: "{}" },
         logger,
         getHeaders: async () => ({}),
         fetchFn,
@@ -434,7 +515,7 @@ describe("executeWithRetry — method-aware default 5xx retry (review C3)", () =
     expect(calls()).toBe(1);
   });
 
-  it("429 still retries a POST under an override — nothing was committed", async () => {
+  it("a confirmed 429 still retries a POST under an override", async () => {
     const { fetchFn, calls } = countingFetch(429);
 
     const result = await executeWithRetry(
@@ -446,6 +527,7 @@ describe("executeWithRetry — method-aware default 5xx retry (review C3)", () =
         getHeaders: async () => ({}),
         fetchFn,
         isRetryable: (status) => status === 429 || status >= 500,
+        isPlatformThrottle: () => true,
       }
     );
 

@@ -57,6 +57,7 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     // amazon-dsp's budget is 2, not 3, and its predicate omits 429.
     retryDescriptor: {
       maxRetries: MSADS_RETRY_CONFIG.maxRetries,
+      confirmsPlatformThrottle: true,
     },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,

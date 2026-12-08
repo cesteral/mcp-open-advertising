@@ -165,7 +165,7 @@ function isMsAdsWriteRequest(method: string, url: string): boolean {
  * from the throttle table (117, 4204). Only such a 429 is known not to have been
  * processed.
  */
-function isPlatformThrottle(errorBody: string): boolean {
+export function isMsAdsPlatformThrottle(errorBody: string): boolean {
   const facts = msadsErrorFacts(errorBody);
   return (
     facts.msadsPlatformFormat &&
@@ -184,7 +184,7 @@ function isPlatformThrottle(errorBody: string): boolean {
  * after a 5xx (shared guard). Reads keep the default (429 and 5xx).
  */
 function writeIsRetryable(status: number, errorBody: string): boolean {
-  if (status === 429) return isPlatformThrottle(errorBody);
+  if (status === 429) return isMsAdsPlatformThrottle(errorBody);
   return status >= 500;
 }
 
@@ -284,6 +284,10 @@ export class MsAdsHttpClient {
         fetchFn: fetchWithTimeout,
         mapStatusCode: mapMsAdsStatusCode,
         throttleDelayMs: msadsThrottleDelayMs,
+        // A write POST is re-sent after a 429 only on this proof (the shared default is
+        // never). A POST that is a read (Query/Search/Poll) cannot duplicate anything.
+        isPlatformThrottle: (_status, errorBody) =>
+          !isMsAdsWriteRequest(method, url) || isMsAdsPlatformThrottle(errorBody),
         ...(isMsAdsWriteRequest(method, url) ? { isRetryable: writeIsRetryable } : {}),
         buildErrorData: (_status, errorBody) => msadsErrorFacts(errorBody),
         getHeaders: async () => {

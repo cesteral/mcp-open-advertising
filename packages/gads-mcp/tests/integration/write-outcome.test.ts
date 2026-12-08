@@ -327,7 +327,7 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
 
-    it("re-sends only after a 429 (the platform did not process it) and takes the id of the deciding attempt", async () => {
+    it("does not re-send a POST after a 429 that is not shown to be the platform's own throttle", async () => {
       let answers = 0;
       route({
         // The recorder builds the body first, then the status.
@@ -343,10 +343,9 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
 
       const result = await call(app, "gads_update_entity", args());
 
-      expect(writes(stub)).toHaveLength(2);
+      expect(writes(stub)).toHaveLength(1);
       const outcome = outcomeOf(result);
-      expect(outcome.state).toBe("applied");
-      expect(outcome.operationId).toBeUndefined(); // the deciding attempt sent no id
+      expect(outcome.state).toBe("unknown");
     });
 
     it("is unknown when the 200 body is unreadable, and keeps the request id", async () => {

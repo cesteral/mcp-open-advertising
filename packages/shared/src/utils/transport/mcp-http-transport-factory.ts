@@ -258,6 +258,8 @@ export interface TransportFactoryConfig {
   retryDescriptor?: {
     maxRetries?: number;
     isRetryable?: (status: number, errorBody: string) => boolean;
+    /** True when the client supplies `isPlatformThrottle` (a POST re-sent after a confirmed 429). */
+    confirmsPlatformThrottle?: boolean;
     /** Set false for a server that does not route through `executeWithRetry`. */
     usesSharedRetryLayer?: boolean;
   };
@@ -846,6 +848,7 @@ export function createMcpHttpTransport(
       operational: buildOperationalEnvelope({
         rateLimiter: platformConfig.rateLimiter,
         isRetryable: platformConfig.retryDescriptor?.isRetryable,
+        confirmsPlatformThrottle: platformConfig.retryDescriptor?.confirmsPlatformThrottle,
         maxRetries: platformConfig.retryDescriptor?.maxRetries,
         usesSharedRetryLayer: platformConfig.retryDescriptor?.usesSharedRetryLayer,
         interactionLogMode: resolveInteractionLogMode({ gcsBucket: config.gcsBucketName }),

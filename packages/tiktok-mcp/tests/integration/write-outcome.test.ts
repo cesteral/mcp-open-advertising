@@ -191,13 +191,12 @@ describe("tiktok_update_entity write outcome (#422)", () => {
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
-  it("is refused after a real 429, which TikTok answers without running the call and the client re-sends", async () => {
+  it("sends once after a real 429: the shared layer does not re-send a POST on an unconfirmed 429", async () => {
     updateRoute(httpEnvelopeError(429, 40100, "Too frequent"));
 
     const result = await update({ budget: 200 });
 
-    // 429 is answered without processing, so the re-sends cannot have applied it.
-    expect(h.writes().length).toBeGreaterThan(1);
+    expect(h.writes()).toHaveLength(1);
     const outcome = outcomeOf(result);
     expect(outcome.state).toBe("refused");
     expect(outcome.evidence).toMatchObject({ httpStatus: 429, platformCode: 40100 });
