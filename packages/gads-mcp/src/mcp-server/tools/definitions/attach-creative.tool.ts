@@ -7,12 +7,21 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   McpError,
   JsonRpcErrorCode,
-  NO_UNTRUSTED_CONTENT,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeUnknown,
+  attachWriteOutcome,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  gadsRequestId,
+  gadsWriteOutcomeOptions,
+  mutateAnswerOutcome,
+} from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -88,6 +97,11 @@ export const AttachCreativeOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `create` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Google Ads returned the new ad group ad's resource name), `refused` (with evidence: a check that ran before any Google Ads request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx that does not confirm the write; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Google's request id when it gave one."
+      ),
   })
   .describe("Attached creative info");
 
@@ -129,16 +143,26 @@ export async function attachCreativeLogic(
     };
   }
 
-  const { gadsService } = resolveSessionServices(sdkContext);
+  // The write outcome (#444): a failure before the request is a refusal with
+  // evidence; the answer decides the rest.
+  const { result, since } = await withWriteFailureOutcome(
+    gadsWriteOutcomeOptions,
+    async (markDispatched) => {
+      const { gadsService } = resolveSessionServices(sdkContext);
 
-  // One `adGroupAds:mutate` create, so the attach is a single upstream write.
-  // Goes through GAdsService.createEntity for the limiter, retry and headers.
-  const result = (await gadsService.createEntity(
-    "ad",
-    input.customerId,
-    buildImageAdGroupAd(input),
-    context
-  )) as { results?: Array<{ resourceName?: unknown }> };
+      // One `adGroupAds:mutate` create, so the attach is a single upstream write.
+      // Goes through GAdsService.createEntity for the limiter, retry and headers.
+      const dispatchedAt = markDispatched();
+      const answer = (await gadsService.createEntity(
+        "ad",
+        input.customerId,
+        buildImageAdGroupAd(input),
+        context
+      )) as { results?: Array<{ resourceName?: unknown }> };
+      return { result: answer, since: dispatchedAt };
+    }
+  );
+  const writeOutcome = mutateAnswerOutcome(result, 1, gadsRequestId(since));
 
   const resourceName = result?.results?.[0]?.resourceName;
   const adId =
@@ -146,9 +170,16 @@ export async function attachCreativeLogic(
       ? AD_GROUP_AD_RESOURCE_NAME.exec(resourceName)?.[1]
       : undefined;
   if (typeof resourceName !== "string" || adId === undefined) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      "Google Ads ad group ad create returned no ad group ad resource name; the attach result is unknown. Check the ad group before retrying."
+    // The request was answered 2xx, so the ad may exist: unknown, not refused.
+    throw attachWriteOutcome(
+      new McpError(
+        JsonRpcErrorCode.InternalError,
+        "Google Ads ad group ad create returned no ad group ad resource name; the attach result is unknown. Check the ad group before retrying."
+      ),
+      writeOutcomeUnknown(
+        "Google Ads answered 2xx without an ad group ad resource name, so the attach is not confirmed",
+        gadsRequestId(since)
+      )
     );
   }
 
@@ -173,6 +204,7 @@ export async function attachCreativeLogic(
     attachedAt: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -302,6 +334,8 @@ export const attachCreativeTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -320,5 +354,8 @@ export const attachCreativeTool = {
   responseFormatter: attachCreativeResponseFormatter,
   // The response carries resource names and ids only; nothing caller- or
   // platform-authored is echoed.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };
