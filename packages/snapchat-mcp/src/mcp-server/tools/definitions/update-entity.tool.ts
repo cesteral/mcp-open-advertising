@@ -21,7 +21,14 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
+import {
+  confirmedWriteRequestId,
+  withSnapchatWriteOutcome,
+} from "../../../services/snapchat/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -91,16 +98,38 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Snapchat confirmed the sub-request: SUCCESS with the entity), `refused` (with evidence: a check before any Snapchat write request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Snapchat's `request_id` when it sent one."
+      ),
   })
   .describe("Entity update result");
 
 type UpdateEntityInput = z.infer<typeof UpdateEntityInputSchema>;
 type UpdateEntityOutput = z.infer<typeof UpdateEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the PUT's call starts is a
+ * refusal with evidence, a failure from there on is `unknown` (no 4xx is a
+ * definitive rejection, see docs/write-outcome.md), and a confirmed update is
+ * `applied`. The factory carries the attached outcome onto the error answer.
+ */
 export async function updateEntityLogic(
   input: UpdateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UpdateEntityOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runUpdateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUpdateEntity(
+  input: UpdateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UpdateEntityOutput> {
   const { snapchatService, boundAdAccountId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
@@ -151,6 +180,8 @@ export async function updateEntityLogic(
     context
   );
 
+  // The service's leading rate-limiter take, its reads and the PUT all follow.
+  markDispatched();
   const updated = await snapchatService.updateEntity(
     input.entityType as SnapchatEntityType,
     input.entityId,
@@ -162,6 +193,9 @@ export async function updateEntityLogic(
     input.data,
     context
   );
+  // The service throws on a sub-request Snapchat did not confirm, so an entity
+  // here is a confirmed update.
+  const writeOutcome = writeOutcomeApplied(confirmedWriteRequestId(updated));
 
   // R4-U3: the Snapchat PUT returns the updated entity — normalize it
   // directly, falling back to a re-read if the response shape is unexpected.
@@ -193,6 +227,7 @@ export async function updateEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -251,6 +286,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "snapchat.update_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // R4-U3: `dry_run` is symbolic apply — Snapchat exposes no native
       // validate / preview / draft mode. Validation runs symbolic business
       // rules; expected post-state is the read-partner snapshot shallow-merged
@@ -294,7 +331,7 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // Formatter prints only ids, statuses and symbolic validation messages over caller input.
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

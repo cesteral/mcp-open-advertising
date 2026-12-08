@@ -8,7 +8,18 @@ import {
   snapchatBulkCost,
   snapchatBulkCapacityDryRunErrors,
 } from "../utils/bulk-capacity.js";
-import { assertAccountScope } from "@cesteral/shared";
+import {
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  bulkRowOutcomeSchema,
+} from "@cesteral/shared";
+import {
+  snapchatRowFailureOutcome,
+  withSnapchatWriteOutcome,
+} from "../../../services/snapchat/write-outcome.js";
 import { getEntityTypeEnum, type SnapchatEntityType } from "../utils/entity-mapping.js";
 import {
   elicitBulkDeleteConfirmation,
@@ -75,6 +86,9 @@ export const DeleteEntityOutputSchema = z
           entityId: z.string(),
           success: z.boolean(),
           error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's delete did: `applied` exactly when `success` is true (Snapchat answered request_status SUCCESS); a failed row is `refused` (the ownership read or a check failed before the DELETE was sent) or `unknown` (the DELETE may have been applied). Treat `unknown` as possibly deleted."
+          ),
         })
       )
       .describe("Per-id delete outcome (Snapchat deletes entities one request each)"),
@@ -88,16 +102,38 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Snapchat write request stopped it (capacity, a declined confirmation, the account scope), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity delete result");
 
 type DeleteEntityInput = z.infer<typeof DeleteEntityInputSchema>;
 type DeleteEntityOutput = z.infer<typeof DeleteEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before any DELETE (capacity, a
+ * declined confirmation, the account scope) is a refusal with evidence; each
+ * row states its own outcome and the batch's follows from its rows
+ * (`bulkWriteOutcome`); a dry run states none.
+ */
 export async function deleteEntityLogic(
   input: DeleteEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteEntityOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runDeleteEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteEntity(
+  input: DeleteEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DeleteEntityOutput> {
   // Effect-class write: a bulk delete batch is governed as one batch effect, not
   // one canonical entity. Snapshot-level bulk governance is a future contract.
@@ -161,6 +197,7 @@ export async function deleteEntityLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
@@ -170,9 +207,18 @@ export async function deleteEntityLogic(
   // Snapchat deletes entities one request each (entity-specific DELETE paths).
   // Use allSettled so a failure after an earlier success is recorded honestly —
   // destructive work already happened and must be reflected, not thrown away.
+  markDispatched();
+  // Set per row just before its DELETE leaves (after the ownership read): a
+  // failure of the read before it sent nothing, so that row is refused; from
+  // the DELETE on it is classified.
+  const deleteSent = input.entityIds.map(() => false);
   const settled = await Promise.allSettled(
-    input.entityIds.map((entityId) =>
-      snapchatService.deleteEntity(input.entityType as SnapchatEntityType, entityId, context)
+    input.entityIds.map((entityId, i) =>
+      snapchatService.deleteEntity(input.entityType as SnapchatEntityType, entityId, context, {
+        onSend: () => {
+          deleteSent[i] = true;
+        },
+      })
     )
   );
   const results = settled.map((outcome, i) => ({
@@ -181,6 +227,10 @@ export async function deleteEntityLogic(
     ...(outcome.status === "rejected"
       ? { error: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason) }
       : {}),
+    outcome:
+      outcome.status === "fulfilled"
+        ? ("applied" as const)
+        : snapchatRowFailureOutcome(outcome.reason, deleteSent[i]),
   }));
   const successCount = results.filter((r) => r.success).length;
   const failureCount = results.length - successCount;
@@ -208,6 +258,7 @@ export async function deleteEntityLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -311,6 +362,8 @@ export const deleteEntityTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "snapchat.delete_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -339,7 +392,7 @@ export const deleteEntityTool = {
   responseFormatter: deleteEntityResponseFormatter,
   // Unlike meta, dryRun here never reads the entity (symbolic id check) and there is no before/after.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

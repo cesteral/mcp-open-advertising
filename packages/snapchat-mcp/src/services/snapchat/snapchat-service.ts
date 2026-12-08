@@ -3,7 +3,7 @@
 
 import type { SnapchatHttpClient } from "./snapchat-http-client.js";
 import { consumeSnapchatQuota, snapchatQuotaKey } from "./rate-limit-keys.js";
-import type { RateLimiter } from "@cesteral/shared";
+import type { BulkRowOutcome, RateLimiter } from "@cesteral/shared";
 import { type RequestContext, McpError, JsonRpcErrorCode, CurrencyCache } from "@cesteral/shared";
 import {
   getEntityConfig,
@@ -18,6 +18,14 @@ import type {
   SnapchatAdAccount,
 } from "./types.js";
 
+import {
+  envelopeIsSuccess,
+  envelopeRequestId,
+  rememberConfirmedWrite,
+  snapchatRowFailureOutcome,
+  unconfirmedAnswerError,
+  type SnapchatWriteHooks,
+} from "./write-outcome.js";
 import { buildSnapchatDuplicateCopy } from "../../mcp-server/tools/utils/duplicate-copy.js";
 import type {
   SnapchatMediaUploadResponse,
@@ -42,6 +50,7 @@ interface SnapchatSubrequest {
   sub_request_status?: string;
   status?: string;
   sub_request_error_message?: string;
+  sub_request_error_reason?: string;
   [key: string]: unknown;
 }
 
@@ -175,36 +184,65 @@ const MAX_TARGETING_SEARCH_PAGES = 5;
 /** Page size requested while scanning for a keyword (clamped per endpoint in getTargetingOptions). */
 const TARGETING_SEARCH_PAGE_SIZE = 1000;
 
+/** What one sub-request of a write answer says. `applied` is the only row with `success: true`. */
+type BulkWriteRow = {
+  success: boolean;
+  entity?: unknown;
+  error?: string;
+  outcome: BulkRowOutcome;
+};
+
 /**
- * Unwrap bulk response preserving positional alignment with input items.
+ * Unwrap bulk write response preserving positional alignment with input items.
  * Unlike unwrapEntities(), failed subrequests are NOT dropped — they produce
  * { success: false, error } at the same index, keeping 1:1 mapping with inputs.
+ *
+ * A row is `applied` (and `success`) only when Snapchat's `sub_request_status`
+ * is SUCCESS and the sub-request carries the entity: the platform's answer
+ * confirms the write. Any other status, or a SUCCESS with no entity, is
+ * `unknown`: an HTTP 200 can hold per-item failures, and nothing the repo
+ * cites says which other statuses mean the item did not happen (#444).
  */
 function unwrapBulkResults(
   responseKey: string,
   entityKey: string,
   response: unknown
-): Array<{ success: boolean; entity?: unknown; error?: string }> {
+): BulkWriteRow[] {
   const envelope = response as Record<string, unknown>;
   const items = envelope[responseKey];
   if (!Array.isArray(items)) return [];
   return items.map((rawItem) => {
-    const item = rawItem as SnapchatSubrequest;
+    const item = (rawItem ?? {}) as SnapchatSubrequest;
     const status = getSubrequestStatus(item);
-    if (status === undefined || status === "SUCCESS") {
-      return { success: true, entity: item[entityKey] ?? item };
+    const entity = item[entityKey];
+    if (status === "SUCCESS" && typeof entity === "object" && entity !== null) {
+      return { success: true, entity, outcome: "applied" as const };
     }
     const errorMsg =
-      item["sub_request_error_message"] ?? item["sub_request_status"] ?? "Unknown error";
-    return { success: false, error: String(errorMsg) };
+      item["sub_request_error_message"] ??
+      item["sub_request_error_reason"] ??
+      (status === "SUCCESS"
+        ? "Snapchat answered SUCCESS without the entity, so the write is not confirmed"
+        : (item["sub_request_status"] ?? "Snapchat did not confirm this item"));
+    return { success: false, error: String(errorMsg), outcome: "unknown" as const };
   });
 }
+
+/** One row of a bulk update answer. */
+type BulkUpdateRow = {
+  entityId: string;
+  success: boolean;
+  error?: string;
+  outcome: BulkRowOutcome;
+};
 
 /**
  * Unwrap the single sub-request of a create/update response. Unlike
  * `unwrapSingleEntity`, a failed sub-request is surfaced as an error carrying
- * Snapchat's `sub_request_error_message` instead of being filtered out (which
- * returned `undefined` and hid the reason the write was rejected).
+ * Snapchat's `sub_request_error_message` / `sub_request_error_reason` instead of being filtered out (which
+ * returned `undefined` and hid the reason the write was rejected). A
+ * sub-request that is not confirmed (SUCCESS with its entity) is an error too:
+ * its write outcome is `unknown`, never `applied`.
  */
 function unwrapSingleWriteResult(
   responseKey: string,
@@ -212,20 +250,24 @@ function unwrapSingleWriteResult(
   response: unknown,
   operation: string
 ): unknown {
+  const requestId = envelopeRequestId(response);
   const [first] = unwrapBulkResults(responseKey, entityKey, response);
   if (!first) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      `Snapchat ${operation}: response contained no '${responseKey}' sub-request result`
+    throw unconfirmedAnswerError(
+      `Snapchat ${operation}: response contained no '${responseKey}' sub-request result`,
+      requestId,
+      {},
+      JsonRpcErrorCode.InternalError
     );
   }
   if (!first.success) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
+    throw unconfirmedAnswerError(
       `Snapchat rejected the ${operation}: ${first.error ?? "unknown error"}`,
+      requestId,
       { subRequestError: first.error }
     );
   }
+  rememberConfirmedWrite(first.entity as object, requestId);
   return first.entity;
 }
 
@@ -690,12 +732,14 @@ export class SnapchatService {
     entityType: T,
     filters: Record<string, string>,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: SnapchatWriteHooks
   ): Promise<SnapchatEntityMap[T]> {
     const config = getEntityConfig(entityType);
     const { pathParams, items } = this.resolveCreateTarget(entityType, filters, [data]);
     await this.assertParentInBoundAccount(entityType, pathParams, context);
 
+    hooks?.onSend?.();
     await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
 
     const interpolatedPath = interpolatePath(config.createPath, pathParams);
@@ -722,7 +766,8 @@ export class SnapchatService {
     filters: Record<string, string>,
     entityId: string,
     options?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: SnapchatWriteHooks
   ): Promise<unknown> {
     const config = getEntityConfig(entityType);
     if (!config.supportsDuplicate) {
@@ -740,7 +785,7 @@ export class SnapchatService {
     // Always PAUSED: a copy of a live campaign must not spend at once.
     const { body } = buildSnapchatDuplicateCopy(source, options);
 
-    return this.createEntity(entityType, filters, body, context);
+    return this.createEntity(entityType, filters, body, context, hooks);
   }
 
   async updateEntity<T extends SnapchatEntityType>(
@@ -776,7 +821,8 @@ export class SnapchatService {
   async deleteEntity(
     entityType: SnapchatEntityType,
     entityId: string,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: SnapchatWriteHooks
   ): Promise<unknown> {
     const config = getEntityConfig(entityType);
 
@@ -785,10 +831,20 @@ export class SnapchatService {
     // token can reach would be deletable from a session bound to another account.
     await this.getEntity(entityType, entityId, context);
 
+    hooks?.onSend?.();
     await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
 
     const interpolatedPath = interpolatePath(config.deletePath, { entityId });
-    return this.httpClient.delete(interpolatedPath, undefined, context);
+    const response = await this.httpClient.delete(interpolatedPath, undefined, context);
+    // The documented success shape of a delete is `request_status: "SUCCESS"`.
+    // Any other 2xx (an empty body, no status) does not show the entity is gone.
+    if (!envelopeIsSuccess(response)) {
+      throw unconfirmedAnswerError(
+        `Snapchat ${config.displayName} ${entityId} delete: the answer does not state request_status SUCCESS`,
+        envelopeRequestId(response)
+      );
+    }
+    return response;
   }
 
   async updateEntityStatus<T extends SnapchatEntityType>(
@@ -873,6 +929,7 @@ export class SnapchatService {
       previousBid?: number;
       newBid?: number;
       error?: string;
+      outcome: BulkRowOutcome;
     }>;
   }> {
     const results: Array<{
@@ -881,9 +938,13 @@ export class SnapchatService {
       previousBid?: number;
       newBid?: number;
       error?: string;
+      outcome: BulkRowOutcome;
     }> = [];
 
     for (const adjustment of adjustments) {
+      // Set just before the bid update starts: a failure of the read before it
+      // sent nothing, so that row is refused; from the update on it is classified.
+      let updateSent = false;
       try {
         // Read current ad group state
         const entity = await this.getEntity("adGroup", adjustment.adGroupId, context);
@@ -891,6 +952,7 @@ export class SnapchatService {
 
         // Update bid — convert currency to micros (Snapchat stores bids in micro-currency)
         const bidMicro = Math.round(adjustment.bidPrice * 1_000_000);
+        updateSent = true;
         await this.updateEntity(
           "adGroup",
           adjustment.adGroupId,
@@ -906,12 +968,14 @@ export class SnapchatService {
           success: true,
           previousBid,
           newBid: adjustment.bidPrice,
+          outcome: "applied",
         });
       } catch (error) {
         results.push({
           adGroupId: adjustment.adGroupId,
           success: false,
           error: error instanceof Error ? error.message : String(error),
+          outcome: snapchatRowFailureOutcome(error, updateSent),
         });
       }
     }
@@ -925,12 +989,14 @@ export class SnapchatService {
     entityType: SnapchatEntityType,
     filters: Record<string, string>,
     items: Record<string, unknown>[],
-    context?: RequestContext
-  ): Promise<{ results: Array<{ success: boolean; entity?: unknown; error?: string }> }> {
+    context?: RequestContext,
+    hooks?: SnapchatWriteHooks
+  ): Promise<{ results: BulkWriteRow[] }> {
     const config = getEntityConfig(entityType);
     const { pathParams, items: bodyItems } = this.resolveCreateTarget(entityType, filters, items);
     await this.assertParentInBoundAccount(entityType, pathParams, context);
 
+    hooks?.onSend?.();
     await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
 
     const interpolatedPath = interpolatePath(config.createPath, pathParams);
@@ -941,7 +1007,12 @@ export class SnapchatService {
 
     return {
       results: items.map(
-        (_, i) => bulkResults[i] ?? { success: false, error: `No result returned for item ${i}` }
+        (_, i): BulkWriteRow =>
+          bulkResults[i] ?? {
+            success: false,
+            error: `No result returned for item ${i}`,
+            outcome: "unknown",
+          }
       ),
     };
   }
@@ -951,7 +1022,7 @@ export class SnapchatService {
     filters: Record<string, string>,
     items: Array<{ entityId: string; data: Record<string, unknown> }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkUpdateRow[] }> {
     const config = getEntityConfig(entityType);
 
     // The first PUT's tokens are taken before the reads, as the bulk capacity
@@ -985,30 +1056,61 @@ export class SnapchatService {
       groups.set(path, [...(groups.get(path) ?? []), i]);
     });
 
-    const outcomes: Array<{ success: boolean; error?: string } | undefined> = [];
+    const outcomes: Array<BulkWriteRow | undefined> = [];
+    const attempted = new Set<number>();
     let firstPut = true;
     for (const [collectionPath, indices] of groups) {
-      if (!firstPut) {
-        await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
+      indices.forEach((i) => attempted.add(i));
+      try {
+        if (!firstPut) {
+          await consumeSnapchatQuota(this.rateLimiter, this.httpClient, SNAPCHAT_WRITE_TOKENS);
+        }
+        const body = {
+          [config.responseKey]: indices.map((i) => mergedItems[i]?.mergedItem),
+        };
+        const response = await this.httpClient.put(collectionPath, body, context);
+        const bulkResults = unwrapBulkResults(config.responseKey, config.entityKey, response);
+        indices.forEach((itemIndex, position) => {
+          outcomes[itemIndex] = bulkResults[position];
+        });
+      } catch (error) {
+        // The first request failing is the whole call failing, as before: nothing
+        // earlier was written. A later request failing must not hide the rows an
+        // earlier request already changed, so those rows are reported and this
+        // group's rows state what the failure means for them. Requests after it
+        // are not sent.
+        if (firstPut) throw error;
+        const outcome = snapchatRowFailureOutcome(error, true);
+        const message = error instanceof Error ? error.message : String(error);
+        indices.forEach((itemIndex) => {
+          outcomes[itemIndex] = { success: false, error: message, outcome };
+        });
+        break;
       }
       firstPut = false;
-      const body = {
-        [config.responseKey]: indices.map((i) => mergedItems[i]?.mergedItem),
-      };
-      const response = await this.httpClient.put(collectionPath, body, context);
-      const bulkResults = unwrapBulkResults(config.responseKey, config.entityKey, response);
-      indices.forEach((itemIndex, position) => {
-        outcomes[itemIndex] = bulkResults[position];
-      });
     }
 
     return {
-      results: items.map((item, i) => {
+      results: items.map((item, i): BulkUpdateRow => {
         const r = outcomes[i];
+        if (r) {
+          return {
+            entityId: item.entityId,
+            success: r.success,
+            error: r.success ? undefined : r.error,
+            outcome: r.outcome,
+          };
+        }
+        // Never sent (an earlier request of the batch failed) or not in the
+        // answer: the first is a refusal before any request, the second unknown.
+        const notSent = !attempted.has(i);
         return {
           entityId: item.entityId,
-          success: r?.success ?? false,
-          error: r?.success ? undefined : (r?.error ?? `No result returned for ${item.entityId}`),
+          success: false,
+          error: notSent
+            ? `Not sent: an earlier request of this batch failed (${item.entityId})`
+            : `No result returned for ${item.entityId}`,
+          outcome: notSent ? "refused" : "unknown",
         };
       }),
     };
@@ -1020,7 +1122,7 @@ export class SnapchatService {
     entityIds: string[],
     status: "ACTIVE" | "PAUSED",
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkUpdateRow[] }> {
     return this.bulkUpdateEntities(
       entityType,
       filters,
