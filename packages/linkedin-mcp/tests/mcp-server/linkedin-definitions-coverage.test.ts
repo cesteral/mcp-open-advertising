@@ -28,20 +28,36 @@ const linkedInService = {
     total: 1,
   })),
   bulkUpdateStatus: vi.fn(async (entityType: string, entityUrns: string[]) => ({
-    results: entityUrns.map((entityUrn: string) => ({ entityUrn, success: true })),
+    results: entityUrns.map((entityUrn: string) => ({
+      entityUrn,
+      success: true,
+      outcome: "applied",
+    })),
   })),
   bulkCreateEntities: vi.fn(
     async (_entityType: string, _adAccountUrn: string, items: unknown[]) => ({
-      results: items.map(() => ({ success: true, entity: { id: "urn:li:test:new" } })),
+      results: items.map(() => ({
+        success: true,
+        outcome: "applied",
+        entity: { id: "urn:li:test:new" },
+      })),
     })
   ),
   bulkUpdateEntities: vi.fn(
     async (_entityType: string, _adAccountUrn: string, items: Array<{ entityUrn: string }>) => ({
-      results: items.map((item) => ({ entityUrn: item.entityUrn, success: true })),
+      results: items.map((item) => ({
+        entityUrn: item.entityUrn,
+        success: true,
+        outcome: "applied",
+      })),
     })
   ),
   adjustBids: vi.fn(async (_adAccountUrn: string, adjustments: Array<{ campaignUrn: string }>) => ({
-    results: adjustments.map((a) => ({ campaignUrn: a.campaignUrn, success: true })),
+    results: adjustments.map((a) => ({
+      campaignUrn: a.campaignUrn,
+      success: true,
+      outcome: "applied",
+    })),
   })),
   getTargetingEntities: vi.fn(async () => ({ elements: [{ urn: "urn:li:industry:1" }] })),
   listTargetingFacets: vi.fn(async () => ({ elements: [{ facetName: "industries" }] })),
