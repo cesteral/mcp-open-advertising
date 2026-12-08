@@ -58,7 +58,15 @@ export class AmazonDspV1Service {
     body: { commitmentIds: string[] },
     context?: RequestContext
   ): Promise<DSPCommitmentMultiStatusResponseT> {
-    const raw = await this.client.post(AMAZON_DSP_V1_PATHS.retrieveCommitments, body, context);
+    const raw = await this.client.post(
+      AMAZON_DSP_V1_PATHS.retrieveCommitments,
+      body,
+      context,
+      undefined,
+      undefined,
+      undefined,
+      { readOnly: true }
+    );
     return DSPCommitmentMultiStatusResponseSchema.parse(raw);
   }
 
@@ -132,7 +140,9 @@ export class AmazonDspV1Service {
       context,
       undefined,
       undefined,
-      { [AMAZON_ADS_V1_HEADERS.accountId]: accountId }
+      { [AMAZON_ADS_V1_HEADERS.accountId]: accountId },
+      // A forecast computes; it writes nothing.
+      { readOnly: true }
     );
     return DSPCampaignForecastMultiStatusResponseSchema.parse(raw);
   }
@@ -144,7 +154,11 @@ export class AmazonDspV1Service {
     const raw = await this.client.post(
       AMAZON_DSP_V1_PATHS.retrieveCommitmentSpend,
       body as unknown as Record<string, unknown>,
-      context
+      context,
+      undefined,
+      undefined,
+      undefined,
+      { readOnly: true }
     );
     return DSPCommitmentSpendMultiStatusResponseSchema.parse(raw);
   }

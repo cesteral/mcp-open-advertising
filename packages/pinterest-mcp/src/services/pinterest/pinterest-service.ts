@@ -768,7 +768,10 @@ export class PinterestService {
     );
 
     const path = `/v5/ad_accounts/${encodeURIComponent(filters.adAccountId)}/ad_groups/audience_sizing`;
-    return this.httpClient.post(path, { targeting_spec: targetingSpec }, context);
+    // Audience sizing estimates; it writes nothing.
+    return this.httpClient.post(path, { targeting_spec: targetingSpec }, context, {
+      readOnly: true,
+    });
   }
 
   // ─── Ad Previews ────────────────────────────────────────────────
@@ -807,7 +810,9 @@ export class PinterestService {
     const preview = await this.httpClient.post(
       path,
       { pin_id: String(pinId), ...(creativeType ? { creative_type: creativeType } : {}) },
-      context
+      context,
+      // An ad preview renders; it writes nothing.
+      { readOnly: true }
     );
     return { pinId: String(pinId), preview };
   }

@@ -258,7 +258,8 @@ describe("SnapchatService", () => {
     expect(mockHttpClient.post).toHaveBeenCalledWith(
       "/v1/adaccounts/acct_456/audience_size_v2",
       { name: "Audience Spec" },
-      undefined
+      undefined,
+      { readOnly: true }
     );
   });
 

@@ -51,7 +51,7 @@ dfareporting sends no request or trace id that this package reads, so no `operat
 
 `CM360HttpClient` runs requests through the shared `executeWithRetry` with its default retry predicate (429 and 5xx), three retries:
 
-- A 429 is re-sent for every method, POST included: the shared policy treats it as "rejected without processing".
+- A 429 is re-sent for GET, PUT, PATCH and DELETE. A POST is not re-sent after a 429: a 429 that is not shown to be the platform's own throttle may come from a proxy, so it does not show the first attempt never ran, and CM360 has no `isPlatformThrottle` hook.
 - A 5xx is re-sent only for idempotent methods: GET, PUT, PATCH and DELETE. A POST (every insert, and both report requests) is never re-sent after a 5xx or a timeout.
 - A re-sent PUT, PATCH or DELETE carries `earlierAttemptMayHaveApplied` on the error that ends the call, so its outcome is `unknown`.
 - A timeout or network error is rethrown unretried.

@@ -10,14 +10,14 @@ DV360 answers errors in the standard Google error envelope `{ "error": { "code":
 
 Only a 4xx whose `googleStatus` is in `DV360_DEFINITIVE_REJECTION_STATUSES` is `refused` with `upstream_rejection` evidence:
 
-| Status                                              | HTTP | Why it is in                                                                                                                  |
-| --------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------- |
-| INVALID_ARGUMENT, FAILED_PRECONDITION, OUT_OF_RANGE | 400  | Request-level rejections in the Google API error model                                                                        |
-| UNAUTHENTICATED                                     | 401  | same                                                                                                                          |
-| PERMISSION_DENIED                                   | 403  | same                                                                                                                          |
-| NOT_FOUND                                           | 404  | same                                                                                                                          |
-| ALREADY_EXISTS                                      | 409  | same                                                                                                                          |
-| RESOURCE_EXHAUSTED                                  | 429  | `DV360HttpClient` (`executeWithRetry`) already treats a 429 as "rejected without processing" and re-sends it for every method |
+| Status                                              | HTTP | Why it is in                                                                                                                            |
+| --------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| INVALID_ARGUMENT, FAILED_PRECONDITION, OUT_OF_RANGE | 400  | Request-level rejections in the Google API error model                                                                                  |
+| UNAUTHENTICATED                                     | 401  | same                                                                                                                                    |
+| PERMISSION_DENIED                                   | 403  | same                                                                                                                                    |
+| NOT_FOUND                                           | 404  | same                                                                                                                                    |
+| ALREADY_EXISTS                                      | 409  | same                                                                                                                                    |
+| RESOURCE_EXHAUSTED                                  | 429  | `DV360HttpClient` (`executeWithRetry`) re-sends a 429 for idempotent methods only; a POST is not re-sent (no `isPlatformThrottle` hook) |
 
 Sources: Google's API Design Guide error model (https://cloud.google.com/apis/design/errors), which the vendored DV360 `Status` type cites (`src/generated/schemas/types.ts`), and the client's own 429 handling.
 
@@ -48,4 +48,4 @@ DV360 returns no request or trace id on a write, so none is stated.
 
 ## Retry behaviour
 
-`DV360HttpClient` runs requests through the shared `executeWithRetry`: a 429 is re-sent for every method, a 5xx only for idempotent methods (GET, PUT, PATCH, DELETE are re-sent; POST never is). A re-sent write carries `earlierAttemptMayHaveApplied`, so its outcome is `unknown`. The raw uploads (`fetchRaw`, used by `dv360_upload_image`, `dv360_upload_video` and the custom-bidding bytes upload) have no retry. No client change was needed; the client only gained `buildErrorData`.
+`DV360HttpClient` runs requests through the shared `executeWithRetry`: a 429 and a 5xx are re-sent only for idempotent methods (GET, PUT, PATCH, DELETE are re-sent; POST never is, because no throttle code is shown to be the platform's own). A re-sent write carries `earlierAttemptMayHaveApplied`, so its outcome is `unknown`. The raw uploads (`fetchRaw`, used by `dv360_upload_image`, `dv360_upload_video` and the custom-bidding bytes upload) have no retry. No client change was needed; the client only gained `buildErrorData`.

@@ -73,15 +73,15 @@ Nothing in the repo cites a Pinterest request-id header or a request id in an er
 
 `PinterestHttpClient` calls `executeWithRetry` with `maxRetries: 3` and the shared default for retryable statuses (429 and 5xx), and no `isRetryable` override. The shared method guard applies on top (`retryable-fetch.ts`, `isMethodSafeToResend`):
 
-| Request                                                                   | Timeout or network error | 5xx                     | 429                     |
-| ------------------------------------------------------------------------- | ------------------------ | ----------------------- | ----------------------- |
-| POST (create, bulk create, report submit, media register)                 | never re-sent            | never re-sent           | re-sent (up to 3 times) |
-| PATCH (update, archive, bulk update, bulk status, bid update, Pin update) | never re-sent            | re-sent (up to 3 times) | re-sent                 |
-| DELETE (Pin)                                                              | never re-sent            | re-sent (up to 3 times) | re-sent                 |
+| Request                                                                   | Timeout or network error | 5xx                     | 429           |
+| ------------------------------------------------------------------------- | ------------------------ | ----------------------- | ------------- |
+| POST (create, bulk create, report submit, media register)                 | never re-sent            | never re-sent           | never re-sent |
+| PATCH (update, archive, bulk update, bulk status, bid update, Pin update) | never re-sent            | re-sent (up to 3 times) | re-sent       |
+| DELETE (Pin)                                                              | never re-sent            | re-sent (up to 3 times) | re-sent       |
 
 - A POST is never re-sent after a timeout or a 5xx, so a lost reply cannot duplicate a create, a report or a media registration. Nothing was changed in this package: the shared guard already did this, and the tests in `tests/integration/` pin it.
 - A PATCH or DELETE re-sent after a 5xx is marked `earlierAttemptMayHaveApplied` by the shared client when the call then ends in an error, so its outcome is `unknown` whatever the final status. When the re-sent request is confirmed the outcome is `applied`: the state after it is known.
-- A 429 is re-sent for every method, POST included, on the shared rule that a 429 is answered without processing the request. This is the one place a POST can go out twice, and it is not grounded by a Pinterest source (`pinterest.rate_limit_default` is corroboration only). It is left as it was; if Pinterest's behaviour on 429 is ever found to differ, `isRetryable` is the place to narrow it.
+- A POST is not re-sent after a 429: a 429 from a proxy is not shown to be unprocessed, and no Pinterest source grounds a throttle code (`pinterest.rate_limit_default` is corroboration only), so there is no `isPlatformThrottle` hook. A PATCH or DELETE is re-sent after a 429.
 - The upload to the presigned URL (`uploadToS3`) is a single `fetchWithTimeout` with no retry, and it is not a Pinterest API request.
 
 ## Sources

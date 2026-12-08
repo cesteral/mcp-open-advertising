@@ -134,6 +134,26 @@ describe("MsAdsHttpClient", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("re-sends a write POST after a 429 whose body carries the platform's throttle code (shared isPlatformThrottle hook)", async () => {
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        text: async () =>
+          JSON.stringify({
+            TrackingId: "t-1",
+            OperationErrors: [{ Code: 117, ErrorCode: "CallRateExceeded" }],
+          }),
+        headers: new Headers({ "Retry-After": "0" }),
+      } as unknown as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ result: "ok" }) } as Response);
+
+    const result = await client.post("/Campaigns", {});
+    expect(result).toEqual({ result: "ok" });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("throws McpError on non-retryable errors", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,

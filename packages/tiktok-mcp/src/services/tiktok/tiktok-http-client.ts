@@ -242,7 +242,8 @@ export class TikTokHttpClient {
   async post(
     path: string,
     data?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const url = this.buildUrl(path);
     const body = JSON.stringify({
@@ -250,13 +251,18 @@ export class TikTokHttpClient {
       ...data,
     });
 
-    return this.executeRequest(url, context, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+    return this.executeRequest(
+      url,
+      context,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body,
       },
-      body,
-    });
+      retry
+    );
   }
 
   /**
@@ -349,7 +355,8 @@ export class TikTokHttpClient {
   private async executeRequest(
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
     // A query param can carry the app secret (`oauth2/advertiser/get/`): spans
@@ -361,6 +368,7 @@ export class TikTokHttpClient {
       span.setAttribute("http.url", tracedUrl);
       return executeWithRetry(TIKTOK_RETRY_CONFIG, {
         url,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         fetchOptions: options,
         context,
         logger: this.logger,

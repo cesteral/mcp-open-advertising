@@ -243,8 +243,9 @@ describe.each(SINGLE_WRITES)("$tool write outcome (#444)", (w) => {
     const result = await run();
 
     expect(result.isError).toBe(true);
-    // The throttle is re-sent by the shared policy, then ends the call.
-    expect(h.writes().length).toBeGreaterThan(1);
+    // The shared policy does not re-send a POST after an unconfirmed 429; a DELETE it does.
+    if (resendsOn5xx) expect(h.writes().length).toBeGreaterThan(1);
+    else expect(h.writes()).toHaveLength(1);
     const outcome = outcomeOf(result);
     expect(outcome.state).toBe("unknown");
     expect(outcome.evidence).toBeUndefined();
@@ -258,23 +259,20 @@ describe.each(SINGLE_WRITES)("$tool write outcome (#444)", (w) => {
     expect(outcomeOf(await run()).state).toBe("unknown");
   });
 
-  it("is applied when a throttled write is re-sent and then confirmed", async () => {
+  it("does not re-send a throttled POST (a DELETE is re-sent), so a later confirmation cannot stand in for the first answer", async () => {
     answer((n) => (n === 0 ? quotaExceeded() : w.confirmed()));
 
     const result = await run();
 
-    expect(h.writes()).toHaveLength(2);
-    expect(result.isError).toBeFalsy();
-    expect(outcomeOf(result).state).toBe("applied");
-  });
-
-  it("is unknown when a throttled write is re-sent and the re-send meets a 5xx", async () => {
-    answer((n) => (n === 0 ? quotaExceeded() : linkedinError(500, "SERVICE_ERROR")()));
-
-    const result = await run();
-
-    expect(result.isError).toBe(true);
-    expect(outcomeOf(result).state).toBe("unknown");
+    if (resendsOn5xx) {
+      // A DELETE is re-sent after the 429 and the confirmation then applies.
+      expect(h.writes()).toHaveLength(2);
+      expect(outcomeOf(result).state).toBe("applied");
+    } else {
+      expect(h.writes()).toHaveLength(1);
+      expect(result.isError).toBe(true);
+      expect(outcomeOf(result).state).toBe("unknown");
+    }
   });
 
   it("is unknown when the 200 body is not readable", async () => {

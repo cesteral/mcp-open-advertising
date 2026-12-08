@@ -378,7 +378,7 @@ describe("SA360 write tools state their write outcome (#444)", () => {
       expect(outcomeOf(result).evidence).toBeUndefined();
     });
 
-    it("re-sends after a 429 (not processed) and is applied when the retry is confirmed", async () => {
+    it("re-sends a PUT but never a POST after a 429 that is not shown to be the platform's own throttle", async () => {
       let answers = 0;
       route({
         status: () => (++answers === 1 ? 429 : 200),
@@ -391,8 +391,13 @@ describe("SA360 write tools state their write outcome (#444)", () => {
 
       const result = await call(app, tool, args());
 
-      expect(sent()).toHaveLength(2);
-      expect(outcomeOf(result).state).toBe("applied");
+      if (method === "POST") {
+        expect(sent()).toHaveLength(1);
+        expect(outcomeOf(result).state).toBe("unknown");
+      } else {
+        expect(sent()).toHaveLength(2);
+        expect(outcomeOf(result).state).toBe("applied");
+      }
     });
   });
 

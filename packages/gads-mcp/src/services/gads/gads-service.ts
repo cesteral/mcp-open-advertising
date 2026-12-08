@@ -255,7 +255,9 @@ export class GAdsService {
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      // GAQL search reads; it carries no mutation, so a 429 or 5xx is safe to re-send.
+      { readOnly: true }
     )) as Record<string, unknown>;
 
     return {

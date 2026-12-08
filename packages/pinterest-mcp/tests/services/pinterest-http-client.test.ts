@@ -276,14 +276,13 @@ describe("PinterestHttpClient", () => {
       expect((client as unknown as Record<string, unknown>).postMultipart).toBeUndefined();
     });
 
-    it("retries POST /v5/media on HTTP 429 (rejected before processing)", async () => {
+    it("does NOT retry POST /v5/media on HTTP 429 (not shown to be Pinterest's own throttle)", async () => {
       mockHttpErrorResponse(429, "Too Many Requests");
       mockPinterestSuccessResponse({ media_id: "123", upload_url: "https://s3/x" });
 
-      const result = await client.post("/v5/media", { media_type: "video" });
+      await expect(client.post("/v5/media", { media_type: "video" })).rejects.toThrow();
 
-      expect(result).toEqual({ media_id: "123", upload_url: "https://s3/x" });
-      expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
+      expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
     });
 
     it("does NOT retry POST /v5/media on HTTP 500 (ambiguous — may have committed)", async () => {

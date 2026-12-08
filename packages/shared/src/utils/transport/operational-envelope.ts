@@ -149,10 +149,11 @@ export interface OperationalEnvelope {
  * Single-sourced because it is a property of the shared transport and governance
  * layers, not of any one platform — and because the prose has to stay precise.
  * The wording below is deliberately NOT "POST is never retried", which is the
- * natural shorthand and is false: `isMethodSafeToResend` returns true for 429
- * regardless of method, because a 429 means the platform rejected the request
- * without processing it. The dangerous case is the ambiguous 5xx, and that is
- * the one excluded.
+ * natural shorthand and is false for two platforms: a client that supplies
+ * `isPlatformThrottle` re-sends a POST after a 429 whose body carries the
+ * platform's own throttle code, which the platform answers without processing
+ * the call. A 429 with no such proof (a proxy's plain text) and every 5xx are
+ * ambiguous, and are not re-sent for a POST.
  */
 export const FLEET_IDEMPOTENCY: OperationalIdempotency = {
   clientSuppliedKeySupported: false,
@@ -162,8 +163,10 @@ export const FLEET_IDEMPOTENCY: OperationalIdempotency = {
   bulkPartialCompletionResumable: false,
   note:
     "Duplicate protection is PARTIAL. Inside one tool call, a non-idempotent method is not " +
-    "re-sent after an ambiguous 5xx (a 5xx can arrive after the platform committed the write); " +
-    "it IS re-sent after a 429, which the platform rejected without processing. Replaying the " +
+    "re-sent after an ambiguous 5xx (a 5xx can arrive after the platform committed the write), " +
+    "nor after a 429 unless the platform's own throttle code is in the response body (a proxy's " +
+    "429 does not show the call was not processed); only a server whose card lists " +
+    "`resendNonIdempotentOnConfirmedThrottle` re-sends after such a confirmed throttle. Replaying the " +
     "same decision token is rejected by jti. Neither covers a client that loses the response, " +
     "obtains a FRESH authorization, and re-issues tools/call — that carries a new jti and can " +
     "still duplicate the write, and it is the normal recovery path. No platform client here " +
@@ -184,9 +187,13 @@ const RATE_LIMIT_NOTE =
 
 const RETRY_NOTE =
   "Observed by probing this server's own retry predicate and method guard, not declared. " +
-  "`resendSafeForAllMethods` lists statuses re-sent for ANY method including POST; every other " +
-  "retryable status is re-sent only for `resendSafeMethodsOn5xx`. Individual endpoints may opt a " +
-  "POST into 5xx retry where a re-send is provably inert.";
+  "A retryable status is re-sent for `resendSafeMethodsOn5xx` (idempotent methods). A POST is " +
+  "never re-sent after a 5xx or an unconfirmed 429; `resendNonIdempotentOnConfirmedThrottle` " +
+  "lists the statuses it IS re-sent on, only when the response body carries the platform's own " +
+  "throttle code, and is empty for a server with no verified throttle code. A POST that carries " +
+  "no write (a search, a query, an estimate or a poll, marked `readOnly` at its call site) is " +
+  "re-sent like a GET, after a 429 or a 5xx. Individual endpoints may opt a POST in where a " +
+  "re-send is provably inert.";
 
 const ROLLBACK_NOTE =
   "There is no undo surface. `terminalOperations` names operations whose effect cannot be " +
@@ -198,6 +205,8 @@ export interface OperationalEnvelopeInput {
   rateLimiter?: RateLimiter;
   /** The server's error-class override, if its HTTP client has one. */
   isRetryable?: (status: number, errorBody: string) => boolean;
+  /** True when the server's HTTP client supplies `isPlatformThrottle`. */
+  confirmsPlatformThrottle?: boolean;
   /** The server's retry budget (`RetryConfig.maxRetries`). */
   maxRetries?: number;
   /**
@@ -247,7 +256,14 @@ export function buildOperationalEnvelope(input: OperationalEnvelopeInput): Opera
     retry:
       input.usesSharedRetryLayer === false
         ? null
-        : { ...describeRetryPolicy(input.isRetryable, input.maxRetries), note: RETRY_NOTE },
+        : {
+            ...describeRetryPolicy(
+              input.isRetryable,
+              input.maxRetries,
+              input.confirmsPlatformThrottle
+            ),
+            note: RETRY_NOTE,
+          },
     idempotency: FLEET_IDEMPOTENCY,
     audit: {
       toolCalls: true,

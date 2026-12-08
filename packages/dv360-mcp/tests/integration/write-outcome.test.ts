@@ -499,7 +499,7 @@ describe("DV360 write tools state their write outcome (#444)", () => {
       });
     });
 
-    it("re-sends a 429 (never processed) and states the decisive answer", async () => {
+    it("does not re-send a POST after a 429 that is not shown to be the platform's own throttle", async () => {
       let attempts = 0;
       route({
         method: "POST",
@@ -512,8 +512,8 @@ describe("DV360 write tools state their write outcome (#444)", () => {
         headers: { "Retry-After": "0" },
       });
       const result = await create();
-      expect(writes()).toHaveLength(2);
-      expect(outcomeOf(result).state).toBe("applied");
+      expect(writes()).toHaveLength(1);
+      expect(outcomeOf(result).state).toBe("refused");
     });
 
     it("is unknown for a 4xx that is not in Google's error format", async () => {

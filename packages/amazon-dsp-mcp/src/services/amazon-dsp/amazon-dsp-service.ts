@@ -159,11 +159,13 @@ export class AmazonDspService {
     path: string,
     body: Record<string, unknown>,
     accountId: string,
-    context?: RequestContext
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
-    return this.httpClient.post(path, body, context, "application/json", undefined, {
-      [AMAZON_ADS_V1_HEADERS.accountId]: accountId,
-    });
+    const headers = { [AMAZON_ADS_V1_HEADERS.accountId]: accountId };
+    return retry
+      ? this.httpClient.post(path, body, context, "application/json", undefined, headers, retry)
+      : this.httpClient.post(path, body, context, "application/json", undefined, headers);
   }
 
   // ─── Creative Asset Library Upload ──────────────────────────────
@@ -266,7 +268,9 @@ export class AmazonDspService {
       unifiedEntityPath("query", contract.unified.resource),
       body,
       accountId,
-      context
+      context,
+      // A query reads; it writes nothing.
+      { readOnly: true }
     )) as Record<string, unknown> | undefined;
 
     const entities = Array.isArray(result?.[contract.unified.resource])
@@ -302,7 +306,9 @@ export class AmazonDspService {
       unifiedEntityPath("query", contract.unified.resource),
       body,
       accountId,
-      context
+      context,
+      // A query reads; it writes nothing.
+      { readOnly: true }
     )) as Record<string, unknown> | undefined;
     const list = Array.isArray(result?.[contract.unified.resource])
       ? (result![contract.unified.resource] as AmazonDspUnifiedEntity[])
@@ -470,7 +476,12 @@ export class AmazonDspService {
     const result = (await this.httpClient.post(
       AMAZON_ADS_V1_ADVERTISER_ACCOUNTS_QUERY_PATH,
       body,
-      context
+      context,
+      undefined,
+      undefined,
+      undefined,
+      // An account query reads; it writes nothing.
+      { readOnly: true }
     )) as Record<string, unknown> | undefined;
 
     const accounts = Array.isArray(result?.advertiserAccounts)
