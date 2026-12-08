@@ -50,42 +50,6 @@
       "tool": "amazon_dsp_upload_video"
     },
     {
-      "package": "cm360-mcp",
-      "tool": "cm360_bulk_create_entities"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_bulk_update_entities"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_bulk_update_status"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_create_entity"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_create_report_schedule"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_delete_entity"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_delete_report_schedule"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_submit_report"
-    },
-    {
-      "package": "cm360-mcp",
-      "tool": "cm360_update_entity"
-    },
-    {
       "package": "meta-mcp",
       "tool": "meta_manage_budget_schedule"
     },

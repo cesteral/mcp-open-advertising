@@ -30,14 +30,14 @@
     "amazon_dsp_validate_entity": "a85c7cbc086ec652e481d3c31c1784e730656622a4cdd21b6e978bcba4c4fcba"
   },
   "cm360-mcp": {
-    "cm360_bulk_create_entities": "1a4517fbc625530910266417a22b0df87daf6cf0fe45fd4448f4b981c1da78c6",
-    "cm360_bulk_update_entities": "5ccb5f399ad2fcfc4aa27981aadfa9b0f6a6075190b1e438c9b31e0c28341084",
-    "cm360_bulk_update_status": "80ef5af7c378f14b18ba001baebc58c100aad73485de9809cd8799365fbfb010",
+    "cm360_bulk_create_entities": "013f65b54ae61b20eaff70878b5f17db67ce860639e735cc99eba4ab7376f729",
+    "cm360_bulk_update_entities": "e3e64a50bfe36a6fa7d3874a4902bdd47bb99b107a4345e570fe6c81217eefb6",
+    "cm360_bulk_update_status": "502af975704003417fc0cdf35e599dd93b997ef6a38593c640dce3144434205e",
     "cm360_check_report_status": "3c82f60edc50a467fb18b628331998ad2e6434c29af292151cbafc565b22fe97",
-    "cm360_create_entity": "83b73a0cee8cd6e0dec1bfd4fc10b18ac22677bc606ae8739f59efdb3904abb5",
-    "cm360_create_report_schedule": "9931bb23e1c2b5bca5190ac2fa2b8637d70a459ae5efba8e941e33b42d51455a",
-    "cm360_delete_entity": "17717e4765f8a3a2cd49607c5ab14d959e51fdeb9ffc5496d50b0bc91f19c198",
-    "cm360_delete_report_schedule": "87670d4355fb936fde4add5adc8f639b9250dfff4a21d18f99e718379de38d13",
+    "cm360_create_entity": "0cd5056fdb7b022e2c94c494c83ff9b24290a1ae8e23acdfa58f9171901c4b24",
+    "cm360_create_report_schedule": "78971a0009d688be527b3d9716a49a34cf57ffa3012ec9ec2f8d82b6ed61b73d",
+    "cm360_delete_entity": "4f591a7e6f8893d414a1ba527aad5c618caee4e97a74507fb2860734edda3d4d",
+    "cm360_delete_report_schedule": "fa643e1e569de18f9be891f99f1bda7b76b717074e5f71c0bb0db783d61f48eb",
     "cm360_download_report": "cba9c8e8fa3df5d5cfa817f9a2119ad8897ed5076e5b7f6c3714083631f199cb",
     "cm360_get_ad_preview": "db8807e52e77e3990c87b2e29bea462426a84b7063dc683cfbe03e35890f96d7",
     "cm360_get_entity": "e09a9af8952982d2f03f606639a87870b935a295cbf3bdee065e13dca4111d7f",
@@ -49,8 +49,8 @@
     "cm360_list_targeting_options": "5022a5217e849ef86be8c7a711a9a5c0a22ef2f300251c1a7bf5873840617a94",
     "cm360_list_user_profiles": "c658337b47d7098e2686b8b429ca9f5588dadc5fa38272bdcb3707d29359aa68",
     "cm360_search_tools": "ab4e293e8c41c9b2ea69f89699c9fa271b369f3484eb2e83eec494a2fcce1eba",
-    "cm360_submit_report": "9c48fc12257beb9ca98619e3572d1528ee0d415304bd1326a75174aa3e2fc77c",
-    "cm360_update_entity": "2570bb122e90e5df2195ef1f1a1eeb81efaa72ca493662bbe1aead2e7e044f2a",
+    "cm360_submit_report": "989cf39c6732491b38593307995f449078a9613594e7e82fd117a0e716648fe6",
+    "cm360_update_entity": "b9775db3a39ee339237e324bf4e6e9c6e22bedffb94ae03f6ba83cc3957b7318",
     "cm360_validate_entity": "6f227df6f2f639197aabd0d2a444dd802514005ce862f0719bcbc2f88d81f46b"
   },
   "dbm-mcp": {
