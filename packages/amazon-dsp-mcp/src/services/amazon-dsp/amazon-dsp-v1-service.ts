@@ -4,6 +4,7 @@
 import type { Logger } from "pino";
 import { McpError, JsonRpcErrorCode, type RequestContext } from "@cesteral/shared";
 import type { AmazonDspHttpClient } from "./amazon-dsp-http-client.js";
+import { AMAZON_MULTI_STATUS_KEY } from "./write-outcome.js";
 import { AMAZON_ADS_V1_HEADERS, AMAZON_DSP_V1_PATHS } from "./amazon-dsp-v1-api-contract.js";
 import {
   DSPCommitmentSuccessResponseSchema,
@@ -163,13 +164,18 @@ export class AmazonDspV1Service {
       throw new McpError(
         JsonRpcErrorCode.InvalidParams,
         `Amazon DSP rejected the ${op} commitment request: ${firstErr?.message ?? "unknown"}`,
-        { code: firstErr?.code, fieldLocation: firstErr?.fieldLocation, raw: errEntry }
+        {
+          code: firstErr?.code,
+          fieldLocation: firstErr?.fieldLocation,
+          raw: errEntry,
+          [AMAZON_MULTI_STATUS_KEY]: "item_error",
+        }
       );
     }
     throw new McpError(
       JsonRpcErrorCode.InternalError,
       `Amazon DSP returned unexpected multi-status shape for single-item ${op}: success=${parsed.success?.length ?? 0}, error=${parsed.error?.length ?? 0}`,
-      { raw }
+      { raw, [AMAZON_MULTI_STATUS_KEY]: "unexpected_shape" }
     );
   }
 }

@@ -33,7 +33,9 @@ describe("pinterest_adjust_bids governance contract (effect class)", () => {
     svc = {
       quotaScope: { quotaUser: "u-1" },
       adjustBids: vi.fn().mockResolvedValue({
-        results: [{ adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5 }],
+        results: [
+          { adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5, outcome: "applied" },
+        ],
       }),
     };
     mockResolveSessionServices.mockReturnValue({

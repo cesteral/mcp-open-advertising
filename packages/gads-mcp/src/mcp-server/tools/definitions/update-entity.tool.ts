@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  assertMutateOpSupported,
+  getEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import { runGAdsUpdateDryRun, resolveGAdsDispatchedCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
@@ -18,7 +22,15 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  gadsRequestId,
+  gadsWriteOutcomeOptions,
+  mutateAnswerOutcome,
+} from "../../../services/gads/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -82,6 +94,11 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Google Ads confirmed it with a resource name), `refused` (with evidence: a check that ran before any Google Ads request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx that does not confirm the write; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Google's request id when it gave one."
+      ),
   })
   .describe("Entity update result");
 
@@ -119,67 +136,76 @@ export async function updateEntityLogic(
     };
   }
 
-  // Fail fast on an empty update payload before hitting the API (finding M3),
-  // mirroring create_entity. Google Ads validates field-level payloads
-  // server-side via the mutate call (native validateOnly), so no extra
-  // client-side symbolic pass is added — only the empty-payload guard, which
-  // the API would otherwise reject opaquely.
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to update a Google Ads entity."
+  // The write outcome (#444): a check before the :mutate request is a refusal
+  // with evidence; the answer decides the rest (see docs/write-outcome.md).
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    // Fail fast on an empty update payload before hitting the API (finding M3),
+    // mirroring create_entity. Google Ads validates field-level payloads
+    // server-side via the mutate call (native validateOnly), so no extra
+    // client-side symbolic pass is added — only the empty-payload guard, which
+    // the API would otherwise reject opaquely.
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to update a Google Ads entity."
+      );
+    }
+
+    // A terminal status (registry.json `terminalStatusValues`) is a one-way door:
+    // confirm it as irreversible before the first write. An update that sets no
+    // terminal value does not prompt.
+    await assertTerminalTransitionsConfirmed({
+      count: 1,
+      entityLabel: input.entityType,
+      terminalItems: findTerminalTransitions(TERMINAL_STATUS_VALUES, [
+        { id: input.entityId, payload: restrictToUpdateMask(input.data, input.updateMask) },
+      ]),
+      sdkContext,
+    });
+
+    // R2-U3: capture pre-state before mutating. Best-effort — out-of-scope
+    // entity types and read failures leave `before` undefined and consumers
+    // fall back to the read-partner round-trip.
+    const before = await captureGAdsSnapshot(
+      gadsService,
+      input.entityType,
+      input.customerId,
+      input.entityId,
+      context
     );
-  }
 
-  // A terminal status (registry.json `terminalStatusValues`) is a one-way door:
-  // confirm it as irreversible before the first write. An update that sets no
-  // terminal value does not prompt.
-  await assertTerminalTransitionsConfirmed({
-    count: 1,
-    entityLabel: input.entityType,
-    terminalItems: findTerminalTransitions(TERMINAL_STATUS_VALUES, [
-      { id: input.entityId, payload: restrictToUpdateMask(input.data, input.updateMask) },
-    ]),
-    sdkContext,
+    assertMutateOpSupported(input.entityType as GAdsEntityType, "update");
+
+    const since = markDispatched();
+    const result = await gadsService.updateEntity(
+      input.entityType as GAdsEntityType,
+      input.customerId,
+      input.entityId,
+      input.data,
+      input.updateMask,
+      context
+    );
+    const writeOutcome = mutateAnswerOutcome(result, 1, gadsRequestId(since));
+
+    // R2-U3: the Google Ads :mutate endpoint returns only a resourceName, so we
+    // re-read to populate `after`. Same best-effort semantics as `before`.
+    const after = await captureGAdsSnapshot(
+      gadsService,
+      input.entityType,
+      input.customerId,
+      input.entityId,
+      context
+    );
+
+    return {
+      mutateResult: result as Record<string, any>,
+      timestamp: new Date().toISOString(),
+      ...(before ? { before } : {}),
+      ...(after ? { after } : {}),
+      dispatchedCapability,
+      writeOutcome,
+    };
   });
-
-  // R2-U3: capture pre-state before mutating. Best-effort — out-of-scope
-  // entity types and read failures leave `before` undefined and consumers
-  // fall back to the read-partner round-trip.
-  const before = await captureGAdsSnapshot(
-    gadsService,
-    input.entityType,
-    input.customerId,
-    input.entityId,
-    context
-  );
-
-  const result = await gadsService.updateEntity(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    input.entityId,
-    input.data,
-    input.updateMask,
-    context
-  );
-
-  // R2-U3: the Google Ads :mutate endpoint returns only a resourceName, so we
-  // re-read to populate `after`. Same best-effort semantics as `before`.
-  const after = await captureGAdsSnapshot(
-    gadsService,
-    input.entityType,
-    input.customerId,
-    input.entityId,
-    context
-  );
-
-  return {
-    mutateResult: result as Record<string, any>,
-    timestamp: new Date().toISOString(),
-    ...(before ? { before } : {}),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
 }
 
 export function updateEntityResponseFormatter(result: UpdateEntityOutput): McpTextContent[] {
@@ -250,6 +276,8 @@ export const updateEntityTool = {
       // Contract promises the governance admission layer requires.
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -278,7 +306,13 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // The dry run reads the entity (expectedPostState.displayName) and validationErrors carry Google's raw validateOnly error body, printed in the dry-run text.
   untrustedContent: {
-    structuredPaths: ["$.mutateResult", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: [
+      "$.mutateResult",
+      "$.dryRun",
+      "$.before",
+      "$.after",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

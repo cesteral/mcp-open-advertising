@@ -14,7 +14,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  bulkRowOutcomeSchema,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { gadsWriteOutcomeOptions } from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -88,6 +95,9 @@ export const BulkUpdateStatusOutputSchema = z
       z.object({
         entityId: z.string(),
         success: z.boolean(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (decided before any request) or `unknown` (a failure Google Ads reports in a 2xx partial-failure answer, a timeout, a lost reply, a 5xx, any 4xx). Treat `unknown` as possibly applied."
+        ),
         error: z.string().optional(),
       })
     ),
@@ -101,6 +111,11 @@ export const BulkUpdateStatusOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Google Ads request stopped it (validation, a declined confirmation), otherwise `unknown`: read each row's `outcome`. A row Google Ads reports as failed in a 2xx partial-failure answer is `unknown`, never `applied`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk status update result");
 
@@ -138,67 +153,75 @@ export async function bulkUpdateStatusLogic(
     };
   }
 
-  const confirmed = await elicitBulkStatusChangeConfirmation({
-    count: input.entityIds.length,
-    entityLabel: input.entityType,
-    targetStatus: input.status,
-    // A terminal target is confirmed as irreversible: refused with no channel.
-    irreversible: isTerminalStatusValue(TERMINAL_STATUS_VALUES, input.status),
-    impactPreview: input.entityIds,
-    sdkContext,
-  });
-  if (!confirmed) {
+  // The write outcome (#444): a decline or a failure before the :mutate request
+  // is a refusal with evidence; each row states its own outcome and the batch's
+  // follows from its rows (`bulkWriteOutcome`).
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    const confirmed = await elicitBulkStatusChangeConfirmation({
+      count: input.entityIds.length,
+      entityLabel: input.entityType,
+      targetStatus: input.status,
+      // A terminal target is confirmed as irreversible: refused with no channel.
+      irreversible: isTerminalStatusValue(TERMINAL_STATUS_VALUES, input.status),
+      impactPreview: input.entityIds,
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        entityType: input.entityType,
+        targetStatus: input.status,
+        totalRequested: input.entityIds.length,
+        successCount: 0,
+        failureCount: 0,
+        results: [],
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
+      };
+    }
+
+    const { gadsService } = resolveSessionServices(sdkContext);
+
+    markDispatched();
+    const { results } = await gadsService.bulkUpdateStatus(
+      input.entityType as GAdsEntityType,
+      input.customerId,
+      input.entityIds,
+      input.status as "ENABLED" | "PAUSED" | "REMOVED",
+      context
+    );
+
+    const succeeded = results.filter((r) => r.success).length;
+    const failureCount = input.entityIds.length - succeeded;
+
+    const effect: EffectResult = {
+      effectKind: EFFECT_KIND,
+      summary: {
+        entity_kind: input.entityType,
+        requested: input.entityIds.length,
+        succeeded,
+        failed: failureCount,
+        partial_success: succeeded > 0 && failureCount > 0,
+        target_status: input.status,
+      },
+    };
+
     return {
-      confirmed: false,
-      declineReason: "user_declined",
+      confirmed: true,
       entityType: input.entityType,
       targetStatus: input.status,
       totalRequested: input.entityIds.length,
-      successCount: 0,
-      failureCount: 0,
-      results: [],
+      successCount: succeeded,
+      failureCount,
+      results,
       timestamp: new Date().toISOString(),
+      effect,
       dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(results),
     };
-  }
-
-  const { gadsService } = resolveSessionServices(sdkContext);
-
-  const { results } = await gadsService.bulkUpdateStatus(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    input.entityIds,
-    input.status as "ENABLED" | "PAUSED" | "REMOVED",
-    context
-  );
-
-  const succeeded = results.filter((r) => r.success).length;
-  const failureCount = input.entityIds.length - succeeded;
-
-  const effect: EffectResult = {
-    effectKind: EFFECT_KIND,
-    summary: {
-      entity_kind: input.entityType,
-      requested: input.entityIds.length,
-      succeeded,
-      failed: failureCount,
-      partial_success: succeeded > 0 && failureCount > 0,
-      target_status: input.status,
-    },
-  };
-
-  return {
-    confirmed: true,
-    entityType: input.entityType,
-    targetStatus: input.status,
-    totalRequested: input.entityIds.length,
-    successCount: succeeded,
-    failureCount,
-    results,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+  });
 }
 
 /**
@@ -303,6 +326,8 @@ export const bulkUpdateStatusTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -338,7 +363,7 @@ export const bulkUpdateStatusTool = {
   responseFormatter: bulkUpdateStatusResponseFormatter,
   // Per-item error text from the platform. The dry run is symbolic, so $.dryRun is not declared.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -83,11 +83,11 @@ describe("TtdService advanced methods", () => {
 
   describe("archiveEntities", () => {
     it("partial PUT only: sends {idField, Availability:'Archived'} — no GET round-trip", async () => {
-      httpClient.fetch.mockResolvedValueOnce({});
+      httpClient.fetch.mockResolvedValueOnce({ CampaignId: "c1" });
 
       const result = await service.archiveEntities("campaign", ["c1"]);
 
-      expect(result.results).toEqual([{ entityId: "c1", success: true }]);
+      expect(result.results).toEqual([{ entityId: "c1", success: true, outcome: "applied" }]);
 
       // Single call — partial PUT, no GET (TTD deprecates fields silently;
       // round-tripping the full entity causes 410 Gone).
@@ -101,11 +101,11 @@ describe("TtdService advanced methods", () => {
 
   describe("bulkUpdateStatus", () => {
     it("partial PUT only: pauses an ad group with {AdGroupId, IsEnabled: false}", async () => {
-      httpClient.fetch.mockResolvedValueOnce({});
+      httpClient.fetch.mockResolvedValueOnce({ AdGroupId: "ag1" });
 
       const result = await service.bulkUpdateStatus("adGroup", ["ag1"], "Paused");
 
-      expect(result.results).toEqual([{ entityId: "ag1", success: true }]);
+      expect(result.results).toEqual([{ entityId: "ag1", success: true, outcome: "applied" }]);
       expect(httpClient.fetch).toHaveBeenCalledTimes(1);
       expect(httpClient.fetch.mock.calls[0][0]).toBe("/adgroup");
       expect(httpClient.fetch.mock.calls[0][2].method).toBe("PUT");

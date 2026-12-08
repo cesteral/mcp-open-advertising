@@ -11,7 +11,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -67,6 +74,9 @@ export const ArchiveEntitiesOutputSchema = z
         entityId: z.string(),
         success: z.boolean(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's archive did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the entity). Treat `unknown` as possibly applied."
+        ),
       })
     ),
     timestamp: z.string().datetime(),
@@ -79,16 +89,38 @@ export const ArchiveEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `archive` with `canonicalEntityKind: null` (effect class; a batch archive carries no per-entity canonical snapshot). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any TTD request stopped it (capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real archive, error answers included; absent on a dry run, which archives nothing."
+      ),
   })
   .describe("Archive entities result");
 
 type ArchiveInput = z.infer<typeof ArchiveEntitiesInputSchema>;
 type ArchiveOutput = z.infer<typeof ArchiveEntitiesOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD requests (capacity, a
+ * declined or unanswerable confirmation) is a refusal with evidence; the batch's
+ * own outcome follows from its rows (`bulkWriteOutcome`); a dry run states none.
+ */
 export async function archiveEntitiesLogic(
   input: ArchiveInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<ArchiveOutput> {
+  if (input.dry_run === true) return runArchiveEntities(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runArchiveEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runArchiveEntities(
+  input: ArchiveInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<ArchiveOutput> {
   // Effect-class write: a batch archive carries no per-entity canonical
   // snapshot (archiving is irreversible — there is no reversible after-state).
@@ -136,9 +168,11 @@ export async function archiveEntitiesLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The archive was declined at the confirmation prompt"),
     };
   }
 
+  markDispatched();
   const { results } = await ttdService.archiveEntities(
     input.entityType as TtdEntityType,
     input.entityIds,
@@ -167,6 +201,7 @@ export async function archiveEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -250,6 +285,8 @@ export const archiveEntitiesTool = {
       entityIdArgs: ["entityIds"],
       schemaVersion: 1,
       contractId: "ttd.archive_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -275,7 +312,7 @@ export const archiveEntitiesTool = {
   logic: archiveEntitiesLogic,
   responseFormatter: archiveEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -19,6 +19,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -31,6 +37,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 
+import { linkedinWriteOutcomeOptions } from "../../../services/linkedin/write-outcome.js";
 const TOOL_NAME = "linkedin_bulk_update_status";
 /** This platform's one-way statuses, from registry.json (`terminalStatusValues`). */
 const TERMINAL_STATUS_VALUES = terminalStatusValuesFor(TOOL_NAME);
@@ -75,6 +82,9 @@ export const BulkUpdateStatusOutputSchema = z
         entityUrn: z.string(),
         success: z.boolean(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened) or `unknown` (a timeout, a lost reply, a 5xx, an unrecognized 4xx). Treat `unknown` as possibly applied."
+        ),
       })
     ),
     successCount: z.number(),
@@ -89,16 +99,38 @@ export const BulkUpdateStatusOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any LinkedIn request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk status update result");
 
 type BulkUpdateStatusInput = z.infer<typeof BulkUpdateStatusInputSchema>;
 type BulkUpdateStatusOutput = z.infer<typeof BulkUpdateStatusOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure or decline before the LinkedIn
+ * requests is a refusal with evidence; a failure of a request is classified by
+ * what LinkedIn answered (`linkedinWriteOutcomeOptions`); a dry run states none.
+ */
 export async function bulkUpdateStatusLogic(
   input: BulkUpdateStatusInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateStatusOutput> {
+  if (input.dry_run === true) return runBulkUpdateStatus(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runBulkUpdateStatus(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateStatus(
+  input: BulkUpdateStatusInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkUpdateStatusOutput> {
   // Effect-class write: a bulk batch of N status changes is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -148,11 +180,13 @@ export async function bulkUpdateStatusLogic(
       failureCount: 0,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { linkedInService } = resolveSessionServices(sdkContext);
 
+  markDispatched();
   const result = await linkedInService.bulkUpdateStatus(
     input.entityType as LinkedInEntityType,
     input.entityUrns,
@@ -184,6 +218,7 @@ export async function bulkUpdateStatusLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -290,6 +325,7 @@ export const bulkUpdateStatusTool = {
       contractId: "linkedin_ads.bulk_update_status.v1",
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       requiresValidation: true,
       requiresSimulation: true,
     } satisfies CesteralWriteToolAnnotations,
@@ -308,7 +344,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

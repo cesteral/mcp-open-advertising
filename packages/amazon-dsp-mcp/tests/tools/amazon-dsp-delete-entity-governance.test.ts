@@ -40,7 +40,7 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
       // first id succeeds, second throws -> partial success
       deleteEntity: vi
         .fn()
-        .mockResolvedValueOnce({ mode: "legacy_archive", entity: {} })
+        .mockResolvedValueOnce({ mode: "legacy_archive", entity: { state: "ARCHIVED" } })
         .mockRejectedValueOnce(new Error("archive failed")),
     };
     mockResolveSessionServices.mockReturnValue({
@@ -80,10 +80,13 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
   it("execute returns the batch effect identity + null-kind capability", async () => {
     const result = await deleteEntityLogic({ ...baseInput } as any, ctx, sdk);
     expect(svc.deleteEntity).toHaveBeenCalledTimes(2);
-    expect(svc.deleteEntity).toHaveBeenCalledWith("order", "5550001112223", "cmp_111111", ctx);
+    expect(svc.deleteEntity).toHaveBeenCalledWith("order", "5550001112223", "cmp_111111", ctx, {
+      onDispatch: expect.any(Function),
+    });
     expect(result.results[0]).toEqual({
       entityId: "cmp_111111",
       success: true,
+      outcome: "applied",
       mode: "legacy_archive",
     });
     expect(result.effect).toEqual({

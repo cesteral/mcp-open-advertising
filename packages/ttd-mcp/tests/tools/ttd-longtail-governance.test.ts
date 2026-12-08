@@ -238,8 +238,8 @@ describe("TTD long-tail governance contracts (effect class)", () => {
 
     svc.archiveEntities.mockResolvedValue({
       results: [
-        { entityId: "a", success: true },
-        { entityId: "b", success: true },
+        { entityId: "a", success: true, outcome: "applied" },
+        { entityId: "b", success: true, outcome: "applied" },
       ],
     });
     const exec = await archiveEntitiesLogic(

@@ -22,7 +22,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
+import { guardBeforeWrite, withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -82,6 +88,9 @@ export const BulkUpdateEntitiesOutputSchema = z
             .describe("Created ID (create) or targeted ID (update); absent when unknown"),
           error: z.string().optional(),
           errorCode: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's write did: `applied` when Microsoft Ads' answer confirms it, `refused` when nothing was sent for it, otherwise `unknown` (an item listed in PartialErrors, a 2xx that does not confirm it)."
+          ),
         })
       )
       .describe("Per-item outcome, one per input item, in request order"),
@@ -99,6 +108,11 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk update result");
 
@@ -110,7 +124,8 @@ export async function bulkUpdateEntitiesLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<BulkUpdateEntitiesOutput> {
-  assertMsAdsAccountScope(sdkContext, input.accountId);
+  // The write outcome (#422, #444): see bulkCreateEntitiesLogic.
+  guardBeforeWrite(input.dry_run, () => assertMsAdsAccountScope(sdkContext, input.accountId));
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
   // deferred to a future `bulkEntity` contract (see project memory).
@@ -121,7 +136,9 @@ export async function bulkUpdateEntitiesLogic(
 
   // The per-user / per-customer rate-limit buckets come from the session, so
   // resolve it before the capacity projection (dry-run and execute alike).
-  const { msadsService } = resolveSessionServices(sdkContext);
+  const { msadsService } = guardBeforeWrite(input.dry_run, () =>
+    resolveSessionServices(sdkContext)
+  );
 
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
@@ -148,94 +165,99 @@ export async function bulkUpdateEntitiesLogic(
     };
   }
 
-  // Refuse before prompting when the request-body parent ID is missing — the
-  // Update call cannot succeed without it.
-  const parentErrors = validateParentId(input);
-  if (parentErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid bulk update payload: ${parentErrors.map((e) => e.message).join("; ")}`
+  return withMsAdsWriteOutcome(async (markDispatched) => {
+    // Refuse before prompting when the request-body parent ID is missing — the
+    // Update call cannot succeed without it.
+    const parentErrors = validateParentId(input);
+    if (parentErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid bulk update payload: ${parentErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    // MSAds items are flat records (e.g. { Id: 123, DailyBudget: 100 }) — the
+    // whole row IS the payload, no .data wrapper.
+    const items = input.items as Array<Record<string, unknown>>;
+    // Refuse a batch the rate limiter cannot admit in time — before the prompt
+    // and before the first Update. One 3-token write per batchLimit-sized
+    // chunk, on both quota buckets.
+    assertMsAdsChunkedBulkCapacity(
+      TOOL_NAME,
+      msadsService.quotaScope,
+      input.entityType,
+      items.length
     );
-  }
 
-  // MSAds items are flat records (e.g. { Id: 123, DailyBudget: 100 }) — the
-  // whole row IS the payload, no .data wrapper.
-  const items = input.items as Array<Record<string, unknown>>;
-  // Refuse a batch the rate limiter cannot admit in time — before the prompt
-  // and before the first Update. One 3-token write per batchLimit-sized
-  // chunk, on both quota buckets.
-  assertMsAdsChunkedBulkCapacity(
-    TOOL_NAME,
-    msadsService.quotaScope,
-    input.entityType,
-    items.length
-  );
+    // An item that sets a terminal status (registry.json `terminalStatusValues`)
+    // turns the one prompt into an irreversible confirmation for the whole batch,
+    // listing those items; it is refused when the client cannot answer.
+    const terminalItems = findTerminalTransitions(
+      TERMINAL_STATUS_VALUES,
+      items.map((it) => ({ id: String(it.Id ?? it.id ?? "(unknown)"), payload: it }))
+    );
+    const confirmed = await elicitBulkMutationConfirmation({
+      count: items.length,
+      entityLabel: input.entityType,
+      summary: "Applying field updates across multiple Microsoft Ads entities.",
+      hasSensitiveFieldChange: hasSensitiveBulkField(items),
+      impactPreview: items.map((it) => String(it.Id ?? it.id ?? "(unknown)")),
+      terminalItems,
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        results: [],
+        entityType: input.entityType,
+        totalItems: items.length,
+        successCount: 0,
+        failureCount: 0,
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
+      };
+    }
 
-  // An item that sets a terminal status (registry.json `terminalStatusValues`)
-  // turns the one prompt into an irreversible confirmation for the whole batch,
-  // listing those items; it is refused when the client cannot answer.
-  const terminalItems = findTerminalTransitions(
-    TERMINAL_STATUS_VALUES,
-    items.map((it) => ({ id: String(it.Id ?? it.id ?? "(unknown)"), payload: it }))
-  );
-  const confirmed = await elicitBulkMutationConfirmation({
-    count: items.length,
-    entityLabel: input.entityType,
-    summary: "Applying field updates across multiple Microsoft Ads entities.",
-    hasSensitiveFieldChange: hasSensitiveBulkField(items),
-    impactPreview: items.map((it) => String(it.Id ?? it.id ?? "(unknown)")),
-    terminalItems,
-    sdkContext,
-  });
-  if (!confirmed) {
-    return {
-      confirmed: false,
-      declineReason: "user_declined",
-      results: [],
-      entityType: input.entityType,
-      totalItems: items.length,
-      successCount: 0,
-      failureCount: 0,
-      timestamp: new Date().toISOString(),
-      dispatchedCapability,
+    markDispatched();
+    const results = await msadsService.bulkUpdateEntities(
+      input.entityType as MsAdsEntityType,
+      input.items,
+      context,
+      resolveParentId(input)
+    );
+
+    // Microsoft Ads returns HTTP 200 even when items are rejected; the service
+    // maps each batch's PartialErrors back to per-item outcomes, so the effect
+    // reports the real outcome rather than blanket success.
+    const requested = input.items.length;
+    const succeeded = results.filter((r) => r.success).length;
+    const failed = requested - succeeded;
+    const effect: EffectResult = {
+      effectKind: EFFECT_KIND,
+      summary: {
+        entity_kind: input.entityType,
+        requested,
+        succeeded,
+        failed,
+        partial_success: succeeded > 0 && failed > 0,
+      },
     };
-  }
 
-  const results = await msadsService.bulkUpdateEntities(
-    input.entityType as MsAdsEntityType,
-    input.items,
-    context,
-    resolveParentId(input)
-  );
-
-  // Microsoft Ads returns HTTP 200 even when items are rejected; the service
-  // maps each batch's PartialErrors back to per-item outcomes, so the effect
-  // reports the real outcome rather than blanket success.
-  const requested = input.items.length;
-  const succeeded = results.filter((r) => r.success).length;
-  const failed = requested - succeeded;
-  const effect: EffectResult = {
-    effectKind: EFFECT_KIND,
-    summary: {
-      entity_kind: input.entityType,
-      requested,
-      succeeded,
-      failed,
-      partial_success: succeeded > 0 && failed > 0,
-    },
-  };
-
-  return {
-    confirmed: true,
-    results,
-    entityType: input.entityType,
-    totalItems: input.items.length,
-    successCount: succeeded,
-    failureCount: failed,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+    return {
+      confirmed: true,
+      results,
+      entityType: input.entityType,
+      totalItems: input.items.length,
+      successCount: succeeded,
+      failureCount: failed,
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(results),
+    };
+  });
 }
 
 /**
@@ -346,6 +368,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -369,7 +393,7 @@ export const bulkUpdateEntitiesTool = {
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   // results holds raw batch responses (incl. BatchErrors text), printed in block 0. dryRun is symbolic over caller input.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

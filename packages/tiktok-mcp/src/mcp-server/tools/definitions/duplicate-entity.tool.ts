@@ -15,7 +15,15 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
+  sanitizeOperationId,
+  writeOutcomeOf,
 } from "@cesteral/shared";
+import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -98,6 +106,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the copy did: `applied` (TikTok's copy task finished `SUCCESS` and named the new campaign; `operationId` is the task id), `refused` (with evidence: a check before any TikTok request, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code to the create request) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, and every failure after TikTok accepted the task: a check that errors, a task that fails or does not finish within the poll limit). Present on every answer of a real copy, error answers included; absent on a dry run, which copies nothing."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -112,9 +125,12 @@ export async function duplicateEntityLogic(
   // TikTok has no copy endpoint for ad groups or ads. Both the dry run and the
   // execute path refuse: a dry run that reported "would succeed" for a call
   // that can only fail would mislead governance.
-  if (input.entityType !== "campaign") {
-    throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
-  }
+  const refuseUnsupportedType = (): void => {
+    if (input.entityType !== "campaign") {
+      throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
+    }
+  };
+  if (input.dry_run === true) refuseUnsupportedType();
   const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveTiktokDuplicateCapability(input.entityType);
 
@@ -134,40 +150,64 @@ export async function duplicateEntityLogic(
     };
   }
 
-  // Only on the real-execution path, so a dry-run preview with a different id is allowed.
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+  // The write outcome (#422): a failure before the create request is a refusal
+  // with evidence; a failure of that request is classified by what TikTok
+  // answered (tiktokWriteOutcomeOptions). Once TikTok has accepted the copy task,
+  // every failure is `unknown` (the service says so on the error it throws): the
+  // copy may exist whatever the failing request answered.
+  let dispatched = false;
+  let writeStart = 0;
+  try {
+    refuseUnsupportedType();
 
-  const { campaign, copy } = await tiktokService.duplicateEntity(
-    "campaign",
-    input.entityId,
-    input.options,
-    context,
-    {
-      intervalMs: mcpConfig.tiktokCopyTaskPollIntervalMs,
-      maxAttempts: mcpConfig.tiktokCopyTaskMaxPollAttempts,
-    }
-  );
+    // Only on the real-execution path, so a dry-run preview with a different id is allowed.
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  // The copy task reports the new campaign's id; `campaign` is its read-back.
-  // Duplicate has no `before`. Best-effort: undefined when the read-back failed
-  // (the entity then carries only the id).
-  const newId = String(campaign.campaign_id ?? "");
-  const after: NormalizedEntitySnapshot | undefined = snapshotFromTiktokEntity(
-    input.entityType,
-    newId,
-    campaign,
-    await resolveTiktokCurrency(tiktokService, input.entityType, campaign, context)
-  );
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const { campaign, copy } = await tiktokService.duplicateEntity(
+      "campaign",
+      input.entityId,
+      input.options,
+      context,
+      {
+        intervalMs: mcpConfig.tiktokCopyTaskPollIntervalMs,
+        maxAttempts: mcpConfig.tiktokCopyTaskMaxPollAttempts,
+      }
+    );
+    // The task finished `SUCCESS` and named the new campaign (the service throws
+    // otherwise): the copy exists. The task id names it.
+    const writeOutcome = writeOutcomeApplied(sanitizeOperationId(copy.taskId));
 
-  return {
-    newEntity: campaign,
-    copy,
-    sourceEntityId: input.entityId,
-    entityType: input.entityType,
-    timestamp: new Date().toISOString(),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
+    // The copy task reports the new campaign's id; `campaign` is its read-back.
+    // Duplicate has no `before`. Best-effort: undefined when the read-back failed
+    // (the entity then carries only the id).
+    const newId = String(campaign.campaign_id ?? "");
+    const after: NormalizedEntitySnapshot | undefined = snapshotFromTiktokEntity(
+      input.entityType,
+      newId,
+      campaign,
+      await resolveTiktokCurrency(tiktokService, input.entityType, campaign, context)
+    );
+
+    return {
+      newEntity: campaign,
+      copy,
+      sourceEntityId: input.entityId,
+      entityType: input.entityType,
+      timestamp: new Date().toISOString(),
+      ...(after ? { after } : {}),
+      dispatchedCapability,
+      writeOutcome,
+    };
+  } catch (error) {
+    // An outcome the service already attached (the task was accepted) stands.
+    if (writeOutcomeOf(error) !== undefined) throw error;
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
+  }
 }
 
 export function duplicateEntityResponseFormatter(result: DuplicateEntityOutput): McpTextContent[] {
@@ -227,6 +267,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "tiktok.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic: read the source campaign and project it as the
       // disabled copy (empty new ID). `after` is normalized from the copy read
       // back after the task finished. No `before`.
@@ -264,7 +306,7 @@ export const duplicateEntityTool = {
   // The new campaign, its copy-task report (TikTok's error text, ad group names) and the dry run's
   // projection of the source all carry platform text.
   untrustedContent: {
-    structuredPaths: ["$.newEntity", "$.copy", "$.dryRun", "$.after"],
+    structuredPaths: ["$.newEntity", "$.copy", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

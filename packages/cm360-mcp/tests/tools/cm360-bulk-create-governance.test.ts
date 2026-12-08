@@ -31,8 +31,8 @@ describe("cm360_bulk_create_entities governance contract (effect class)", () => 
     vi.clearAllMocks();
     svc = {
       bulkCreateEntities: vi.fn().mockResolvedValue([
-        { success: true, entity: { id: 1 } },
-        { success: false, error: "x" },
+        { success: true, outcome: "applied", entity: { id: 1 } },
+        { success: false, outcome: "unknown", error: "x" },
       ]),
     };
     mockResolveSessionServices.mockReturnValue({ cm360Service: svc });

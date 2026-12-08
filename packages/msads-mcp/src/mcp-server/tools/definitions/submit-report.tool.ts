@@ -5,8 +5,17 @@ import { z } from "zod";
 import { assertAccountScope } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
-  NO_UNTRUSTED_CONTENT,
+  attachMsAdsWriteFailureOutcome,
+  guardBeforeWrite,
+  singleRequestTrackingId,
+} from "../../../services/msads/write-outcome.js";
+import {
   resolveDatePreset,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  markUpstreamRecords,
   DATE_PRESET_VALUES,
   assertGovernedEffectDryRun,
   EffectResultSchema,
@@ -84,6 +93,11 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the submission did: `applied` when Microsoft Ads answered with a ReportRequestId, `refused` (with evidence: a check before any request, or a 4xx throttle rejection in Microsoft's own error format) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx without a ReportRequestId). Present on every answer of a real call, error answers included; absent on a dry run. `operationId` is the TrackingId when Microsoft gave one."
+      ),
   })
   .describe("Report submission result");
 
@@ -96,10 +110,12 @@ export async function submitReportLogic(
   sdkContext?: SdkContext
 ): Promise<SubmitReportOutput> {
   // The body names an account; the session header pins one. They must match.
-  assertAccountScope(
-    input.accountId,
-    resolveSessionServices(sdkContext).boundAccountId,
-    "accountId"
+  guardBeforeWrite(input.dry_run, () =>
+    assertAccountScope(
+      input.accountId,
+      resolveSessionServices(sdkContext).boundAccountId,
+      "accountId"
+    )
   );
   // Effect-class write: no canonical entity snapshot. The capability is
   // `submit_report` with a null entity kind on every response.
@@ -119,26 +135,47 @@ export async function submitReportLogic(
     };
   }
 
-  const { msadsReportingService } = resolveSessionServices(sdkContext);
+  // The write outcome (#422, #444): a failure before the request is a refusal
+  // with evidence; a failure of the request is classified by what Microsoft Ads
+  // answered (docs/write-outcome.md).
+  let dispatched = false;
+  let since = 0;
+  let reportRequestId: string | undefined;
+  try {
+    const { msadsReportingService } = resolveSessionServices(sdkContext);
 
-  let resolvedStartDate = input.startDate;
-  let resolvedEndDate = input.endDate;
-  if (input.datePreset) {
-    const resolved = resolveDatePreset(input.datePreset);
-    resolvedStartDate = resolved.startDate;
-    resolvedEndDate = resolved.endDate;
+    let resolvedStartDate = input.startDate;
+    let resolvedEndDate = input.endDate;
+    if (input.datePreset) {
+      const resolved = resolveDatePreset(input.datePreset);
+      resolvedStartDate = resolved.startDate;
+      resolvedEndDate = resolved.endDate;
+    }
+
+    dispatched = true;
+    since = markUpstreamRecords();
+    reportRequestId = await msadsReportingService.submitReport(
+      {
+        reportType: input.reportType,
+        accountId: input.accountId,
+        columns: input.columns,
+        dateRange: { startDate: resolvedStartDate!, endDate: resolvedEndDate! },
+        aggregation: input.aggregation,
+      },
+      context
+    );
+  } catch (error) {
+    throw attachMsAdsWriteFailureOutcome(error, { dispatched, sinceRecord: since });
   }
-
-  const reportRequestId = await msadsReportingService.submitReport(
-    {
-      reportType: input.reportType,
-      accountId: input.accountId,
-      columns: input.columns,
-      dateRange: { startDate: resolvedStartDate!, endDate: resolvedEndDate! },
-      aggregation: input.aggregation,
-    },
-    context
-  );
+  // Submit is confirmed by the ReportRequestId the platform minted.
+  const operationId = singleRequestTrackingId(since);
+  const writeOutcome =
+    typeof reportRequestId === "string" && reportRequestId.length > 0
+      ? writeOutcomeApplied(operationId)
+      : writeOutcomeUnknown(
+          "Microsoft Ads answered 2xx without a ReportRequestId, so the submission is not confirmed",
+          operationId
+        );
 
   const effect: EffectResult = {
     effectKind: "report_requested",
@@ -150,6 +187,7 @@ export async function submitReportLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -255,6 +293,8 @@ export const submitReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.submit_report.v1",
+      // States what the write did on every answer of a real call (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Microsoft Ads
       // has no native report validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -276,6 +316,6 @@ export const submitReportTool = {
   ],
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
-  // reportRequestId is an id; dryRun is symbolic over caller input.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // reportRequestId is an id; dryRun is symbolic over caller input. The refusal evidence carries the platform's own error text.
+  untrustedContent: { structuredPaths: ["$.writeOutcome.evidence"], contentBlocks: [] },
 };

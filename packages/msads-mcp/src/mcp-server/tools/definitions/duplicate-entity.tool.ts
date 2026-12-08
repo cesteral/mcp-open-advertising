@@ -4,14 +4,27 @@
 import { z } from "zod";
 import { assertAccountScope } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getDuplicateEntityTypeEnum, type MsAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  getDuplicateEntityTypeEnum,
+  getEntityConfig,
+  type MsAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { runMsAdsDuplicateDryRun, resolveMsAdsDuplicateCapability } from "../utils/dry-run.js";
 import { resolveMsAdsCurrency, snapshotFromMsAdsEntity } from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  markUpstreamRecords,
 } from "@cesteral/shared";
+import {
+  addAnswerConfirmsWrite,
+  attachMsAdsWriteFailureOutcome,
+  guardBeforeWrite,
+  outcomeOfConfirmedAnswer,
+} from "../../../services/msads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -82,6 +95,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` when Microsoft Ads' answer confirms it, `refused` (with evidence: a check before any write request, or a 4xx throttle rejection in Microsoft's own error format) or `unknown` (a timeout, a lost reply, a 5xx, an item listed in PartialErrors, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is the TrackingId when Microsoft gave one."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -93,14 +111,18 @@ export async function duplicateEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<DuplicateEntityOutput> {
-  // The body names an account; the session header pins one. They must match.
-  assertAccountScope(
-    input.accountId,
-    resolveSessionServices(sdkContext).boundAccountId,
-    "accountId"
-  );
-  const { msadsService } = resolveSessionServices(sdkContext);
-  const dispatchedCapability = resolveMsAdsDuplicateCapability(input.entityType);
+  const { msadsService, dispatchedCapability } = guardBeforeWrite(input.dry_run, () => {
+    // The body names an account; the session header pins one. They must match.
+    assertAccountScope(
+      input.accountId,
+      resolveSessionServices(sdkContext).boundAccountId,
+      "accountId"
+    );
+    return {
+      msadsService: resolveSessionServices(sdkContext).msadsService,
+      dispatchedCapability: resolveMsAdsDuplicateCapability(input.entityType),
+    };
+  });
 
   if (input.dry_run === true) {
     const dryRun = await runMsAdsDuplicateDryRun(
@@ -123,12 +145,29 @@ export async function duplicateEntityLogic(
     };
   }
 
-  const { result, item } = await msadsService.duplicateEntity(
-    input.entityType as MsAdsEntityType,
-    input.accountId,
-    input.entityId,
-    input.options,
-    context
+  // The write outcome (#422, #444): the source is read first, so a failure of
+  // that read (marked by the service) is a refusal, since no Add left. The try
+  // ends at the write.
+  let since = 0;
+  let duplicated: Awaited<ReturnType<typeof msadsService.duplicateEntity>>;
+  try {
+    since = markUpstreamRecords();
+    duplicated = await msadsService.duplicateEntity(
+      input.entityType as MsAdsEntityType,
+      input.accountId,
+      input.entityId,
+      input.options,
+      context
+    );
+  } catch (error) {
+    throw attachMsAdsWriteFailureOutcome(error, { dispatched: true, sinceRecord: since });
+  }
+  const { result, item } = duplicated;
+  const idsField = getEntityConfig(input.entityType as MsAdsEntityType).idsField;
+  const writeOutcome = outcomeOfConfirmedAnswer(
+    addAnswerConfirmsWrite(result, { idsField, requested: 1 }),
+    "Microsoft Ads answered 2xx without an id for the copy, so the write is not confirmed",
+    since
   );
 
   // MS Ads Add returns only IDs, so the `after` snapshot is normalized from the
@@ -148,6 +187,7 @@ export async function duplicateEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -203,6 +243,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "msads.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic: read the source and project it as the copy (empty
       // new ID). `after` is normalized from the submitted copy. No `before`.
       supportsDryRun: true,
@@ -234,7 +276,7 @@ export const duplicateEntityTool = {
   responseFormatter: duplicateEntityResponseFormatter,
   // dryRun declared: runMsAdsDuplicateDryRun reads the source entity, so expectedPostState carries its Name. result is the raw Add response, printed in block 0.
   untrustedContent: {
-    structuredPaths: ["$.result", "$.dryRun", "$.after"],
+    structuredPaths: ["$.result", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

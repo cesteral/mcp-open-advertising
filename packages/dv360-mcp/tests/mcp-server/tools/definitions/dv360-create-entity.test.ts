@@ -211,7 +211,8 @@ describe("dv360_create_entity", () => {
         "campaign",
         expect.objectContaining({ advertiserId: "adv-1" }),
         expect.objectContaining({ displayName: "Test Campaign" }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Function) // onDispatch
       );
     });
 

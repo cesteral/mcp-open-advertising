@@ -398,7 +398,7 @@ describe("GAdsService", () => {
         .mockResolvedValueOnce({
           results: [{ adGroup: { id: "111", name: "Test Group", cpcBidMicros: "1000000" } }],
         })
-        .mockResolvedValueOnce({});
+        .mockResolvedValueOnce({ results: [{ resourceName: "customers/123/adGroups/111" }] });
 
       const { results } = await service.adjustBids("123", [
         { adGroupId: "111", cpcBidMicros: "1500000" },
@@ -406,6 +406,7 @@ describe("GAdsService", () => {
 
       expect(results).toHaveLength(1);
       expect(results[0].success).toBe(true);
+      expect(results[0].outcome).toBe("applied");
       expect(results[0].previousCpcBidMicros).toBe("1000000");
       expect(results[0].newCpcBidMicros).toBe("1500000");
       expect(results[0].adGroupName).toBe("Test Group");

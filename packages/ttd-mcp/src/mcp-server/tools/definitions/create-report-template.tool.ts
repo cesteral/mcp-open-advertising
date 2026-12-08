@@ -8,7 +8,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -99,6 +105,11 @@ export const CreateReportTemplateOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the create did: `applied` (TTD answered 200 with the template data and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without template data). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+      ),
   })
   .describe("Result of report template creation");
 
@@ -124,10 +135,27 @@ const GET_NEWEST_TEMPLATE_QUERY = `query GetNewestTemplate {
   }
 }`;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function createReportTemplateLogic(
   input: CreateReportTemplateInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateReportTemplateOutput> {
+  if (input.dry_run === true) return runCreateReportTemplate(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runCreateReportTemplate(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateReportTemplate(
+  input: CreateReportTemplateInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateReportTemplateOutput> {
   // Effect-class write: a report template is not a canonical ad entity, so there
   // is no entity snapshot. The capability is `manage` with a null entity kind.
@@ -157,6 +185,7 @@ export async function createReportTemplateLogic(
     },
   };
 
+  markDispatched();
   const raw = (await ttdService.graphqlQuery(
     CREATE_REPORT_TEMPLATE_MUTATION,
     variables,
@@ -223,6 +252,11 @@ export async function createReportTemplateLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: mutationExecuted
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "TTD answered 200 without confirming the template (mutation errors, or no template data)"
+        ),
   };
 }
 
@@ -354,6 +388,8 @@ export const createReportTemplateTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.create_report_template.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -420,7 +456,14 @@ export const createReportTemplateTool = {
   responseFormatter: createReportTemplateResponseFormatter,
   // The effect summary carries the template name TTD returns.
   untrustedContent: {
-    structuredPaths: ["$.templateData", "$.templateName", "$.errors", "$.rawResponse", "$.effect"],
+    structuredPaths: [
+      "$.templateData",
+      "$.templateName",
+      "$.errors",
+      "$.rawResponse",
+      "$.effect",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

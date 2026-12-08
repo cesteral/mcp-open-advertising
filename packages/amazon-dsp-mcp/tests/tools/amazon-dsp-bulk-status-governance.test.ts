@@ -39,8 +39,8 @@ describe("amazon_dsp_bulk_update_status governance contract (effect class)", () 
     svc = {
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
-          { entityId: "ord_111111", success: true },
-          { entityId: "ord_222222", success: false, error: "x" },
+          { entityId: "ord_111111", success: true, outcome: "applied" },
+          { entityId: "ord_222222", success: false, outcome: "unknown", error: "x" },
         ],
       }),
     };

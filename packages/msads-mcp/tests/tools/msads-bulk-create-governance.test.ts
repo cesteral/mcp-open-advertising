@@ -35,8 +35,8 @@ describe("msads_bulk_create_entities governance contract (effect class)", () => 
     svc = {
       quotaScope: { userId: "u1", customerId: "c1" },
       bulkCreateEntities: vi.fn().mockResolvedValue([
-        { index: 0, entityId: "1", success: true },
-        { index: 1, entityId: "2", success: true },
+        { index: 0, entityId: "1", success: true, outcome: "applied" },
+        { index: 1, entityId: "2", success: true, outcome: "applied" },
       ]),
     };
     mockResolveSessionServices.mockReturnValue({ msadsService: svc });
@@ -95,16 +95,18 @@ describe("msads_bulk_create_entities governance contract (effect class)", () => 
 
   it("a mixed batch types each row and counts successes and failures", async () => {
     svc.bulkCreateEntities.mockResolvedValue([
-      { index: 0, entityId: "1", success: true },
-      { index: 1, success: false, error: "InvalidName", errorCode: "E101" },
+      { index: 0, entityId: "1", success: true, outcome: "applied" },
+      { index: 1, success: false, error: "InvalidName", errorCode: "E101", outcome: "unknown" },
     ]);
     const result = await bulkCreateEntitiesLogic({ ...baseInput } as any, ctx, sdk);
     expect(result.successCount).toBe(1);
     expect(result.failureCount).toBe(1);
     expect(result.results).toEqual([
-      { index: 0, entityId: "1", success: true },
-      { index: 1, success: false, error: "InvalidName", errorCode: "E101" },
+      { index: 0, entityId: "1", success: true, outcome: "applied" },
+      { index: 1, success: false, error: "InvalidName", errorCode: "E101", outcome: "unknown" },
     ]);
+    // A mixed batch is unknown at batch level.
+    expect(result.writeOutcome).toMatchObject({ state: "unknown" });
     expect(() => BulkCreateEntitiesOutputSchema.parse(result)).not.toThrow();
     // index and success are required on every row
     expect(() =>

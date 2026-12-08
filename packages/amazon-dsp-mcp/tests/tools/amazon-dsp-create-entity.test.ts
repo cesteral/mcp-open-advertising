@@ -95,7 +95,9 @@ describe("amazonDsp_create_entity tool", () => {
 
       expect(result.entityType).toBe("order");
       expect(result.entity).toEqual({ campaignId: "cmp_999", name: "Test Order" });
-      expect(mockCreateEntity).toHaveBeenCalledWith("order", ACCOUNT, campaignData, baseContext);
+      expect(mockCreateEntity).toHaveBeenCalledWith("order", ACCOUNT, campaignData, baseContext, {
+        onDispatch: expect.any(Function),
+      });
     });
 
     it("creates a creative (Unified ad) — creatable since #234", async () => {

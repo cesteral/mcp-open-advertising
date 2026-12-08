@@ -185,7 +185,8 @@ describe("dv360_delete_entity", () => {
       expect(mockDv360Service.deleteEntity).toHaveBeenCalledWith(
         "lineItem",
         expect.objectContaining({ advertiserId: "adv-1", lineItemId: "li-999" }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Function) // onDispatch
       );
     });
 
