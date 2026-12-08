@@ -16,8 +16,37 @@ import {
 import { buildListQuery, buildGetByIdQuery } from "../../mcp-server/tools/utils/gaql-helpers.js";
 import { CAMPAIGN_BIDDING_SELECT_FIELDS } from "../../mcp-server/tools/utils/duplicate-copy.js";
 import type { GoogleAdsQueryRow } from "./types.js";
+import { bulkRowOutcomeOfFailure } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  gadsRowFailureOutcome,
+  mutateAnswerOutcome,
+  mutateRowOutcome,
+  partialFailureErrors,
+} from "./write-outcome.js";
 
 export type { GoogleAdsQueryRow };
+
+/** One ad group of `adjustBids`; `outcome` is what its write did (#444). */
+export interface AdjustBidsRow {
+  adGroupId: string;
+  adGroupName?: string;
+  success: boolean;
+  outcome: BulkRowOutcome;
+  previousCpcBidMicros?: string;
+  previousCpmBidMicros?: string;
+  newCpcBidMicros?: string;
+  newCpmBidMicros?: string;
+  error?: string;
+}
+
+/** One entity of `bulkUpdateStatus`; `outcome` is what its write did (#444). */
+export interface BulkStatusRow {
+  entityId: string;
+  success: boolean;
+  outcome: BulkRowOutcome;
+  error?: string;
+}
 
 /**
  * Prefix marking a cursor this service minted (as opposed to a raw upstream
@@ -590,28 +619,8 @@ export class GAdsService {
       cpmBidMicros?: string;
     }>,
     context?: RequestContext
-  ): Promise<{
-    results: Array<{
-      adGroupId: string;
-      adGroupName?: string;
-      success: boolean;
-      previousCpcBidMicros?: string;
-      previousCpmBidMicros?: string;
-      newCpcBidMicros?: string;
-      newCpmBidMicros?: string;
-      error?: string;
-    }>;
-  }> {
-    const results: Array<{
-      adGroupId: string;
-      adGroupName?: string;
-      success: boolean;
-      previousCpcBidMicros?: string;
-      previousCpmBidMicros?: string;
-      newCpcBidMicros?: string;
-      newCpmBidMicros?: string;
-      error?: string;
-    }> = [];
+  ): Promise<{ results: AdjustBidsRow[] }> {
+    const results: AdjustBidsRow[] = [];
 
     for (const adjustment of adjustments) {
       // The id is interpolated into GAQL and into the resource name, and an
@@ -621,10 +630,14 @@ export class GAdsService {
         results.push({
           adGroupId: adjustment.adGroupId,
           success: false,
+          outcome: "refused",
           error: `adGroupId must be a numeric ad group ID, got ${JSON.stringify(adjustment.adGroupId)}`,
         });
         continue;
       }
+      // Set just before the update leaves; a failure before it is a refusal
+      // (the read sent no write), a failure after it is classified by answer.
+      let updateSent = false;
       try {
         // 1. Read — fetch current ad group to capture previous bids
         const readQuery = `SELECT ad_group.id, ad_group.name, ad_group.cpc_bid_micros, ad_group.cpm_bid_micros FROM ad_group WHERE ad_group.id = ${adjustment.adGroupId}`;
@@ -640,6 +653,7 @@ export class GAdsService {
           results.push({
             adGroupId: adjustment.adGroupId,
             success: false,
+            outcome: "refused",
             error: `Ad group ${adjustment.adGroupId} not found in customer ${customerId}`,
           });
           continue;
@@ -669,9 +683,10 @@ export class GAdsService {
         const resourceName = buildResourceName("adGroup", customerId, adjustment.adGroupId);
         const mutateUrl = buildMutateUrl("adGroup", customerId);
 
+        updateSent = true;
         await this.rateLimiter.consume(`gads:${customerId}`);
 
-        await this.httpClient.fetch(mutateUrl, context, {
+        const answer = await this.httpClient.fetch(mutateUrl, context, {
           method: "POST",
           body: JSON.stringify({
             operations: [
@@ -683,10 +698,24 @@ export class GAdsService {
           }),
         });
 
+        // Only a result naming the ad group confirms the update.
+        if (mutateAnswerOutcome(answer, 1).state !== "applied") {
+          results.push({
+            adGroupId: adjustment.adGroupId,
+            adGroupName,
+            success: false,
+            outcome: "unknown",
+            error:
+              "Google Ads answered 2xx without a resource name for the update, so the bid change is not confirmed",
+          });
+          continue;
+        }
+
         results.push({
           adGroupId: adjustment.adGroupId,
           adGroupName,
           success: true,
+          outcome: "applied",
           previousCpcBidMicros,
           previousCpmBidMicros,
           newCpcBidMicros: adjustment.cpcBidMicros,
@@ -701,46 +730,15 @@ export class GAdsService {
         results.push({
           adGroupId: adjustment.adGroupId,
           success: false,
+          outcome: updateSent
+            ? gadsRowFailureOutcome(error)
+            : bulkRowOutcomeOfFailure(error, { dispatched: false }),
           error: errorMessage,
         });
       }
     }
 
     return { results };
-  }
-
-  // ─── Helpers ─────────────────────────────────────────────────────
-
-  /**
-   * Parse per-operation error messages from a Google Ads partial failure response.
-   * Returns a Map from operation index to error message string.
-   */
-  private parsePartialFailureErrors(result: Record<string, unknown>): Map<number, string> {
-    const errorsByIndex = new Map<number, string>();
-    const partialErrors = (result.partialFailureError as Record<string, unknown>) ?? null;
-    if (!partialErrors) return errorsByIndex;
-
-    const errorDetails = (partialErrors.details ?? []) as Array<Record<string, unknown>>;
-    for (const detail of errorDetails) {
-      const errors = (detail?.errors ?? []) as Array<Record<string, unknown>>;
-      for (const err of errors) {
-        const location = err?.location as Record<string, unknown> | undefined;
-        const fieldPathElements = (location?.fieldPathElements ?? []) as Array<
-          Record<string, unknown>
-        >;
-        const opElement = fieldPathElements.find(
-          (el) => el.fieldName === "operations" && el.index != null
-        );
-        const opIndex = opElement ? Number(opElement.index) : -1;
-        const message =
-          (err?.message as string) ??
-          (err?.errorCode ? JSON.stringify(err.errorCode) : "Unknown error");
-        if (opIndex >= 0) {
-          errorsByIndex.set(opIndex, message);
-        }
-      }
-    }
-    return errorsByIndex;
   }
 
   // ─── Bulk Operations ──────────────────────────────────────────────
@@ -755,7 +753,7 @@ export class GAdsService {
     entityIds: string[],
     status: "ENABLED" | "PAUSED" | "REMOVED",
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkStatusRow[] }> {
     await this.rateLimiter.consume(`gads:${customerId}`);
 
     this.logger.debug(
@@ -766,12 +764,14 @@ export class GAdsService {
     const config = getEntityConfig(entityType);
     const mutateUrl = buildMutateUrl(entityType, customerId);
 
-    // Reject entity types without a status field (e.g., campaignBudget, asset)
+    // Reject entity types without a status field (e.g., campaignBudget, asset).
+    // Decided locally, before any request: a refusal.
     if (!config.statusField && status !== "REMOVED") {
       return {
         results: entityIds.map((entityId) => ({
           entityId,
           success: false,
+          outcome: "refused" as const,
           error: `Entity type "${entityType}" does not have a status field and cannot be set to ${status}`,
         })),
       };
@@ -781,89 +781,45 @@ export class GAdsService {
     const statusFieldParts = (config.statusField || "").split(".");
     const statusProperty = statusFieldParts[statusFieldParts.length - 1] || "status";
 
-    if (status === "REMOVED") {
-      // Use remove operations for REMOVED status
-      const operations = entityIds.map((entityId) => ({
-        remove: buildResourceName(entityType, customerId, entityId),
-      }));
-
-      try {
-        const result = (await this.httpClient.fetch(mutateUrl, context, {
-          method: "POST",
-          body: JSON.stringify({ operations, partialFailure: true }),
-        })) as Record<string, unknown>;
-
-        // Parse per-operation errors from partial failure details
-        const errorsByIndex = this.parsePartialFailureErrors(result);
-        const mutateResults = (result.results as Array<Record<string, unknown>>) || [];
-
-        return {
-          results: entityIds.map((entityId, idx) => {
-            const error = errorsByIndex.get(idx);
-            if (error) {
-              return { entityId, success: false, error };
-            }
-            const resultEntry = mutateResults[idx];
-            const hasResult = resultEntry && Object.keys(resultEntry).length > 0;
-            return {
-              entityId,
-              success: hasResult,
-              error: !hasResult ? "Operation produced no result" : undefined,
-            };
-          }),
-        };
-      } catch (error: unknown) {
-        const errorMessage = (error as { message?: string })?.message ?? String(error);
-        return {
-          results: entityIds.map((entityId) => ({
-            entityId,
-            success: false,
-            error: errorMessage,
-          })),
-        };
-      }
-    }
-
-    // For ENABLED/PAUSED, use update operations
-    const operations = entityIds.map((entityId) => ({
-      update: {
-        resourceName: buildResourceName(entityType, customerId, entityId),
-        [statusProperty]: status,
-      },
-      updateMask: statusProperty,
-    }));
+    // REMOVED uses remove operations; ENABLED/PAUSED use update operations.
+    const operations =
+      status === "REMOVED"
+        ? entityIds.map((entityId) => ({
+            remove: buildResourceName(entityType, customerId, entityId),
+          }))
+        : entityIds.map((entityId) => ({
+            update: {
+              resourceName: buildResourceName(entityType, customerId, entityId),
+              [statusProperty]: status,
+            },
+            updateMask: statusProperty,
+          }));
 
     try {
+      // `partialFailure: true`: the 200 answer names each operation that failed,
+      // so one row's failure never reads as the batch's.
       const result = (await this.httpClient.fetch(mutateUrl, context, {
         method: "POST",
         body: JSON.stringify({ operations, partialFailure: true }),
       })) as Record<string, unknown>;
 
-      // Parse per-operation errors from partial failure details
-      const errorsByIndex = this.parsePartialFailureErrors(result);
-      const mutateResults = (result.results as Array<Record<string, unknown>>) || [];
-
+      const partial = partialFailureErrors(result);
       return {
-        results: entityIds.map((entityId, idx) => {
-          const error = errorsByIndex.get(idx);
-          if (error) {
-            return { entityId, success: false, error };
-          }
-          const resultEntry = mutateResults[idx];
-          const hasResult = resultEntry && Object.keys(resultEntry).length > 0;
-          return {
-            entityId,
-            success: hasResult,
-            error: !hasResult ? "Operation produced no result" : undefined,
-          };
+        results: entityIds.map((entityId, idx): BulkStatusRow => {
+          const row = mutateRowOutcome(result, idx, partial);
+          return row.outcome === "applied"
+            ? { entityId, success: true, outcome: "applied" }
+            : { entityId, success: false, outcome: row.outcome, error: row.error };
         }),
       };
     } catch (error: unknown) {
       const errorMessage = (error as { message?: string })?.message ?? String(error);
+      const outcome = gadsRowFailureOutcome(error);
       return {
         results: entityIds.map((entityId) => ({
           entityId,
           success: false,
+          outcome,
           error: errorMessage,
         })),
       };

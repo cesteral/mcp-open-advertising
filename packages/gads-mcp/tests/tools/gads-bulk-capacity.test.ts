@@ -51,7 +51,7 @@ beforeEach(() => {
   fetch = vi.fn(async (path: string) =>
     path.endsWith("googleAds:search")
       ? { results: [{ adGroup: { id: "1", name: "AG", cpcBidMicros: "1000000" } }] }
-      : { results: [{}] }
+      : { results: [{ resourceName: "customers/1234567890/adGroups/1" }] }
   );
   const service = new GAdsService(
     { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any,

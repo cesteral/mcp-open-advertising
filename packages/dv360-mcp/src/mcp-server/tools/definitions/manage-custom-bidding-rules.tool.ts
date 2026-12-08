@@ -10,7 +10,15 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  attachWriteOutcome,
+  attachWriteFailureOutcome,
+  writeOutcomeOf,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -131,6 +139,11 @@ export const ManageCustomBiddingRulesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did. `upload` is two requests (the bytes, then the rules resource): `applied` when the resource was created, `refused` (with evidence) when a check or the bytes upload failed before anything was written (or DV360 rejected the bytes upload with a 4xx in Google's error format), `unknown` for a timeout, a lost reply, a 5xx, or any failure after the bytes were uploaded. `list`, `get` and `getActive` send no write: `refused` with `pre_dispatch` evidence that says so. Present on every answer of a real call, error answers included; absent on a dry run."
+      ),
   })
   .describe("Manage custom bidding rules result");
 
@@ -144,6 +157,32 @@ export async function manageCustomBiddingRulesLogic(
   input: ManageCustomBiddingRulesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<ManageCustomBiddingRulesOutput> {
+  // The write outcome (#422): only `upload` writes. A failure before the bytes
+  // are sent is a refusal with evidence; a failure of the bytes upload is
+  // classified by what DV360 answered (services/dv360/write-outcome.ts); a
+  // failure of the later rules-resource create is `unknown`, because the bytes
+  // are already uploaded (it states that itself, `writeOutcomeOf`). The other
+  // actions (list, get, getActive) send no write and state no outcome at all,
+  // on success or on error, like a dry run. (An error from one still gets the
+  // factory's fallback `unknown`: the shared handler cannot tell a read action.)
+  let dispatched = false;
+  try {
+    return await runManageCustomBiddingRules(input, context, sdkContext, () => {
+      dispatched = true;
+    });
+  } catch (error) {
+    if (writeOutcomeOf(error)) throw error;
+    if (input.action !== "upload") throw error;
+    throw attachWriteFailureOutcome(error, { dispatched, upstream: dv360WriteOutcomeOptions });
+  }
+}
+
+async function runManageCustomBiddingRules(
+  input: ManageCustomBiddingRulesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<ManageCustomBiddingRulesOutput> {
   // Effect-class write: custom bidding rules are not a canonical entity.
   const dispatchedCapability: DispatchedCapability = {
@@ -208,16 +247,29 @@ export async function manageCustomBiddingRulesLogic(
         algorithmId,
         input.rulesContent,
         scope,
-        context
+        context,
+        markDispatched
       );
 
       // Step 2: Create rules resource
-      const rules = await dv360Service.createCustomBiddingRules(
-        algorithmId,
-        uploadResult.resourceName,
-        scope,
-        context
-      );
+      let rules: Awaited<ReturnType<typeof dv360Service.createCustomBiddingRules>>;
+      try {
+        rules = await dv360Service.createCustomBiddingRules(
+          algorithmId,
+          uploadResult.resourceName,
+          scope,
+          context
+        );
+      } catch (error) {
+        // The bytes are uploaded: whatever this request answered, the write is
+        // no longer shown not to have happened.
+        throw attachWriteOutcome(
+          error,
+          writeOutcomeUnknown(
+            "The rules bytes were uploaded, but creating the rules resource failed or was not confirmed"
+          )
+        );
+      }
 
       result.rules = {
         customBiddingAlgorithmRulesId: rules.customBiddingAlgorithmRulesId,
@@ -231,6 +283,9 @@ export async function manageCustomBiddingRulesLogic(
             }
           : undefined,
       };
+      // The rules resource was created: DV360 answered 2xx with it (its state,
+      // PENDING until processed or REJECTED with errors, is in the result).
+      result.writeOutcome = writeOutcomeApplied();
       break;
     }
 
@@ -476,6 +531,8 @@ export const manageCustomBiddingRulesTool = {
       entityIdArgs: ["customBiddingAlgorithmId", "advertiserId", "partnerId"],
       schemaVersion: 1,
       contractId: "dv360.manage_custom_bidding_rules.v1",
+      // States what the write did on every answer of a real call (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -484,5 +541,8 @@ export const manageCustomBiddingRulesTool = {
   },
   logic: manageCustomBiddingRulesLogic,
   responseFormatter: manageCustomBiddingRulesResponseFormatter,
-  untrustedContent: { structuredPaths: ["$.rules", "$.rulesList"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.rules", "$.rulesList", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

@@ -32,7 +32,16 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  markUpstreamRecords,
 } from "@cesteral/shared";
+import {
+  attachMsAdsWriteFailureOutcome,
+  guardBeforeWrite,
+  outcomeOfConfirmedAnswer,
+  updateAnswerConfirmsWrite,
+} from "../../../services/msads/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -121,6 +130,11 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` when Microsoft Ads' answer confirms it, `refused` (with evidence: a check before any write request, or a 4xx throttle rejection in Microsoft's own error format) or `unknown` (a timeout, a lost reply, a 5xx, an item listed in PartialErrors, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is the TrackingId when Microsoft gave one."
+      ),
   })
   .describe("Entity update result");
 
@@ -150,18 +164,22 @@ export async function updateEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<UpdateEntityOutput> {
-  // The body names an account; the session header pins one. They must match.
-  assertAccountScope(
-    input.accountId,
-    resolveSessionServices(sdkContext).boundAccountId,
-    "accountId"
-  );
-  const { msadsService } = resolveSessionServices(sdkContext);
-
-  // The (operation, entityKind) this call resolves to — derived from the
-  // `data` payload. Required on every governed response.
-  const dispatchedCapability = resolveMsAdsDispatchedCapability(input.entityType, input.data);
-  const readParams = buildReadParams(input);
+  const { msadsService, dispatchedCapability, readParams } = guardBeforeWrite(input.dry_run, () => {
+    // The body names an account; the session header pins one. They must match.
+    assertAccountScope(
+      input.accountId,
+      resolveSessionServices(sdkContext).boundAccountId,
+      "accountId"
+    );
+    const { msadsService } = resolveSessionServices(sdkContext);
+    return {
+      msadsService,
+      // The (operation, entityKind) this call resolves to — derived from the
+      // `data` payload. Required on every governed response.
+      dispatchedCapability: resolveMsAdsDispatchedCapability(input.entityType, input.data),
+      readParams: buildReadParams(input),
+    };
+  });
 
   if (input.dry_run === true) {
     const dryRun = await runMsAdsUpdateDryRun(
@@ -185,56 +203,77 @@ export async function updateEntityLogic(
     };
   }
 
-  // R4-U5: capture pre-state before mutating. Best-effort — out-of-scope
-  // entity types and read failures leave `before` undefined.
-  const before = await captureMsAdsSnapshot(
-    msadsService,
-    input.entityType,
-    input.entityId,
-    readParams,
-    context
-  );
-
-  // Microsoft Ads updates wrap the entity in its plural collection key with
-  // the Id field injected, next to the request-body parent element.
-  const config = getEntityConfig(input.entityType as MsAdsEntityType);
+  // The write outcome (#422, #444): a failure before the write request is a
+  // refusal with evidence; a failure of the request is classified by what
+  // Microsoft Ads answered (docs/write-outcome.md); anything that cannot show
+  // the write did not happen is unknown. The factory carries the attached
+  // outcome onto the error answer. The try ends at the write: the re-read
+  // after it must not be classified as if it were the write.
+  let dispatched = false;
+  let since = 0;
+  let before: Awaited<ReturnType<typeof captureMsAdsSnapshot>>;
+  let result: Record<string, unknown>;
   const entityItem = { Id: Number(input.entityId), ...input.data };
-  const payload = { ...buildWriteParentBody(input), [config.pluralName]: [entityItem] };
-
-  // Fail fast on an empty or invalid update payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses (finding M3) so
-  // a payload the tool reports "would FAIL" under dry-run can't execute for real.
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to update a Microsoft Ads entity."
+  try {
+    // R4-U5: capture pre-state before mutating. Best-effort — out-of-scope
+    // entity types and read failures leave `before` undefined.
+    before = await captureMsAdsSnapshot(
+      msadsService,
+      input.entityType,
+      input.entityId,
+      readParams,
+      context
     );
-  }
-  const updateValidationErrors = symbolicValidate(entityItem);
-  if (updateValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
 
-  // A terminal status (registry.json `terminalStatusValues`) is a one-way door:
-  // confirm it as irreversible before the first write. An update that sets no
-  // terminal value does not prompt.
-  await assertTerminalTransitionsConfirmed({
-    count: 1,
-    entityLabel: input.entityType,
-    terminalItems: findTerminalTransitions(TERMINAL_STATUS_VALUES, [
-      { id: input.entityId, payload: input.data },
-    ]),
-    sdkContext,
-  });
+    // Microsoft Ads updates wrap the entity in its plural collection key with
+    // the Id field injected, next to the request-body parent element.
+    const config = getEntityConfig(input.entityType as MsAdsEntityType);
+    const payload = { ...buildWriteParentBody(input), [config.pluralName]: [entityItem] };
 
-  const result = (await msadsService.updateEntity(
-    input.entityType as MsAdsEntityType,
-    payload,
-    context
-  )) as Record<string, unknown>;
+    // Fail fast on an empty or invalid update payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses (finding M3) so
+    // a payload the tool reports "would FAIL" under dry-run can't execute for real.
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to update a Microsoft Ads entity."
+      );
+    }
+    const updateValidationErrors = symbolicValidate(entityItem);
+    if (updateValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    // A terminal status (registry.json `terminalStatusValues`) is a one-way door:
+    // confirm it as irreversible before the first write. An update that sets no
+    // terminal value does not prompt.
+    await assertTerminalTransitionsConfirmed({
+      count: 1,
+      entityLabel: input.entityType,
+      terminalItems: findTerminalTransitions(TERMINAL_STATUS_VALUES, [
+        { id: input.entityId, payload: input.data },
+      ]),
+      sdkContext,
+    });
+
+    dispatched = true;
+    since = markUpstreamRecords();
+    result = (await msadsService.updateEntity(
+      input.entityType as MsAdsEntityType,
+      payload,
+      context
+    )) as Record<string, unknown>;
+  } catch (error) {
+    throw attachMsAdsWriteFailureOutcome(error, { dispatched, sinceRecord: since });
+  }
+  const writeOutcome = outcomeOfConfirmedAnswer(
+    updateAnswerConfirmsWrite(result, 1),
+    "Microsoft Ads answered 2xx but not with a JSON object, so the write is not confirmed",
+    since
+  );
 
   // R4-U5: the MS Ads PUT returns only batch errors / partial-failure markers,
   // never the patched entity — re-read post-write to capture `after`. If the
@@ -264,6 +303,7 @@ export async function updateEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -334,6 +374,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "msads.update_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // R4-U5: `dry_run` is symbolic apply — Microsoft Ads exposes no native
       // validate / preview / draft mode. Validation runs symbolic business
       // rules; expected post-state is the read-partner snapshot shallow-merged
@@ -369,7 +411,7 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // dryRun declared: runMsAdsUpdateDryRun reads the entity, so expectedPostState carries its Name. result is the raw update response (BatchErrors text), printed in block 0.
   untrustedContent: {
-    structuredPaths: ["$.result", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.result", "$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

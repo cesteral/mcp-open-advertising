@@ -12,7 +12,17 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  markUpstreamRecords,
 } from "@cesteral/shared";
+import {
+  addAnswerConfirmsWrite,
+  attachMsAdsWriteFailureOutcome,
+  guardBeforeWrite,
+  outcomeOfConfirmedAnswer,
+} from "../../../services/msads/write-outcome.js";
+import type { WriteOutcome } from "@cesteral/shared";
 import type {
   RequestContext,
   McpTextContent,
@@ -61,6 +71,11 @@ export const ManageAdExtensionsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` when Microsoft Ads' answer confirms every item, `refused` (with evidence: a check before any write request, or a 4xx throttle rejection in Microsoft's own error format) or `unknown` (a timeout, a lost reply, a 5xx, an item listed in PartialErrors, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run and on a read operation, which write nothing. `operationId` is the TrackingId when Microsoft gave one."
+      ),
   })
   .describe("Ad extension management result");
 
@@ -105,7 +120,9 @@ export async function manageAdExtensionsLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<ManageAdExtensionsOutput> {
-  assertMsAdsPayloadAccountScope(sdkContext, input.data, "data");
+  guardBeforeWrite(input.dry_run, () =>
+    assertMsAdsPayloadAccountScope(sdkContext, input.data, "data")
+  );
   // Effect-class write: ad-extension associations are not a canonical entity.
   const dispatchedCapability: DispatchedCapability = {
     operation: "manage",
@@ -134,47 +151,82 @@ export async function manageAdExtensionsLogic(
     };
   }
 
-  const { msadsService } = resolveSessionServices(sdkContext);
-
-  const op = OPERATION_PATHS[input.operation];
-  if (!op) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Unknown ad extension operation: ${input.operation}`
-    );
-  }
-
-  // Writes go through the PartialErrors mapping: a batch whose every item was
-  // rejected throws; a partial success is reported in the effect summary.
+  // The write outcome (#422, #444): a failure before the request is a refusal
+  // with evidence; a failure of the request is classified by what Microsoft Ads
+  // answered (docs/write-outcome.md). A read operation writes nothing and
+  // states no outcome. The try ends at the request.
+  let dispatched = false;
+  let since = 0;
   let result: Record<string, unknown>;
   let counts: Record<string, number | boolean> = {};
-  if (op.batch) {
-    const batch = await msadsService.executeOperation(
-      op.path,
-      input.data,
-      context,
-      op.method,
-      op.batch
-    );
-    result = {
-      ...(batch.response && typeof batch.response === "object"
-        ? (batch.response as Record<string, unknown>)
-        : {}),
-      itemFailures: batch.failures,
-    };
-    counts = {
-      requested: batch.requested,
-      succeeded: batch.succeeded,
-      failed: batch.failed,
-      partial_success: batch.failed > 0,
-    };
-  } else {
-    result = (await msadsService.executeOperation(
-      op.path,
-      input.data,
-      context,
-      op.method
-    )) as Record<string, unknown>;
+  let writeOutcome: WriteOutcome | undefined;
+  try {
+    const { msadsService } = resolveSessionServices(sdkContext);
+
+    const op = OPERATION_PATHS[input.operation];
+    if (!op) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Unknown ad extension operation: ${input.operation}`
+      );
+    }
+
+    // Writes go through the PartialErrors mapping: a batch whose every item was
+    // rejected throws; a partial success is reported in the effect summary.
+    if (op.batch) {
+      dispatched = true;
+      since = markUpstreamRecords();
+      const batch = await msadsService.executeOperation(
+        op.path,
+        input.data,
+        context,
+        op.method,
+        op.batch
+      );
+      result = {
+        ...(batch.response && typeof batch.response === "object"
+          ? (batch.response as Record<string, unknown>)
+          : {}),
+        itemFailures: batch.failures,
+      };
+      counts = {
+        requested: batch.requested,
+        succeeded: batch.succeeded,
+        failed: batch.failed,
+        partial_success: batch.failed > 0,
+      };
+      // Applied only when every item was accepted and the answer confirms the
+      // write: an Add by the id minted for each item, any other batch by a JSON
+      // object answer. An item in PartialErrors leaves the batch unknown.
+      const confirmed =
+        batch.failed === 0 &&
+        (op.batch.idsField
+          ? addAnswerConfirmsWrite(batch.response, {
+              idsField: op.batch.idsField,
+              requested: batch.requested,
+            })
+          : typeof batch.response === "object" &&
+            batch.response !== null &&
+            !Array.isArray(batch.response));
+      writeOutcome = outcomeOfConfirmedAnswer(
+        confirmed,
+        batch.failed > 0
+          ? `${batch.failed} of ${batch.requested} item(s) were listed in PartialErrors, so the batch is not shown to have applied`
+          : "Microsoft Ads answered 2xx without confirming every item, so the write is not confirmed",
+        since
+      );
+    } else {
+      dispatched = true;
+      since = markUpstreamRecords();
+      result = (await msadsService.executeOperation(
+        op.path,
+        input.data,
+        context,
+        op.method
+      )) as Record<string, unknown>;
+    }
+  } catch (error) {
+    throw attachMsAdsWriteFailureOutcome(error, { dispatched, sinceRecord: since });
   }
 
   // Effect summary carries audit identity only — never the raw association data.
@@ -189,6 +241,7 @@ export async function manageAdExtensionsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    ...(writeOutcome ? { writeOutcome } : {}),
   };
 }
 
@@ -235,6 +288,8 @@ export const manageAdExtensionsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.manage_ad_extensions.v1",
+      // States what the write did on every answer of a real write (#422); a read operation states none.
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -258,7 +313,7 @@ export const manageAdExtensionsTool = {
   responseFormatter: manageAdExtensionsResponseFormatter,
   // result is the raw association response (records and error text), printed in block 0. dryRun is symbolic and prints only the operation name.
   untrustedContent: {
-    structuredPaths: ["$.result"],
+    structuredPaths: ["$.result", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };
