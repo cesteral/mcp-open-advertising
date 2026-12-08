@@ -3,10 +3,12 @@
 
 import { describeServerCard } from "@cesteral/shared/testkit";
 import { createMcpHttpServer } from "../../src/mcp-server/transports/streamable-http-transport.js";
+import { RETRY_CONFIG } from "../../src/services/cm360/cm360-http-client.js";
 
 describeServerCard({
   packageName: "cm360-mcp",
   createServer: createMcpHttpServer,
+  retryConfig: RETRY_CONFIG,
   platformConfig: {
     port: 3008,
     cm360ApiBaseUrl: "https://dfareporting.googleapis.com/dfareporting/v5",

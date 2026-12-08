@@ -59,6 +59,8 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     retryDescriptor: {
       maxRetries: TIKTOK_RETRY_CONFIG.maxRetries,
     },
+    // cesteral-governance-layer#3689: the card's worst-case write duration is derived from this config.
+    writeDuration: { retryConfig: TIKTOK_RETRY_CONFIG },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,
       // tiktok-bearer mode: the strategy already validated the adapter.

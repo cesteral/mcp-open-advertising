@@ -43,6 +43,11 @@
 
 import type { RateLimiter } from "../http/rate-limiter.js";
 import { describeRetryPolicy, type ObservedRetryPolicy } from "../http/retryable-fetch.js";
+import {
+  describeWriteDuration,
+  type OperationalWriteDuration,
+  type WriteDurationInput,
+} from "./write-duration.js";
 
 /** How this server's rate limiting actually behaves. */
 export interface OperationalRateLimit {
@@ -134,6 +139,8 @@ export interface OperationalEnvelope {
   idempotency: OperationalIdempotency;
   audit: OperationalAudit;
   rollback: OperationalRollback;
+  /** Worst-case duration of one governed write (cesteral-governance-layer#3689). */
+  writeDuration: OperationalWriteDuration;
 }
 
 /**
@@ -203,6 +210,8 @@ export interface OperationalEnvelopeInput {
   interactionLogMode: string;
   /** This server's terminal operations, from the registry. */
   terminalOperations: TerminalOperation[];
+  /** The server's retry/timeout config, for `writeDuration`. See `describeWriteDuration`. */
+  writeDuration?: Omit<WriteDurationInput, "rateLimiter">;
 }
 
 /**
@@ -255,5 +264,9 @@ export function buildOperationalEnvelope(input: OperationalEnvelopeInput): Opera
       terminalOperations: input.terminalOperations,
       note: ROLLBACK_NOTE,
     },
+    writeDuration: describeWriteDuration({
+      ...input.writeDuration,
+      rateLimiter: input.rateLimiter,
+    }),
   };
 }
