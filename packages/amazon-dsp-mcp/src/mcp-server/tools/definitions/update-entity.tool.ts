@@ -21,7 +21,11 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { WriteOutcomeField } from "../utils/write-outcome-fields.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -74,6 +78,7 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: WriteOutcomeField,
   })
   .describe("Entity update result");
 
@@ -112,49 +117,59 @@ export async function updateEntityLogic(
     };
   }
 
-  // Fail fast on a mismatched account — but only on the real-execution path, so a
-  // dry-run preview with a different id is allowed (matches the other write tools).
-  assertAccountScope(input.profileId, boundProfileId, "profileId");
+  // The write outcome (#444): a failure before the request path (a mismatched
+  // account, an empty or invalid payload, an unsupported entity type) is a
+  // refusal with evidence; from `markDispatched` on, a failure is classified by
+  // what Amazon answered (AMAZON_DSP_WRITE_OUTCOME: never a refusal) and the
+  // factory carries the attached outcome onto the error answer.
+  let before: Awaited<ReturnType<typeof captureAmazonDspSnapshot>> = undefined;
+  const updated = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    // Fail fast on a mismatched account — but only on the real-execution path, so a
+    // dry-run preview with a different id is allowed (matches the other write tools).
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
 
-  // Fail fast on an empty or invalid update payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses (finding M3) so
-  // a payload the tool reports "would FAIL" under dry-run can't execute for real.
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to update an Amazon DSP entity."
+    // Fail fast on an empty or invalid update payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses (finding M3) so
+    // a payload the tool reports "would FAIL" under dry-run can't execute for real.
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to update an Amazon DSP entity."
+      );
+    }
+    const updateValidationErrors = symbolicValidateUpdate(
+      input.entityType,
+      input.entityId,
+      input.data,
+      input.accountId
     );
-  }
-  const updateValidationErrors = symbolicValidateUpdate(
-    input.entityType,
-    input.entityId,
-    input.data,
-    input.accountId
-  );
-  if (updateValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
+    if (updateValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    // R2-U4: capture pre-state before mutating. Best-effort — out-of-scope
+    // entity types and read failures leave `before` undefined.
+    before = await captureAmazonDspSnapshot(
+      amazonDspService,
+      input.entityType,
+      input.accountId,
+      input.entityId,
+      context
     );
-  }
 
-  // R2-U4: capture pre-state before mutating. Best-effort — out-of-scope
-  // entity types and read failures leave `before` undefined.
-  const before = await captureAmazonDspSnapshot(
-    amazonDspService,
-    input.entityType,
-    input.accountId,
-    input.entityId,
-    context
-  );
-
-  const updated = await amazonDspService.updateEntity(
-    input.entityType as AmazonDspEntityType,
-    input.accountId,
-    input.entityId,
-    input.data,
-    context
-  );
+    // `onDispatch` fires after the service's own translation checks pass.
+    return amazonDspService.updateEntity(
+      input.entityType as AmazonDspEntityType,
+      input.accountId,
+      input.entityId,
+      input.data,
+      context,
+      { onDispatch: markDispatched }
+    );
+  });
 
   // R2-U4: the 207 multi-status carries the updated entity
   // (`success[0].<item>`) — normalize it directly, falling back to a re-read
@@ -183,6 +198,8 @@ export async function updateEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // `updateEntity` returns only when the 207 names the item in `success[]`.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -247,6 +264,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "amazon_dsp.update_entity.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // R2-U4: `dry_run` is symbolic apply — the Unified DSP spec declares no
       // validate / preview mode. Validation is the execute path's request
       // translation; expected post-state is the read-partner snapshot
@@ -294,7 +313,7 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // Formatter prints only entityType/entityId and symbolic validation text over caller input, so no content block carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

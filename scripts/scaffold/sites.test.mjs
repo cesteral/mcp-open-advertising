@@ -102,6 +102,19 @@ describe("scaffold: fleet-list inserters", () => {
     );
   });
 
+  it("adds the template's listing tool to ACCOUNT_LISTING_TOOLS and throws without the list", () => {
+    const file = "packages/shared/src/utils/mcp/assert-account-scope.ts";
+    const out = SITE_INSERTERS[file](read(file), server("zzscaffold"));
+    expect(out).toMatch(/^ {2}"zzscaffold_list_accounts",\n\]\);$/m);
+    expect(out.match(/zzscaffold_list_accounts/g)).toHaveLength(1);
+    expect(() =>
+      SITE_INSERTERS[file](
+        read(file).replace("ACCOUNT_LISTING_TOOLS", "RENAMED"),
+        server("zzscaffold")
+      )
+    ).toThrow(/assert-account-scope\.ts.*ACCOUNT_LISTING_TOOLS/);
+  });
+
   it("a missing anchor throws, naming the file", () => {
     const text = read("terraform/main.tf").replace("service_auth_defaults = {", "renamed = {");
     expect(() => SITE_INSERTERS["terraform/main.tf"](text, server("zzscaffold"))).toThrow(

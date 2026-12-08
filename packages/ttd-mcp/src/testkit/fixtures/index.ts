@@ -42,8 +42,8 @@ export const updateBudgetCampaign: TtdWriteFixture = {
     Availability: "Available",
     Budget: { Amount: 50000, CurrencyCode: "USD" },
     DailyBudget: { Amount: 500, CurrencyCode: "USD" },
-    StartDateInclusiveUTC: "2026-01-01T00:00:00Z",
-    EndDateExclusiveUTC: "2026-12-31T00:00:00Z",
+    StartDate: "2026-01-01T00:00:00Z",
+    EndDate: "2026-12-31T00:00:00Z",
   },
   expectedPostState: {
     schemaVersion: 1,
@@ -62,84 +62,8 @@ export const updateBudgetCampaign: TtdWriteFixture = {
   description: "update_budget: campaign lifetime budget increase $50,000 → $75,000",
 };
 
-/** pause: campaign Available → Paused (budget preserved). */
-export const pauseCampaign: TtdWriteFixture = {
-  contractToolSlug: "update_entity",
-  operation: "pause",
-  entityKind: "campaign",
-  args: {
-    entityType: "campaign",
-    advertiserId,
-    entityId: "camp-REDACTED-2",
-    data: { Availability: "Paused" },
-  },
-  preState: {
-    CampaignId: "camp-REDACTED-2",
-    CampaignName: "Sample Campaign 2",
-    AdvertiserId: advertiserId,
-    Availability: "Available",
-    Budget: { Amount: 50000, CurrencyCode: "USD" },
-    DailyBudget: { Amount: 500, CurrencyCode: "USD" },
-    StartDateInclusiveUTC: "2026-01-01T00:00:00Z",
-    EndDateExclusiveUTC: "2026-12-31T00:00:00Z",
-  },
-  expectedPostState: {
-    schemaVersion: 1,
-    platform: "ttd",
-    entityKind: "campaign",
-    platformEntityId: "camp-REDACTED-2",
-    displayName: "Sample Campaign 2",
-    accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "Paused" },
-    budget: {
-      daily: { amountMinor: 50_000, currency: "USD" },
-      lifetime: { amountMinor: 5_000_000, currency: "USD" },
-    },
-    schedule: { startAt: "2026-01-01T00:00:00Z", endAt: "2026-12-31T00:00:00Z" },
-  },
-  description: "pause: campaign transition Available → Paused (budget preserved)",
-};
-
-/** resume: campaign Paused → Available (budget preserved). */
-export const resumeCampaign: TtdWriteFixture = {
-  contractToolSlug: "update_entity",
-  operation: "resume",
-  entityKind: "campaign",
-  args: {
-    entityType: "campaign",
-    advertiserId,
-    entityId: "camp-REDACTED-3",
-    data: { Availability: "Available" },
-  },
-  preState: {
-    CampaignId: "camp-REDACTED-3",
-    CampaignName: "Sample Campaign 3",
-    AdvertiserId: advertiserId,
-    Availability: "Paused",
-    Budget: { Amount: 50000, CurrencyCode: "USD" },
-    DailyBudget: { Amount: 500, CurrencyCode: "USD" },
-    StartDateInclusiveUTC: "2026-01-01T00:00:00Z",
-    EndDateExclusiveUTC: "2026-12-31T00:00:00Z",
-  },
-  expectedPostState: {
-    schemaVersion: 1,
-    platform: "ttd",
-    entityKind: "campaign",
-    platformEntityId: "camp-REDACTED-3",
-    displayName: "Sample Campaign 3",
-    accountId: advertiserId,
-    status: { canonical: "active", platformRaw: "Available" },
-    budget: {
-      daily: { amountMinor: 50_000, currency: "USD" },
-      lifetime: { amountMinor: 5_000_000, currency: "USD" },
-    },
-    schedule: { startAt: "2026-01-01T00:00:00Z", endAt: "2026-12-31T00:00:00Z" },
-  },
-  description: "resume: campaign transition Paused → Available (budget preserved)",
-};
-
 /**
- * pause: ad-group Available → Paused. Ad-group budget lives in
+ * pause: ad group switched off (`IsEnabled: false`). Ad-group budget lives in
  * `RTBAttributes.BudgetSettings` which is out of round-3 scope, so the
  * canonical snapshot carries no budget (both daily and lifetime null).
  */
@@ -151,7 +75,7 @@ export const pauseAdGroup: TtdWriteFixture = {
     entityType: "adGroup",
     advertiserId,
     entityId: "ag-REDACTED-2",
-    data: { Availability: "Paused" },
+    data: { IsEnabled: false },
   },
   preState: {
     AdGroupId: "ag-REDACTED-2",
@@ -159,6 +83,7 @@ export const pauseAdGroup: TtdWriteFixture = {
     CampaignId: "camp-REDACTED-2",
     AdvertiserId: advertiserId,
     Availability: "Available",
+    IsEnabled: true,
   },
   expectedPostState: {
     schemaVersion: 1,
@@ -167,7 +92,7 @@ export const pauseAdGroup: TtdWriteFixture = {
     platformEntityId: "ag-REDACTED-2",
     displayName: "Sample Ad Group 2",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "Paused" },
+    status: { canonical: "paused", platformRaw: "Available" },
     budget: {
       daily: null,
       lifetime: null,
@@ -175,11 +100,11 @@ export const pauseAdGroup: TtdWriteFixture = {
     schedule: { startAt: null, endAt: null },
     parents: [{ kind: "campaign", id: "camp-REDACTED-2" }],
   },
-  description: "pause: ad-group transition Available → Paused (budget out of scope)",
+  description: "pause: ad group switched off (budget out of scope)",
 };
 
 /**
- * resume: ad-group Paused → Available. As with `pauseAdGroup`, ad-group budget
+ * resume: ad group switched on (`IsEnabled: true`). As with `pauseAdGroup`, ad-group budget
  * is out of round-3 scope, so the canonical snapshot carries no budget.
  */
 export const resumeAdGroup: TtdWriteFixture = {
@@ -190,14 +115,15 @@ export const resumeAdGroup: TtdWriteFixture = {
     entityType: "adGroup",
     advertiserId,
     entityId: "ag-REDACTED-3",
-    data: { Availability: "Available" },
+    data: { IsEnabled: true },
   },
   preState: {
     AdGroupId: "ag-REDACTED-3",
     AdGroupName: "Sample Ad Group 3",
     CampaignId: "camp-REDACTED-3",
     AdvertiserId: advertiserId,
-    Availability: "Paused",
+    Availability: "Available",
+    IsEnabled: false,
   },
   expectedPostState: {
     schemaVersion: 1,
@@ -214,7 +140,7 @@ export const resumeAdGroup: TtdWriteFixture = {
     schedule: { startAt: null, endAt: null },
     parents: [{ kind: "campaign", id: "camp-REDACTED-3" }],
   },
-  description: "resume: ad-group transition Paused → Available (budget out of scope)",
+  description: "resume: ad group switched on (budget out of scope)",
 };
 
 /** create: campaign (would-be-created, $30,000 lifetime + $300 daily). */
@@ -229,11 +155,10 @@ export const createCampaign: TtdWriteFixture = {
     data: {
       CampaignName: "New Campaign",
       AdvertiserId: advertiserId,
-      Availability: "Paused",
       Budget: { Amount: 30000, CurrencyCode: "USD" },
       DailyBudget: { Amount: 300, CurrencyCode: "USD" },
-      StartDateInclusiveUTC: "2026-07-01T00:00:00Z",
-      EndDateExclusiveUTC: "2026-12-31T00:00:00Z",
+      StartDate: "2026-07-01T00:00:00Z",
+      EndDate: "2026-12-31T00:00:00Z",
     },
   },
   preState: {},
@@ -244,7 +169,7 @@ export const createCampaign: TtdWriteFixture = {
     platformEntityId: "",
     displayName: "New Campaign",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "Paused" },
+    status: { canonical: "unknown", platformRaw: "" },
     budget: {
       daily: { amountMinor: 30_000, currency: "USD" },
       lifetime: { amountMinor: 3_000_000, currency: "USD" },
@@ -267,7 +192,7 @@ export const createAdGroup: TtdWriteFixture = {
       AdGroupName: "New Ad Group",
       CampaignId: "camp-REDACTED-1",
       AdvertiserId: advertiserId,
-      Availability: "Paused",
+      IsEnabled: false,
     },
   },
   preState: {},
@@ -278,7 +203,7 @@ export const createAdGroup: TtdWriteFixture = {
     platformEntityId: "",
     displayName: "New Ad Group",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "Paused" },
+    status: { canonical: "paused", platformRaw: "" },
     budget: { daily: null, lifetime: null },
     schedule: { startAt: null, endAt: null },
     parents: [{ kind: "campaign", id: "camp-REDACTED-1" }],
@@ -304,8 +229,8 @@ export const deleteCampaign: TtdWriteFixture = {
     Availability: "Available",
     Budget: { Amount: 50000, CurrencyCode: "USD" },
     DailyBudget: { Amount: 500, CurrencyCode: "USD" },
-    StartDateInclusiveUTC: "2026-01-01T00:00:00Z",
-    EndDateExclusiveUTC: "2026-06-30T00:00:00Z",
+    StartDate: "2026-01-01T00:00:00Z",
+    EndDate: "2026-06-30T00:00:00Z",
   },
   expectedPostState: {
     schemaVersion: 1,
@@ -356,8 +281,6 @@ export const deleteAdGroup: TtdWriteFixture = {
 
 export const allFixtures: readonly TtdWriteFixture[] = [
   updateBudgetCampaign,
-  pauseCampaign,
-  resumeCampaign,
   pauseAdGroup,
   resumeAdGroup,
   createCampaign,

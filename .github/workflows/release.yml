@@ -11,8 +11,8 @@ name: Release
 # security fix (#165) and the contract-schema annotation tightening (#171) both
 # sat unpublished while the governance repo kept resolving the older, weaker
 # published bytes under the same version number. These two packages are
-# consumed directly by cesteral-intelligence and version-skew between the repos
-# is a live correctness/security seam, so they get their own cadence.
+# consumed directly by the downstream governance layer and version skew
+# between the repos is a live correctness/security seam, so they get their own cadence.
 on:
   push:
     tags:

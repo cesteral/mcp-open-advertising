@@ -6,7 +6,7 @@
 // official Pinterest OpenAPI spec (https://raw.githubusercontent.com/pinterest/api-description/main/v5/openapi.json).
 
 import type { PinterestHttpClient, PinterestQueryParams } from "./pinterest-http-client.js";
-import type { RateLimiter } from "@cesteral/shared";
+import type { BulkRowOutcome, RateLimiter } from "@cesteral/shared";
 import {
   type RequestContext,
   executeBulkConcurrent,
@@ -22,6 +22,12 @@ import {
 import { buildPinterestDuplicateCopy } from "../../mcp-server/tools/utils/duplicate-copy.js";
 import type { Logger } from "pino";
 import type { components } from "../../generated/types.js";
+import {
+  hasReturnedId,
+  pinterestRowFailureOutcome,
+  unconfirmedAnswerError,
+  type PinterestWriteHooks,
+} from "./write-outcome.js";
 import {
   consumePinterestAccountQuota,
   consumePinterestUserQuota,
@@ -225,11 +231,13 @@ export class PinterestService {
     entityType: T,
     filters: { adAccountId: string },
     body: unknown,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: PinterestWriteHooks
   ): Promise<PinterestEntityMap[T]> {
     const config = getEntityConfig(entityType);
     const path = interpolatePath(config.createPath, { adAccountId: filters.adAccountId });
 
+    hooks?.onSend?.();
     await consumePinterestAccountQuota(
       this.rateLimiter,
       this.httpClient,
@@ -239,11 +247,24 @@ export class PinterestService {
 
     if (!config.batchWrite) {
       // `POST /v5/pins` takes a single `PinCreate` object and returns the Pin.
-      return (await this.httpClient.post(path, body, context)) as PinterestEntityMap[T];
+      // A created Pin carries its id; an answer without one does not confirm the write.
+      const pin = await this.httpClient.post(path, body, context);
+      if (!hasReturnedId(pin, config.idField)) {
+        throw unconfirmedAnswerError(
+          `Pinterest create of ${config.displayName} answered without the created ${config.displayName}'s id; the outcome is unknown — verify before retrying`
+        );
+      }
+      return pin as PinterestEntityMap[T];
     }
     // Batch endpoints take an array (max 30 items); one item per request here.
     const data = await this.httpClient.post(path, [body], context);
-    return unwrapBatchWriteItem(data, config.displayName, "create") as PinterestEntityMap[T];
+    const created = unwrapBatchWriteItem(data, config.displayName, "create");
+    if (!hasReturnedId(created, config.idField)) {
+      throw unconfirmedAnswerError(
+        `Pinterest create of ${config.displayName} returned an item without the created entity's id; the outcome is unknown — verify before retrying`
+      );
+    }
+    return created as PinterestEntityMap[T];
   }
 
   async updateEntity<T extends PinterestEntityType>(
@@ -266,7 +287,16 @@ export class PinterestService {
     // Single-entity endpoints (e.g. /v5/pins/{entityId}) expect a flat body
     const isSingleEntity = config.updatePath.includes("{entityId}");
     if (isSingleEntity) {
-      return this.httpClient.patch(path, updates, context) as Promise<PinterestEntityMap[T]>;
+      // `PATCH /v5/pins/{pin_id}` answers the updated Pin. An answer that is
+      // not that Pin (an empty object, no id) does not confirm the write.
+      const pin = await this.httpClient.patch(path, updates, context);
+      if (!hasReturnedId(pin, config.idField)) {
+        throw unconfirmedAnswerError(
+          `Pinterest update of ${config.displayName} ${entityId} answered without the updated ${config.displayName}; the outcome is unknown — verify before retrying`,
+          { operation: "update", entityId }
+        );
+      }
+      return pin as PinterestEntityMap[T];
     }
 
     // Batch endpoints expect an array body and return { items: [{ data, exceptions }] }.
@@ -307,7 +337,12 @@ export class PinterestService {
     context?: RequestContext
   ): Promise<{
     removal: "archived" | "deleted";
-    results: Array<{ entityId: string; success: boolean; error?: string }>;
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
   }> {
     const config = getEntityConfig(entityType);
 
@@ -316,7 +351,7 @@ export class PinterestService {
         entityIds,
         (entityId) =>
           this.updateEntity(entityType, filters, entityId, { status: "ARCHIVED" }, context),
-        { logger: this.logger }
+        { logger: this.logger, classifyFailure: (error) => pinterestRowFailureOutcome(error) }
       );
       return {
         removal: "archived",
@@ -324,6 +359,7 @@ export class PinterestService {
           entityId: entityIds[i],
           success: r.success,
           ...(r.success ? {} : { error: r.error }),
+          outcome: r.success ? ("applied" as const) : (r.outcome ?? "unknown"),
         })),
       };
     }
@@ -348,6 +384,9 @@ export class PinterestService {
           filters.adAccountId,
           PINTEREST_WRITE_TOKENS
         );
+        // `DELETE /v5/pins/{pin_id}` answers 204 with no body, which the client
+        // returns as `{}`. A 2xx the client read is the answer the code treats as
+        // success; an unreadable body or any error throws and is classified below.
         return this.httpClient.delete(path, {}, context);
       })
     );
@@ -362,6 +401,10 @@ export class PinterestService {
                 outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason),
             }
           : {}),
+        outcome:
+          outcome.status === "fulfilled"
+            ? ("applied" as const)
+            : pinterestRowFailureOutcome(outcome.reason),
       })),
     };
   }
@@ -429,7 +472,8 @@ export class PinterestService {
     filters: { adAccountId: string },
     entityId: string,
     options?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: PinterestWriteHooks
   ): Promise<unknown> {
     const config = getEntityConfig(entityType);
 
@@ -462,7 +506,9 @@ export class PinterestService {
       );
     }
 
-    return this.createEntity(entityType, filters, body, context);
+    // The source read above sent nothing that changes anything: only the create
+    // fires `onSend`.
+    return this.createEntity(entityType, filters, body, context, hooks);
   }
 
   // ─── Bid Adjustment ─────────────────────────────────────────────
@@ -478,6 +524,7 @@ export class PinterestService {
       previousBid?: number;
       newBid?: number;
       error?: string;
+      outcome: BulkRowOutcome;
     }>;
   }> {
     const results: Array<{
@@ -486,9 +533,14 @@ export class PinterestService {
       previousBid?: number;
       newBid?: number;
       error?: string;
+      outcome: BulkRowOutcome;
     }> = [];
 
     for (const adjustment of adjustments) {
+      // Set just before the bid update starts: a failure of the checks or the
+      // read before it sent nothing, so that row is refused; from the update on
+      // it is classified.
+      let updateSent = false;
       try {
         // `bidPrice` is in the advertiser's currency (major units, e.g. 1.5 =
         // $1.50); Pinterest's `bid_in_micro_currency` is an integer in micros.
@@ -509,6 +561,7 @@ export class PinterestService {
             : undefined;
 
         // Update bid
+        updateSent = true;
         await this.updateEntity(
           "adGroup",
           filters,
@@ -524,12 +577,14 @@ export class PinterestService {
           success: true,
           previousBid,
           newBid: adjustment.bidPrice,
+          outcome: "applied",
         });
       } catch (error) {
         results.push({
           adGroupId: adjustment.adGroupId,
           success: false,
           error: error instanceof Error ? error.message : String(error),
+          outcome: pinterestRowFailureOutcome(error, updateSent),
         });
       }
     }
@@ -544,15 +599,27 @@ export class PinterestService {
     filters: { adAccountId: string },
     items: unknown[],
     context?: RequestContext
-  ): Promise<{ results: Array<{ success: boolean; entity?: unknown; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      success: boolean;
+      entity?: unknown;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     const results = await executeBulkConcurrent(
       items,
       async (data) => {
         return this.createEntity(entityType, filters, data, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: (error) => pinterestRowFailureOutcome(error) }
     );
-    return { results };
+    return {
+      results: results.map((r) => ({
+        ...r,
+        outcome: r.success ? ("applied" as const) : (r.outcome ?? "unknown"),
+      })),
+    };
   }
 
   async bulkUpdateEntities(
@@ -560,13 +627,20 @@ export class PinterestService {
     filters: { adAccountId: string },
     items: Array<{ entityId: string; data: unknown }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     const bulkResults = await executeBulkConcurrent(
       items,
       async (item) => {
         return this.updateEntity(entityType, filters, item.entityId, item.data, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: (error) => pinterestRowFailureOutcome(error) }
     );
 
     return {
@@ -574,6 +648,7 @@ export class PinterestService {
         entityId: items[i].entityId,
         success: r.success,
         error: r.error,
+        outcome: r.success ? ("applied" as const) : (r.outcome ?? "unknown"),
       })),
     };
   }
@@ -584,7 +659,14 @@ export class PinterestService {
     entityIds: string[],
     status: string,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     this.logger.debug({ entityType, count: entityIds.length, status }, "Bulk status update");
 
     const bulkResults = await executeBulkConcurrent(
@@ -592,7 +674,7 @@ export class PinterestService {
       async (entityId) => {
         return this.updateEntity(entityType, filters, entityId, { status }, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: (error) => pinterestRowFailureOutcome(error) }
     );
 
     return {
@@ -600,6 +682,7 @@ export class PinterestService {
         entityId: entityIds[i],
         success: r.success,
         error: r.error,
+        outcome: r.success ? ("applied" as const) : (r.outcome ?? "unknown"),
       })),
     };
   }
@@ -685,7 +768,10 @@ export class PinterestService {
     );
 
     const path = `/v5/ad_accounts/${encodeURIComponent(filters.adAccountId)}/ad_groups/audience_sizing`;
-    return this.httpClient.post(path, { targeting_spec: targetingSpec }, context);
+    // Audience sizing estimates; it writes nothing.
+    return this.httpClient.post(path, { targeting_spec: targetingSpec }, context, {
+      readOnly: true,
+    });
   }
 
   // ─── Ad Previews ────────────────────────────────────────────────
@@ -724,7 +810,9 @@ export class PinterestService {
     const preview = await this.httpClient.post(
       path,
       { pin_id: String(pinId), ...(creativeType ? { creative_type: creativeType } : {}) },
-      context
+      context,
+      // An ad preview renders; it writes nothing.
+      { readOnly: true }
     );
     return { pinId: String(pinId), preview };
   }
@@ -879,8 +967,7 @@ export function unwrapBatchWriteItem(
       : undefined;
   const item = items?.[0];
   if (!item || typeof item !== "object") {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
+    throw unconfirmedAnswerError(
       `Pinterest ${operation} of ${subject} returned no result item; the outcome is unknown — verify before retrying`,
       { operation, entityId }
     );
@@ -895,16 +982,17 @@ export function unwrapBatchWriteItem(
     const detail = exceptionList
       .map((e) => (e.code != null ? `[${e.code}] ${e.message ?? ""}` : (e.message ?? "")).trim())
       .join("; ");
-    throw new McpError(
-      JsonRpcErrorCode.ValidationError,
+    // An exception on a 200 item says the item failed, but nothing the repo
+    // cites says which exception codes mean it did nothing: `unknown`, never a refusal.
+    throw unconfirmedAnswerError(
       `Pinterest rejected ${operation} of ${subject}: ${detail || "unspecified error"}`,
-      { operation, entityId, exceptions: exceptionList }
+      { operation, entityId, exceptions: exceptionList },
+      JsonRpcErrorCode.ValidationError
     );
   }
 
   if (!data || typeof data !== "object") {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
+    throw unconfirmedAnswerError(
       `Pinterest ${operation} of ${subject} returned an item with neither data nor exceptions; the outcome is unknown — verify before retrying`,
       { operation, entityId }
     );

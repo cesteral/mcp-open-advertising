@@ -31,6 +31,10 @@ import {
   type TiktokServiceLike,
 } from "./capture-snapshot.js";
 import { adUpdateShapeErrors } from "../../../services/tiktok/tiktok-service.js";
+import {
+  campaignCopyOptionErrors,
+  CAMPAIGN_COPY_SUPPORTED_OBJECTIVES,
+} from "../../../services/tiktok/campaign-copy.js";
 
 export type { TiktokServiceLike };
 
@@ -292,4 +296,76 @@ export function resolveTiktokDuplicateCapability(entityType: string): Dispatched
     operation: "duplicate",
     canonicalEntityKind: ENTITY_KIND_MAP[entityType] ?? null,
   };
+}
+
+export interface TiktokDuplicateDryRunArgs {
+  /** Always `campaign`: the tool refuses other kinds before a dry run. */
+  entityType: string;
+  /** ID of the SOURCE campaign. */
+  entityId: string;
+  options?: Record<string, unknown>;
+}
+
+/**
+ * Symbolic dry-run for `tiktok_duplicate_entity`. TikTok has no native
+ * validator for the copy task, so the copy is projected from the source: the
+ * campaign as read, named `options.campaign_name` or TikTok's default
+ * `COPIED_{source name}`, with `options.budget` if given, and always disabled
+ * (the copy task is sent `operation_status: "DISABLE"`). `platformEntityId` is
+ * empty: TikTok assigns it when the task runs. A read failure propagates, as
+ * for update: a governed dry run that cannot simulate must fail.
+ */
+export async function runTiktokDuplicateDryRun(
+  args: TiktokDuplicateDryRunArgs,
+  service: TiktokServiceLike,
+  context: RequestContext
+): Promise<DryRunResult> {
+  const validationErrors = campaignCopyOptionErrors(args.options);
+  let expectedPostState: NormalizedEntitySnapshot | undefined;
+  let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
+
+  if (service.getEntity) {
+    const source = (await service.getEntity(args.entityType, args.entityId, context)) as
+      | Record<string, unknown>
+      | undefined;
+    if (source && typeof source === "object") {
+      const objective = source.objective_type;
+      if (
+        typeof objective === "string" &&
+        !CAMPAIGN_COPY_SUPPORTED_OBJECTIVES.includes(objective)
+      ) {
+        validationErrors.push({
+          code: "UNSUPPORTED_OBJECTIVE",
+          message: `TikTok's copy task cannot copy a ${objective} campaign (supported: ${CAMPAIGN_COPY_SUPPORTED_OBJECTIVES.join(", ")}).`,
+          field: "entityId",
+        });
+      }
+      const { campaign_id: _id, created_time: _c, modify_time: _m, ...rest } = source;
+      const projected: Record<string, unknown> = {
+        ...rest,
+        campaign_name:
+          typeof args.options?.campaign_name === "string"
+            ? args.options.campaign_name
+            : `COPIED_${String(source.campaign_name ?? "")}`,
+        ...(args.options?.budget !== undefined ? { budget: args.options.budget } : {}),
+        status: "CAMPAIGN_STATUS_DISABLE",
+        operation_status: "DISABLE",
+      };
+      const currency = await resolveTiktokCurrency(service, args.entityType, projected, context);
+      const snapshot = buildTiktokSnapshot(args.entityType, "", projected, {}, currency);
+      if (snapshot) {
+        expectedPostState = snapshot;
+        expectedStateSource = "server_symbolic_apply";
+      }
+    }
+  }
+
+  const result: DryRunResult = {
+    wouldSucceed: validationErrors.length === 0 && expectedPostState !== undefined,
+    validationErrors,
+    validationSource: "symbolic",
+    expectedStateSource,
+    ...(expectedPostState ? { expectedPostState } : {}),
+  };
+  return assertGovernedDryRunResult(result, "tiktok_duplicate_entity");
 }

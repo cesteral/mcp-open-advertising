@@ -34,7 +34,8 @@ export class MsAdsBearerAuthStrategy implements AuthStrategy {
     const accessToken = parseMsAdsTokenFromHeaders(headers);
     const developerToken = getMsAdsDeveloperTokenFromHeaders(headers);
     const customerId = getMsAdsCustomerIdFromHeaders(headers);
-    const accountId = getMsAdsAccountIdFromHeaders(headers);
+    // Absent: a session for account-free tools only (#447). The customer id stays required.
+    const accountId = getMsAdsAccountIdFromHeaders(headers) ?? "";
 
     const adapter = new MsAdsAccessTokenAdapter(
       accessToken,
@@ -46,7 +47,12 @@ export class MsAdsBearerAuthStrategy implements AuthStrategy {
 
     await adapter.validate();
 
-    const fingerprint = getMsAdsCredentialFingerprint(accessToken, developerToken, accountId);
+    const fingerprint = getMsAdsCredentialFingerprint(
+      accessToken,
+      developerToken,
+      customerId,
+      accountId
+    );
 
     return {
       authInfo: {
@@ -55,6 +61,7 @@ export class MsAdsBearerAuthStrategy implements AuthStrategy {
       },
       platformAuthAdapter: adapter,
       credentialFingerprint: fingerprint,
+      ...(accountId === "" ? { accountUnbound: true } : {}),
     };
   }
 
@@ -64,8 +71,9 @@ export class MsAdsBearerAuthStrategy implements AuthStrategy {
     try {
       const accessToken = parseMsAdsTokenFromHeaders(headers);
       const developerToken = getMsAdsDeveloperTokenFromHeaders(headers);
-      const accountId = getMsAdsAccountIdFromHeaders(headers);
-      return getMsAdsCredentialFingerprint(accessToken, developerToken, accountId);
+      const customerId = getMsAdsCustomerIdFromHeaders(headers);
+      const accountId = getMsAdsAccountIdFromHeaders(headers) ?? "";
+      return getMsAdsCredentialFingerprint(accessToken, developerToken, customerId, accountId);
     } catch {
       return undefined;
     }

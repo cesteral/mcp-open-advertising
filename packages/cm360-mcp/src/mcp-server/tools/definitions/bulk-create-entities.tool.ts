@@ -12,7 +12,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  withWriteFailureOutcome,
+  BulkOperationResultWithOutcomeSchema,
 } from "@cesteral/shared";
+import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -57,11 +63,8 @@ export const BulkCreateEntitiesOutputSchema = z
     failureCount: z.number().describe("Number of items that failed"),
     results: z
       .array(
-        z.object({
+        BulkOperationResultWithOutcomeSchema.extend({
           index: z.number(),
-          success: z.boolean(),
-          entity: z.record(z.string(), z.any()).optional(),
-          error: z.string().optional(),
         })
       )
       .describe("Per-item results"),
@@ -75,6 +78,11 @@ export const BulkCreateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any CM360 write request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk creation result");
 
@@ -85,6 +93,21 @@ export async function bulkCreateEntitiesLogic(
   input: BulkCreateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkCreateEntitiesOutput> {
+  // The write outcome (#422): a failure before the first CM360 write request
+  // (validation, capacity) is a refusal with evidence; the batch's own outcome
+  // follows from its rows (`bulkWriteOutcome`); a dry run states none.
+  if (input.dry_run === true) return runBulkCreateEntities(input, context, sdkContext, () => {});
+  return withWriteFailureOutcome(cm360WriteOutcomeOptions, (markDispatched) =>
+    runBulkCreateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkCreateEntities(
+  input: BulkCreateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<BulkCreateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -134,6 +157,8 @@ export async function bulkCreateEntitiesLogic(
   // clear the rate limit within the queue budget before sending anything.
   assertCM360BulkCapacity(TOOL_NAME, "create", cm360Service.quotaUser, input.items.length);
 
+  // Every check that refuses is behind us: from here the rows may send writes.
+  markDispatched();
   const bulkResults = await cm360Service.bulkCreateEntities(
     input.entityType as CM360EntityType,
     input.profileId,
@@ -146,10 +171,15 @@ export async function bulkCreateEntitiesLogic(
   const results = bulkResults.map((r, i) => {
     if (r.success) {
       created++;
-      return { index: i, success: true, entity: r.entity as unknown as Record<string, any> };
+      return {
+        index: i,
+        success: true,
+        outcome: r.outcome,
+        entity: r.entity as unknown as Record<string, any>,
+      };
     }
     failed++;
-    return { index: i, success: false, error: r.error };
+    return { index: i, success: false, outcome: r.outcome, error: r.error };
   });
 
   const effect: EffectResult = {
@@ -170,6 +200,7 @@ export async function bulkCreateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -276,6 +307,8 @@ export const bulkCreateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "cm360.bulk_create_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -310,7 +343,7 @@ export const bulkCreateEntitiesTool = {
   logic: bulkCreateEntitiesLogic,
   responseFormatter: bulkCreateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

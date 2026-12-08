@@ -70,7 +70,7 @@ Fetch these resources for detailed schema information:
 - \`tiktok_get_targeting_options\` — Browse targeting categories
 
 ### Specialized
-- \`tiktok_duplicate_entity\` — Copy campaigns, ad groups, ads
+- \`tiktok_duplicate_entity\` — Copy a campaign with its ad groups and ads (TikTok copy task; the copy is disabled)
 - \`tiktok_get_audience_estimate\` — Audience size estimation
 - \`tiktok_get_ad_preview\` — Not available (TikTok v1.3 has no preview endpoint)
 - \`tiktok_get_pacing_status\` — Calculate campaign pacing from spend, budget, and flight dates (client-side, no API call)
@@ -85,7 +85,7 @@ Fetch these resources for detailed schema information:
 | Create a full campaign structure | \`tiktok_campaign_setup_workflow\` |
 | Research audiences & build targeting | \`tiktok_targeting_discovery_workflow\` |
 | Update entities safely | \`tiktok_entity_update_workflow\` |
-| Duplicate campaigns/ad groups/ads | \`tiktok_entity_duplication_workflow\` |
+| Duplicate a campaign (or an ad group / ad client-side) | \`tiktok_entity_duplication_workflow\` |
 | Bulk create/update/status/bids | \`tiktok_bulk_operations_workflow\` |
 | Async reporting & breakdowns | \`tiktok_reporting_workflow\` |
 | Troubleshoot entity issues | \`tiktok_troubleshoot_entity\` |

@@ -62,6 +62,11 @@ export interface WireRoute {
   contentType?: string;
   /** Extra response headers. */
   headers?: Record<string, string>;
+  /**
+   * Answer the request with this response, or throw to model a transport failure
+   * (a timeout, a dropped connection). Takes precedence over `rawBody` and `response`.
+   */
+  respond?: (req: WireRequest) => Response | Promise<Response>;
 }
 
 /** `mcpConfig.snapchatApiBaseUrl` (platform-facts `snapchat.api_base`, unverified). */
@@ -140,6 +145,7 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
         if (!pathOk) return false;
         return r.match ? r.match(req) : true;
       });
+      if (match?.respond) return match.respond(req);
       if (match?.rawBody !== undefined) {
         return new Response(match.rawBody, {
           status: match.status ?? 200,

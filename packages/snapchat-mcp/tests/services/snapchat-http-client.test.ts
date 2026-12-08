@@ -110,6 +110,35 @@ describe("SnapchatHttpClient", () => {
     await expect(client.get("/v1/me")).rejects.toThrow("401");
   });
 
+  // #447: a pagination cursor is an absolute URL the caller hands back, and the
+  // bearer token is attached to it. It may only name the configured API origin.
+  it("refuses an absolute URL off the Snapchat API origin, without a request", async () => {
+    await expect(client.get("https://attacker.example/v1/me", {})).rejects.toThrow(
+      "not a Snapchat Ads API page link"
+    );
+    await expect(client.get("http://adsapi.snapchat.com/v1/me", {})).rejects.toThrow(
+      "not a Snapchat Ads API page link"
+    );
+    await expect(client.get("https://[bad", {})).rejects.toThrow("not a valid URL");
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("follows a cursor on the API origin and never follows a redirect", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({ request_status: "SUCCESS", adaccounts: [] }),
+    });
+    await client.get("https://adsapi.snapchat.com/v1/organizations/o1/adaccounts?cursor=2", {});
+    expect(mockFetch).toHaveBeenCalledWith(
+      "https://adsapi.snapchat.com/v1/organizations/o1/adaccounts?cursor=2",
+      expect.any(Number),
+      undefined,
+      expect.objectContaining({ method: "GET", redirect: "error" })
+    );
+  });
+
   it("PUT request sends correct method", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,

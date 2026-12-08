@@ -37,10 +37,12 @@ vi.mock("../../src/services/session-services.js", () => {
 });
 
 import { createMcpHttpServer } from "../../src/mcp-server/transports/streamable-http-transport.js";
+import { TTD_RETRY_CONFIG } from "../../src/services/ttd/ttd-http-client.js";
 
 const serverCard = {
   packageName: "ttd-mcp",
   createServer: createMcpHttpServer,
+  retryConfig: TTD_RETRY_CONFIG,
   platformConfig: {
     port: 3003,
     ttdApiBaseUrl: "https://api.thetradedesk.com/v3",

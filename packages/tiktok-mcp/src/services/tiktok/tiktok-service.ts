@@ -11,7 +11,23 @@ import {
   McpError,
   JsonRpcErrorCode,
   CurrencyCache,
+  pollUntilComplete,
+  ReportTimeoutError,
+  bulkRowOutcomeOfFailure,
+  attachWriteOutcome,
+  writeOutcomeUnknown,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  buildCampaignCopyBody,
+  campaignCopyErrors,
+  campaignCopyOptionErrors,
+  CAMPAIGN_COPY_CUTOFF_HINT,
+  isCampaignCopyTaskFinished,
+  type CampaignCopyCheckData,
+  type CampaignCopyCreateData,
+} from "./campaign-copy.js";
 import {
   getEntityConfig,
   type TikTokEntityType,
@@ -20,6 +36,7 @@ import {
   getSmartPlusEntityConfig,
   type SmartPlusEntityType,
 } from "../../mcp-server/tools/utils/smart-plus-mapping.js";
+import { createdEntityId, tiktokRowFailureOutcome } from "./write-outcome.js";
 import type { Logger } from "pino";
 import type {
   CreateTikTokAdGroupRequest,
@@ -70,11 +87,32 @@ type TikTokUpdateEntityInputMap = {
 export const TIKTOK_READ_TOKENS = 1;
 export const TIKTOK_WRITE_TOKENS = 3;
 
+/** A row whose request TikTok answered `code: 0` without the data that confirms it. */
+const ROW_NOT_CONFIRMED_MESSAGE =
+  "TikTok answered code 0 without confirming this row (see its outcome); it may have been applied";
+
 export const TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE =
-  "TikTok Marketing API v1.3 has no copy/duplicate endpoint for campaigns, ad groups or ads " +
-  "(none exists in TikTok's official Business API SDK). To duplicate, read the source with " +
-  "tiktok_get_entity and create a new entity with tiktok_create_entity (set operation_status " +
-  "to DISABLE so the copy does not start delivering).";
+  "tiktok_duplicate_entity copies campaigns only. TikTok's asynchronous copy task " +
+  "(/campaign/copy/task/create/) takes a campaign id and copies it with its ad groups and ads, " +
+  "and TikTok's Business API has no copy endpoint for a single ad group or ad. To duplicate an " +
+  "ad group or ad, read the source with tiktok_get_entity and create a new entity with " +
+  "tiktok_create_entity (set operation_status to DISABLE so the copy does not start delivering).";
+
+/** How long `tiktok_duplicate_entity` waits for TikTok's copy task. */
+export interface TikTokCopyPollOptions {
+  intervalMs: number;
+  maxAttempts: number;
+}
+
+/** What a finished campaign copy task reports, beside the new campaign. */
+export interface TikTokCampaignCopySummary {
+  taskId: string;
+  taskStatus: string;
+  totalAdCount: number | null;
+  successAdCount: number | null;
+  /** Ad-group-level problems TikTok reported; the campaign exists regardless. */
+  warnings: string[];
+}
 
 export const TIKTOK_AD_PREVIEW_UNSUPPORTED_MESSAGE =
   "Ad previews are not available: TikTok's official Business API SDK defines no ad-preview " +
@@ -228,6 +266,13 @@ export interface MediaFile {
  *   campaign/adgroup/ad /delete/ endpoint in TikTok's official SDK)
  * - Pagination is page-based (page, page_size), not cursor-based
  */
+/** Why the advertisers a grant reaches cannot be listed without the app's credentials. */
+export const TIKTOK_LISTING_NEEDS_APP_MESSAGE =
+  "Listing the advertisers a TikTok grant reaches needs the TikTok app's id and secret " +
+  "(oauth2/advertiser/get/ is scoped by the app). Send X-TikTok-App-Id and X-TikTok-App-Secret " +
+  "with the Bearer token (or set TIKTOK_APP_ID and TIKTOK_APP_SECRET), or bind the session to " +
+  "one advertiser with X-TikTok-Advertiser-Id.";
+
 export class TikTokService {
   private readonly currencies = new CurrencyCache();
 
@@ -572,6 +617,27 @@ export class TikTokService {
   }
 
   /**
+   * The advertisers the session's token is authorized for
+   * (`GET oauth2/advertiser/get/`). TikTok scopes it by the app, not an
+   * advertiser: it takes `app_id` and `secret` as query params beside the
+   * `Access-Token` header, so it needs the session's app credentials and names
+   * no advertiser. One call answers the whole list; it has no paging.
+   */
+  async listAuthorizedAdvertisers(context?: RequestContext): Promise<TikTokAdvertiserListData> {
+    const app = this.httpClient.appCredentials;
+    if (!app) {
+      throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_LISTING_NEEDS_APP_MESSAGE);
+    }
+    await consumeTikTokQuota(this.rateLimiter, this.httpClient);
+
+    return this.httpClient.getUnscoped(
+      `/open_api/${this.apiVersion}/oauth2/advertiser/get/`,
+      { app_id: app.appId, secret: app.appSecret },
+      context
+    ) as Promise<TikTokAdvertiserListData>;
+  }
+
+  /**
    * The session advertiser's ISO 4217 currency (`advertiser/info/`), read once
    * per session. Every budget this connector returns is in it.
    */
@@ -586,19 +652,162 @@ export class TikTokService {
   // ─── Duplicate ──────────────────────────────────────────────────
 
   /**
-   * TikTok's official v1.3 SDK defines no copy endpoint for campaigns, ad
-   * groups or ads (the `/{entity}/copy/` paths this used to derive do not
-   * exist in it), so duplication is refused rather than sent to a path that
-   * is not part of the API.
+   * Copy a campaign with TikTok's asynchronous copy task.
+   * `POST campaign/copy/task/create/` returns a `task_id`; `GET
+   * campaign/copy/task/check/` is then polled (bounded by `poll`) until
+   * `task_status` is `SUCCESS` or `FAILURE`.
+   *
+   * The copy is created `operation_status: "DISABLE"` (sent explicitly). The
+   * new campaign is then read back; were it not disabled (TikTok did not honour
+   * the request) it is disabled before this returns.
+   *
+   * Only campaigns can be copied: TikTok has no copy endpoint for an ad group
+   * or ad, so those refuse without a request.
+   *
+   * basis: see `campaign-copy.ts` for the cited TikTok docs.
    */
   async duplicateEntity(
     entityType: TikTokEntityType,
-    _entityId: string,
-    _options?: Record<string, unknown>,
-    _context?: RequestContext
-  ): Promise<never> {
-    this.logger.debug({ entityType }, "Duplicate refused: no TikTok copy endpoint");
-    throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
+    entityId: string,
+    options: Record<string, unknown> | undefined,
+    context: RequestContext | undefined,
+    poll: TikTokCopyPollOptions
+  ): Promise<{ campaign: Record<string, unknown>; copy: TikTokCampaignCopySummary }> {
+    if (entityType !== "campaign") {
+      this.logger.debug({ entityType }, "Duplicate refused: TikTok copies campaigns only");
+      throw new McpError(JsonRpcErrorCode.InvalidRequest, TIKTOK_DUPLICATE_UNSUPPORTED_MESSAGE);
+    }
+    const optionErrors = campaignCopyOptionErrors(options);
+    if (optionErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid copy options: ${optionErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    await consumeTikTokQuota(this.rateLimiter, this.httpClient, TIKTOK_WRITE_TOKENS);
+    const created = (await this.httpClient.post(
+      `/open_api/${this.apiVersion}/campaign/copy/task/create/`,
+      buildCampaignCopyBody(entityId, options, newSmartPlusRequestId()),
+      context
+    )) as CampaignCopyCreateData | undefined;
+
+    // No task id when any ad group could not be set up: nothing was copied.
+    const taskId = created?.task_id;
+    if (!taskId) {
+      const errors = (created?.adgroup_error_list ?? [])
+        .map((e) => `ad group ${e.adgroup_id ?? "?"}: ${e.error_message ?? "unknown error"}`)
+        .join("; ");
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `TikTok did not start the campaign copy task (no task_id), so nothing was copied${errors ? `: ${errors}` : "."}`
+      );
+    }
+
+    // From here the copy task exists at TikTok. Whatever fails next (a check
+    // that errors, a task that fails or does not finish, the read-back) does not
+    // show the copy did not happen, whatever status the failing request got, so
+    // the write outcome is `unknown`, never a refusal drawn from the check's own
+    // 4xx. The task id names it.
+    try {
+      let finished: CampaignCopyCheckData;
+      try {
+        finished = await pollUntilComplete<CampaignCopyCheckData>({
+          fetchStatus: async () => {
+            await consumeTikTokQuota(this.rateLimiter, this.httpClient, TIKTOK_READ_TOKENS);
+            return ((await this.httpClient.get(
+              `/open_api/${this.apiVersion}/campaign/copy/task/check/`,
+              { task_id: taskId },
+              context
+            )) ?? {}) as CampaignCopyCheckData;
+          },
+          isComplete: isCampaignCopyTaskFinished,
+          initialDelayMs: poll.intervalMs,
+          maxDelayMs: poll.intervalMs,
+          maxAttempts: poll.maxAttempts,
+          backoffFactor: 1,
+        });
+      } catch (error) {
+        if (error instanceof ReportTimeoutError) {
+          // The task keeps running at TikTok: a copy may still appear.
+          throw new McpError(
+            JsonRpcErrorCode.Timeout,
+            `TikTok's campaign copy task ${taskId} had not finished after ${poll.maxAttempts} checks. ` +
+              "The copy may still complete (it is created disabled): look for a new campaign with " +
+              "tiktok_list_entities before copying again, or a duplicate will result.",
+            { taskId }
+          );
+        }
+        throw error;
+      }
+
+      const { campaign: campaignErrors, adGroups: warnings } = campaignCopyErrors(finished);
+      const newCampaignId = finished.task_result?.campaign_id;
+      if (finished.task_status === "FAILURE" || campaignErrors.length > 0 || !newCampaignId) {
+        throw new McpError(
+          JsonRpcErrorCode.InternalError,
+          `TikTok's campaign copy task ${taskId} failed${
+            campaignErrors.length > 0 ? `: ${campaignErrors.join("; ")}` : "."
+          }${
+            newCampaignId
+              ? ` TikTok names campaign ${newCampaignId} in the result: check it with tiktok_get_entity before retrying.`
+              : ""
+          } ${CAMPAIGN_COPY_CUTOFF_HINT}`,
+          { taskId, ...(newCampaignId ? { campaignId: newCampaignId } : {}) }
+        );
+      }
+
+      const campaign = await this.ensureCopyDisabled(newCampaignId, context);
+      return {
+        campaign,
+        copy: {
+          taskId,
+          taskStatus: String(finished.task_status),
+          totalAdCount: finished.task_info?.total_ad_count ?? null,
+          successAdCount: finished.task_info?.success_ad_count ?? null,
+          warnings,
+        },
+      };
+    } catch (error) {
+      throw attachWriteOutcome(
+        error,
+        writeOutcomeUnknown(
+          `TikTok accepted copy task ${taskId}, but the copy's result is not confirmed: the campaign may exist`,
+          sanitizeOperationId(taskId)
+        )
+      );
+    }
+  }
+
+  /**
+   * Read the copy back and make sure it is not delivering. The request already
+   * said DISABLE; this is the check that it was honoured, and the fix if not.
+   * A read that fails leaves the copy as TikTok reported it (id and name only).
+   */
+  private async ensureCopyDisabled(
+    campaignId: string,
+    context: RequestContext | undefined
+  ): Promise<Record<string, unknown>> {
+    const isDisabled = (c: Record<string, unknown>) =>
+      typeof c.status === "string" ? c.status.endsWith("_DISABLE") : undefined;
+    let campaign: Record<string, unknown>;
+    try {
+      campaign = (await this.getEntity("campaign", campaignId, context)) as unknown as Record<
+        string,
+        unknown
+      >;
+    } catch (error) {
+      this.logger.warn({ campaignId, err: error }, "Copied campaign could not be read back");
+      return { campaign_id: campaignId };
+    }
+    if (isDisabled(campaign) === false) {
+      await this.updateEntityStatus("campaign", [campaignId], "DISABLE", context);
+      campaign = (await this.getEntity("campaign", campaignId, context)) as unknown as Record<
+        string,
+        unknown
+      >;
+    }
+    return campaign;
   }
 
   // ─── Bid Adjustment ─────────────────────────────────────────────
@@ -613,6 +822,7 @@ export class TikTokService {
       previousBid?: number;
       newBid?: number;
       error?: string;
+      outcome: BulkRowOutcome;
     }>;
   }> {
     const results: Array<{
@@ -621,16 +831,28 @@ export class TikTokService {
       previousBid?: number;
       newBid?: number;
       error?: string;
+      outcome: BulkRowOutcome;
     }> = [];
 
     for (const adjustment of adjustments) {
+      // The read of the current bid sends no write: a failed read is a refusal
+      // (nothing was sent). A failed update is classified like any other write.
+      let previousBid: number | undefined;
       try {
-        // Read current ad group state
         const entity = await this.getEntity("adGroup", adjustment.adGroupId, context);
-        const previousBid = entity.bid_price;
+        previousBid = entity.bid_price;
+      } catch (error) {
+        results.push({
+          adGroupId: adjustment.adGroupId,
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+          outcome: bulkRowOutcomeOfFailure(error, { dispatched: false }),
+        });
+        continue;
+      }
 
-        // Update bid
-        await this.updateEntity(
+      try {
+        const updated = await this.updateEntity(
           "adGroup",
           adjustment.adGroupId,
           {
@@ -638,18 +860,29 @@ export class TikTokService {
           },
           context
         );
-
+        if (typeof updated !== "object" || updated === null) {
+          results.push({
+            adGroupId: adjustment.adGroupId,
+            success: false,
+            previousBid,
+            error: ROW_NOT_CONFIRMED_MESSAGE,
+            outcome: "unknown",
+          });
+          continue;
+        }
         results.push({
           adGroupId: adjustment.adGroupId,
           success: true,
           previousBid,
           newBid: adjustment.bidPrice,
+          outcome: "applied",
         });
       } catch (error) {
         results.push({
           adGroupId: adjustment.adGroupId,
           success: false,
           error: error instanceof Error ? error.message : String(error),
+          outcome: tiktokRowFailureOutcome(error),
         });
       }
     }
@@ -664,37 +897,74 @@ export class TikTokService {
     items: TikTokCreateEntityInputMap[T][],
     context?: RequestContext
   ): Promise<{
-    results: Array<{ success: boolean; entity?: TikTokEntityMap[T]; error?: string }>;
+    results: Array<{
+      success: boolean;
+      entity?: TikTokEntityMap[T];
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
   }> {
     const results = await executeBulkConcurrent(
       items,
       async (data) => {
         return this.createEntity(entityType, data, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: tiktokRowFailureOutcome }
     );
-    return { results };
+    return {
+      results: results.map((r) =>
+        // `code: 0` that names no created id does not show the row was created.
+        r.success && createdEntityId(r.entity) === undefined
+          ? {
+              success: false,
+              entity: r.entity,
+              error: ROW_NOT_CONFIRMED_MESSAGE,
+              outcome: "unknown" as const,
+            }
+          : {
+              ...r,
+              outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
+            }
+      ),
+    };
   }
 
   async bulkUpdateEntities<T extends TikTokEntityType>(
     entityType: T,
     items: Array<{ entityId: string; data: TikTokUpdateEntityInputMap[T] }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     const bulkResults = await executeBulkConcurrent(
       items,
       async (item) => {
         return this.updateEntity(entityType, item.entityId, item.data, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: tiktokRowFailureOutcome }
     );
 
     return {
-      results: bulkResults.map((r, i) => ({
-        entityId: items[i].entityId,
-        success: r.success,
-        error: r.error,
-      })),
+      results: bulkResults.map((r, i) =>
+        r.success && (typeof r.entity !== "object" || r.entity === null)
+          ? {
+              entityId: items[i].entityId,
+              success: false,
+              error: ROW_NOT_CONFIRMED_MESSAGE,
+              outcome: "unknown" as const,
+            }
+          : {
+              entityId: items[i].entityId,
+              success: r.success,
+              error: r.error,
+              outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
+            }
+      ),
     };
   }
 
@@ -703,27 +973,49 @@ export class TikTokService {
     entityIds: string[],
     operationStatus: "ENABLE" | "DISABLE" | "DELETE",
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     this.logger.debug(
       { entityType, count: entityIds.length, operationStatus },
       "Bulk status update"
     );
 
     try {
-      await this.updateEntityStatus(entityType, entityIds, operationStatus, context);
+      const answer = await this.updateEntityStatus(entityType, entityIds, operationStatus, context);
+      // `code: 0` with a data object is TikTok's confirmation of the whole batch.
+      if (typeof answer !== "object" || answer === null) {
+        return {
+          results: entityIds.map((entityId) => ({
+            entityId,
+            success: false,
+            error: ROW_NOT_CONFIRMED_MESSAGE,
+            outcome: "unknown" as const,
+          })),
+        };
+      }
       return {
         results: entityIds.map((entityId) => ({
           entityId,
           success: true,
+          outcome: "applied" as const,
         })),
       };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
+      // One request carries the whole batch, so every row shares its outcome.
+      const outcome = tiktokRowFailureOutcome(error);
       return {
         results: entityIds.map((entityId) => ({
           entityId,
           success: false,
           error: errorMessage,
+          outcome,
         })),
       };
     }
@@ -740,7 +1032,9 @@ export class TikTokService {
     return this.httpClient.post(
       `/open_api/${this.apiVersion}/tool/targeting/search/`,
       criteria,
-      context
+      context,
+      // A targeting search reads; it writes nothing.
+      { readOnly: true }
     );
   }
 
@@ -898,7 +1192,9 @@ export class TikTokService {
     return this.httpClient.post(
       `/open_api/${this.apiVersion}/ad/audience_size/estimate/`,
       targetingConfig,
-      context
+      context,
+      // An audience size estimate; it writes nothing.
+      { readOnly: true }
     );
   }
 

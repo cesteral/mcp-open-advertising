@@ -23,7 +23,11 @@ import {
 import { sessionServiceStore } from "../../services/session-services.js";
 import { buildSessionServices } from "../../services/session-wiring.js";
 import { rateLimiter } from "../../utils/platform.js";
-import { DV360_RETRY_CONFIG } from "../../services/dv360/dv360-http-client.js";
+import {
+  DV360_CURRENCY_LOOKUP_RETRY,
+  DV360_RETRY_CONFIG,
+} from "../../services/dv360/dv360-http-client.js";
+import { DV360_HIGH_LATENCY_TIMEOUT_MS } from "../../services/dv360/DV360-service.js";
 
 function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactoryConfig {
   return {
@@ -56,6 +60,14 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     // amazon-dsp's budget is 2, not 3, and its predicate omits 429.
     retryDescriptor: {
       maxRetries: DV360_RETRY_CONFIG.maxRetries,
+    },
+    // cesteral-governance-layer#3689: the published worst-case write duration is derived
+    // from this server's own retry config, plus the slower timeout its high-latency
+    // writes use and the best-effort currency lookup a governed write makes.
+    writeDuration: {
+      retryConfig: DV360_RETRY_CONFIG,
+      slowestWriteTimeoutMs: DV360_HIGH_LATENCY_TIMEOUT_MS,
+      extraReads: [DV360_CURRENCY_LOOKUP_RETRY],
     },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,

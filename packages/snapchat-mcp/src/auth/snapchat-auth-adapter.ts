@@ -19,6 +19,7 @@
 import {
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -314,20 +315,15 @@ export function parseSnapchatTokenFromHeaders(
 /**
  * Extract Snapchat advertiser ID from HTTP headers.
  * Expects `X-Snapchat-Advertiser-Id: <id>` header.
+ * Absent means the session is opened without an account (#447): the caller
+ * can list the accounts its grant reaches, and only account-free tools run.
  */
 export function getSnapchatAdvertiserIdFromHeaders(
   headers: Record<string, string | string[] | undefined>
-): string {
+): string | undefined {
   const adAccountId = extractHeader(headers, "x-snapchat-advertiser-id");
 
-  if (!adAccountId) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
-      "Missing required X-Snapchat-Advertiser-Id header"
-    );
-  }
-
-  return adAccountId;
+  return adAccountId || undefined;
 }
 
 /**
@@ -343,6 +339,36 @@ export function getSnapchatOrgIdFromHeaders(
 /**
  * Generate a fingerprint for a Snapchat access token + advertiser ID pair (for session binding).
  */
-export function getSnapchatCredentialFingerprint(accessToken: string, adAccountId: string): string {
-  return fingerprintCredentials(accessToken, adAccountId);
+/**
+ * The organization is part of the principal: ad-account listing reads it from
+ * the session, so a session built without it, or for another org, must not be
+ * reused once a request names one (#447).
+ */
+export function getSnapchatCredentialFingerprint(
+  accessToken: string,
+  adAccountId: string,
+  orgId: string
+): string {
+  return fingerprintCredentials(accessToken, adAccountId, `org:${orgId}`);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the app secret and the refresh token, not just the public app id:
+ * see `fingerprintAppCredentials`.
+ */
+export function getSnapchatRefreshCredentialFingerprint(
+  credentials: SnapchatRefreshCredentials,
+  adAccountId: string,
+  orgId: string
+): string {
+  return fingerprintAppCredentials(
+    {
+      appId: credentials.appId,
+      appSecret: credentials.appSecret,
+      userGrant: credentials.refreshToken,
+    },
+    adAccountId,
+    `org:${orgId}`
+  );
 }

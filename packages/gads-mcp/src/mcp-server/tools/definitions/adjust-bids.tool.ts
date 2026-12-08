@@ -11,7 +11,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  bulkRowOutcomeSchema,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { gadsWriteOutcomeOptions } from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -97,6 +104,9 @@ export const AdjustBidsOutputSchema = z
         adGroupId: z.string(),
         adGroupName: z.string().optional(),
         success: z.boolean(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (nothing was sent for it) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the update). Treat `unknown` as possibly applied."
+        ),
         previousCpcBidMicros: z.string().optional(),
         previousCpmBidMicros: z.string().optional(),
         newCpcBidMicros: z.string().optional(),
@@ -114,6 +124,11 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every ad group's update applied, `refused` (with evidence) when a check before any Google Ads request stopped it (capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bid adjustment results");
 
@@ -161,63 +176,72 @@ export async function adjustBidsLogic(
     };
   }
 
-  // Refuse a batch the rate limiter cannot admit in time — before the
-  // confirmation prompt and before any upstream call.
-  assertBulkCapacityAll([capacityCheck]);
+  // The write outcome (#444): a capacity refusal, a declined confirmation or any
+  // failure before the first update is a refusal with evidence; each ad group
+  // states its own outcome and the batch's follows from its rows.
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    // Refuse a batch the rate limiter cannot admit in time — before the
+    // confirmation prompt and before any upstream call.
+    assertBulkCapacityAll([capacityCheck]);
 
-  const confirmed = await elicitBidChangeConfirmation({
-    count: input.adjustments.length,
-    entityLabel: "ad group",
-    summary: input.reason ?? "Applying CPC/CPM bid changes.",
-    impactPreview: input.adjustments.map((a) => a.adGroupId),
-    sdkContext,
-  });
-  if (!confirmed) {
-    return {
-      confirmed: false,
-      declineReason: "user_declined",
-      totalRequested: input.adjustments.length,
-      successCount: 0,
-      failureCount: 0,
-      results: [],
-      timestamp: new Date().toISOString(),
-      dispatchedCapability,
+    const confirmed = await elicitBidChangeConfirmation({
+      count: input.adjustments.length,
+      entityLabel: "ad group",
+      summary: input.reason ?? "Applying CPC/CPM bid changes.",
+      impactPreview: input.adjustments.map((a) => a.adGroupId),
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        totalRequested: input.adjustments.length,
+        successCount: 0,
+        failureCount: 0,
+        results: [],
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
+      };
+    }
+
+    markDispatched();
+    const { results } = await gadsService.adjustBids(input.customerId, input.adjustments, context);
+
+    const succeeded = results.filter((r) => r.success).length;
+
+    const effect: EffectResult = {
+      effectKind: "bids_adjusted",
+      summary: {
+        entity_label: "ad_group",
+        requested: input.adjustments.length,
+        succeeded,
+        failed: input.adjustments.length - succeeded,
+      },
     };
-  }
 
-  const { results } = await gadsService.adjustBids(input.customerId, input.adjustments, context);
-
-  const succeeded = results.filter((r) => r.success).length;
-
-  const effect: EffectResult = {
-    effectKind: "bids_adjusted",
-    summary: {
-      entity_label: "ad_group",
-      requested: input.adjustments.length,
-      succeeded,
-      failed: input.adjustments.length - succeeded,
-    },
-  };
-
-  return {
-    confirmed: true,
-    totalRequested: input.adjustments.length,
-    successCount: succeeded,
-    failureCount: input.adjustments.length - succeeded,
-    results: results.map((r) => ({
-      adGroupId: r.adGroupId,
-      adGroupName: r.adGroupName,
-      success: r.success,
-      previousCpcBidMicros: r.previousCpcBidMicros,
-      previousCpmBidMicros: r.previousCpmBidMicros,
-      newCpcBidMicros: r.newCpcBidMicros,
-      newCpmBidMicros: r.newCpmBidMicros,
-      error: r.error,
-    })),
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+    return {
+      confirmed: true,
+      totalRequested: input.adjustments.length,
+      successCount: succeeded,
+      failureCount: input.adjustments.length - succeeded,
+      results: results.map((r) => ({
+        adGroupId: r.adGroupId,
+        adGroupName: r.adGroupName,
+        success: r.success,
+        previousCpcBidMicros: r.previousCpcBidMicros,
+        previousCpmBidMicros: r.previousCpmBidMicros,
+        newCpcBidMicros: r.newCpcBidMicros,
+        newCpmBidMicros: r.newCpmBidMicros,
+        outcome: r.outcome,
+        error: r.error,
+      })),
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(results),
+    };
+  });
 }
 
 /**
@@ -370,6 +394,8 @@ export const adjustBidsTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -396,7 +422,7 @@ export const adjustBidsTool = {
   responseFormatter: adjustBidsResponseFormatter,
   // adGroupName and per-item error text come from the platform. The dry run is symbolic, so $.dryRun is not declared.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

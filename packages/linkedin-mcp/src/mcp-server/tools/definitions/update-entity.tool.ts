@@ -21,7 +21,14 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  linkedinWriteOutcomeOptions,
+  outcomeOfWriteAnswer,
+} from "../../../services/linkedin/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -81,16 +88,38 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any LinkedIn request, or a 429 QUOTA_EXCEEDED answer) or `unknown` (a timeout, a lost reply, a 5xx, any other 4xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity update result");
 
 type UpdateEntityInput = z.infer<typeof UpdateEntityInputSchema>;
 type UpdateEntityOutput = z.infer<typeof UpdateEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the LinkedIn request is a
+ * refusal with evidence; a failure of the request is classified by what LinkedIn
+ * answered (`linkedinWriteOutcomeOptions`); a dry run states none.
+ */
 export async function updateEntityLogic(
   input: UpdateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UpdateEntityOutput> {
+  if (input.dry_run === true) return runUpdateEntity(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runUpdateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUpdateEntity(
+  input: UpdateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UpdateEntityOutput> {
   const { linkedInService } = resolveSessionServices(sdkContext);
 
@@ -160,6 +189,7 @@ export async function updateEntityLogic(
     context
   );
 
+  markDispatched();
   const updated = await linkedInService.updateEntity(
     input.entityType as LinkedInEntityType,
     input.entityUrn,
@@ -193,6 +223,7 @@ export async function updateEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: outcomeOfWriteAnswer(updated, "the update"),
   };
 }
 
@@ -263,6 +294,7 @@ export const updateEntityTool = {
       // entity the partial update returns.
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Contract promises the governance admission layer requires.
       requiresValidation: true,
       requiresSimulation: true,
@@ -293,7 +325,7 @@ export const updateEntityTool = {
   logic: updateEntityLogic,
   responseFormatter: updateEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

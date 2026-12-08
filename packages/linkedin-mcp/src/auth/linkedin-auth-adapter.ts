@@ -18,6 +18,7 @@ import {
   classifyOAuth2RefreshFailure,
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -253,4 +254,19 @@ export function parseLinkedInRefreshCredentialsFromHeaders(
  */
 export function getLinkedInCredentialFingerprint(accessToken: string): string {
   return fingerprintCredentials(accessToken);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the client secret and the refresh token, not just the public client
+ * id: see `fingerprintAppCredentials`.
+ */
+export function getLinkedInRefreshCredentialFingerprint(
+  credentials: LinkedInRefreshCredentials
+): string {
+  return fingerprintAppCredentials({
+    appId: credentials.clientId,
+    appSecret: credentials.clientSecret,
+    userGrant: credentials.refreshToken,
+  });
 }

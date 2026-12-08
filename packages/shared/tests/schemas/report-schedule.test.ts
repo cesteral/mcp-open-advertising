@@ -47,14 +47,15 @@ describe("ReportScheduleSummarySchema", () => {
 });
 
 describe("fromTtdSchedule", () => {
-  it("maps ReportScheduleType + enabled flag", () => {
+  it("maps ReportFrequency, ReportScheduleStatus and the zoneless creation date", () => {
     const result = fromTtdSchedule({
       ReportScheduleId: 12345,
       ReportScheduleName: "Weekly ROI",
-      ReportScheduleType: "Weekly",
+      ReportFrequency: "Weekly",
+      ReportScheduleStatus: "Active",
       ReportTemplateId: 99,
       AdvertiserFilters: ["adv-1", "adv-2"],
-      Enabled: true,
+      CreationDateUtc: "2026-10-28T11:01:20.013",
     });
     expect(result.scheduleId).toBe("12345");
     expect(result.platform).toBe("ttd");
@@ -62,26 +63,24 @@ describe("fromTtdSchedule", () => {
     expect(result.status).toBe("ACTIVE");
     expect(result.reportType).toBe("99");
     expect(result.advertiserIds).toEqual(["adv-1", "adv-2"]);
+    expect(result.createdAt).toBe("2026-10-28T11:01:20.013Z");
     expect(() => ReportScheduleSummarySchema.parse(result)).not.toThrow();
   });
 
-  it("treats Enabled=false as DISABLED", () => {
-    const result = fromTtdSchedule({
-      ReportScheduleId: "s",
-      ReportScheduleName: "x",
-      ReportScheduleType: "Daily",
-      Enabled: false,
-    });
+  it("reports a Disabled schedule as DISABLED", () => {
+    const result = fromTtdSchedule({ ReportScheduleId: "s", ReportScheduleStatus: "Disabled" });
     expect(result.status).toBe("DISABLED");
   });
 
-  it("maps Once to SINGLE_RUN and unknown to CUSTOM", () => {
-    expect(fromTtdSchedule({ ReportScheduleId: "a", ReportScheduleType: "Once" }).frequency).toBe(
-      "SINGLE_RUN"
-    );
-    expect(fromTtdSchedule({ ReportScheduleId: "b", ReportScheduleType: "Cron" }).frequency).toBe(
-      "CUSTOM"
-    );
+  it("maps every TTD frequency, and an unknown or missing one to CUSTOM", () => {
+    const frequencyOf = (ReportFrequency?: string) =>
+      fromTtdSchedule({ ReportScheduleId: "a", ReportFrequency }).frequency;
+    expect(frequencyOf("Once")).toBe("SINGLE_RUN");
+    expect(frequencyOf("Daily")).toBe("DAILY");
+    expect(frequencyOf("Monthly")).toBe("MONTHLY");
+    expect(frequencyOf("Quarterly")).toBe("QUARTERLY");
+    expect(frequencyOf("Cron")).toBe("CUSTOM");
+    expect(frequencyOf(undefined)).toBe("CUSTOM");
   });
 });
 

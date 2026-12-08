@@ -11,7 +11,10 @@ const TOOL_NAME = "ttd_check_report_status";
 const TOOL_TITLE = "Check TTD Report Status";
 const TOOL_DESCRIPTION = `Check the status of a previously submitted TTD report.
 
-Makes a single API call to check execution state. Does not poll or wait.
+Reads the schedule, then its execution state. Does not poll or wait.
+
+Works only for a schedule filtered by advertiser ID, as \`ttd_submit_report\` creates. For any other
+schedule use \`ttd_get_report_executions\` with its \`scheduleId\`.
 
 **States** (canonical): \`pending\`, \`running\`, \`complete\`, \`failed\`, \`cancelled\`
 - If \`complete\` with a \`downloadUrl\`, use \`ttd_download_report\` to fetch results.

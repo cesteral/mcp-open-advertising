@@ -1,7 +1,6 @@
 # Creative asset resolution
 
-A governed creative push names its media instead of linking it (cesteral/mcp-open-advertising#363,
-governance-layer #2161). The upload tools take `asset` **or** `mediaUrl`, exactly one:
+A governed creative push names its media instead of linking it (#363). The upload tools take `asset` **or** `mediaUrl`, exactly one:
 
 ```json
 {
@@ -41,7 +40,7 @@ takes no `asset`.
 Changing a tool's input schema moves its governed `definitionHash`; the governance layer must admit the
 new hash (see [release-attestation.md](release-attestation.md)).
 
-## Attaching the upload (governance-layer #2161)
+## Attaching the upload
 
 An upload only puts the media in the ad account's library. The attach tools put it on an ad entity, as
 their own governed write:

@@ -12,7 +12,12 @@
  * Scope: https://www.googleapis.com/auth/doubleclicksearch
  */
 
-import { extractHeader, fetchWithTimeout, fingerprintCredentials } from "@cesteral/shared";
+import {
+  authSettingError,
+  extractHeader,
+  fetchWithTimeout,
+  fingerprintCredentials,
+} from "@cesteral/shared";
 
 /**
  * SA360 credentials parsed from HTTP headers or environment variables.
@@ -144,16 +149,18 @@ export function parseSA360CredentialsFromHeaders(
   const refreshToken = extractHeader(headers, "x-sa360-refresh-token");
   const loginCustomerId = extractHeader(headers, "x-sa360-login-customer-id");
 
-  if (!clientId) {
-    throw new Error("Missing required header: X-SA360-Client-Id");
-  }
-
+  // Secrets first: a request without a credential is a 401. A missing
+  // client id beside a present credential is a 400 (`authSettingError`, #445).
   if (!clientSecret) {
     throw new Error("Missing required header: X-SA360-Client-Secret");
   }
 
   if (!refreshToken) {
     throw new Error("Missing required header: X-SA360-Refresh-Token");
+  }
+
+  if (!clientId) {
+    throw authSettingError("Missing required header: X-SA360-Client-Id");
   }
 
   return { clientId, clientSecret, refreshToken, loginCustomerId };

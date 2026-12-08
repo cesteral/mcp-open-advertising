@@ -176,7 +176,8 @@ describe("dv360_duplicate_entity governance contract", () => {
       "lineItem",
       { advertiserId: "adv-1", lineItemId: "li-SRC-1" },
       undefined,
-      ctx
+      ctx,
+      expect.any(Function) // onDispatch
     );
     expect(result.after?.platformEntityId).toBe("li-COPY-1");
   });

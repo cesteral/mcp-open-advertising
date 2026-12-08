@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import {
+  authSettingError,
   extractHeader,
   fetchWithTimeout,
   fingerprintCredentials,
@@ -115,7 +116,7 @@ export function getMsAdsDeveloperTokenFromHeaders(
 ): string {
   const token = extractHeader(headers, "x-msads-developer-token");
   if (!token) {
-    throw new Error("Missing required X-MSAds-Developer-Token header");
+    throw authSettingError("Missing required X-MSAds-Developer-Token header");
   }
   return token;
 }
@@ -128,7 +129,7 @@ export function getMsAdsCustomerIdFromHeaders(
 ): string {
   const id = extractHeader(headers, "x-msads-customer-id");
   if (!id) {
-    throw new Error("Missing required X-MSAds-Customer-Id header");
+    throw authSettingError("Missing required X-MSAds-Customer-Id header");
   }
   return id;
 }
@@ -138,21 +139,20 @@ export function getMsAdsCustomerIdFromHeaders(
  */
 export function getMsAdsAccountIdFromHeaders(
   headers: Record<string, string | string[] | undefined>
-): string {
-  const id = extractHeader(headers, "x-msads-account-id");
-  if (!id) {
-    throw new Error("Missing required X-MSAds-Account-Id header");
-  }
-  return id;
+): string | undefined {
+  return extractHeader(headers, "x-msads-account-id") || undefined;
 }
 
 /**
- * Generate a fingerprint for session binding.
+ * Generate a fingerprint for session binding. The customer id is part of it:
+ * a session opened without an account (#447) lists that customer's accounts,
+ * so two customers on one token are two principals.
  */
 export function getMsAdsCredentialFingerprint(
   accessToken: string,
   developerToken: string,
+  customerId: string,
   accountId: string
 ): string {
-  return fingerprintCredentials(accessToken, developerToken, accountId);
+  return fingerprintCredentials(accessToken, developerToken, customerId, accountId);
 }

@@ -9,8 +9,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -123,16 +127,38 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the submission did: `applied` (TTD answered 2xx to the schedule POST with a ReportScheduleId), `refused` (with evidence: a check before any TTD request, such as a missing advertiser scope) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx without a ReportScheduleId). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+      ),
   })
   .describe("Report submission result");
 
 type SubmitReportInput = z.infer<typeof SubmitReportInputSchema>;
 type SubmitReportOutput = z.infer<typeof SubmitReportOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function submitReportLogic(
   input: SubmitReportInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<SubmitReportOutput> {
+  if (input.dry_run === true) return runSubmitReport(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runSubmitReport(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runSubmitReport(
+  input: SubmitReportInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<SubmitReportOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `submit_report` with a null entity kind on every response.
@@ -177,6 +203,7 @@ export async function submitReportLogic(
   // (e.g. `additionalConfig` overriding them) cannot be polled afterwards.
   assertPollableReportConfig(reportConfig);
 
+  markDispatched();
   const result = await ttdReportingService.createReportSchedule(reportConfig, context);
 
   const effect: EffectResult = {
@@ -189,6 +216,8 @@ export async function submitReportLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // `createReportSchedule` returns only when TTD's 2xx carried a ReportScheduleId.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -288,6 +317,8 @@ export const submitReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.submit_report.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. TTD has no
       // native report validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -320,5 +351,9 @@ export const submitReportTool = {
   ],
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries the platform's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

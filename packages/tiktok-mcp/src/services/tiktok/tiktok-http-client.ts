@@ -2,8 +2,8 @@
 // See LICENSE.md in the project root for full license terms.
 
 import type { Logger } from "pino";
-import type { TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
-import { McpError, JsonRpcErrorCode, mapHttpStatusToJsonRpc } from "@cesteral/shared";
+import type { TikTokAppCredentials, TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
+import { McpError, JsonRpcErrorCode, mapHttpStatusToJsonRpc, redactUrl } from "@cesteral/shared";
 import { fetchWithTimeout, buildMultipartFormData, executeWithRetry } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withTikTokApiSpan } from "../../utils/platform.js";
@@ -117,6 +117,28 @@ function buildTikTokHttpNextAction(
 }
 
 /**
+ * The platform's own error fields of a non-2xx answer, when its body is TikTok's
+ * envelope: a non-zero numeric `code`. A proxy's plain text or an HTML page
+ * yields none, so the write outcome never reads it as a platform rejection.
+ * `tiktokCode` and `tiktokRequestId` are the names the 200-envelope errors use.
+ */
+function tiktokEnvelopeErrorData(_status: number, errorBody: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(errorBody);
+  } catch {
+    return {};
+  }
+  if (typeof parsed !== "object" || parsed === null) return {};
+  const { code, request_id: requestId } = parsed as { code?: unknown; request_id?: unknown };
+  if (typeof code !== "number" || !Number.isInteger(code) || code === 0) return {};
+  return {
+    tiktokCode: code,
+    ...(typeof requestId === "string" ? { tiktokRequestId: requestId } : {}),
+  };
+}
+
+/**
  * Validate the TikTok response envelope.
  * Returns `json.data` on success (code === 0).
  * Throws McpError on failure, with `retryable = true` for rate-limit codes.
@@ -132,6 +154,9 @@ function validateTikTokEnvelope(body: unknown): unknown {
   const nextAction = buildTikTokEnvelopeNextAction(json.code, json.message ?? "");
 
   throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
+    // The HTTP response was 200: the refusal is only in the envelope. Say so,
+    // so a consumer does not read the mapped JSON-RPC code as a clean 4xx.
+    httpStatus: 200,
     tiktokCode: json.code,
     tiktokRequestId: json.request_id,
     retryable,
@@ -168,6 +193,11 @@ export class TikTokHttpClient {
     return this.authAdapter.quotaClient;
   }
 
+  /** The app's id and secret, when the session was opened with them. */
+  get appCredentials(): TikTokAppCredentials | undefined {
+    return this.authAdapter.appCredentials;
+  }
+
   /**
    * Build a versioned API path: `/open_api/{version}/{suffix}`.
    * Use this instead of hardcoding the version in tool handlers.
@@ -193,13 +223,27 @@ export class TikTokHttpClient {
   }
 
   /**
+   * Make an authenticated GET request that names no advertiser: for the
+   * endpoints scoped by the token or the app rather than an account
+   * (`oauth2/advertiser/get/`). Nothing is injected.
+   */
+  async getUnscoped(
+    path: string,
+    params: Record<string, string>,
+    context?: RequestContext
+  ): Promise<unknown> {
+    return this.executeRequest(this.buildUrl(path, params), context, { method: "GET" });
+  }
+
+  /**
    * Make an authenticated POST request with JSON body.
    * advertiser_id is automatically injected into the body.
    */
   async post(
     path: string,
     data?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const url = this.buildUrl(path);
     const body = JSON.stringify({
@@ -207,13 +251,18 @@ export class TikTokHttpClient {
       ...data,
     });
 
-    return this.executeRequest(url, context, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+    return this.executeRequest(
+      url,
+      context,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body,
       },
-      body,
-    });
+      retry
+    );
   }
 
   /**
@@ -258,7 +307,7 @@ export class TikTokHttpClient {
 
     return withTikTokApiSpan("api.multipart.POST", path, async (span) => {
       span.setAttribute("http.request.method", "POST");
-      span.setAttribute("http.url", url);
+      span.setAttribute("http.url", redactUrl(url));
       const allFields = { advertiser_id: this.advertiserId, ...fields };
       const { body, contentType } = buildMultipartFormData(
         allFields,
@@ -284,6 +333,7 @@ export class TikTokHttpClient {
         },
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
+        buildErrorData: tiktokEnvelopeErrorData,
       });
       span.setAttribute("http.response.status_code", 200);
       return result;
@@ -305,15 +355,20 @@ export class TikTokHttpClient {
   private async executeRequest(
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
+    // A query param can carry the app secret (`oauth2/advertiser/get/`): spans
+    // get the redacted URL. `executeWithRetry` redacts its own logs and trail.
+    const tracedUrl = redactUrl(url);
 
-    return withTikTokApiSpan(`api.${method}`, url, async (span) => {
+    return withTikTokApiSpan(`api.${method}`, tracedUrl, async (span) => {
       span.setAttribute("http.request.method", method);
-      span.setAttribute("http.url", url);
+      span.setAttribute("http.url", tracedUrl);
       return executeWithRetry(TIKTOK_RETRY_CONFIG, {
         url,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         fetchOptions: options,
         context,
         logger: this.logger,
@@ -331,6 +386,7 @@ export class TikTokHttpClient {
         },
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
+        buildErrorData: tiktokEnvelopeErrorData,
       });
     });
   }

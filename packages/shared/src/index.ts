@@ -29,6 +29,7 @@ export type {
   CesteralEffectWriteToolAnnotations,
   CesteralReadToolAnnotations,
   CesteralWriteOperation,
+  ValidationOnlyControl,
 } from "./types/cesteral-annotations.js";
 export {
   isEntityWrite,
@@ -64,7 +65,13 @@ export {
   attachWriteFailureOutcome,
   writeOutcomeOf,
   fallbackWriteOutcome,
+  bulkRowOutcomeOfFailure,
+  bulkRowApplied,
+  bulkWriteOutcome,
+  withWriteFailureOutcome,
   type WriteOutcome,
+  type BulkRowOutcome,
+  bulkRowOutcomeSchema,
   type UpstreamWriteErrorOptions,
 } from "./utils/mcp/write-outcome.js";
 export {

@@ -58,45 +58,39 @@ export type ReportScheduleSummary = z.infer<typeof ReportScheduleSummarySchema>;
 // ─── Per-platform normalizers ──────────────────────────────────────────────
 
 /**
- * Normalize a TTD report-schedule envelope (REST `myReportsReportSchedule`
- * or GraphQL schedule node) to {@link ReportScheduleSummary}.
- *
- * TTD returns `ReportScheduleType` (Once|Daily|Weekly|Monthly) plus an
- * implicit `Enabled` boolean; this normalizer maps both.
+ * Normalize a TTD REST report schedule (`/myreports/reportschedule`) to
+ * {@link ReportScheduleSummary}. The cadence is `ReportFrequency`, the state is
+ * `ReportScheduleStatus` (Active|Disabled), and `CreationDateUtc` carries no
+ * zone designator. A missing or unrecognised cadence is `CUSTOM`.
  */
 export function fromTtdSchedule(raw: {
   ReportScheduleId?: string | number;
   ReportScheduleName?: string;
-  ReportScheduleType?: string;
+  ReportFrequency?: string;
+  ReportScheduleStatus?: string;
   ReportTemplateId?: string | number;
   AdvertiserFilters?: string[];
-  Enabled?: boolean;
-  NextRunAt?: string;
-  LastRunAt?: string;
-  CreatedAt?: string;
-  UpdatedAt?: string;
+  CreationDateUtc?: string;
 }): ReportScheduleSummary {
-  const scheduleType = (raw.ReportScheduleType ?? "Once").toUpperCase();
   const freqMap: Record<string, ReportScheduleSummary["frequency"]> = {
     ONCE: "SINGLE_RUN",
     DAILY: "DAILY",
     WEEKLY: "WEEKLY",
     MONTHLY: "MONTHLY",
+    QUARTERLY: "QUARTERLY",
   };
+  const created = raw.CreationDateUtc;
   return {
     scheduleId: String(raw.ReportScheduleId ?? ""),
     name: raw.ReportScheduleName ?? "",
     platform: "ttd",
-    frequency: freqMap[scheduleType] ?? "CUSTOM",
-    status: raw.Enabled === false ? "DISABLED" : "ACTIVE",
+    frequency: freqMap[(raw.ReportFrequency ?? "").toUpperCase()] ?? "CUSTOM",
+    status: raw.ReportScheduleStatus === "Disabled" ? "DISABLED" : "ACTIVE",
     ...(raw.ReportTemplateId !== undefined ? { reportType: String(raw.ReportTemplateId) } : {}),
     ...(raw.AdvertiserFilters && raw.AdvertiserFilters.length > 0
       ? { advertiserIds: raw.AdvertiserFilters }
       : {}),
-    ...(raw.NextRunAt ? { nextRunAt: raw.NextRunAt } : {}),
-    ...(raw.LastRunAt ? { lastRunAt: raw.LastRunAt } : {}),
-    ...(raw.CreatedAt ? { createdAt: raw.CreatedAt } : {}),
-    ...(raw.UpdatedAt ? { updatedAt: raw.UpdatedAt } : {}),
+    ...(created ? { createdAt: created.endsWith("Z") ? created : `${created}Z` } : {}),
   };
 }
 

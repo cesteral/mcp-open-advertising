@@ -75,7 +75,11 @@ beforeEach(() => {
   vi.useFakeTimers();
   confirm.mockReset().mockResolvedValue(true);
   limiter = createPlatformRateLimiter("ttd", mcpConfig.ttdRateLimitPerMinute);
-  fetchSpy = vi.spyOn(TtdHttpClient.prototype, "fetch").mockResolvedValue({});
+  fetchSpy = vi
+    .spyOn(TtdHttpClient.prototype, "fetch")
+    .mockImplementation(async (_p: string, _c?: unknown, o?: RequestInit) =>
+      typeof o?.body === "string" ? JSON.parse(o.body) : {}
+    );
   vi.spyOn(TtdHttpClient.prototype, "fetchDirect").mockResolvedValue({ data: {} });
 });
 

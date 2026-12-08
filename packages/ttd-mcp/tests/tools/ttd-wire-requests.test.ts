@@ -10,18 +10,19 @@
  * stubbed, and asserts the full request: HTTP method, URL, the routing headers
  * and the exact body.
  *
- * Vendor sources. partner.thetradedesk.com / open.thetradedesk.com and the
- * GraphQL schema explorer are unreachable from this repo's egress, so these
- * are the only TTD-authored sources available:
+ * Vendor sources. The GraphQL schema explorer is unreachable from this repo's
+ * egress, so these are the TTD-authored sources cited:
  *
- *   [docs]     TTD's documentation pages, vendored in this repo under
- *              `packages/ttd-mcp/docs/api/` (copied from open.thetradedesk.com /
- *              partner.thetradedesk.com; each file names its source page):
- *              `TTD_Foundations.md` (§2 auth, §7 GraphQL calls, §8 REST calls,
- *              §10 strict mode), `ttd-api-reference-part{1..5}.md` (the
- *              operation list, a few "Key Request Fields" tables) and
- *              `ttd_partner_portal_api_docs.md` (worked request examples).
- *              Cited as `docs/api/<file>:<line>`.
+ *   [docs]     TTD's public documentation on open.thetradedesk.com, cited by
+ *              page and section name (this repo keeps no copy of it):
+ *              the "Foundations" docs (§2 API Token Authentication, §7 GraphQL
+ *              API Calls, §8 REST API Calls, §10 Strict Mode, §12 Rate Limits),
+ *              the OpenTTD Platform API reference
+ *              (https://open.thetradedesk.com/advertiser/docsApp/AdvertiserReferences/api/doc/ApiReferencePlatform;
+ *              the operation list and a few "Key Request Fields" tables, cited
+ *              by operation, e.g. `REST POST /v3/campaign`) and the retired
+ *              Partner Portal pages (worked request examples; no public
+ *              equivalent located, so cited by page title).
  *   [platform] TTD's sample scripts, https://github.com/thetradedesk/platform
  *              commit adff1a68022f213ceed2a0a25b19d59dc678751b (fetched
  *              2026-10-01 via raw.githubusercontent.com), cited as
@@ -44,7 +45,7 @@
  * `ttd.api_version`; `mcpConfig.ttdGraphqlUrl`). The GraphQL default
  * (`desk.thetradedesk.com/graphql`) is the `PROD_GQL_URL` of every platform
  * sample (e.g. platform Python/Campaign/Creating/CreateCampaignWorkflowREST.py:17);
- * docs/api/TTD_Foundations.md:439 lists `api.thetradedesk.com/graphql` instead.
+ * TTD Foundations §7 "Environment URLs" lists `api.thetradedesk.com/graphql` instead.
  * These tests do not restate either.
  *
  * Rate limiting: every TTD call — REST and GraphQL alike — draws ONE token from
@@ -271,8 +272,8 @@ function remaining(): number {
 }
 
 /**
- * basis: docs/api/TTD_Foundations.md:83 ("Include the token as the `TTD-Auth`
- * value in the headers of all API calls") and :485-488 (REST is JSON over
+ * basis: TTD Foundations §2 "Create an API Token" ("Include the token as the `TTD-Auth`
+ * value in the headers of all API calls") and §8 "Protocol" (REST is JSON over
  * HTTPS; "set the HTTP Content-Type header: Content-Type: application/json");
  * platform Python/Campaign/Creating/CreateCampaignWorkflowREST.py:43-46
  * (`rest_headers = { "TTD-Auth": token, "Content-Type": "application/json" }`).
@@ -285,8 +286,8 @@ function expectRestAuth(req: WireRequest) {
 }
 
 /**
- * basis: docs/api/TTD_Foundations.md:432 (a `TTD-Auth` header with the API
- * token) and :714 (GraphQL "sends queries to a single endpoint with the POST
+ * basis: TTD Foundations §7 "GraphQL API Calls" (a `TTD-Auth` header with the API
+ * token) and §13 "REST vs. GraphQL Comparison" (GraphQL "sends queries to a single endpoint with the POST
  * HTTP method"); platform Python/Report/GenerateImmediateReportGQL.py:53-66
  * (`requests.post(url=gql_url, json={'query': body, 'variables': variables},
  * headers={'TTD-Auth': token})` — `json=` sets Content-Type: application/json).
@@ -350,7 +351,7 @@ describe("ttd_create_entity → POST /v3/{entity}", () => {
     // { AdvertiserId, CampaignName, Version, Budget { Amount, CurrencyCode },
     // StartDate, EndDate, PacingMode, CampaignConversionReportingColumns,
     // PrimaryGoal, PrimaryChannel, IncludeDefaultsFromAdvertiser, SeedId };
-    // docs/api/ttd-api-reference-part2.md:311 (`POST /v3/campaign`, LEGACY).
+    // OpenTTD Platform API reference, REST POST /v3/campaign (LEGACY).
     expect(req.method).toBe("POST");
     expect(req.url).toBe(`${API}/campaign`);
     expectRestAuth(req);
@@ -417,7 +418,7 @@ describe("ttd_create_entity → POST /v3/{entity}", () => {
     // { CampaignId, AdGroupName, IndustryCategoryId, AdGroupCategory { CategoryId },
     // IsEnabled, FunnelLocation, ChannelId, RTBAttributes { BaseBidCPM { Amount,
     // CurrencyCode }, MaxBidCPM { … }, CreativeIds, … } };
-    // docs/api/ttd-api-reference-part1.md:406 (`POST /v3/adgroup`).
+    // OpenTTD Platform API reference, REST POST /v3/adgroup.
     // The sample sends no AdvertiserId; the tool also merges it in (the
     // adGroup's required parent ids). basis for AdvertiserId on this body:
     // unverified (code-only).
@@ -450,7 +451,7 @@ describe("ttd_create_entity → POST /v3/{entity}", () => {
     );
 
     const req = onlyRestWrite();
-    // basis: docs/api/ttd_partner_portal_api_docs.md:168-203 "Create Advertisers
+    // basis: TTD Partner Portal docs, page "Create Advertisers" (retired; no public equivalent located) "Create Advertisers
     // — REST API": POST /v3/advertiser with { PartnerId, AdvertiserName,
     // Description, Country, CurrencyCode, Attribution…/Dedup… windows,
     // DefaultRightMediaOfferTypeId, AdvertiserCategory { CategoryId },
@@ -472,7 +473,7 @@ describe("ttd_create_entity → POST /v3/{entity}", () => {
       sdk
     );
     const req = onlyRestWrite();
-    // basis: docs/api/ttd-api-reference-part5.md:377-389 `POST /v3/trackingtag`,
+    // basis: OpenTTD Platform API reference, REST POST /v3/trackingtag `POST /v3/trackingtag`,
     // Key Request Fields AdvertiserId (REQUIRED), TrackingTagName (REQUIRED),
     // TrackingTagType (REQUIRED, e.g. `UniversalPixel`).
     expect(req.url).toBe(`${API}/trackingtag`);
@@ -495,7 +496,7 @@ describe("ttd_create_entity → POST /v3/{entity}", () => {
       ctx,
       sdk
     );
-    // basis: docs/api/TTD_Foundations.md:585-590 "Enable Strict Mode — Enter
+    // basis: TTD Foundations §10 "Enable Strict Mode" "Enable Strict Mode — Enter
     // `TTD-Strict-Mode` as a new key value. Set the `TTD-Strict-Mode` value to
     // `true`."
     const req = onlyRestWrite();
@@ -556,12 +557,12 @@ describe("ttd_update_entity → PUT /v3/{entity} with the id in the body", () =>
     );
 
     const req = onlyRestWrite();
-    // basis: docs/api/TTD_Foundations.md:502-510 "Partial Object Updates — To
+    // basis: TTD Foundations §8 "Partial Object Updates" "Partial Object Updates — To
     // update only a subset of properties, submit the object ID and the
-    // properties that need to be updated"; docs/api/ttd_partner_portal_api_docs.md:3007-3024
+    // properties that need to be updated"; TTD Partner Portal docs, page "Update Campaigns" (retired; no public equivalent located)
     // ("To update a campaign, use the PUT /v3/campaign endpoint", body
     // { "CampaignId": …, "PrimaryGoal": …, "SecondaryGoal": null } — no id in
-    // the path); docs/api/ttd-api-reference-part2.md:317 (`PUT /v3/campaign`).
+    // the path); OpenTTD Platform API reference, REST PUT /v3/campaign.
     // AdvertiserId is the tool's merged parent id — basis: unverified (code-only).
     expect(req.method).toBe("PUT");
     expect(req.url).toBe(`${API}/campaign`);
@@ -601,10 +602,10 @@ describe("ttd_update_entity → PUT /v3/{entity} with the id in the body", () =>
       sdk
     );
     const req = onlyRestWrite();
-    // basis: docs/api/ttd_partner_portal_api_docs.md:4069-4086 "Assign an
+    // basis: TTD Partner Portal docs, page "Building Audiences" (retired; no public equivalent located) "Assign an
     // Audience to an Ad Group" — PUT /v3/adgroup with { "AdGroupId": …,
     // "RTBAttributes": { "AudienceTargeting": { "AudienceId": … } } };
-    // docs/api/ttd-api-reference-part1.md:410 (`PUT /v3/adgroup`).
+    // OpenTTD Platform API reference, REST PUT /v3/adgroup.
     // AdvertiserId / CampaignId are the tool's merged parent ids — basis:
     // unverified (code-only).
     expect(req.url).toBe(`${API}/adgroup`);
@@ -630,8 +631,8 @@ describe("ttd_update_entity → PUT /v3/{entity} with the id in the body", () =>
       ctx,
       sdk
     );
-    // basis: docs/api/TTD_Foundations.md:585-590 (TTD-Strict-Mode: true);
-    // docs/api/ttd-api-reference-part2.md:629 (`PUT /v3/creative`).
+    // basis: TTD Foundations §10 "Enable Strict Mode" (TTD-Strict-Mode: true);
+    // OpenTTD Platform API reference, REST PUT /v3/creative.
     const req = onlyRestWrite();
     expect(req.url).toBe(`${API}/creative`);
     expect(req.headers["ttd-strict-mode"]).toBe("true");
@@ -680,12 +681,12 @@ describe("ttd_delete_entity → partial PUT { <id>, Availability: Archived }", (
     );
 
     const req = onlyRestWrite();
-    // basis: docs/api/TTD_Foundations.md:502-510 (partial PUT: the object id plus
-    // the properties to change) and :604 ("avoid copying GET payloads to PUT
-    // requests"); docs/api/ttd-api-reference-part2.md:317 (`PUT /v3/campaign`).
+    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT: the object id plus
+    // the properties to change) and §10 "Best Practices" ("avoid copying GET payloads to PUT
+    // requests"); OpenTTD Platform API reference, REST PUT /v3/campaign.
     // TTD documents no REST delete for campaigns (the reference lists none).
     // The value "Archived" for `Availability`: basis: unverified (code-only) —
-    // the vendored docs show only "Available" (ttd_partner_portal_api_docs.md:8960).
+    // the TTD docs show only "Available" (TTD Partner Portal docs, page "Dimensional Bidding Custom Algorithms"; retired, no public equivalent located).
     expect(req.method).toBe("PUT");
     expect(req.url).toBe(`${API}/campaign`);
     expectRestAuth(req);
@@ -706,7 +707,7 @@ describe("ttd_delete_entity → partial PUT { <id>, Availability: Archived }", (
       ctx,
       sdk
     );
-    // basis: docs/api/ttd-api-reference-part5.md:391 (`PUT /v3/trackingtag`);
+    // basis: OpenTTD Platform API reference, REST PUT /v3/trackingtag;
     // the id field name `TrackingTagId`: unverified (code-only).
     const req = onlyRestWrite();
     expect(req.url).toBe(`${API}/trackingtag`);
@@ -760,8 +761,8 @@ describe("ttd_archive_entities → one partial PUT per id", () => {
       sdk
     );
     const w = restWrites();
-    // basis: docs/api/TTD_Foundations.md:502-510 (partial PUT) and
-    // docs/api/ttd-api-reference-part1.md:410 (`PUT /v3/adgroup`); TTD's v3
+    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT) and
+    // OpenTTD Platform API reference, REST PUT /v3/adgroup; TTD's v3
     // reference lists no batch archive for ad groups. Availability "Archived":
     // unverified (code-only).
     expect(w).toHaveLength(2);
@@ -807,34 +808,47 @@ describe("ttd_archive_entities → one partial PUT per id", () => {
 });
 
 describe("ttd_bulk_update_status → one partial PUT per id", () => {
-  it("campaign Paused → PUT /v3/campaign { CampaignId, Availability: Paused } per id", async () => {
+  it.each([
+    ["Paused", false],
+    ["Available", true],
+  ])("adGroup %s → PUT /v3/adgroup { AdGroupId, IsEnabled: %s } per id", async (status, on) => {
     await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
-        entityType: "campaign",
-        entityIds: ["camp001", "camp002"],
-        status: "Paused",
+        entityType: "adGroup",
+        entityIds: ["adg001", "adg002"],
+        status,
       }),
       ctx,
       sdk
     );
     const w = restWrites();
-    // basis: docs/api/TTD_Foundations.md:502-510 (partial PUT) and
-    // docs/api/ttd-api-reference-part2.md:317 (`PUT /v3/campaign`). The
-    // Availability values "Paused" / "Archived": unverified (code-only).
+    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT). Live,
+    // 2026-12-07: PUT /v3/adgroup accepts IsEnabled true and false, and answers
+    // 400 to Availability "Paused" on ad groups and campaigns.
     expect(w).toHaveLength(2);
     for (const req of w) {
       expect(req.method).toBe("PUT");
-      expect(req.url).toBe(`${API}/campaign`);
+      expect(req.url).toBe(`${API}/adgroup`);
       expectRestAuth(req);
     }
     expect(w.map((r) => r.body)).toEqual(
       expect.arrayContaining([
-        { CampaignId: "camp001", Availability: "Paused" },
-        { CampaignId: "camp002", Availability: "Paused" },
+        { AdGroupId: "adg001", IsEnabled: on },
+        { AdGroupId: "adg002", IsEnabled: on },
       ])
     );
     expect(sdk.elicitInput).toHaveBeenCalledTimes(1);
     expect(remaining()).toBe(LIMIT - 2);
+  });
+
+  it("refuses to pause a campaign", () => {
+    expect(() =>
+      BulkUpdateStatusInputSchema.parse({
+        entityType: "campaign",
+        entityIds: ["camp001"],
+        status: "Paused",
+      })
+    ).toThrow(/no paused state/);
   });
 
   it("sends nothing when the confirmation is declined", async () => {
@@ -855,8 +869,8 @@ describe("ttd_bulk_update_status → one partial PUT per id", () => {
   it("dry_run sends nothing", async () => {
     await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
-        entityType: "campaign",
-        entityIds: ["camp001"],
+        entityType: "adGroup",
+        entityIds: ["adg001"],
         status: "Paused",
         dry_run: true,
       }),
@@ -891,7 +905,7 @@ describe("ttd_bulk_create_entities → one POST per item", () => {
     const w = restWrites();
     // basis: platform Python/Campaign/Creating/CreateCampaignWorkflowREST.py:91-116
     // (POST /campaign, body carries AdvertiserId + campaign fields). TTD's
-    // bulk route (>100 records) is GraphQL-only (docs/api/TTD_Foundations.md §6);
+    // bulk route (>100 records) is GraphQL-only (TTD Foundations docs §6);
     // this tool caps at 50 and sends one REST create per item.
     expect(w).toHaveLength(2);
     for (const req of w) {
@@ -959,8 +973,8 @@ describe("ttd_bulk_update_entities → one partial PUT per item", () => {
       sdk
     );
     const w = restWrites();
-    // basis: docs/api/TTD_Foundations.md:502-510 (partial PUT with the object
-    // id); docs/api/ttd_partner_portal_api_docs.md:4069-4086 (PUT /v3/adgroup
+    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT with the object
+    // id); TTD Partner Portal docs, page "Building Audiences" (retired; no public equivalent located) (PUT /v3/adgroup
     // body carries AdGroupId). AdvertiserId / CampaignId on an update: basis:
     // unverified (code-only).
     expect(w).toHaveLength(2);
@@ -1031,9 +1045,9 @@ describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes
     const w = restWrites();
     // basis: platform Python/Campaign/Creating/CreateCampaignWorkflowREST.py:153-176
     // — `RTBAttributes.BaseBidCPM` / `MaxBidCPM` are money objects
-    // { Amount, CurrencyCode }; docs/api/TTD_Foundations.md:502-510 (partial PUT:
+    // { Amount, CurrencyCode }; TTD Foundations §8 "Partial Object Updates" (partial PUT:
     // the AdGroupId plus only the properties to change);
-    // docs/api/ttd-api-reference-part1.md:410 (`PUT /v3/adgroup`).
+    // OpenTTD Platform API reference, REST PUT /v3/adgroup.
     expect(w).toHaveLength(2);
     for (const req of w) {
       expect(req.method).toBe("PUT");
@@ -1072,7 +1086,7 @@ describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes
       ctx,
       sdk
     );
-    // basis: GET by id — docs/api/ttd-api-reference-part1.md:414
+    // basis: GET by id — OpenTTD Platform API reference, REST GET /v3/adgroup/{adGroupId} (deprecated)
     // (`GET /v3/adgroup/{adGroupId}`).
     expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `GET ${V}/adgroup/ag001`,
@@ -1155,7 +1169,7 @@ describe("ttd_duplicate_entity → GET /v3/campaign/{id}, then POST /v3/campaign
     // (GET rest_url + '/campaign/' + id) and :91-116 (POST /campaign body:
     // AdvertiserId, CampaignName, Version, Budget, StartDate, EndDate,
     // PacingMode, CampaignConversionReportingColumns, PrimaryGoal,
-    // PrimaryChannel, SeedId); docs/api/TTD_Foundations.md:515 ("Do not paste
+    // PrimaryChannel, SeedId); TTD Foundations §8 "Best Practices" ("Do not paste
     // the entire GET response schema").
     expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `GET ${V}/campaign/camp001`,
@@ -1241,7 +1255,7 @@ describe("ttd_upload_video → generate URL, PUT bytes, POST /v3/creative", () =
     ]);
     const [, gen, put, create] = stub.requests;
 
-    // Step 1 — basis: docs/api/ttd-api-reference-part2.md:641-643
+    // Step 1 — basis: OpenTTD Platform API reference, REST POST /v3/creative/generateuploadurlforvideocreative
     // `POST /v3/creative/generateuploadurlforvideocreative` "Generates a URL
     // for uploading video files. The returned upload attributes must be
     // included in the subsequent POST creative call." Its request body
@@ -1299,11 +1313,11 @@ describe("ttd_upload_video → generate URL, PUT bytes, POST /v3/creative", () =
 // ─────────────────────────────────────────────────────────────────────────
 
 describe("ttd_manage_bid_list → bidList{Create,Update,Set,Delete} mutations", () => {
-  // basis: docs/api/ttd-api-reference-part2.md:177-195 — `bidListCreate(input:
+  // basis: OpenTTD Platform API reference, GQL bidListCreate Mutation — `bidListCreate(input:
   // BidListCreateInput!): PayloadWithErrorsOfBidList!`, `bidListUpdate`,
-  // `bidListSet`, `bidListDelete`; :207-241 — every `/v3/bidlist*` REST
+  // `bidListSet`, `bidListDelete`; the OpenTTD reference's Bid List section marks every `/v3/bidlist*` REST
   // endpoint is DEPRECATED in favour of these. The input type names of
-  // update/set/delete (BidList{Update,Set,Delete}Input) are not in the vendored
+  // update/set/delete (BidList{Update,Set,Delete}Input) are not in the OpenTTD
   // reference: unverified (code-only).
 
   it("create → bidListCreate(input: $input) with the caller's input as $input", async () => {
@@ -1321,7 +1335,7 @@ describe("ttd_manage_bid_list → bidList{Create,Update,Set,Delete} mutations", 
 
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd_partner_portal_api_docs.md:5621-5648 — bidListCreate
+    // basis: TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located) — bidListCreate
     // with input { name, dimensions: [HAS_DOMAIN_FRAGMENT_ID], adjustmentType:
     // EXCLUSION, bidLines: [{ bidAdjustment, volumeControlPriority,
     // domainFragment }], owner: { adGroupId } }, selecting `data { id }` and
@@ -1348,7 +1362,7 @@ describe("ttd_manage_bid_list → bidList{Create,Update,Set,Delete} mutations", 
     await bidListLogic(BidListInputSchema.parse({ operation: "update", data: input }), ctx, sdk);
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd_partner_portal_api_docs.md:6061-6083 — bidListUpdate
+    // basis: TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located) — bidListUpdate
     // input { id, bidLinesToAdd: [{ domainFragment, bidAdjustment,
     // volumeControlPriority }], bidLinesToRemove: [{ domainFragment }] }.
     expect(gqlQuery(req)).toMatch(/bidListUpdate\(input: \$input\)/);
@@ -1363,7 +1377,7 @@ describe("ttd_manage_bid_list → bidList{Create,Update,Set,Delete} mutations", 
     await bidListLogic(BidListInputSchema.parse({ operation: "set", data: input }), ctx, sdk);
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd_partner_portal_api_docs.md:6006-6029 — bidListSet
+    // basis: TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located) — bidListSet
     // input { id, name, newOwner: { partnerId } }.
     expect(gqlQuery(req)).toMatch(/bidListSet\(input: \$input\)/);
     expect(gqlVariables(req)).toEqual({ input });
@@ -1380,7 +1394,7 @@ describe("ttd_manage_bid_list → bidList{Create,Update,Set,Delete} mutations", 
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd_partner_portal_api_docs.md:6278-6290 — bidListDelete(input:
+    // basis: TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located) — bidListDelete(input:
     // { id }) { data { wasDeleted } errors { ...on InSchemaError { field message } } }.
     expect(gqlQuery(req)).toMatch(/bidListDelete\(input: \$input\)/);
     expect(gqlQuery(req)).toMatch(/data \{ wasDeleted \}/);
@@ -1413,8 +1427,8 @@ describe("ttd_bulk_manage_bid_lists batch_update → one bidListUpdate per item"
       sdk
     );
     const m = mutations();
-    // basis: docs/api/ttd_partner_portal_api_docs.md:6061-6083 (bidListUpdate
-    // input shape). TTD has no multi-input bidListUpdate in the vendored docs.
+    // basis: TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located) (bidListUpdate
+    // input shape). TTD has no multi-input bidListUpdate in TTD's docs.
     expect(m).toHaveLength(2);
     for (const req of m) {
       expectGraphqlRequest(req);
@@ -1455,7 +1469,7 @@ describe("ttd_manage_seed → seedCreate / seedUpdate / advertiserSetDefaultSeed
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd-api-reference-part5.md:96-102 — `seedCreate(input:
+    // basis: OpenTTD Platform API reference, GQL seedCreate Mutation — `seedCreate(input:
     // SeedCreateInput!): PayloadWithErrorsOfSeed!`; platform
     // Python/Seed/CreateSeedGQL.py:153-182 create_seed_gql — seedCreate(input:
     // { advertiserId, name, targetingData: { firstPartyDataInclusionIds } })
@@ -1481,7 +1495,7 @@ describe("ttd_manage_seed → seedCreate / seedUpdate / advertiserSetDefaultSeed
     expectGraphqlRequest(req);
     // basis: platform Python/Seed/CreateSeedGQL.py:212-237 update_seed_gql —
     // seedUpdate(input: { id, targetingData: { firstPartyDataInclusionIds } });
-    // docs/api/ttd_partner_portal_api_docs.md:1743-1761 (seedUpdate input { id,
+    // TTD Partner Portal docs, page "Seeds" (retired; no public equivalent located) (seedUpdate input { id,
     // advertiserId, name, targetingData }). Type name SeedUpdateInput:
     // unverified (code-only).
     expect(gqlQuery(req)).toMatch(/seedUpdate\(input: \$input\)/);
@@ -1526,7 +1540,7 @@ describe("ttd_manage_seed → seedCreate / seedUpdate / advertiserSetDefaultSeed
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd_partner_portal_api_docs.md:1522-1549 — "a
+    // basis: TTD Partner Portal docs, page "Seeds" (retired; no public equivalent located) — "a
     // campaignUpdateSeed mutation that attaches a seed to a campaign":
     // campaignUpdateSeed(input: { campaignId, seedId }) { data { id } }. Input
     // type name CampaignUpdateSeedInput: unverified (code-only).
@@ -1642,7 +1656,7 @@ describe("ttd_execute_entity_report → {adGroup,campaign,advertiser}ReportExecu
 // MyReports — GraphQL
 // ─────────────────────────────────────────────────────────────────────────
 //
-// basis for the mutation NAMES: docs/api/ttd-api-reference-part4.md:205-243
+// basis for the mutation NAMES: OpenTTD Platform API reference, GQL myReportsTemplateCreate Mutation
 // (My Reports area: `myReportsTemplateCreate`, `myReportsTemplateUpdate`,
 // `myReportsTemplateScheduleCreate`, `myReportsReportScheduleUpdate`,
 // `myReportsReportExecutionCancel`, `myReportsReportScheduleDelete`). That
@@ -1722,7 +1736,7 @@ describe("ttd_create_report_template → myReportsTemplateCreate", () => {
 
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd-api-reference-part4.md:205 (mutation name). Input type
+    // basis: OpenTTD Platform API reference, GQL myReportsTemplateCreate Mutation (mutation name). Input type
     // MyReportsTemplateCreateInput and fields { name, format, resultSets }:
     // unverified (code-only).
     expect(gqlQuery(req)).toMatch(/myReportsTemplateCreate\(input: \$input\)/);
@@ -1730,7 +1744,7 @@ describe("ttd_create_report_template → myReportsTemplateCreate", () => {
       input: { name: "Perf", format: "EXCEL", resultSets: [RESULT_SET] },
     });
     // The follow-up is a query (no write): myReportsReportTemplates(last: 1) —
-    // name from docs/api/ttd-api-reference-part4.md:209; args unverified.
+    // name from OpenTTD Platform API reference, GQL reportingTemplates Query; args unverified.
     expect(graphqlRequests()).toHaveLength(2);
     expect(gqlQuery(graphqlRequests()[1]!)).toMatch(/myReportsReportTemplates\(last: 1\)/);
     expect(out.templateId).toBe("tmpl9");
@@ -1767,7 +1781,7 @@ describe("ttd_update_report_template → myReportsTemplateUpdate", () => {
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd-api-reference-part4.md:213 (mutation name); input
+    // basis: OpenTTD Platform API reference, GQL myReportsTemplateUpdate Mutation (mutation name); input
     // fields: unverified (code-only).
     expect(gqlQuery(req)).toMatch(/myReportsTemplateUpdate\(input: \$input\)/);
     expect(gqlVariables(req)).toEqual({
@@ -1810,7 +1824,7 @@ describe("ttd_create_template_schedule → myReportsTemplateScheduleCreate", () 
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd-api-reference-part4.md:223 (mutation name); every
+    // basis: OpenTTD Platform API reference, GQL myReportsTemplateScheduleCreate Mutation (mutation name); every
     // input field and the enum spellings: unverified (code-only).
     expect(gqlQuery(req)).toMatch(/myReportsTemplateScheduleCreate\(input: \$input\)/);
     expect(gqlVariables(req)).toEqual({
@@ -1864,7 +1878,7 @@ describe("ttd_update_report_schedule → myReportsReportScheduleUpdate", () => {
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd-api-reference-part4.md:233 (mutation name); input
+    // basis: OpenTTD Platform API reference, GQL myReportsReportScheduleUpdate Mutation (mutation name); input
     // fields { reportScheduleId, status } and the ACTIVE/DISABLED enum:
     // unverified (code-only).
     expect(gqlQuery(req)).toMatch(/myReportsReportScheduleUpdate\(input: \$input\)/);
@@ -1898,7 +1912,7 @@ describe("ttd_cancel_report_execution → myReportsReportExecutionCancel", () =>
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: docs/api/ttd-api-reference-part4.md:237 (mutation name); input
+    // basis: OpenTTD Platform API reference, GQL myReportsReportExecutionCancel Mutation (mutation name); input
     // field `executionId` and payload `data { isCancelled }`: unverified
     // (code-only).
     expect(gqlQuery(req)).toMatch(/myReportsReportExecutionCancel\(input: \$input\)/);
@@ -1930,7 +1944,7 @@ describe("ttd_rerun_report_schedule → myReportsReportScheduleCreate", () => {
     const req = onlyMutation();
     expectGraphqlRequest(req);
     // basis: unverified (code-only) — `myReportsReportScheduleCreate` is NOT in
-    // the vendored My Reports operation list (docs/api/ttd-api-reference-part4.md:193-243),
+    // the OpenTTD reference's My Reports operation list,
     // nor is `singleRunFromExistingScheduleInput` in any TTD source here.
     expect(gqlQuery(req)).toMatch(/myReportsReportScheduleCreate\(input: \$input\)/);
     expect(gqlVariables(req)).toEqual({
@@ -1953,14 +1967,15 @@ describe("ttd_rerun_report_schedule → myReportsReportScheduleCreate", () => {
 // MyReports — REST
 // ─────────────────────────────────────────────────────────────────────────
 //
-// basis for paths and methods: docs/api/ttd-api-reference-part4.md:257
-// (`POST /v3/myreports/reportexecution/query/advertisers`), :261
-// (`POST /v3/myreports/reportschedule`), :278 (`POST
-// /v3/myreports/reportschedule/query`), :282 (`GET …/reportschedule/{scheduleId}`)
-// and :286 (`DELETE …/reportschedule/{scheduleId}`).
+// basis for paths and methods: OpenTTD Platform API reference, My Reports:
+// `POST /v3/myreports/reportexecution/query/advertisers`,
+// `POST /v3/myreports/reportschedule`,
+// `POST /v3/myreports/reportschedule/query`,
+// `GET …/reportschedule/{scheduleId}` and `DELETE …/reportschedule/{scheduleId}`.
 //
-// The schedule BODY is `basis: unverified (code-only)`. The only vendored
-// description of it (part4.md:263-272 "Key Request Fields") names
+// The schedule BODY is `basis: unverified (code-only)`. The only public
+// description of it (OpenTTD reference, REST POST /v3/myreports/reportschedule,
+// "Key Request Fields") names
 // `TemplateName`, `ReportTemplateId` (string), `DeliverySettings` and
 // `Schedule`; the tools send `ReportScheduleName`, `ReportTemplateId` (number),
 // `ReportFrequency`, `ScheduleStartDate`, … . Only `ReportTemplateId` matches.
@@ -2013,8 +2028,8 @@ describe("ttd_create_report_schedule → POST /v3/myreports/reportschedule", () 
   });
 
   it.todo(
-    "confirm the POST /v3/myreports/reportschedule body field names against TTD: the vendored " +
-      "reference (docs/api/ttd-api-reference-part4.md:263-272) lists TemplateName / DeliverySettings / " +
+    "confirm the POST /v3/myreports/reportschedule body field names against TTD: the OpenTTD " +
+      "reference (REST POST /v3/myreports/reportschedule) lists TemplateName / DeliverySettings / " +
       "Schedule and a string ReportTemplateId, the tools send ReportScheduleName / ReportFrequency / " +
       "ScheduleStartDate and a numeric ReportTemplateId (ttd_create_report_schedule, ttd_submit_report, " +
       "ttd_get_report)"
@@ -2153,10 +2168,10 @@ describe("ttd_get_report → POST schedule, then poll the advertiser-scoped exec
       ...REPORT_DEFAULTS,
       AdvertiserFilters: [ADV],
     });
-    // basis: docs/api/ttd-api-reference-part4.md:257-259 (Report Executions
+    // basis: OpenTTD Platform API reference, REST POST /v3/myreports/reportexecution/query/advertisers (Report Executions
     // "that match the Advertisers and filters in the specified query");
-    // PageStartIndex / PageSize per docs/api/ttd-api-reference-part5.md:525-532
-    // (standard paged query). Field names AdvertiserIds / ReportScheduleIds:
+    // PageStartIndex / PageSize per OpenTTD Platform API reference, Appendix
+    // "Standard Pagination Parameters (REST)" (standard paged query). Field names AdvertiserIds / ReportScheduleIds:
     // unverified (code-only).
     expectRestAuth(poll!);
     expect(poll!.body).toEqual({
@@ -2178,7 +2193,7 @@ describe("ttd_delete_report_schedule → DELETE /v3/myreports/reportschedule/{id
       sdk
     );
     const req = onlyRestWrite();
-    // basis: docs/api/ttd-api-reference-part4.md:286-288 (`DELETE
+    // basis: OpenTTD Platform API reference, REST DELETE /v3/myreports/reportschedule/{scheduleId} (`DELETE
     // /v3/myreports/reportschedule/{scheduleId}` "Delete the report schedule").
     expect(req.method).toBe("DELETE");
     expect(req.url).toBe(`${API}/myreports/reportschedule/9001`);
@@ -2450,7 +2465,7 @@ describe("ttd_graphql_mutation_bulk → createMutationBulk (sandbox only, #231)"
     // Nothing reaches production.
     expect(stub.requests.every((r) => r.url === SANDBOX_GRAPHQL_URL)).toBe(true);
     const req = onlyMutation(SANDBOX_GRAPHQL_URL);
-    // basis: docs/api/TTD_Foundations.md:440 (sandbox GraphQL URL
+    // basis: TTD Foundations §7 "Environment URLs" (sandbox GraphQL URL
     // https://ext-api.sb.thetradedesk.com/graphql) and platform
     // Python/Campaign/Creating/CreateCampaignWorkflowREST.py:16
     // (EXTERNAL_SB_GQL_URL, same value); TTD-Auth as on production.
@@ -2507,15 +2522,48 @@ describe("REST POST-query reads", () => {
       sdk
     );
     const req = onlyRestWrite();
-    // basis: docs/api/ttd-api-reference-part2.md:339 (`POST
-    // /v3/campaign/query/advertiser`); docs/api/ttd-api-reference-part5.md:525-532
-    // (paged queries take PageSize + PageStartIndex);
-    // docs/api/ttd_partner_portal_api_docs.md:3550 (a query/advertiser body
+    // basis: OpenTTD Platform API reference, REST POST /v3/campaign/query/advertiser (`POST
+    // /v3/campaign/query/advertiser`); OpenTTD Platform API reference, Appendix "Standard Pagination
+    // Parameters (REST)" (paged queries take PageSize + PageStartIndex);
+    // TTD Partner Portal docs, page "Campaign Connector" (retired; no public equivalent located) (a query/advertiser body
     // carries "AdvertiserId").
     expect(req.url).toBe(`${API}/campaign/query/advertiser`);
     expectRestAuth(req);
     expect(req.body).toEqual({ AdvertiserId: ADV, PageSize: 10, PageStartIndex: 0 });
     expect(remaining()).toBe(LIMIT - 1);
+  });
+
+  it("ttd_list_entities adGroup + campaignId → POST /v3/adgroup/query/campaign", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/adgroup/query/campaign`,
+      response: { Result: [] },
+    });
+    await listEntitiesLogic(
+      ListEntitiesInputSchema.parse({
+        entityType: "adGroup",
+        advertiserId: ADV,
+        campaignId: "camp001",
+        pageSize: 10,
+      }),
+      ctx,
+      sdk
+    );
+    // basis: entity-hierarchy://ttd query table (by-campaign ad group query takes
+    // CampaignId). Live, 2026-12-07: the by-advertiser query ignores CampaignId.
+    const req = onlyRestWrite();
+    expect(req.url).toBe(`${API}/adgroup/query/campaign`);
+    expect(req.body).toMatchObject({ CampaignId: "camp001" });
+  });
+
+  it("ttd_list_entities refuses campaignId on anything but ad groups", () => {
+    expect(() =>
+      ListEntitiesInputSchema.parse({
+        entityType: "campaign",
+        advertiserId: ADV,
+        campaignId: "camp001",
+      })
+    ).toThrow(/only filters adGroup/);
   });
 
   it("ttd_check_report_status → GET the schedule's AdvertiserFilters, then POST the execution query", async () => {
@@ -2534,8 +2582,8 @@ describe("REST POST-query reads", () => {
       ctx,
       sdk
     );
-    // basis: docs/api/ttd-api-reference-part4.md:282 (GET schedule) and :257
-    // (POST execution query); body field names: unverified (code-only).
+    // basis: OpenTTD Platform API reference, REST GET /v3/myreports/reportschedule/{scheduleId} (GET schedule) and
+    // REST POST /v3/myreports/reportexecution/query/advertisers (execution query); body field names: unverified (code-only).
     expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `GET ${V}/myreports/reportschedule/9001`,
       `POST ${V}/myreports/reportexecution/query/advertisers`,
@@ -2556,21 +2604,21 @@ describe("REST POST-query reads", () => {
       response: { Result: [], TotalFilteredCount: 0 },
     });
     await listReportSchedulesLogic(
-      ListReportSchedulesInputSchema.parse({ advertiserIds: [ADV] }),
+      ListReportSchedulesInputSchema.parse({ nameContains: "weekly" }),
       ctx,
       sdk
     );
     const req = onlyRestWrite();
-    // basis: docs/api/ttd-api-reference-part4.md:278 (path, method);
-    // docs/api/ttd-api-reference-part5.md:525-532 (PageSize, PageStartIndex).
-    // AdvertiserFilters as [{ Type, Value }]: unverified (code-only) — note the
-    // schedule create sends AdvertiserFilters as a plain id array.
+    // basis: OpenTTD Platform API reference, REST POST /v3/myreports/reportschedule/query (path, method);
+    // OpenTTD Platform API reference, Appendix "Standard Pagination Parameters (REST)" (PageSize, PageStartIndex).
+    // NameContains: observed live 2026-12-07 (a name nothing matches returns no rows;
+    // advertiser filter fields were accepted and ignored).
     expect(req.url).toBe(`${API}/myreports/reportschedule/query`);
     expectRestAuth(req);
     expect(req.body).toEqual({
       PageSize: 50,
       PageStartIndex: 0,
-      AdvertiserFilters: [{ Type: "AdvertiserId", Value: ADV }],
+      NameContains: "weekly",
     });
   });
 });

@@ -17,4 +17,5 @@ export type {
   CesteralEffectWriteToolAnnotations,
   CesteralReadToolAnnotations,
   CesteralWriteOperation,
+  ValidationOnlyControl,
 } from "@cesteral/contract-schema";

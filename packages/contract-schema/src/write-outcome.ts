@@ -102,3 +102,37 @@ export const writeOutcomeSchema: z.ZodType<WriteOutcome> = z
       });
     }
   });
+
+// ---------------------------------------------------------------------------
+// Bulk rows
+// ---------------------------------------------------------------------------
+
+/**
+ * What one row of a bulk write did. The same three states as a whole write,
+ * with the same rule: `applied` only when the platform confirmed it, `refused`
+ * only when it is shown not to have happened (a check before the row's request,
+ * or the platform's definitive rejection of it), and `unknown` for everything
+ * else (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the row).
+ */
+export const BULK_ROW_OUTCOMES = ["applied", "refused", "unknown"] as const;
+export type BulkRowOutcome = (typeof BULK_ROW_OUTCOMES)[number];
+export const bulkRowOutcomeSchema = z.enum(BULK_ROW_OUTCOMES);
+
+/**
+ * The part of a bulk `results[]` row the outcome rules constrain. `success`
+ * stays as the contract's boolean ("the platform confirmed this row"); `outcome`
+ * says what a failure means. `success: true` is `applied` and only `applied`; a
+ * `success: false` row is `refused` or `unknown`, never `applied`. A caller that
+ * cannot read `outcome` treats a failed row as `unknown`.
+ */
+export const bulkRowOutcomeFieldsSchema = z
+  .object({ success: z.boolean(), outcome: bulkRowOutcomeSchema })
+  .superRefine((row, ctx) => {
+    if (row.success !== (row.outcome === "applied")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["outcome"],
+        message: "A row is `applied` exactly when `success` is true.",
+      });
+    }
+  });

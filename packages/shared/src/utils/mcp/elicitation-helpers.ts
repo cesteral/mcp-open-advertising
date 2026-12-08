@@ -276,14 +276,17 @@ export async function elicitDeleteConfirmation(opts: {
   entityLabel: string;
   entityId: string;
   entityName?: string;
+  /** For a platform whose delete does something else than remove the entity. */
+  consequence?: string;
   sdkContext?: ElicitContext;
 }): Promise<boolean> {
   const display = opts.entityName ? `${opts.entityId} (${opts.entityName})` : opts.entityId;
   return confirmDestructive({
     action: `You are about to delete ${opts.entityLabel} ${display}.`,
-    consequence: "Hard delete is irreversible and removes the entity permanently.",
+    consequence:
+      opts.consequence ?? "Hard delete is irreversible and removes the entity permanently.",
     confirmTitle: "Confirm delete",
-    confirmDescription: `Permanently delete ${opts.entityLabel} ${opts.entityId}`,
+    confirmDescription: `${opts.consequence ? "Delete" : "Permanently delete"} ${opts.entityLabel} ${opts.entityId}`,
     sdkContext: opts.sdkContext,
     irreversible: true,
   });

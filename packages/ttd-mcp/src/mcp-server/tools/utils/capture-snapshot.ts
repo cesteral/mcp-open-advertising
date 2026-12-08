@@ -21,6 +21,11 @@
  * names no currency. `campaign` carries both budget
  * fields; `adGroup` budget lives in `RTBAttributes.BudgetSettings` which is
  * out of round-3 scope, so an `adGroup` snapshot carries no budget.
+ *
+ * A campaign's flight is `StartDate` / `EndDate`, UTC without a zone
+ * designator. An ad group is also switched off by `IsEnabled: false`, which
+ * leaves its `Availability` at "Available". Its payload names no advertiser
+ * either; `withAdvertiserId` takes that from the campaign.
  */
 
 import { buildSnapshotParents, majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
@@ -53,9 +58,18 @@ const STATUS_MAP: Record<string, CanonicalStatus> = {
   Archived: "archived",
 };
 
-function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRaw: string } {
+function normalizeStatus(
+  raw: unknown,
+  disabled: boolean
+): { canonical: CanonicalStatus; platformRaw: string } {
   const platformRaw = typeof raw === "string" ? raw : "";
-  return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
+  const canonical = STATUS_MAP[platformRaw] ?? "unknown";
+  return { canonical: disabled && canonical !== "archived" ? "paused" : canonical, platformRaw };
+}
+
+function toUtc(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  return /(Z|[+-]\d{2}:?\d{2})$/.test(raw) ? raw : `${raw}Z`;
 }
 
 /** Normalize a TTD `{ Amount, CurrencyCode }` budget object → canonical money. */
@@ -110,18 +124,51 @@ export function buildTtdSnapshot(
     platformEntityId: entityId,
     displayName: typeof merged[nameField] === "string" ? merged[nameField] : null,
     accountId: typeof merged.AdvertiserId === "string" ? merged.AdvertiserId : null,
-    status: normalizeStatus(merged.Availability),
+    status: normalizeStatus(
+      merged.Availability,
+      entityKind === "ad_group" && merged.IsEnabled === false
+    ),
     budget: {
       daily,
       lifetime,
     },
     schedule: {
-      startAt:
-        typeof merged.StartDateInclusiveUTC === "string" ? merged.StartDateInclusiveUTC : null,
-      endAt: typeof merged.EndDateExclusiveUTC === "string" ? merged.EndDateExclusiveUTC : null,
+      startAt: entityKind === "campaign" ? toUtc(merged.StartDate) : null,
+      endAt: entityKind === "campaign" ? toUtc(merged.EndDate) : null,
     },
     ...(parents ? { parents } : {}),
   };
+}
+
+/**
+ * TTD's ad group payload has no `AdvertiserId`, so read it from the campaign
+ * that owns the ad group. Best-effort: a failed read leaves `accountId` null.
+ */
+export async function withAdvertiserId(
+  service: TtdServiceLike,
+  entityType: string,
+  entity: Record<string, unknown>,
+  context?: RequestContext
+): Promise<Record<string, unknown>> {
+  const campaignId = entity?.CampaignId;
+  if (
+    entityType !== "adGroup" ||
+    typeof entity.AdvertiserId === "string" ||
+    typeof campaignId !== "string" ||
+    !service.getEntity
+  ) {
+    return entity;
+  }
+  try {
+    const campaign = (await service.getEntity("campaign", campaignId, context)) as
+      | Record<string, unknown>
+      | undefined;
+    return typeof campaign?.AdvertiserId === "string"
+      ? { ...entity, AdvertiserId: campaign.AdvertiserId }
+      : entity;
+  } catch {
+    return entity;
+  }
 }
 
 /**
@@ -142,7 +189,8 @@ export async function captureTtdSnapshot(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildTtdSnapshot(entityType, entityId, current, {});
+    const record = await withAdvertiserId(service, entityType, current, context);
+    const snapshot = buildTtdSnapshot(entityType, entityId, record, {});
     return snapshot ?? undefined;
   } catch {
     return undefined;

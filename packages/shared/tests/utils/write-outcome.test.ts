@@ -11,6 +11,8 @@ import {
   JsonRpcErrorCode,
   attachWriteFailureOutcome,
   attachWriteOutcome,
+  bulkRowOutcomeOfFailure,
+  bulkWriteOutcome,
   classifyUpstreamWriteError,
   fallbackWriteOutcome,
   refusedBeforeDispatch,
@@ -214,5 +216,57 @@ describe("installWriteOutcomeBackstop", () => {
 
   it("reports an unavailable handler", () => {
     expect(installWriteOutcomeBackstop({}, new Set(["w"]))).toBe(false);
+  });
+});
+
+describe("classifyUpstreamWriteError — earlier attempt may have applied", () => {
+  it("is unknown for a 404 that followed an ambiguous 503, even for a definitive rejection", () => {
+    const outcome = classifyUpstreamWriteError(
+      upstream(404, { earlierAttemptMayHaveApplied: true, earlierAttemptStatus: 503, code: 100 }),
+      { definitiveRejection: () => true }
+    );
+    expect(outcome.state).toBe("unknown");
+    expect(outcome.reason).toContain("503");
+  });
+});
+
+describe("bulkRowOutcomeOfFailure", () => {
+  const rejection = { definitiveRejection: () => true };
+  it("is refused before dispatch and for a definitive upstream 4xx", () => {
+    expect(bulkRowOutcomeOfFailure(new Error("bad id"), { dispatched: false })).toBe("refused");
+    expect(bulkRowOutcomeOfFailure(upstream(400), { dispatched: true, upstream: rejection })).toBe(
+      "refused"
+    );
+  });
+  it("is unknown for a timeout, a 5xx, an unrecognized 4xx and a re-sent write", () => {
+    expect(bulkRowOutcomeOfFailure(new Error("timeout"), { dispatched: true })).toBe("unknown");
+    expect(bulkRowOutcomeOfFailure(upstream(503), { dispatched: true, upstream: rejection })).toBe(
+      "unknown"
+    );
+    expect(bulkRowOutcomeOfFailure(upstream(400), { dispatched: true })).toBe("unknown");
+    expect(
+      bulkRowOutcomeOfFailure(upstream(404, { earlierAttemptMayHaveApplied: true }), {
+        dispatched: true,
+        upstream: rejection,
+      })
+    ).toBe("unknown");
+  });
+});
+
+describe("bulkWriteOutcome", () => {
+  it("is applied only when every row applied", () => {
+    expect(bulkWriteOutcome([{ outcome: "applied" }, { outcome: "applied" }]).state).toBe(
+      "applied"
+    );
+  });
+  it("is unknown for any other mix, an empty batch, or rows without an outcome", () => {
+    expect(bulkWriteOutcome([{ outcome: "applied" }, { outcome: "refused" }]).state).toBe(
+      "unknown"
+    );
+    expect(bulkWriteOutcome([{ outcome: "refused" }, { outcome: "refused" }]).state).toBe(
+      "unknown"
+    );
+    expect(bulkWriteOutcome([]).state).toBe("unknown");
+    expect(bulkWriteOutcome([{}]).state).toBe("unknown");
   });
 });

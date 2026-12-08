@@ -199,6 +199,33 @@ describe("SnapchatService", () => {
     expect(result.nextCursor).toContain("cursor=2");
   });
 
+  // #447: every page of an ad-account listing needs the organization, and a
+  // cursor must be that organization's ad-account route.
+  it("refuses to list ad accounts without an organization id, on any page", async () => {
+    const noOrg = new SnapchatService(mockHttpClient as any, "", "", mockRateLimiter);
+    await expect(noOrg.listAdAccounts()).rejects.toThrow("X-Snapchat-Org-Id");
+    await expect(
+      noOrg.listAdAccounts({
+        cursor: "https://adsapi.snapchat.com/v1/organizations/org_123/adaccounts?cursor=2",
+      })
+    ).rejects.toThrow("X-Snapchat-Org-Id");
+    expect(mockHttpClient.get).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cursor that is not this organization's ad-account route", async () => {
+    for (const cursor of [
+      "https://adsapi.snapchat.com/v1/organizations/other_org/adaccounts?cursor=2",
+      "https://adsapi.snapchat.com/v1/me",
+      "https://adsapi.snapchat.com/v1/organizations/org_123/adaccounts/../../me",
+      "http garbage",
+    ]) {
+      await expect(service.listAdAccounts({ cursor })).rejects.toThrow(
+        "not a page of this organization's ad accounts"
+      );
+    }
+    expect(mockHttpClient.get).not.toHaveBeenCalled();
+  });
+
   it("fetches creative previews from the documented creative_preview endpoint", async () => {
     mockHttpClient.get
       .mockResolvedValueOnce({
@@ -231,7 +258,8 @@ describe("SnapchatService", () => {
     expect(mockHttpClient.post).toHaveBeenCalledWith(
       "/v1/adaccounts/acct_456/audience_size_v2",
       { name: "Audience Spec" },
-      undefined
+      undefined,
+      { readOnly: true }
     );
   });
 
@@ -375,8 +403,8 @@ describe("SnapchatService", () => {
       undefined
     );
     expect(result.results).toEqual([
-      { entityId: "c1", success: true, error: undefined },
-      { entityId: "c2", success: false, error: "Budget too low" },
+      { entityId: "c1", success: true, error: undefined, outcome: "applied" },
+      { entityId: "c2", success: false, error: "Budget too low", outcome: "unknown" },
     ]);
   });
 
@@ -430,8 +458,8 @@ describe("SnapchatService", () => {
     );
 
     expect(result.results).toEqual([
-      { entityId: "c1", success: true, error: undefined },
-      { entityId: "c2", success: true, error: undefined },
+      { entityId: "c1", success: true, error: undefined, outcome: "applied" },
+      { entityId: "c2", success: true, error: undefined, outcome: "applied" },
     ]);
   });
 });

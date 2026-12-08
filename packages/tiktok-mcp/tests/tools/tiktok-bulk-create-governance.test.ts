@@ -35,9 +35,12 @@ describe("tiktok_bulk_create_entities governance contract (effect class)", () =>
         key: "tiktok:token:test",
         costPerItem,
       }),
-      bulkCreateEntities: vi
-        .fn()
-        .mockResolvedValue({ results: [{ success: true }, { success: false, error: "x" }] }),
+      bulkCreateEntities: vi.fn().mockResolvedValue({
+        results: [
+          { success: true, outcome: "applied" },
+          { success: false, error: "x", outcome: "unknown" },
+        ],
+      }),
     };
     mockResolveSessionServices.mockReturnValue({
       tiktokService: svc,

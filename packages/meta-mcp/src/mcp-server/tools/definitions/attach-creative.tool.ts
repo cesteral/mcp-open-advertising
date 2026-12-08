@@ -6,12 +6,18 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   McpError,
   JsonRpcErrorCode,
-  NO_UNTRUSTED_CONTENT,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  withWriteFailureOutcome,
+  recordedUpstreamTraceId,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -147,6 +153,11 @@ export const AttachCreativeOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `create` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any Graph request, or a Graph 4xx rejection) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the attach). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Attached creative info");
 
@@ -218,28 +229,38 @@ export async function attachCreativeLogic(
 
   const { metaService } = resolveSessionServices(sdkContext);
 
-  // One POST /act_{id}/ads with the creative inline, so the attach is a single
-  // upstream write: no orphaned AdCreative when the ad is refused. Draws one
-  // write from the account's limiter bucket (MetaService.createEntity).
-  const result = (await metaService.createEntity(
-    "ad",
-    input.adAccountId,
-    {
-      name: input.name,
-      adset_id: input.adSetId,
-      status: "PAUSED",
-      creative: { name: input.name, object_story_spec: buildObjectStorySpec(input) },
-    },
-    context
-  )) as { id?: unknown };
+  // The write outcome (#422): a failure of the create is classified by what
+  // Graph answered (metaWriteOutcomeOptions); a 2xx with no ad id leaves the
+  // attach unsettled, so it is unknown (a failure after the request left), never
+  // refused.
+  let operationId: string | undefined;
+  const adId = await withWriteFailureOutcome(metaWriteOutcomeOptions, async (markDispatched) => {
+    // One POST /act_{id}/ads with the creative inline, so the attach is a single
+    // upstream write: no orphaned AdCreative when the ad is refused. Draws one
+    // write from the account's limiter bucket (MetaService.createEntity).
+    const since = markDispatched();
+    const result = (await metaService.createEntity(
+      "ad",
+      input.adAccountId,
+      {
+        name: input.name,
+        adset_id: input.adSetId,
+        status: "PAUSED",
+        creative: { name: input.name, object_story_spec: buildObjectStorySpec(input) },
+      },
+      context
+    )) as { id?: unknown };
+    operationId = sanitizeOperationId(recordedUpstreamTraceId("x-fb-trace-id", since));
 
-  const adId = typeof result?.id === "string" && result.id.length > 0 ? result.id : undefined;
-  if (!adId) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      "Meta ad create returned no ad id; the attach result is unknown. Check the ad set before retrying."
-    );
-  }
+    const created = typeof result?.id === "string" && result.id.length > 0 ? result.id : undefined;
+    if (!created) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        "Meta ad create returned no ad id; the attach result is unknown. Check the ad set before retrying."
+      );
+    }
+    return created;
+  });
 
   const effect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -261,6 +282,7 @@ export async function attachCreativeLogic(
     attachedAt: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(operationId),
   };
 }
 
@@ -388,6 +410,8 @@ export const attachCreativeTool = {
       entityIdArgs: ["adSetId"],
       schemaVersion: 1,
       contractId: "meta.attach_creative.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection (honest true).
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
@@ -427,5 +451,8 @@ export const attachCreativeTool = {
   logic: attachCreativeLogic,
   responseFormatter: attachCreativeResponseFormatter,
   // The response carries ids only; caller-supplied copy is not echoed.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

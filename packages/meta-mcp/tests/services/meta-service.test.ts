@@ -441,9 +441,21 @@ describe("MetaService", () => {
       const result = await service.bulkCreateEntities("campaign", "act_123", items);
 
       expect(result.results).toHaveLength(3);
-      expect(result.results[0]).toEqual({ success: true, entity: { id: "c1" } });
-      expect(result.results[1]).toEqual({ success: true, entity: { id: "c2" } });
-      expect(result.results[2]).toEqual({ success: true, entity: { id: "c3" } });
+      expect(result.results[0]).toEqual({
+        success: true,
+        entity: { id: "c1" },
+        outcome: "applied",
+      });
+      expect(result.results[1]).toEqual({
+        success: true,
+        entity: { id: "c2" },
+        outcome: "applied",
+      });
+      expect(result.results[2]).toEqual({
+        success: true,
+        entity: { id: "c3" },
+        outcome: "applied",
+      });
     });
 
     it("handles partial failures", async () => {
@@ -484,8 +496,16 @@ describe("MetaService", () => {
       const result = await service.bulkUpdateStatus(["entity-1", "entity-2"], "PAUSED");
 
       expect(result.results).toHaveLength(2);
-      expect(result.results[0]).toEqual({ entityId: "entity-1", success: true });
-      expect(result.results[1]).toEqual({ entityId: "entity-2", success: true });
+      expect(result.results[0]).toMatchObject({
+        entityId: "entity-1",
+        success: true,
+        outcome: "applied",
+      });
+      expect(result.results[1]).toMatchObject({
+        entityId: "entity-2",
+        success: true,
+        outcome: "applied",
+      });
     });
 
     it("includes entityId in each result", async () => {

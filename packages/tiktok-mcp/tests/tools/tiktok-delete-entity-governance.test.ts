@@ -33,7 +33,7 @@ describe("tiktok_delete_entity governance contract (effect class)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    svc = { deleteEntity: vi.fn().mockResolvedValue(undefined) };
+    svc = { deleteEntity: vi.fn().mockResolvedValue({}) };
     mockResolveSessionServices.mockReturnValue({
       tiktokService: svc,
       boundAdvertiserId: "1234567890",

@@ -89,7 +89,7 @@ export interface TtdReportConfig {
  * TTD's only REST report-execution query is
  * `POST /v3/myreports/reportexecution/query/advertisers` — "Report Executions
  * that match the Advertisers ... in the specified query"
- * (docs/api/ttd-api-reference-part4.md, My Reports). A schedule created
+ * (OpenTTD Platform API reference, My Reports). A schedule created
  * without `AdvertiserFilters` therefore can never be polled here: the blocking
  * `runReport` used to create it and only then throw, orphaning a schedule in
  * the account; `ttd_submit_report` returned an id `ttd_check_report_status`
@@ -228,7 +228,9 @@ export class TtdReportingService {
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      // An execution query lists runs; it writes nothing.
+      { readOnly: true }
     );
     const result = parseOrThrow(
       ReportExecutionQueryResponseSchema,
@@ -261,10 +263,16 @@ export class TtdReportingService {
     context?: RequestContext
   ): Promise<unknown> {
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
-    return this.httpClient.fetch("/myreports/reportschedule/query", context, {
-      method: "POST",
-      body: JSON.stringify(query),
-    });
+    return this.httpClient.fetch(
+      "/myreports/reportschedule/query",
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(query),
+      },
+      // A schedule query lists schedules; it writes nothing.
+      { readOnly: true }
+    );
   }
 
   /**
@@ -336,7 +344,8 @@ export class TtdReportingService {
           const raw = await this.httpClient.fetch(
             "/myreports/reportexecution/query/advertisers",
             context,
-            { method: "POST", body: JSON.stringify(body) }
+            { method: "POST", body: JSON.stringify(body) },
+            { readOnly: true }
           );
           const result = parseOrThrow(
             ReportExecutionQueryResponseSchema,
@@ -349,7 +358,7 @@ export class TtdReportingService {
         // A cancelled execution (e.g. via ttd_cancel_report_execution) never
         // completes; without this, polling ran on to maxPollAttempts.
         isFailed: (exec) =>
-          exec.ReportExecutionState === "Failed" || exec.ReportExecutionState === "Cancelled",
+          ["Failed", "Canceled", "Cancelled"].includes(exec.ReportExecutionState ?? ""),
         initialDelayMs: this.pollIntervalMs,
         maxDelayMs: DEFAULT_REPORT_MAX_BACKOFF_MS,
         maxAttempts: this.maxPollAttempts,

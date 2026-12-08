@@ -11,8 +11,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -26,6 +31,7 @@ import {
   MUTATION_ERROR_SELECTION,
   bulkJobIdLiteral,
   describePayloadErrors,
+  classifyBulkJobStatus,
 } from "../utils/graphql-bulk-job.js";
 
 const TOOL_NAME = "ttd_graphql_cancel_bulk_job";
@@ -47,7 +53,7 @@ This tool only works for bulk query jobs submitted via \`ttd_graphql_query_bulk\
 // the poll. `status` is not in the example's selection, so it is not asked of the
 // payload; it is read afterwards from the documented `bulkJob` poll fields.
 // `errors` keeps the payload-error selection this server uses for every bulk-job
-// mutation (TTD's mutation payload convention, docs/api/thetradedesk_graphql_api_docs.md
+// mutation (TTD's mutation payload convention, TTD GraphQL API docs
 // "Mutation Errors"), so a refused cancel is reported by TTD's own message.
 function cancelBulkJobMutation(jobId: string): string {
   return `mutation CancelBulkJob {
@@ -102,6 +108,11 @@ export const GraphqlCancelBulkJobOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the cancel did: `applied` (TTD answered 200 with the cancelled job and no errors, and a status read afterwards, when it succeeded, did not show a finished job), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without the job, a job that reads as already finished). Present on every answer of a real cancel, error answers included; absent on a dry run, which cancels nothing."
+      ),
     timestamp: z.string().datetime(),
   })
   .describe("Bulk job cancellation result");
@@ -109,10 +120,27 @@ export const GraphqlCancelBulkJobOutputSchema = z
 type GraphqlCancelBulkJobInput = z.infer<typeof GraphqlCancelBulkJobInputSchema>;
 type GraphqlCancelBulkJobOutput = z.infer<typeof GraphqlCancelBulkJobOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function graphqlCancelBulkJobLogic(
   input: GraphqlCancelBulkJobInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<GraphqlCancelBulkJobOutput> {
+  if (input.dry_run === true) return runGraphqlCancelBulkJob(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runGraphqlCancelBulkJob(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runGraphqlCancelBulkJob(
+  input: GraphqlCancelBulkJobInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<GraphqlCancelBulkJobOutput> {
   // Effect-class write: cancelling a job has no canonical entity snapshot.
   const dispatchedCapability: DispatchedCapability = {
@@ -131,6 +159,7 @@ export async function graphqlCancelBulkJobLogic(
 
   const { ttdService } = resolveSessionServices(sdkContext);
 
+  markDispatched();
   const result = (await ttdService.graphqlQuery(
     cancelBulkJobMutation(input.jobId),
     undefined,
@@ -177,9 +206,23 @@ export async function graphqlCancelBulkJobLogic(
     status,
     effect,
     dispatchedCapability,
+    // TTD answered the cancel with the job and no errors. A status read afterwards
+    // that shows a finished job means the cancel did not take effect.
+    writeOutcome:
+      status !== undefined && FINISHED_JOB_OUTCOMES.has(classifyBulkJobStatus(status).outcome)
+        ? writeOutcomeUnknown(
+            `TTD accepted the cancel, but the job reads as ${status}, so it is not shown to be cancelled`
+          )
+        : writeOutcomeApplied(),
     timestamp: new Date().toISOString(),
   };
 }
+
+const FINISHED_JOB_OUTCOMES: ReadonlySet<string> = new Set([
+  "success",
+  "partial_success",
+  "failure",
+]);
 
 /**
  * The job's status after a successful cancel, from the documented `bulkJob`
@@ -272,6 +315,8 @@ export const graphqlCancelBulkJobTool = {
       entityIdArgs: ["jobId"],
       schemaVersion: 1,
       contractId: "ttd.graphql_cancel_bulk_job.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -294,5 +339,9 @@ export const graphqlCancelBulkJobTool = {
   ],
   logic: graphqlCancelBulkJobLogic,
   responseFormatter: graphqlCancelBulkJobResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries the platform's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

@@ -8,12 +8,22 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  withWriteFailureOutcome,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
 } from "@cesteral/shared";
+import {
+  gadsWriteOutcomeOptions,
+  mutateRowOutcome,
+  partialFailureErrors,
+  resourceNameOfMutateResult,
+} from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -72,7 +82,7 @@ export const BulkCreateEntitiesInputSchema = z
 
 export const BulkCreateEntitiesOutputSchema = z
   .object({
-    results: z.array(BulkOperationResultSchema),
+    results: z.array(BulkOperationResultWithOutcomeSchema),
     successCount: z.number(),
     failureCount: z.number(),
     timestamp: z.string().datetime(),
@@ -85,6 +95,11 @@ export const BulkCreateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Google Ads request stopped it (validation, a declined confirmation), otherwise `unknown`: read each row's `outcome`. A row Google Ads reports as failed in a 2xx partial-failure answer is `unknown`, never `applied`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk creation result");
 
@@ -117,116 +132,81 @@ export async function bulkCreateEntitiesLogic(
     };
   }
 
-  // Reuse the symbolic batch validator on the execute path: the dry-run
-  // branch is opt-in, so without this an empty/degenerate item (Zod's
-  // z.record admits {}) would otherwise reach the platform API.
-  const preflight = buildBulkEffectDryRun(input);
-  if (!preflight.wouldSucceed) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid bulk create payload: ${preflight.validationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
-
-  const { gadsService } = resolveSessionServices(sdkContext);
-
-  // Convert items to bulk mutate create operations
-  const operations = input.items.map((item) => ({ create: item }));
-
-  const apiResult = (await gadsService.bulkMutate(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    operations,
-    true, // partialFailure
-    context
-  )) as Record<string, unknown>;
-
-  // Map API response to BulkOperationResult format
-  const mutateResults = (apiResult?.results ?? []) as Array<Record<string, unknown>>;
-  const partialErrors = (apiResult?.partialFailureError as Record<string, unknown>) ?? null;
-  const errorDetails = (partialErrors?.details ?? []) as Array<Record<string, unknown>>;
-
-  // Build a map of operation index → error message from partial failure details
-  const errorsByIndex = new Map<number, string>();
-  for (const detail of errorDetails) {
-    const errors = (detail?.errors ?? []) as Array<Record<string, unknown>>;
-    for (const err of errors) {
-      const location = err?.location as Record<string, unknown> | undefined;
-      const fieldPathElements = (location?.fieldPathElements ?? []) as Array<
-        Record<string, unknown>
-      >;
-      // The first element with index indicates the operation index
-      const opElement = fieldPathElements.find(
-        (el) => el.fieldName === "operations" && el.index != null
+  // The write outcome (#444): a failure before the :mutate request is a refusal
+  // with evidence; each row states its own outcome and the batch's follows from
+  // its rows (`bulkWriteOutcome`).
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    // Reuse the symbolic batch validator on the execute path: the dry-run
+    // branch is opt-in, so without this an empty/degenerate item (Zod's
+    // z.record admits {}) would otherwise reach the platform API.
+    const preflight = buildBulkEffectDryRun(input);
+    if (!preflight.wouldSucceed) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid bulk create payload: ${preflight.validationErrors.map((e) => e.message).join("; ")}`
       );
-      const opIndex = opElement ? Number(opElement.index) : -1;
-      const message =
-        (err?.message as string) ??
-        (err?.errorCode ? JSON.stringify(err.errorCode) : "Unknown error");
-      if (opIndex >= 0) {
-        errorsByIndex.set(opIndex, message);
+    }
+
+    const { gadsService } = resolveSessionServices(sdkContext);
+
+    // Convert items to bulk mutate create operations
+    const operations = input.items.map((item) => ({ create: item }));
+
+    markDispatched();
+    const apiResult = (await gadsService.bulkMutate(
+      input.entityType as GAdsEntityType,
+      input.customerId,
+      operations,
+      true, // partialFailure
+      context
+    )) as Record<string, unknown>;
+
+    // Map API response to BulkOperationResult format. A row applied only when the
+    // answer carries its resource name and names no error for it (partialFailure
+    // is on, so a failed operation arrives as an empty result and an error).
+    const mutateResults = Array.isArray(apiResult?.results)
+      ? (apiResult.results as Array<Record<string, unknown> | undefined>)
+      : [];
+    const partial = partialFailureErrors(apiResult);
+
+    const results = input.items.map((_item, index) => {
+      const row = mutateRowOutcome(apiResult, index, partial);
+      if (row.outcome !== "applied") {
+        return { success: false, outcome: row.outcome, error: row.error };
       }
-    }
-  }
+      const mutateResult = mutateResults[index];
+      const resourceName = resourceNameOfMutateResult(mutateResult);
+      return {
+        success: true,
+        outcome: row.outcome,
+        entity: resourceName ? { resourceName } : (mutateResult ?? {}),
+      };
+    });
 
-  const results = input.items.map((_item, index) => {
-    const error = errorsByIndex.get(index);
-    if (error) {
-      return { success: false, error };
-    }
+    const successCount = results.filter((r) => r.success).length;
+    const failureCount = results.length - successCount;
 
-    const mutateResult = mutateResults[index] as Record<string, unknown> | undefined;
-    const resourceName =
-      (mutateResult?.resourceName as string) ??
-      // Some entity types nest the result (e.g., campaignBudgetResult.resourceName)
-      extractResourceName(mutateResult);
+    const effect: EffectResult = {
+      effectKind: EFFECT_KIND,
+      summary: {
+        entity_kind: input.entityType,
+        requested: input.items.length,
+        succeeded: successCount,
+        failed: failureCount,
+        partial_success: successCount > 0 && failureCount > 0,
+      },
+    };
 
     return {
-      success: true,
-      entity: resourceName ? { resourceName } : (mutateResult ?? {}),
+      results,
+      successCount,
+      failureCount,
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(results),
     };
   });
-
-  const successCount = results.filter((r) => r.success).length;
-  const failureCount = results.length - successCount;
-
-  const effect: EffectResult = {
-    effectKind: EFFECT_KIND,
-    summary: {
-      entity_kind: input.entityType,
-      requested: input.items.length,
-      succeeded: successCount,
-      failed: failureCount,
-      partial_success: successCount > 0 && failureCount > 0,
-    },
-  };
-
-  return {
-    results,
-    successCount,
-    failureCount,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
-}
-
-/**
- * Extract resourceName from nested result objects like
- * { campaignBudgetResult: { resourceName: "..." } }
- */
-function extractResourceName(result: Record<string, unknown> | undefined): string | undefined {
-  if (!result) return undefined;
-  for (const value of Object.values(result)) {
-    if (
-      value &&
-      typeof value === "object" &&
-      "resourceName" in (value as Record<string, unknown>)
-    ) {
-      return (value as Record<string, unknown>).resourceName as string;
-    }
-  }
-  return undefined;
 }
 
 /**
@@ -323,6 +303,8 @@ export const bulkCreateEntitiesTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -350,7 +332,7 @@ export const bulkCreateEntitiesTool = {
   responseFormatter: bulkCreateEntitiesResponseFormatter,
   // Per-item entity and per-item error text from the platform's partial-failure details. The dry run is symbolic, so $.dryRun is not declared.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };
