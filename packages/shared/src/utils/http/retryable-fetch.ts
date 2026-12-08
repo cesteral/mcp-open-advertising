@@ -12,6 +12,14 @@
 import type { Logger } from "pino";
 import { McpError, ErrorHandler, JsonRpcErrorCode } from "../mcp-errors.js";
 import { fetchWithTimeout } from "./fetch-with-timeout.js";
+import {
+  assertWaitFits,
+  claimAttemptMs,
+  getTimeBudget,
+  noteWriteDispatch,
+  runInAttemptScope,
+  runInHeadersScope,
+} from "./time-budget.js";
 import type { RequestContext } from "../observability/request-context.js";
 import { setSpanAttribute } from "../observability/telemetry.js";
 import {
@@ -439,6 +447,14 @@ function calculateBackoff(
  * If `validateResponseBody` is provided, calls it after parsing a successful
  * response. If the validator throws with `data.retryable = true`, the request
  * is retried up to `maxRetries` times.
+ *
+ * TIME BUDGET (`time-budget.ts`): when the tool call carries one, every attempt
+ * first claims time (too little left stops with `DeadlineExceeded`), the attempt's
+ * fetch timeout is clamped to what is left, and a backoff that would leave less
+ * than the minimum attempt time is not slept: the call stops instead. A stop
+ * before the first request of a write left is `deadline_before_dispatch`; a stop
+ * before a re-send is `deadline_after_dispatch`, because the first attempt may
+ * have applied. Without a budget nothing changes.
  */
 export async function executeWithRetry(
   config: RetryConfig,
@@ -476,6 +492,19 @@ export async function executeWithRetry(
   const doFetch = options.fetchFn ?? fetchWithTimeout;
 
   let lastError: McpError | undefined;
+  // The answer that made this call retry, for the message of a deadline stop.
+  const lastAnswer = () =>
+    lastError
+      ? {
+          message: lastError.message,
+          httpStatus: (lastError.data as Record<string, unknown> | undefined)?.httpStatus as
+            | number
+            | undefined,
+          retryAfterMs: (lastError.data as Record<string, unknown> | undefined)?.retryAfterMs as
+            | number
+            | undefined,
+        }
+      : undefined;
 
   const method = fetchOptions?.method ?? "GET";
   const requestBodyRedacted = truncateBody(fetchOptions?.body as unknown);
@@ -492,23 +521,43 @@ export async function executeWithRetry(
     });
   };
 
+  const timeBudget = getTimeBudget();
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const headers = await getHeaders();
+    // Auth headers may fetch a token: bounded by the budget, never a dispatch.
+    const headers = await runInHeadersScope(() => getHeaders());
     const requestHeadersRedacted = redactHeaders({
       ...headers,
       ...(fetchOptions?.headers as Record<string, string> | undefined),
     });
 
+    // Too little time left: stop here, before the request. The attempt's
+    // timeout is what is left, never more. A write that gets this far counts as
+    // dispatched from here on.
+    let attemptTimeoutMs = timeoutMs;
+    if (timeBudget) {
+      attemptTimeoutMs = claimAttemptMs(timeoutMs, {
+        stage: attempt === 0 ? "attempt" : "retry",
+        kind: isWrite ? "write" : "read",
+        method,
+        url,
+        lastError: lastAnswer(),
+      });
+      if (isWrite) noteWriteDispatch();
+    }
+
     const attemptStart = Date.now();
     let response: Response;
     try {
-      response = await doFetch(url, timeoutMs, context, {
-        ...fetchOptions,
-        headers: {
-          ...headers,
-          ...fetchOptions?.headers,
-        },
-      });
+      response = await runInAttemptScope(() =>
+        doFetch(url, attemptTimeoutMs, context, {
+          ...fetchOptions,
+          headers: {
+            ...headers,
+            ...fetchOptions?.headers,
+          },
+        })
+      );
     } catch (networkError) {
       // Network error / timeout — record and rethrow; callers already handle this.
       recordUpstreamRequest({
@@ -628,6 +677,13 @@ export async function executeWithRetry(
               },
               `Retrying ${config.platformName} API request after envelope validation error`
             );
+            assertWaitFits(delayMs, {
+              stage: "backoff",
+              kind: isWrite ? "write" : "read",
+              method,
+              url,
+              lastError: lastAnswer(),
+            });
             await sleep(delayMs);
             continue;
           }
@@ -767,6 +823,13 @@ export async function executeWithRetry(
       `Retrying ${config.platformName} API request after transient error`
     );
 
+    assertWaitFits(delayMs, {
+      stage: "backoff",
+      kind: isWrite ? "write" : "read",
+      method,
+      url,
+      lastError: lastAnswer(),
+    });
     await sleep(delayMs);
   }
 

@@ -32,6 +32,11 @@ import { McpError } from "../mcp-errors.js";
 import { ConfirmationRequired } from "./confirmation-rounds.js";
 import { EARLIER_ATTEMPT_MAY_HAVE_APPLIED } from "../http/retryable-fetch.js";
 import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
+import {
+  DEADLINE_AFTER_DISPATCH,
+  DEADLINE_BEFORE_DISPATCH,
+  isTimeBudgetStop,
+} from "../http/time-budget.js";
 
 export { WRITE_OUTCOME_VERSION, writeOutcomeSchema, bulkRowOutcomeSchema };
 export type { WriteOutcome, BulkRowOutcome };
@@ -118,6 +123,12 @@ export function sanitizeOperationId(value: unknown): string | undefined {
  * Classify an error thrown by the upstream request of a write that was
  * dispatched.
  *
+ * - The call's time budget ran out (`DeadlineExceeded`, `time-budget.ts`) and
+ *   the connector stopped before any request that could change anything had
+ *   left (`deadline_before_dispatch`): `refused`, with `pre_dispatch` evidence.
+ *   After one had (`deadline_after_dispatch`: a stop before a re-send, a poll):
+ *   `unknown`. Read from the error's own `data.reason`, which the stop sets from
+ *   what this call actually sent, so it never overrides an upstream answer.
  * - The platform answered with a 4xx in its own error format
  *   (`definitiveRejection`): it processed the request and rejected it (429
  *   included: the platform did not process it). `refused`, with the
@@ -150,6 +161,20 @@ export function classifyUpstreamWriteError(
         : undefined
     );
   const httpStatus = typeof data?.httpStatus === "number" ? data.httpStatus : undefined;
+
+  if (isTimeBudgetStop(error) && data) {
+    if (data.reason === DEADLINE_BEFORE_DISPATCH) {
+      // Nothing that could change anything upstream had been sent: the refusal's
+      // evidence is the stop itself. Its message starts with the reason.
+      return refusedBeforeDispatch(error);
+    }
+    if (data.reason === DEADLINE_AFTER_DISPATCH) {
+      return writeOutcomeUnknown(
+        `The call's time budget ran out after a write request may have left (${String(data.stage)}): the write may have been applied`,
+        operationId
+      );
+    }
+  }
 
   if (httpStatus === undefined) {
     return writeOutcomeUnknown(
