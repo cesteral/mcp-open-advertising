@@ -108,7 +108,7 @@ describe("MetaBearerAuthStrategy", () => {
       expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
     });
 
-    it("uses stable fingerprint based on appId (not rotating token)", async () => {
+    it("verify and the lightweight fingerprint agree on the token-exchange flow", async () => {
       // Token exchange
       mockFetchWithTimeout.mockResolvedValueOnce({
         ok: true,
@@ -131,9 +131,9 @@ describe("MetaBearerAuthStrategy", () => {
         "x-meta-app-secret": "secret",
       });
 
-      // Fingerprint should be based on appId, not rotating access token
+      // The lightweight fingerprint matches the verified one for the same headers
       const fpFromStrategy = await strategy.getCredentialFingerprint({
-        authorization: "Bearer different-token",
+        authorization: "Bearer any-token",
         "x-meta-app-id": "stable-app-id",
         "x-meta-app-secret": "secret",
       });
@@ -183,6 +183,43 @@ describe("MetaBearerAuthStrategy", () => {
         authorization: "Bearer same-token",
       });
       expect(fp1).toBe(fp2);
+    });
+  });
+
+  // The app id is public, and the fingerprint alone keys a 2026-07-28
+  // principal between full verifications: an id-only fingerprint let any
+  // caller with the app id ride the last-authenticated user's services.
+  describe("app-credential fingerprint binds every secret", () => {
+    const creds = (overrides: Record<string, string> = {}) => ({
+      "x-meta-app-id": "shared-public-app-id",
+      "x-meta-app-secret": "the-real-secret",
+      authorization: "Bearer the-real-grant",
+      ...overrides,
+    });
+
+    it("changes with the app secret", async () => {
+      const strategy = new MetaBearerAuthStrategy("https://graph.test/v21.0", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const forged = await strategy.getCredentialFingerprint(
+        creds({ "x-meta-app-secret": "guessed-secret" })
+      );
+      expect(forged).not.toBe(real);
+    });
+
+    it("changes with the user's grant", async () => {
+      const strategy = new MetaBearerAuthStrategy("https://graph.test/v21.0", mockLogger);
+      const real = await strategy.getCredentialFingerprint(creds());
+      const other = await strategy.getCredentialFingerprint(
+        creds({ authorization: "Bearer another-users-grant" })
+      );
+      expect(other).not.toBe(real);
+    });
+
+    it("is stable for the same credentials", async () => {
+      const strategy = new MetaBearerAuthStrategy("https://graph.test/v21.0", mockLogger);
+      expect(await strategy.getCredentialFingerprint(creds())).toBe(
+        await strategy.getCredentialFingerprint(creds())
+      );
     });
   });
 });

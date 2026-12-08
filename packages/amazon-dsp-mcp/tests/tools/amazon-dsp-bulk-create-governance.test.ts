@@ -30,9 +30,12 @@ describe("amazon_dsp_bulk_create_entities governance contract (effect class)", (
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
-      bulkCreateEntities: vi
-        .fn()
-        .mockResolvedValue({ results: [{ success: true }, { success: false, error: "x" }] }),
+      bulkCreateEntities: vi.fn().mockResolvedValue({
+        results: [
+          { success: true, outcome: "applied" },
+          { success: false, outcome: "unknown", error: "x" },
+        ],
+      }),
     };
     mockResolveSessionServices.mockReturnValue({
       amazonDspService: svc,

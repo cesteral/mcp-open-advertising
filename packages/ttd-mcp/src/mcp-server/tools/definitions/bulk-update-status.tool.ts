@@ -6,7 +6,7 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
   elicitBulkStatusChangeConfirmation,
   isTerminalStatusValue,
   terminalStatusValuesFor,
@@ -14,7 +14,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -35,14 +41,12 @@ const TOOL_DESCRIPTION = `Batch update the availability status for multiple The 
 
 **Supported entity types:** ${getEntityTypeEnum().join(", ")}
 
-**Available statuses:**
-- \`Available\` — active and eligible for delivery
-- \`Paused\` — temporarily stopped (can be resumed)
+**Statuses:**
+- \`Available\` — active. On an ad group this switches it on (\`IsEnabled: true\`)
+- \`Paused\` — ad groups only: switches them off (\`IsEnabled: false\`). TTD has no paused state for campaigns or other types; to stop a campaign, pause its ad groups
 - \`Archived\` — permanently deactivated (cannot be un-archived)
 
-Use this tool for batch pause/resume operations across campaigns or ad groups.
-
-**Note:** Each entity gets one partial PUT containing only its ID and \`Availability\` — no other field is read or written. TTD has no optimistic locking, so the last write wins; avoid running multiple status updates for the same entity in parallel.`;
+**Note:** Each entity gets one partial PUT containing only its ID and the one status field — no other field is read or written. TTD has no optimistic locking, so the last write wins; avoid running multiple status updates for the same entity in parallel.`;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -52,7 +56,9 @@ export const BulkUpdateStatusInputSchema = z
       .min(1)
       .max(100)
       .describe("Array of entity IDs to update (max 100)"),
-    status: z.enum(["Available", "Paused", "Archived"]).describe("New availability status"),
+    status: z
+      .enum(["Available", "Paused", "Archived"])
+      .describe("New status. `Paused` applies to ad groups only"),
     dry_run: z
       .boolean()
       .optional()
@@ -60,6 +66,15 @@ export const BulkUpdateStatusInputSchema = z
       .describe(
         "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the TTD API. No statuses are changed."
       ),
+  })
+  .superRefine((input, ctx) => {
+    if (input.status === "Paused" && input.entityType !== "adGroup") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["status"],
+        message: `TTD has no paused state for ${input.entityType}. To stop delivery, pause its ad groups (entityType "adGroup").`,
+      });
+    }
   })
   .describe("Parameters for bulk status update");
 
@@ -73,7 +88,7 @@ export const BulkUpdateStatusOutputSchema = z
     successCount: z.number(),
     failureCount: z.number(),
     results: z.array(
-      BulkOperationResultSchema.extend({
+      BulkOperationResultWithOutcomeSchema.extend({
         entityId: z.string(),
       })
     ),
@@ -87,16 +102,39 @@ export const BulkUpdateStatusOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any TTD request stopped it (capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk status update result");
 
 type BulkStatusInput = z.infer<typeof BulkUpdateStatusInputSchema>;
 type BulkStatusOutput = z.infer<typeof BulkUpdateStatusOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD requests (capacity,
+ * validation, a declined or unanswerable confirmation) is a refusal with
+ * evidence; the batch's own outcome follows from its rows (`bulkWriteOutcome`); a
+ * dry run states none.
+ */
 export async function bulkUpdateStatusLogic(
   input: BulkStatusInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkStatusOutput> {
+  if (input.dry_run === true) return runBulkUpdateStatus(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runBulkUpdateStatus(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateStatus(
+  input: BulkStatusInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkStatusOutput> {
   // Effect-class write: a bulk batch of N status changes is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -109,7 +147,7 @@ export async function bulkUpdateStatusLogic(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   // One partial PUT per id, one token each on `ttd:client:{quotaClient}`
-  // (TtdService.bulkUpdateStatus → updateAvailability).
+  // (TtdService.bulkUpdateStatus → writeStatusFields).
   const { ttdService } = resolveSessionServices(sdkContext);
   const capacityCheck = ttdService.bulkCapacityCheck(TOOL_NAME, input.entityIds.length, [1]);
 
@@ -154,9 +192,11 @@ export async function bulkUpdateStatusLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
+  markDispatched();
   const { results } = await ttdService.bulkUpdateStatus(
     input.entityType as TtdEntityType,
     input.entityIds,
@@ -190,6 +230,7 @@ export async function bulkUpdateStatusLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -294,6 +335,8 @@ export const bulkUpdateStatusTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.bulk_update_status.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -310,10 +353,10 @@ export const bulkUpdateStatusTool = {
       },
     },
     {
-      label: "Resume (activate) multiple campaigns",
+      label: "Resume (switch on) multiple ad groups",
       input: {
-        entityType: "campaign",
-        entityIds: ["camp456def", "camp789ghi"],
+        entityType: "adGroup",
+        entityIds: ["adg111aaa", "adg222bbb"],
         status: "Available",
       },
     },
@@ -329,7 +372,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

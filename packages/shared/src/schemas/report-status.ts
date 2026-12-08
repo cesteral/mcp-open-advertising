@@ -30,6 +30,8 @@ export function fromTtdStatus(raw: {
     InProgress: "running",
     Complete: "complete",
     Failed: "failed",
+    // TTD spells it with one L (live, 2026-12-07).
+    Canceled: "cancelled",
     Cancelled: "cancelled",
   };
   return {

@@ -6,24 +6,28 @@ Terraform configuration for deploying the Cesteral MCP Servers to GCP Cloud Run.
 
 ```
 terraform/
-├── main.tf                 # Root orchestration (modules, locals, provider)
-├── variables.tf            # All input variables
-├── outputs.tf              # Service URLs, networking info, deployment summary
-├── backend-{dev,prod}.conf # GCS backend config per environment
-├── {dev,prod}.tfvars       # Environment-specific values
+├── main.tf                         # Root orchestration (modules, locals, provider)
+├── variables.tf                    # All input variables
+├── outputs.tf                      # Service URLs, networking info, load balancer IP, deployment summary
+├── drift-check.tf                  # Optional read-only identity for the scheduled drift check
+├── moved.tf                        # State moves from the old per-server module blocks
+├── backend-{dev,prod}.conf.example # GCS backend config per environment (copy to backend-<env>.conf)
+├── {dev,prod}.tfvars.example       # Environment-specific values (copy to <env>.tfvars)
 └── modules/
-    ├── mcp-service/        # Parameterized Cloud Run service (instantiated 13x)
-    ├── networking/         # VPC, VPC connector, Cloud NAT, firewall rules
-    └── monitoring/         # Uptime checks, alert policies, dashboard
+    ├── mcp-service/                # Parameterized Cloud Run service (one per stable server)
+    ├── networking/                 # VPC, VPC connector, Cloud NAT, firewall rules
+    ├── monitoring/                 # Uptime checks, log-based metrics, alert policies, dashboard
+    └── fleet-lb/                   # Optional HTTPS load balancer for the whole fleet
 ```
 
 ### Module: `mcp-service`
 
-Instantiated once per MCP server across all 13 services. Creates:
+Instantiated with `for_each` once per server whose `registry.json` `status` is `stable` (experimental servers are never deployed). Creates:
 
 - Cloud Run v2 service with health probes
-- Service account with least-privilege IAM
-- Secret Manager secrets (values managed externally)
+- Runtime service account with least-privilege IAM
+- Secret Manager secrets (values managed externally) and the runtime's access to them
+- Invoker bindings (`authorized_invokers`, or public access when `allow_unauthenticated = true`)
 
 ### Module: `networking`
 
@@ -38,17 +42,25 @@ Creates shared networking infrastructure:
 
 Creates observability infrastructure:
 
-- Uptime checks per service
-- Alert policies (error rate, P99 latency, instance count, uptime)
-- Custom log-based metric for access denied events
+- Uptime checks per service (and for the load balancer when it is enabled)
+- Log-based metrics for tool calls, tool errors, rate-limit rejections and access-denied events
+- Alert policies (error rate, tool error rate, rate-limit hits, P99 latency, uptime, load balancer failure, access denied)
 - Monitoring dashboard with fleet-wide widgets
+
+### Module: `fleet-lb`
+
+Created only when `enable_fleet_lb = true`. A global external Application Load Balancer serves every server under one domain (`fleet_domain`) by path: `https://<fleet_domain>/<platform>/mcp`. It strips the prefix before forwarding, so each service keeps serving `/mcp`, `/health` and `/.well-known/*` at its root. After the first apply, point a DNS A record for `fleet_domain` at the `fleet_lb_ip` output; the Google-managed certificate provisions once DNS resolves. Unmatched paths redirect to `fleet_redirect_host`. If the load balancer stops serving, see [load-balancer-recovery.md](../docs/runbooks/load-balancer-recovery.md).
+
+### Drift check
+
+`drift-check.tf` provisions, when `enable_drift_check_reader = true`, a Workload Identity Federation pool and a read-only service account. `.github/workflows/terraform-drift.yml` federates into it on a schedule and runs `scripts/check/check-terraform-drift.mjs`, which alerts when live GCP no longer matches state.
 
 ## Environments
 
-| Environment | Project ID              | State Bucket                            | Key Differences                                |
-| ----------- | ----------------------- | --------------------------------------- | ---------------------------------------------- |
-| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Scale-to-zero, debug logging, verbose NAT logs |
-| **prod**    | `YOUR_GCP_PROJECT_PROD` | `YOUR_GCP_PROJECT_PROD-terraform-state` | Always-allocated CPU, 2 vCPU, 1Gi memory       |
+| Environment | Project ID              | State Bucket                            | Key Differences                                             |
+| ----------- | ----------------------- | --------------------------------------- | ----------------------------------------------------------- |
+| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Scale-to-zero, debug logging, verbose NAT logs              |
+| **prod**    | `YOUR_GCP_PROJECT_PROD` | `YOUR_GCP_PROJECT_PROD-terraform-state` | One warm instance, always-allocated CPU, 2 vCPU, 1Gi memory |
 
 ## Common Operations
 
@@ -57,20 +69,20 @@ Creates observability infrastructure:
 > The complete one-time walkthrough (bootstrap script, registry import, decision-token secret, invoker access) lives in [docs/guides/first-deploy-checklist.md](../docs/guides/first-deploy-checklist.md). The short version:
 
 ```bash
-# 0. Copy example files and fill in your values
+# 0. Create the state bucket and the other prerequisites (once per environment)
+GCP_PROJECT_DEV=<your-project-id> ./scripts/init-gcp-project.sh dev
+
+# 1. Copy the example files and fill in your values
+cd terraform
 cp backend-dev.conf.example backend-dev.conf
 cp dev.tfvars.example dev.tfvars
 
-# 1. Create the state bucket (once per environment)
-gsutil mb -l europe-west2 gs://YOUR_GCP_PROJECT_DEV-terraform-state
-
 # 2. Initialize terraform with backend config
-cd terraform
 terraform init -backend-config=backend-dev.conf
 
 # 3. Review and apply
-terraform plan -var-file=dev.tfvars   # mcp_images in the tfvars, or -var-file=<images>.tfvars.json
-terraform apply
+terraform plan -var-file=dev.tfvars -out=tfplan   # mcp_images in the tfvars, or -var-file=<images>.tfvars.json
+terraform apply tfplan
 ```
 
 ### Switching environments
@@ -96,35 +108,13 @@ terraform plan -var-file=prod.tfvars ...
 
 ### Adding a new MCP server
 
-Services are one `module "mcp_service"` with `for_each` over the servers in `../registry.json`, so registering a server there adds its Cloud Run service, monitoring and load-balancer route. Three per-service maps are still written by hand, and `scripts/lib/fleet-inventory.test.mjs` fails until the server is in each:
+Services are one `module "mcp_service"` with `for_each` over the stable servers in `../registry.json`, so a server that becomes stable gets its Cloud Run service, monitoring and load-balancer route. Three per-service maps are written out, and `scripts/lib/fleet-inventory.test.mjs` fails until a stable server is in each:
 
 1. `local.service_auth_defaults` in `main.tf`: the default `MCP_AUTH_MODE`, one of the server's registry `auth.modes`.
 2. The `mcp_secret_env_vars` default in `variables.tf`: env var → Secret Manager secret (`secret_names` are derived from it).
 3. `mcp_images` in `dev.tfvars.example` and `prod.tfvars.example`, and in your real tfvars.
 
-Cloud Build and `scripts/deploy.sh` read the server list from the registry, so they need no change.
-
-### Migrating tfvars to the for_each layout
-
-The 13 per-server variables became two maps keyed by package name: `<server>_mcp_image` → `mcp_images`, and `<server>_secret_env_vars` → `mcp_secret_env_vars`. Terraform only _warns_ about a tfvars entry for a variable that no longer exists, so the plan steps in Cloud Build and `deploy.sh` now fail on that warning, and `mcp_images` is required. A tfvars file still in the old shape therefore fails loudly rather than falling back to defaults. Convert it before the first plan after this change:
-
-```hcl
-mcp_images = {
-  "dbm-mcp" = "europe-west2-docker.pkg.dev/<project>/cesteral/dbm-mcp:latest"
-  # ... one entry per server in registry.json
-}
-
-# Only if you override the defaults in variables.tf. Setting it replaces the
-# whole map, so include every server.
-mcp_secret_env_vars = {
-  "dbm-mcp" = {
-    MCP_AUTH_SECRET_KEY = { secret_name = "cesteral-jwt-secret-key", version = "latest" }
-  }
-  # ...
-}
-```
-
-`moved.tf` moves each `module.<server>_mcp` to `module.mcp_service["<server>-mcp"]`. The first plan after the change should show 13 moves and no adds, changes or destroys. Anything else means the tfvars were not converted faithfully.
+`pnpm promote:server <key>` adds the server to all three (its `mcp_secret_env_vars` entry starts with only `MCP_AUTH_SECRET_KEY`; add the platform's secrets once they exist). Cloud Build and `scripts/deploy.sh` read the server list from the registry, so they need no change. See [adding-a-new-server.md](../docs/guides/adding-a-new-server.md).
 
 ### Inspecting current state
 
@@ -176,12 +166,13 @@ service_resource_overrides = {
 
 ## Instance cap (max 1 per service)
 
-Every fleet service runs with `max_instances = 1` (`local.fleet_max_instances_cap` in `main.tf`, applied with `min()` so no tfvars value or override raises it). MCP session state is per instance, and a client that loses its session recovers by re-initializing, which could land on another instance, so scale-out breaks sessions. There is deliberately no Cloud Run `session_affinity` and no shared store. Remove the cap when stateless MCP ([#243](https://github.com/cesteral/cesteral-mcp-servers/issues/243)) ships. Rate limiting is per process, so this also keeps the per-process limits equal to the fleet limits.
+Every fleet service runs with `max_instances = 1` (`local.fleet_max_instances_cap` in `main.tf`, applied with `min()` so no tfvars value or override raises it). A 2025-era MCP session is held by one instance, and a client that loses its session recovers by re-initializing, which could land on another instance, so scale-out breaks sessions. There is deliberately no Cloud Run `session_affinity` and no shared store. Stateless serving for 2026-07-28 clients ([#243](https://github.com/cesteral/mcp-open-advertising/issues/243), [stateless-serving.md](../docs/architecture/stateless-serving.md)) leaves the cap unchanged. Rate limiting is per process, so the cap also keeps the per-process limits equal to the fleet limits.
 
 ## Important Notes
 
 - **Lock file**: `.terraform.lock.hcl` is committed to version control for reproducible provider versions
 - **Provider version**: Pinned to `~> 5.45` for stability
 - **prevent_destroy**: Critical resources (service accounts, secrets, VPC) have `prevent_destroy` lifecycle rules
+- **State moves**: `moved.tf` records the move from the 13 original per-server module blocks to `module.mcp_service["<package>"]`; a server added later needs no entry
 - **State locking**: GCS backend provides automatic state locking via object generation numbers
 - **Monitoring URLs**: Service URLs for uptime checks are derived dynamically from Cloud Run module outputs

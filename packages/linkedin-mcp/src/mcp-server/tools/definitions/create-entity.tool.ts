@@ -17,7 +17,14 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  linkedinWriteOutcomeOptions,
+  outcomeOfCreateAnswer,
+} from "../../../services/linkedin/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -76,16 +83,38 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any LinkedIn request, or a 429 QUOTA_EXCEEDED answer) or `unknown` (a timeout, a lost reply, a 5xx, any other 4xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity creation result");
 
 type CreateEntityInput = z.infer<typeof CreateEntityInputSchema>;
 type CreateEntityOutput = z.infer<typeof CreateEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the LinkedIn request is a
+ * refusal with evidence; a failure of the request is classified by what LinkedIn
+ * answered (`linkedinWriteOutcomeOptions`); a dry run states none.
+ */
 export async function createEntityLogic(
   input: CreateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateEntityOutput> {
+  if (input.dry_run === true) return runCreateEntity(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runCreateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateEntity(
+  input: CreateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateEntityOutput> {
   const { linkedInService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveLinkedInCreateCapability(input.entityType);
@@ -123,6 +152,7 @@ export async function createEntityLogic(
     );
   }
 
+  markDispatched();
   const entity = (await linkedInService.createEntity(
     input.entityType as LinkedInEntityType,
     input.data,
@@ -146,6 +176,7 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: outcomeOfCreateAnswer(entity, "the create"),
   };
 }
 
@@ -206,6 +237,7 @@ export const createEntityTool = {
       // the created entity (no `before`).
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       requiresValidation: true,
       requiresSimulation: true,
     } satisfies CesteralWriteToolAnnotations,
@@ -266,7 +298,7 @@ export const createEntityTool = {
   logic: createEntityLogic,
   responseFormatter: createEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

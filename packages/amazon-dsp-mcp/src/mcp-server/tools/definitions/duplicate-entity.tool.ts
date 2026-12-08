@@ -19,7 +19,13 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
 } from "@cesteral/shared";
+import {
+  createdEntityOutcome,
+  withAmazonDspFailureOutcome,
+} from "../../../services/amazon-dsp/write-outcome.js";
+import { WriteOutcomeField } from "../utils/write-outcome-fields.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -73,6 +79,7 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: WriteOutcomeField,
   })
   .describe("Entity duplication result");
 
@@ -108,17 +115,25 @@ export async function duplicateEntityLogic(
     };
   }
 
-  // Fail fast on a mismatched account — but only on the real-execution path, so a
-  // dry-run preview with a different id is allowed (matches the other write tools).
-  assertAccountScope(input.profileId, boundProfileId, "profileId");
+  // The write outcome (#444). The source read and the copy's own checks send no
+  // write, so a failure of either is a refusal with evidence; `markDispatched`
+  // fires just before the create's request path, and from there a failure is
+  // classified by what Amazon answered (never a refusal, see
+  // AMAZON_DSP_WRITE_OUTCOME).
+  const newEntity = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    // Fail fast on a mismatched account — but only on the real-execution path, so a
+    // dry-run preview with a different id is allowed (matches the other write tools).
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
 
-  const newEntity = await amazonDspService.duplicateEntity(
-    input.entityType as AmazonDspEntityType,
-    input.accountId,
-    input.entityId,
-    input.options,
-    context
-  );
+    return amazonDspService.duplicateEntity(
+      input.entityType as AmazonDspEntityType,
+      input.accountId,
+      input.entityId,
+      input.options,
+      context,
+      { onDispatch: markDispatched }
+    );
+  });
 
   // The create returns the full new entity (207 `success[0].<item>`), so
   // normalize it directly for the canonical `after` snapshot (no re-read
@@ -140,6 +155,9 @@ export async function duplicateEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // The create answered a 207 that names the copy; it confirms the duplicate
+    // when the copy also carries its own id.
+    writeOutcome: createdEntityOutcome(newEntity, idField),
   };
 }
 
@@ -201,6 +219,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "amazon_dsp.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic: read the source and project it as the non-running
       // copy (empty new ID). `after` is normalized from the returned new entity.
       // No `before`.
@@ -236,7 +256,7 @@ export const duplicateEntityTool = {
   logic: duplicateEntityLogic,
   responseFormatter: duplicateEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.newEntity", "$.dryRun", "$.after"],
+    structuredPaths: ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

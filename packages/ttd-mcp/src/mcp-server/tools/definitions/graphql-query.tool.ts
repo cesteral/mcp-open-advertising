@@ -14,8 +14,16 @@ import {
   EffectResultSchema,
   DispatchedCapabilitySchema,
   type SpillResult,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  outcomeOfGraphqlMutationAnswer,
+  ttdWriteOutcomeOptions,
+} from "../../../services/ttd/write-outcome.js";
 import { bulkJobSubmissionFields } from "../utils/graphql-bulk-job.js";
+import { mutationOperations } from "../utils/graphql-document.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -86,6 +94,11 @@ export const GraphqlQueryOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class; an arbitrary GraphQL passthrough has no canonical entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "Stated only for a document that defines a mutation (a query writes nothing and states none): `applied` (TTD answered 200 with mutation data and no errors), `refused` (with evidence: a declined confirmation or a bulk-job document refused before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with errors or partial or null data)."
+      ),
     timestamp: z.string().datetime(),
   })
   .describe("GraphQL query result");
@@ -103,26 +116,36 @@ function fingerprintQuery(input: GraphqlInput): string {
   return `gql-${hash}`;
 }
 
-/**
- * The named operations of a document that defines a mutation, or null when it
- * defines none. Block strings, strings and comments are blanked first, so the
- * word inside them does not count. It errs towards "mutation": a false positive
- * costs one confirmation.
- */
-export function mutationOperations(query: string): string[] | null {
-  const code = query
-    .replace(/"""[\s\S]*?"""/g, '""')
-    .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
-    .replace(/#[^\n]*/g, "");
-  if (!/(^|[^\w$])mutation\b/.test(code)) return null;
-  return [...code.matchAll(/(?:^|[^\w$])mutation\s+([A-Za-z_]\w*)/g)].map((m) => m[1]!);
-}
+export { mutationOperations };
 
+type GraphqlResult = GraphqlOutput & { _spillResult?: SpillResult; _fullText?: string };
+
+/**
+ * The write outcome (#422): a document that defines a mutation states one (a
+ * failure before the request is a refusal with evidence; a 200 is `applied` only
+ * with mutation data and no errors, else `unknown`). A query writes nothing and
+ * states none.
+ */
 export async function graphqlQueryLogic(
   input: GraphqlInput,
   context: RequestContext,
   sdkContext?: SdkContext
-): Promise<GraphqlOutput & { _spillResult?: SpillResult; _fullText?: string }> {
+): Promise<GraphqlResult> {
+  const isMutation =
+    mutationOperations(input.query) !== null || bulkJobSubmissionFields(input.query).length > 0;
+  if (!isMutation) return runGraphqlQuery(input, context, sdkContext, () => 0, false);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runGraphqlQuery(input, context, sdkContext, markDispatched, true)
+  );
+}
+
+async function runGraphqlQuery(
+  input: GraphqlInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number,
+  statesOutcome: boolean
+): Promise<GraphqlResult> {
   const { ttdService } = resolveSessionServices(sdkContext);
 
   // Bulk jobs go through their own tools. Sent through this passthrough, a
@@ -157,6 +180,7 @@ export async function graphqlQueryLogic(
     if (!confirmed) throw irreversibleNotConfirmedError("the GraphQL mutation");
   }
 
+  markDispatched();
   const result = (await ttdService.graphqlQuery(input.query, input.variables, context, {
     betaFeatures: input.betaFeatures,
   })) as Record<string, unknown>;
@@ -197,6 +221,7 @@ export async function graphqlQueryLogic(
     errors,
     effect,
     dispatchedCapability,
+    ...(statesOutcome ? { writeOutcome: outcomeOfGraphqlMutationAnswer(result) } : {}),
     timestamp: new Date().toISOString(),
   };
   if ("spilled" in spillResult && spillResult.spilled) {
@@ -266,6 +291,8 @@ export const graphqlQueryTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.graphql_query.v1",
+      // States what the write did on every answer of a mutation (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: false,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: false,
@@ -292,7 +319,7 @@ export const graphqlQueryTool = {
   logic: graphqlQueryLogic,
   responseFormatter: graphqlQueryResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.data", "$.errors"],
+    structuredPaths: ["$.data", "$.errors", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

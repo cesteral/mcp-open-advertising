@@ -43,12 +43,12 @@ describe("msads_bulk_update_status governance contract (effect class)", () => {
       quotaScope: { userId: "u1", customerId: "c1" },
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
-          { entityId: "123", success: true },
-          { entityId: "456", success: false, error: "x" },
+          { entityId: "123", success: true, outcome: "applied" },
+          { entityId: "456", success: false, error: "x", outcome: "unknown" },
         ],
       }),
     };
-    mockResolveSessionServices.mockReturnValue({ msadsService: svc });
+    mockResolveSessionServices.mockReturnValue({ boundAccountId: "789", msadsService: svc });
     mockElicit.mockResolvedValue(true);
   });
 

@@ -1,6 +1,69 @@
 # @cesteral/amazon-dsp-mcp
 
-Amazon DSP MCP server for campaign management and reporting through the Amazon Ads API.
+Amazon DSP MCP Server - campaign management, reporting, commitments and forecasts through the Amazon Ads API.
+
+## Purpose
+
+Management and reporting server for Amazon DSP. Provides CRUD on orders, line items, creatives, targets and creative associations, bulk operations, async DSP reporting, video upload to the Creative Asset Library, and Ads API v1 commitments and campaign forecasts. Designed for AI agents to manage Amazon DSP campaigns programmatically through the Model Context Protocol.
+
+## MCP Tools
+
+28 tools: 27 Amazon DSP tools plus the generated `amazon_dsp_search_tools` discovery tool.
+
+### Core CRUD
+
+| Tool                          | Description                                                       |
+| ----------------------------- | ----------------------------------------------------------------- |
+| `amazon_dsp_list_advertisers` | List the advertiser accounts the credentials can access           |
+| `amazon_dsp_list_entities`    | List entities with filters and `nextToken` pagination             |
+| `amazon_dsp_get_entity`       | Get a single entity by ID                                         |
+| `amazon_dsp_create_entity`    | Create an entity (orders and line items are created `PAUSED`)     |
+| `amazon_dsp_update_entity`    | Update an entity (only the fields sent change)                    |
+| `amazon_dsp_delete_entity`    | Remove entities (see the table below for what each type supports) |
+| `amazon_dsp_validate_entity`  | Validate a payload locally against the Unified spec (no API call) |
+| `amazon_dsp_duplicate_entity` | Copy an entity by reading it and creating a new one               |
+
+### Reporting
+
+All three tools that return report data use the shared bounded report-view contract described under [Reporting](#reporting).
+
+| Tool                               | Description                                                 |
+| ---------------------------------- | ----------------------------------------------------------- |
+| `amazon_dsp_get_report`            | Submit a DSP report, poll until complete, return the data   |
+| `amazon_dsp_get_report_breakdowns` | As `amazon_dsp_get_report`, with extra breakdown dimensions |
+| `amazon_dsp_submit_report`         | Submit a DSP report without waiting                         |
+| `amazon_dsp_check_report_status`   | Single status check for a submitted report                  |
+| `amazon_dsp_download_report`       | Download and parse a completed report                       |
+
+### Bulk Operations and Bids
+
+| Tool                              | Description                                      |
+| --------------------------------- | ------------------------------------------------ |
+| `amazon_dsp_bulk_create_entities` | Batch create entities of one type (up to 50)     |
+| `amazon_dsp_bulk_update_entities` | Batch update entities of one type (up to 50)     |
+| `amazon_dsp_bulk_update_status`   | Batch set `ENABLED` / `PAUSED` (up to 20)        |
+| `amazon_dsp_adjust_bids`          | Read-modify-write line item base bids (up to 50) |
+
+### Commitments and Forecasts (Ads API v1)
+
+| Tool                               | Description                                              |
+| ---------------------------------- | -------------------------------------------------------- |
+| `amazon_dsp_list_commitments`      | List committed-spend agreements (`nextToken` pagination) |
+| `amazon_dsp_get_commitment`        | Get one commitment by ID                                 |
+| `amazon_dsp_get_commitments`       | Batch-fetch commitments by ID (multi-status response)    |
+| `amazon_dsp_create_commitment`     | Create a commitment                                      |
+| `amazon_dsp_update_commitment`     | Update a commitment (only the fields sent change)        |
+| `amazon_dsp_get_commitment_spend`  | Spend accrual and projection for one commitment          |
+| `amazon_dsp_get_campaign_forecast` | Campaign forecast for one DSP campaign                   |
+
+### Creatives, Preview and Discovery
+
+| Tool                           | Description                                                   |
+| ------------------------------ | ------------------------------------------------------------- |
+| `amazon_dsp_upload_video`      | Upload a video to the Creative Asset Library                  |
+| `amazon_dsp_get_ad_preview`    | Preview a creative (legacy `GET /dsp/creatives/{id}/preview`) |
+| `amazon_dsp_get_pacing_status` | Client-side pacing calculator (no API call)                   |
+| `amazon_dsp_search_tools`      | Search this server's tools by keyword                         |
 
 ## Current Scope
 
@@ -62,7 +125,7 @@ The server supports two flows:
 
 **Flow A — LwA refresh-token (recommended).** Provide `AMAZON_DSP_APP_ID` + `AMAZON_DSP_APP_SECRET` + `AMAZON_DSP_REFRESH_TOKEN` + `AMAZON_DSP_PROFILE_ID`. The adapter mints access tokens via `POST https://api.amazon.com/auth/o2/token` and auto-refreshes them before the 60-minute expiry. In HTTP mode, pass these as `X-AmazonDsp-App-Id` / `-App-Secret` / `-Refresh-Token` headers plus `Amazon-Advertising-API-Scope`.
 
-**Flow B — static access token (CI / short sessions).** Provide `AMAZON_DSP_ACCESS_TOKEN` + `AMAZON_DSP_PROFILE_ID` + `AMAZON_DSP_CLIENT_ID` (the LwA client ID — without it no client-ID header is sent and Amazon rejects the calls). Server starts returning 401 after 60 minutes — re-mint manually. In HTTP mode, use a standard `Authorization: Bearer …` header.
+**Flow B — static access token (CI / short sessions).** Provide `AMAZON_DSP_ACCESS_TOKEN` + `AMAZON_DSP_PROFILE_ID` + `AMAZON_DSP_CLIENT_ID` (the LwA client ID — without it no client-ID header is sent and Amazon rejects the calls). Server starts returning 401 after 60 minutes — re-mint manually. In HTTP mode, send `Authorization: Bearer …` plus `Amazon-Advertising-API-ClientId` and `Amazon-Advertising-API-Scope`.
 
 Stdio prefers Flow A when its three env vars are set, falling back to Flow B.
 
@@ -85,3 +148,69 @@ Tracking is opt-in and only covers the env token — in HTTP mode each session s
 - Writes answer a 207 multi-status; an `error[]` entry is surfaced as a tool error with Amazon's `code` and `fieldLocation`.
 - Bulk tools send one Unified request per item (the Unified batch limits are 5 campaigns / 20 ad groups / 10 ads / 1000 targets / 20 ad associations per request; native batching is not used yet).
 - Guidance, Quick Actions, and the Unified-only DSP APIs (geo locations, location indexes, deals) are not implemented in this package.
+
+## Development
+
+```bash
+# Install dependencies
+pnpm install
+
+# Run in development mode
+pnpm run dev:http
+
+# Build
+pnpm run build
+
+# Start production server
+pnpm run start
+
+# Type check
+pnpm run typecheck
+
+# Run tests
+pnpm run test
+```
+
+## Environment Variables
+
+### Server Configuration
+
+- `AMAZON_DSP_MCP_PORT`: Server port (default: 3012)
+- `AMAZON_DSP_MCP_HOST`: Server host (default: `127.0.0.1` in development, `0.0.0.0` in production)
+- `MCP_AUTH_MODE`: Authentication mode - `amazon-dsp-bearer` (default), `jwt`, `oauth`, or `none` (see [HTTP transport security](../../docs/architecture/http-transport-security.md) for `oauth`)
+- `MCP_AUTH_SECRET_KEY`: Required when `MCP_AUTH_MODE=jwt`
+
+### Stdio Mode Credentials
+
+- `AMAZON_DSP_PROFILE_ID`: Advertising profile ID (required)
+- `AMAZON_DSP_APP_ID`, `AMAZON_DSP_APP_SECRET`, `AMAZON_DSP_REFRESH_TOKEN`: LwA refresh-token flow (Flow A, preferred)
+- `AMAZON_DSP_ACCESS_TOKEN`, `AMAZON_DSP_CLIENT_ID`: static access token and LwA client ID (Flow B)
+- `AMAZON_DSP_REFRESH_TOKEN_ISSUED_AT`: ISO date the refresh token was issued (opt-in age tracking)
+- `AMAZON_DSP_REFRESH_TOKEN_WARN_AGE_DAYS`: Age at which to warn (default: 335)
+
+### Advanced Configuration
+
+- `AMAZON_DSP_API_BASE_URL`: API base URL (default: `https://advertising-api.amazon.com`)
+- `AMAZON_DSP_RATE_LIMIT_PER_MINUTE`: Rate limit per minute (default: 10)
+- `AMAZON_DSP_REPORT_POLL_INTERVAL_MS`: Report poll interval in ms (default: 2000)
+- `AMAZON_DSP_REPORT_MAX_POLL_ATTEMPTS`: Max report poll attempts (default: 30)
+
+## Contributing
+
+See root [CLAUDE.md](../../CLAUDE.md) for development guidelines, build system details, and monorepo conventions, and this package's [CLAUDE.md](CLAUDE.md) for platform notes. See the [root README](../../README.md) for full architecture context.
+
+---
+
+## Get Started
+
+**Self-host**: Follow the [deployment guide](../../docs/guides/deployment-instructions.md) to run this server on your own infrastructure.
+
+**Cesteral Intelligence**: [Request access](https://cesteral.com/integrations/amazon-dsp?utm_source=github&utm_medium=package-readme&utm_campaign=amazon-dsp-mcp) -- governed execution with credential brokering, approvals, audit, and multi-tenant access.
+
+**Book a workflow demo**: [See it in action](mailto:sales@cesteral.com?subject=Workflow%20demo%20-%20Amazon%20DSP%20MCP) with your own ad accounts.
+
+**Compare options**: [OSS connectors vs Cesteral Intelligence](https://cesteral.com/compare?utm_source=github&utm_medium=package-readme&utm_campaign=amazon-dsp-mcp)
+
+## License
+
+Apache License 2.0 — see [LICENSE](../../LICENSE.md) for details. This package is part of Cesteral's open-source connector layer; managed hosting and higher-level governance features live outside this repository.

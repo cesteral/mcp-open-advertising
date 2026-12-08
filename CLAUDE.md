@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code (claude.ai/code) when working in this repository. The public fleet overview — server list, ports, API versions, tool counts — lives in [README.md](README.md). This file covers **how the repo is structured and how to work in it**: architecture patterns, conventions, gotchas, and cross-cutting subsystems.
+Guidance for Claude Code (claude.ai/code) when working in this repository. The public fleet overview — server list, API versions, tool counts — lives in [README.md](README.md); ports, tool prefixes and per-server metadata are in [registry.json](registry.json). This file covers **how the repo is structured and how to work in it**: architecture patterns, conventions, gotchas, and cross-cutting subsystems.
 
 ## Project Overview
 
@@ -82,9 +82,12 @@ Every resource URI and template is namespaced by its server's tool prefix (regis
 
 Each server has its own `MCP_AUTH_MODE` enum; the canonical list is in each package's `src/config/index.ts`. Common rules:
 
-- `jwt` scopes `mcp:read` / `mcp:write` are enforced per `tools/call` with HTTP 403 `insufficient_scope`, only for a token that carries a `scope` claim (no claim = unrestricted). A held session takes a changed token only when it is the same principal's and removes no permission (`auth/session-widening.ts`), so a client can step up on the session it has; see [http-transport-security.md](docs/architecture/http-transport-security.md)
-- `jwt` mode requires `MCP_AUTH_SECRET_KEY` and exposes the RFC 9728 endpoint at `/.well-known/oauth-protected-resource`. The document lists `authorization_servers` only when `MCP_AUTHORIZATION_SERVERS` is set; without it the server logs `oauth_prm_incomplete` at startup, because an MCP OAuth client then has no way to find a token issuer (#246)
-- Every 401 from `/mcp` goes through the factory's `unauthorized()` helper, which adds `WWW-Authenticate` where the mode has a Bearer credential: `jwt` (with `resource_metadata`) and the `*-bearer` platform modes. The `*-headers` and `ttd-token` modes get no challenge, because their credentials travel in custom headers
+- Every server accepts `jwt` (HS256 shared-secret tokens, service-to-service) and `oauth` (JWKS verification of tokens from an external authorization server, for MCP OAuth clients; `MCP_OAUTH_ISSUER`, `MCP_JWKS_URI`, `MCP_RESOURCE_URI`; `packages/shared/src/auth/oauth-jwks.ts`) besides its platform mode and `none`. A token is never retried in the other mode
+- `jwt` / `oauth` scopes `mcp:read` / `mcp:write` are enforced per `tools/call` with HTTP 403 `insufficient_scope`, only for a token that carries a `scope` claim (no claim = unrestricted). A held session takes a changed token only when it is the same principal's and removes no permission (`auth/session-widening.ts`), so a client can step up on the session it has; see [http-transport-security.md](docs/architecture/http-transport-security.md)
+- **400 vs 401 on a failed `verify` (#445).** A missing or malformed header that is a connection setting, not a secret (an advertiser/account/customer id, a developer token, an OAuth client id, an invalid Google auth type), is thrown as `authSettingError()` from `@cesteral/shared` and answered with HTTP 400 (JSON-RPC `-32600` on the 2026-07-28 path), with the usual `error`/`hint` and no challenge. Everything else stays 401. A parser checks its secret headers first, so a request carrying no credential at all is still a 401. Callers can then tell "fix the connection's configuration" from "the credential is dead"
+- **Account-unbound sessions (#447).** TikTok, Pinterest, Snapchat, Amazon DSP and Microsoft Ads open a session for a valid credential that names no ad account (no advertiser / profile / `X-MSAds-Account-Id` header; MS Ads still needs `X-MSAds-Customer-Id`). The verification carries `accountUnbound`, the transport stores it in the session's auth context, and `registerToolsFromDefinitions` then refuses every tool `isAccountFreeTool` does not name with `-32600` `account_not_selected`, before input parsing, admission or logic (the tool definitions carry no flag, so no hash moves). Account-free tools: `ACCOUNT_LISTING_TOOLS` (`assert-account-scope.ts`, the one list that also exempts them from the `X-Cesteral-Allowed-Accounts` allowlist) and `*_search_tools`. Gaining or losing an account is a new session, never a rebind (`session-widening.ts`). A new account-listing tool is added to that list; one that touches an account must not be
+- `jwt` mode requires `MCP_AUTH_SECRET_KEY`; `jwt` and `oauth` expose the RFC 9728 endpoint at `/.well-known/oauth-protected-resource`. In `oauth` mode `authorization_servers` defaults to `MCP_OAUTH_ISSUER`. In `jwt` mode the document lists `authorization_servers` only when `MCP_AUTHORIZATION_SERVERS` is set; without it the server logs `oauth_prm_incomplete` at startup, because an MCP OAuth client then has no way to find a token issuer (#246)
+- Every 401 from `/mcp` goes through the factory's `unauthorized()` helper, which adds `WWW-Authenticate` where the mode has a Bearer credential: `jwt` and `oauth` (with `resource_metadata`) and the `*-bearer` platform modes. The `*-headers` and `ttd-token` modes get no challenge, because their credentials travel in custom headers
 - **Cache hints (#248, MCP 2026-07-28 `ttlMs`/`cacheScope`)** are set once in `createPlatformMcpServer()`: `tools/list`, `prompts/list`, `resources/templates/list` and the static schema/fields/examples resources are `public` for 1h; `resources/list` is `public` only on a server with no `report-csv://` (its listing is per-session); `report-csv://` is always `private`, with a TTL capped at the entry's own expiry. Only 2026-07-28 results carry the fields, so 2025-era clients never see them; `scripts/lib/cache-hints.test.mjs` and `packages/shared/tests/utils/cache-hints-wire.test.ts` drive the SDK's `createMcpHandler` directly
 - SEP-2127 endpoint at `/.well-known/mcp/server-card.json` returns server discovery metadata (name, version, transports, auth modes, capabilities, the `untrusted_content` boundary, and the `operational` envelope — see [docs/architecture/server-card-operational-envelope.md](docs/architecture/server-card-operational-envelope.md)) on every server in every auth mode
 - **DNS-rebinding protection on `/mcp`** (#241): the Host header (and Origin) are checked, keyed on the bind address; `MCP_ALLOWED_HOSTS` / `MCP_ALLOWED_ORIGINS` configure it. A loopback bind is guarded by default; a hosted non-loopback bind is not checked on Host unless `MCP_ALLOWED_HOSTS` is set. `/health` and the `.well-known` documents are never guarded. The full rules are in [docs/architecture/http-transport-security.md](docs/architecture/http-transport-security.md).
@@ -124,19 +127,19 @@ The governance layer parses a governed write's read partner `structuredContent` 
 
 Platform quirks that are easy to forget live next to the code, in `packages/<server>/CLAUDE.md`. Claude Code loads that file when you work in the package; read it before changing the package's tools or clients.
 
-| Package          | Notes cover                                                                                   |
-| ---------------- | --------------------------------------------------------------------------------------------- |
-| `dv360-mcp`      | Hard delete, archive-before-delete, duplicate landing non-running; the dynamic schema pattern |
-| `ttd-mcp`        | REST + GraphQL only; bulk operations; sandbox-only `ttd_graphql_mutation_bulk`; sandbox mode  |
-| `linkedin-mcp`   | `/rest/` surface and uploads (#210), Rest.li 2.0 queries, targeting names, what is verified   |
-| `tiktok-mcp`     | Advertiser-ID header in HTTP mode, uploads                                                    |
-| `meta-mcp`       | Graph API v27 field lists, the v26/v27 targeting changes (#229, #378)                         |
-| `gads-mcp`       | `gads_duplicate_entity` (campaigns only, always `PAUSED`)                                     |
-| `cm360-mcp`      | `profileId` on every call, profile discovery, report schedules                                |
-| `pinterest-mcp`  | `bookmark` pagination, video-only media upload, duplicate                                     |
-| `snapchat-mcp`   | Ad Squads, cursor pagination, duplicate                                                       |
-| `amazon-dsp-mcp` | Unified API entity surface (#234), reporting scope, LwA refresh-token auth                    |
-| `sa360-mcp`      | Read-only entity API; offline conversions are the only governed writes                        |
+| Package          | Notes cover                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dv360-mcp`      | Hard delete, archive-before-delete, duplicate landing non-running; the dynamic schema pattern                                                      |
+| `ttd-mcp`        | REST + GraphQL only; bulk operations; sandbox-only `ttd_graphql_mutation_bulk`; sandbox mode                                                       |
+| `linkedin-mcp`   | `/rest/` surface and uploads (#210), Rest.li 2.0 queries, targeting names, what is verified                                                        |
+| `tiktok-mcp`     | Advertiser-ID header in HTTP mode, advertiser listing (app id + secret, #447), uploads, Upgraded Smart+ tools (legacy create path ends 2027-01-01) |
+| `meta-mcp`       | Graph API v27 field lists, the v26/v27 targeting changes (#229, #378)                                                                              |
+| `gads-mcp`       | `gads_duplicate_entity` (campaigns only, always `PAUSED`)                                                                                          |
+| `cm360-mcp`      | `profileId` on every call, profile discovery, report schedules                                                                                     |
+| `pinterest-mcp`  | `bookmark` pagination, video-only media upload, duplicate                                                                                          |
+| `snapchat-mcp`   | Ad Squads, cursor pagination, duplicate                                                                                                            |
+| `amazon-dsp-mcp` | Unified API entity surface (#234), reporting scope, LwA refresh-token auth                                                                         |
+| `sa360-mcp`      | Read-only entity API; offline conversions are the only governed writes                                                                             |
 
 `dbm-mcp` and `msads-mcp` have no notes of this kind.
 
@@ -159,7 +162,7 @@ gcloud run services logs tail <server-name> --region=europe-west2
 
 ### Release Attestation and Verification
 
-`pnpm run generate:manifests` boots each server and writes `dist/cesteral-manifest.json` for every package with governed tools (those carrying an `annotations.cesteral` block); the tag-triggered `release.yml` publishes to npm with build provenance. Each tool's `definitionHash` is a canonical SHA-256 from `@cesteral/contract-hash`, kept bit-identical with the downstream governance repo, so changing a governed tool's name, description or schema moves its hash. Each manifest entry also carries a `verification` status (`declared` by default) held in `packages/<pkg>/verification.json`, never in the tool annotation, and automatically demoted when the hash changes. Details: [docs/architecture/release-attestation.md](docs/architecture/release-attestation.md). Every tool's hash, governed or not, is also committed in `scripts/lib/tool-definition-hashes.snapshot.json` and ratcheted by `tool-definition-hashes.test.mjs`: a PR that changes a tool's definition regenerates it with `pnpm sync:tool-definition-hashes`, and a hash that moves in a PR that did not touch that tool means something upstream changed its wire schema: the SDK, Zod or the schema adapter, or a registry-derived enum (adding a server adds its key to the report-schedule tools' `platform` enum) (#242).
+`pnpm run generate:manifests` boots each server and writes `dist/cesteral-manifest.json` for every package with governed tools (those carrying an `annotations.cesteral` block); the tag-triggered `release.yml` publishes to npm with build provenance. Each tool's `definitionHash` is a canonical SHA-256 from `@cesteral/contract-hash`, kept bit-identical with the downstream governance layer, so changing a governed tool's name, description or schema moves its hash. Each manifest entry also carries a `verification` status (`declared` by default) held in `packages/<pkg>/verification.json`, never in the tool annotation, and automatically demoted when the hash changes. Details: [docs/architecture/release-attestation.md](docs/architecture/release-attestation.md). Every tool's hash, governed or not, is also committed in `scripts/lib/tool-definition-hashes.snapshot.json` and ratcheted by `tool-definition-hashes.test.mjs`: a PR that changes a tool's definition regenerates it with `pnpm sync:tool-definition-hashes`, and a hash that moves in a PR that did not touch that tool means something upstream changed its wire schema: the SDK, Zod or the schema adapter, or a registry-derived enum (adding a server adds its key to the report-schedule tools' `platform` enum) (#242).
 
 ## Key Design Principles
 
@@ -210,5 +213,7 @@ The tests every server repeats (schema-size guard, the cross-server contract, th
 If you encounter "The inferred type cannot be named" errors, add explicit return type annotations:
 
 ```typescript
-export function createMcpHttpServer(): express.Application { ... }
+export function createTransportEntrypoints<TConfig extends TransportFactoryAppConfig>(
+  buildPlatformConfig: (config: TConfig, logger: Logger) => TransportFactoryConfig
+): TransportEntrypoints<TConfig> { ... }
 ```

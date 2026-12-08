@@ -49,6 +49,9 @@ export function keepsSessionAuthorization(previous: SessionAuthContext, next: Au
     after.subject === before.subject &&
     after.clientId === before.clientId &&
     keepsScopes(before, after) &&
-    keepsAdvertisers(previous.allowedAdvertisers, next.allowedAdvertisers)
+    keepsAdvertisers(previous.allowedAdvertisers, next.allowedAdvertisers) &&
+    // A session's services were built for its account, or for none (#447):
+    // gaining or losing one is a new session, never a rebind.
+    Boolean(previous.accountUnbound) === Boolean(next.accountUnbound)
   );
 }

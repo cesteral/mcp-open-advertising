@@ -30,6 +30,8 @@ export const COPIED = [
   // The reporting platform enums checkPlatformNames holds to the registry.
   "packages/shared/src/utils/reporting/report-errors.ts",
   "packages/shared/src/schemas/report-schedule.ts",
+  // ACCOUNT_LISTING_TOOLS, which the scaffold adds the new listing tool to.
+  "packages/shared/src/utils/mcp/assert-account-scope.ts",
   ...new Set(INVENTORY_SITES.map((s) => s.file)),
   ...DERIVED.map((d) => d.file),
 ];

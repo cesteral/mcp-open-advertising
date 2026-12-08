@@ -6,13 +6,14 @@ import type { Prompt } from "@modelcontextprotocol/server";
 /**
  * TikTok Entity Duplication Workflow Prompt
  *
- * Guides AI agents through duplicating campaigns, ad groups, and ads
+ * Guides AI agents through duplicating campaigns (TikTok's copy task via
+ * `tiktok_duplicate_entity`) and ad groups / ads (client-side get + create)
  * for A/B testing, scaling, and templating.
  */
 export const tiktokEntityDuplicationWorkflowPrompt: Prompt = {
   name: "tiktok_entity_duplication_workflow",
   description:
-    "Step-by-step guide for duplicating TikTok Ads campaigns, ad groups, and ads client-side (get + create; TikTok has no copy endpoint) — covers A/B testing, scaling, and common patterns.",
+    "Step-by-step guide for duplicating TikTok Ads campaigns (tiktok_duplicate_entity, TikTok's asynchronous copy task) and ad groups and ads (client-side get + create; TikTok has no copy endpoint for them) — covers A/B testing, scaling, and common patterns.",
   arguments: [
     {
       name: "entityType",
@@ -47,14 +48,42 @@ Advertiser ID: \`${advertiserId}\`
 
 ## Overview
 
-TikTok Marketing API v1.3 has **no copy/duplicate endpoint** for campaigns, ad groups or ads,
-so \`tiktok_duplicate_entity\` always returns an error. Duplicate client-side instead: read the
-source with \`tiktok_get_entity\`, then create a new entity with \`tiktok_create_entity\` using the
-fields you want to carry over.
+- **Campaign:** \`tiktok_duplicate_entity\` copies it with all its ad groups and ads through TikTok's
+  asynchronous copy task, waits for the task (about 3 minutes at most), and returns the new campaign. The
+  copy is always created **disabled**. Follow Step 1 (review) and the **Campaign copy** section.
+- **Ad group or ad:** TikTok has no copy endpoint for them, so \`tiktok_duplicate_entity\` refuses them.
+  Duplicate client-side: read the source with \`tiktok_get_entity\`, then create a new entity with
+  \`tiktok_create_entity\` (Steps 1-4 below).
 
 ---
 
-## Step 1: Review the Source Entity
+## Campaign copy
+
+\`\`\`json
+{
+  "tool": "tiktok_duplicate_entity",
+  "params": {
+    "entityType": "campaign",
+    "advertiserId": "${advertiserId}",
+    "entityId": "${entityType === "campaign" ? entityId : "{campaignId}"}",
+    "dry_run": true
+  }
+}
+\`\`\`
+
+Run it with \`dry_run: true\` first: it reads the source and shows the copy it would create. Then call it
+again without \`dry_run\`. Optional \`options\`: \`campaign_name\` (default \`COPIED_{source name}\`), \`budget\`, and one
+shared ad group schedule (\`schedule_type\`, \`schedule_start_time\`, \`schedule_end_time\`, UTC).
+
+⚠️ **GOTCHAS**
+- Allowlisted apps only. Not for Smart+ or Upgraded Smart+ campaigns, nor campaigns over 20 ad groups or 50 ads per ad group.
+- From **2027-01-01** TikTok fails the copy of non-Search Legacy Manual Flow Sales (PRODUCT_SALES / WEB_CONVERSIONS), App Promotion and Lead Generation campaigns. For those, create the campaign with the Upgraded Smart+ tools instead.
+- If the call times out, the task may still finish: list campaigns and look for it before copying again, or you will get two copies.
+- The result lists \`warnings\` if an ad group or some ads were not copied; the campaign exists regardless.
+
+---
+
+## Step 1: Review the Source Entity (ad group or ad copies; also useful before a campaign copy)
 
 Before duplicating, inspect the entity you're copying:
 

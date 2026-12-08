@@ -89,6 +89,10 @@ export {
 export {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
+  BULK_ROW_OUTCOMES,
+  bulkRowOutcomeSchema,
+  bulkRowOutcomeFieldsSchema,
+  type BulkRowOutcome,
   type WriteOutcome,
   type WriteOutcomeState,
   type WriteRefusalEvidence,

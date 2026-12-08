@@ -5,13 +5,22 @@ import type { Logger } from "pino";
 import type { TtdHttpClient } from "./ttd-http-client.js";
 import type { BulkCapacityCheck, RateLimiter } from "@cesteral/shared";
 import { type RequestContext, executeBulkConcurrent, fetchWithTimeout } from "@cesteral/shared";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { McpError, JsonRpcErrorCode, attachWriteOutcome } from "@cesteral/shared";
 import {
   getEntityConfig,
   type TtdEntityType,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
+import { withAdvertiserId } from "../../mcp-server/tools/utils/capture-snapshot.js";
 import { throwIfGraphqlErrors } from "../../mcp-server/tools/utils/graphql-errors.js";
 import { consumeTtdQuota, ttdQuotaBucket } from "./rate-limit-keys.js";
+import {
+  assertRowConfirmed,
+  outcomeOfBidListMutation,
+  refusedRow,
+  ttdRowFailureOutcome,
+} from "./write-outcome.js";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import { isReadOnlyGraphqlDocument } from "../../mcp-server/tools/utils/graphql-document.js";
 import type {
   TtdAdvertiser,
   TtdCampaign,
@@ -21,6 +30,22 @@ import type {
 } from "./types.js";
 
 export type { TtdAdvertiser, TtdCampaign, TtdAdGroup, TtdCreative, TtdConversionTracker };
+
+/** A row of a bulk create or update: the shared executor's row with its outcome stated. */
+export interface BulkWriteRow {
+  success: boolean;
+  entity?: unknown;
+  error?: string;
+  outcome?: BulkRowOutcome;
+}
+
+/** A row of a bulk status change or archive. */
+export interface BulkStatusRow {
+  entityId: string;
+  success: boolean;
+  error?: string;
+  outcome: BulkRowOutcome;
+}
 
 interface GraphqlQueryOptions {
   betaFeatures?: string;
@@ -110,10 +135,21 @@ export class TtdService {
     const startIndex = pageToken ? parseInt(pageToken, 10) || 0 : 0;
     body.PageStartIndex = startIndex;
 
-    const result = (await this.httpClient.fetch(config.queryPath, context, {
-      method: "POST",
-      body: JSON.stringify(body),
-    })) as Record<string, unknown>;
+    // The by-advertiser query ignores `CampaignId` and returns every campaign's
+    // ad groups, so a campaign filter needs the by-campaign query.
+    const queryPath =
+      entityType === "adGroup" && body.CampaignId ? "/adgroup/query/campaign" : config.queryPath;
+
+    const result = (await this.httpClient.fetch(
+      queryPath,
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      // The /query/* endpoints list entities; they write nothing.
+      { readOnly: true }
+    )) as Record<string, unknown>;
 
     const entities = (Array.isArray(result.Result) ? result.Result : []) as TtdEntityMap[T][];
 
@@ -160,8 +196,8 @@ export class TtdService {
   // ─── Hosted Video Creative Upload ─────────────────────────────────
   //
   // TTD CAN host video creatives (they need not be third-party VAST-hosted).
-  // The documented flow is three steps (repo docs:
-  // packages/ttd-mcp/docs/api/ttd-api-reference-part2.md:641 —
+  // The documented flow is three steps (OpenTTD Platform API
+  // reference, REST POST /v3/creative/generateuploadurlforvideocreative —
   // "Generates a URL for uploading video files. The returned upload attributes
   // must be included in the subsequent POST creative call"):
   //   1. POST /v3/creative/generateuploadurlforvideocreative → presigned URL + attributes
@@ -187,7 +223,7 @@ export class TtdService {
     // One token per TTD API call: step 1 and step 3 each draw their own (#236:
     // this used to draw one token for both). Step 2 goes to the presigned
     // storage URL, not TTD's API, and draws none.
-    // basis: TTD Foundations §12 (vendored docs/api/TTD_Foundations.md) limits
+    // basis: TTD Foundations §12 "Rate Limits" limits
     // the calls a client makes to each platform endpoint — the generate-URL
     // POST and the /creative POST are two such calls.
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
@@ -261,7 +297,9 @@ export class TtdService {
     entityType: T,
     entityId: string,
     options?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    /** Called after the source was read and the copy's body built, just before the create is sent. */
+    beforeWrite?: () => void
   ): Promise<TtdEntityMap[T]> {
     const config = getEntityConfig(entityType);
     if (!config.supportsDuplicate) {
@@ -276,11 +314,9 @@ export class TtdService {
       unknown
     >;
 
-    return this.createEntity(
-      entityType,
-      buildDuplicateCreateBody(entityType, source, options),
-      context
-    );
+    const body = buildDuplicateCreateBody(entityType, source, options);
+    beforeWrite?.();
+    return this.createEntity(entityType, body, context);
   }
 
   async updateEntity<T extends TtdEntityType>(
@@ -303,17 +339,18 @@ export class TtdService {
     }) as Promise<TtdEntityMap[T]>;
   }
 
+  /** Archive the entity. Resolves to TTD's answer to the PUT, which confirms the write. */
   async deleteEntity(
     entityType: TtdEntityType,
     entityId: string,
     context?: RequestContext
-  ): Promise<void> {
+  ): Promise<unknown> {
     // TTD's Platform API does not expose REST DELETE for advertiser, campaign,
     // adGroup, creative, or conversionTracker (returns 405 Method Not Allowed).
     // The platform's data model uses Availability="Archived" as soft-delete —
     // this is TTD's documented end-state for retired entities. We delegate to
     // updateAvailability so callers get the semantic they expect without a 405.
-    await this.updateAvailability(entityType, entityId, "Archived", context);
+    return this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context);
   }
 
   // ─── Bulk Operations ──────────────────────────────────────────────
@@ -326,13 +363,15 @@ export class TtdService {
     entityType: TtdEntityType,
     items: Record<string, unknown>[],
     context?: RequestContext
-  ): Promise<{ results: Array<{ success: boolean; entity?: unknown; error?: string }> }> {
+  ): Promise<{ results: BulkWriteRow[] }> {
+    const { idField } = getEntityConfig(entityType);
     const results = await executeBulkConcurrent(
       items,
       async (data) => {
-        return this.createEntity(entityType, data, context);
+        // A 2xx that does not carry the created entity's id is not a confirmed create.
+        return assertRowConfirmed(await this.createEntity(entityType, data, context), idField);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
     return { results };
   }
@@ -345,13 +384,18 @@ export class TtdService {
     entityType: TtdEntityType,
     items: Array<{ entityId: string; data: Record<string, unknown> }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ success: boolean; entity?: unknown; error?: string }> }> {
+  ): Promise<{ results: BulkWriteRow[] }> {
+    const { idField } = getEntityConfig(entityType);
     const results = await executeBulkConcurrent(
       items,
       async (item) => {
-        return this.updateEntity(entityType, item.entityId, item.data, context);
+        return assertRowConfirmed(
+          await this.updateEntity(entityType, item.entityId, item.data, context),
+          idField,
+          item.entityId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
     return { results };
   }
@@ -360,19 +404,24 @@ export class TtdService {
 
   /**
    * Archive multiple entities by setting Availability to "Archived".
-   * One partial PUT per entity ({ id, Availability }) — see `updateAvailability`.
+   * One partial PUT per entity ({ id, Availability }) — see `writeStatusFields`.
    */
   async archiveEntities(
     entityType: TtdEntityType,
     entityIds: string[],
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkStatusRow[] }> {
+    const { idField } = getEntityConfig(entityType);
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
-        return this.updateAvailability(entityType, entityId, "Archived", context);
+        return assertRowConfirmed(
+          await this.writeStatusFields(entityType, entityId, { Availability: "Archived" }, context),
+          idField,
+          entityId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
 
     return {
@@ -380,6 +429,7 @@ export class TtdService {
         entityId: entityIds[i],
         success: r.success,
         error: r.error,
+        outcome: r.outcome!,
       })),
     };
   }
@@ -387,21 +437,31 @@ export class TtdService {
   // ─── Bulk Status Update ───────────────────────────────────────────
 
   /**
-   * Batch update availability status for multiple entities of the same type.
-   * One partial PUT per entity ({ id, Availability }) — see `updateAvailability`.
+   * Batch update status for multiple entities of the same type, one partial PUT
+   * per entity. TTD's `Availability` has no "Paused": an ad group is switched
+   * off and on by `IsEnabled`, and no other type can be paused.
    */
   async bulkUpdateStatus(
     entityType: TtdEntityType,
     entityIds: string[],
     status: "Available" | "Paused" | "Archived",
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkStatusRow[] }> {
+    const { idField } = getEntityConfig(entityType);
+    const fields =
+      entityType === "adGroup" && status !== "Archived"
+        ? { IsEnabled: status === "Available" }
+        : { Availability: status };
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
-        return this.updateAvailability(entityType, entityId, status, context);
+        return assertRowConfirmed(
+          await this.writeStatusFields(entityType, entityId, fields, context),
+          idField,
+          entityId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
 
     return {
@@ -409,33 +469,34 @@ export class TtdService {
         entityId: entityIds[i],
         success: r.success,
         error: r.error,
+        outcome: r.outcome!,
       })),
     };
   }
 
   /**
-   * Set Availability with a single partial PUT of `{ <idField>, Availability }`.
+   * Set status fields with a single partial PUT of `{ <idField>, ...fields }`.
    * TTD PUTs are partial: only the properties sent are updated (Foundations §8,
    * "submit the object ID and the properties that need to be updated"), so no
    * GET is needed and no other field is touched.
    */
-  private async updateAvailability(
+  private async writeStatusFields(
     entityType: TtdEntityType,
     entityId: string,
-    availability: string,
+    fields: Record<string, unknown>,
     context?: RequestContext
   ): Promise<unknown> {
     const config = getEntityConfig(entityType);
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
 
-    // Partial PUT — only the ID + Availability field. Per TTD Foundations §8
+    // Partial PUT — only the ID + status fields. Per TTD Foundations §8
     // best practices: "avoid copying GET payloads to PUT requests" — round-tripping
     // the full entity is fragile (TTD deprecates fields silently and rejects them
     // on PUT, e.g. 410 Gone for CtvTargetingAndAttribution). Single-call write is
     // also half the API budget.
     return this.httpClient.fetch(config.apiPath, context, {
       method: "PUT",
-      body: JSON.stringify({ [config.idField]: entityId, Availability: availability }),
+      body: JSON.stringify({ [config.idField]: entityId, ...fields }),
     });
   }
 
@@ -453,7 +514,13 @@ export class TtdService {
     }>,
     context?: RequestContext
   ): Promise<{
-    results: Array<{ adGroupId: string; success: boolean; entity?: unknown; error?: string }>;
+    results: Array<{
+      adGroupId: string;
+      success: boolean;
+      entity?: unknown;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
   }> {
     const adGroupConfig = getEntityConfig("adGroup");
     // One advertiser lookup per batch, shared by every ad group under it.
@@ -468,9 +535,16 @@ export class TtdService {
     const putResults = await executeBulkConcurrent(
       adjustments,
       async (adj) => {
-        const cc =
-          adj.currencyCode ||
-          (await this.resolveAdGroupBidCurrency(adj.adGroupId, advertiserCurrency, context));
+        // The currency lookup is a read: a failure there sent no write, so the row
+        // is refused. Everything from the PUT on is classified as a write.
+        let cc: string;
+        try {
+          cc =
+            adj.currencyCode ||
+            (await this.resolveAdGroupBidCurrency(adj.adGroupId, advertiserCurrency, context));
+        } catch (error) {
+          throw refusedRow(error);
+        }
         const rtb: Record<string, unknown> = {};
         if (adj.baseBidCpm !== undefined)
           rtb.BaseBidCPM = { Amount: adj.baseBidCpm, CurrencyCode: cc };
@@ -478,12 +552,16 @@ export class TtdService {
           rtb.MaxBidCPM = { Amount: adj.maxBidCpm, CurrencyCode: cc };
 
         await consumeTtdQuota(this.rateLimiter, this.httpClient);
-        return this.httpClient.fetch(adGroupConfig.apiPath, context, {
-          method: "PUT",
-          body: JSON.stringify({ AdGroupId: adj.adGroupId, RTBAttributes: rtb }),
-        });
+        return assertRowConfirmed(
+          await this.httpClient.fetch(adGroupConfig.apiPath, context, {
+            method: "PUT",
+            body: JSON.stringify({ AdGroupId: adj.adGroupId, RTBAttributes: rtb }),
+          }),
+          adGroupConfig.idField,
+          adj.adGroupId
+        );
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
 
     return {
@@ -492,6 +570,7 @@ export class TtdService {
         success: r.success,
         entity: r.entity,
         error: r.error,
+        outcome: r.outcome!,
       })),
     };
   }
@@ -520,7 +599,7 @@ export class TtdService {
     );
     if (fromBid) return fromBid;
 
-    const advertiserId = adGroup?.AdvertiserId;
+    const advertiserId = (await withAdvertiserId(this, "adGroup", adGroup, context)).AdvertiserId;
     if (typeof advertiserId === "string" && advertiserId.length > 0) {
       let pending = advertiserCurrency.get(advertiserId);
       if (!pending) {
@@ -557,11 +636,16 @@ export class TtdService {
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
 
     // GraphQL lives on a different host (desk.thetradedesk.com) from the REST API
-    return this.httpClient.fetchDirect(this.graphqlUrl, context, {
-      method: "POST",
-      headers: options?.betaFeatures ? { "TTD-GQL-Beta": options.betaFeatures } : undefined,
-      body: JSON.stringify({ query, variables }),
-    });
+    return this.httpClient.fetchDirect(
+      this.graphqlUrl,
+      context,
+      {
+        method: "POST",
+        headers: options?.betaFeatures ? { "TTD-GQL-Beta": options.betaFeatures } : undefined,
+        body: JSON.stringify({ query, variables }),
+      },
+      { readOnly: isReadOnlyGraphqlDocument(query) }
+    );
   }
 
   /**
@@ -635,16 +719,21 @@ export class TtdService {
         }
       }
     `;
-    return this.httpClient.fetchDirect(this.graphqlUrl, context, {
-      method: "POST",
-      body: JSON.stringify({ query, variables }),
-    });
+    return this.httpClient.fetchDirect(
+      this.graphqlUrl,
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify({ query, variables }),
+      },
+      { readOnly: isReadOnlyGraphqlDocument(query) }
+    );
   }
 
   // ─── Bid Lists (GraphQL) ──────────────────────────────────────────
   //
   // All `/v3/bidlist*` REST endpoints are deprecated per TTD docs
-  // (docs/api/ttd-api-reference-part2.md:176-200). These methods route to
+  // (OpenTTD Platform API reference, GQL bidList Query). These methods route to
   // the documented replacements: `bidList` query + `bidListCreate` /
   // `bidListUpdate` / `bidListSet` / `bidListDelete` mutations.
   //
@@ -652,7 +741,7 @@ export class TtdService {
   // extend it via the `selection` parameter when they need richer payloads.
 
   //
-  // Every GraphQL failure arrives as HTTP 200 (docs/api/thetradedesk_graphql_api_docs.md
+  // Every GraphQL failure arrives as HTTP 200 (TTD GraphQL API docs
   // "Mutation Errors"), so each method below checks the response itself and
   // THROWS on failure — that is what makes the single-item tool fail instead of
   // emitting a governed success effect, and what makes `executeBulkConcurrent`
@@ -660,7 +749,7 @@ export class TtdService {
   //   1. top-level `errors[]` (GraphQL/server errors);
   //   2. the mutation payload's own error list — `userErrors` on
   //      bidListCreate/Update/Set (`PayloadWithErrorsOfBidList`), `errors` on
-  //      bidListDelete (docs/api/ttd_partner_portal_api_docs.md "Create and
+  //      bidListDelete (TTD Partner Portal docs (retired; no public equivalent located) "Create and
   //      Manage Bid Lists in GraphQL" examples);
   //   3. a delete the API reports as not performed (`wasDeleted: false`).
 
@@ -669,10 +758,15 @@ export class TtdService {
     context?: RequestContext
   ): Promise<Record<string, unknown>> {
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
-    return (await this.httpClient.fetchDirect(this.graphqlUrl, context, {
-      method: "POST",
-      body: JSON.stringify(body),
-    })) as Record<string, unknown>;
+    return (await this.httpClient.fetchDirect(
+      this.graphqlUrl,
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      { readOnly: isReadOnlyGraphqlDocument(body.query) }
+    )) as Record<string, unknown>;
   }
 
   async createBidList(
@@ -791,17 +885,37 @@ export class TtdService {
     items: Record<string, unknown>[],
     context?: RequestContext,
     selection = "id name"
-  ): Promise<Array<{ index: number; success: boolean; data?: unknown; error?: string }>> {
+  ): Promise<
+    Array<{
+      index: number;
+      success: boolean;
+      data?: unknown;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>
+  > {
     const results = await executeBulkConcurrent(
       items,
-      async (input) => this.updateBidList(input, context, selection),
-      { logger: this.logger }
+      async (input) => {
+        const raw = await this.updateBidList(input, context, selection);
+        const outcome = outcomeOfBidListMutation(raw, "bidListUpdate");
+        if (outcome.state !== "applied") {
+          // A 200 that does not show the written list is not a confirmed update.
+          throw attachWriteOutcome(
+            new Error("TTD did not confirm this bid list update; it may have been applied"),
+            outcome
+          );
+        }
+        return raw;
+      },
+      { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
     return results.map((r, i) => ({
       index: i,
       success: r.success,
       data: r.entity,
       error: r.error,
+      outcome: r.outcome!,
     }));
   }
 }
@@ -809,7 +923,7 @@ export class TtdService {
 /**
  * Campaign settings a client-side duplicate copies from the source. These are
  * the fields of TTD's documented `POST /v3/campaign` create body
- * (docs/api/ttd_partner_portal_api_docs.md "Create a Campaign" example and
+ * (TTD Partner Portal docs (retired; no public equivalent located) "Create a Campaign" example and
  * time-zone section; thetradedesk/platform
  * Python/Campaign/Creating/CreateCampaignWorkflowREST.py) plus `Description`.
  *
@@ -829,6 +943,7 @@ export const CAMPAIGN_DUPLICATE_FIELDS = [
   "EndDate",
   "TimeZone",
   "PacingMode",
+  "Objective",
   "PrimaryChannel",
   "PrimaryGoal",
   "SecondaryGoal",
@@ -912,14 +1027,14 @@ export function assertBidListMutationSucceeded(
  * Next-page token for a TTD v3 paged query (`PageStartIndex` / `PageSize`).
  *
  * The total comes from `TotalFilteredCount` — the field TTD Foundations
- * (docs/api/TTD_Foundations.md §12, "TotalFilteredCount or
+ * (TTD Foundations §12, "TotalFilteredCount or
  * TotalUnfilteredCount") and this package's own `TtdPagedResponse` name. The
  * former `TotalCount` read appears in no TTD source; when it was absent every
  * listing silently stopped after page 1.
  *
  * The page advance uses the number of rows actually returned rather than
- * `ResultCount`, whose meaning the vendored reference describes as a total
- * (ttd-api-reference-part5.md "Standard Pagination Response Fields"). When no
+ * `ResultCount`, whose meaning the OpenTTD reference describes as a total
+ * (Appendix, "Standard Pagination Response Fields (REST)"). When no
  * total is present (e.g. a caller sent `ExcludeTotalCounts`), a full page means
  * there may be more — at worst one extra, empty page is fetched, never a
  * silently truncated listing.

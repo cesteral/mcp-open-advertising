@@ -22,6 +22,7 @@
 - [ ] No secrets in diff
 - [ ] Follows existing patterns
 - [ ] If modifying `@cesteral/shared`: rebuilt all packages
+- [ ] If a tool's name, description or schema changed: ran `pnpm sync:tool-definition-hashes`
 
 ## Testing Notes
 

@@ -22,14 +22,19 @@
  * as they were.
  */
 
-import { WRITE_OUTCOME_VERSION, writeOutcomeSchema } from "@cesteral/contract-schema";
-import type { WriteOutcome } from "@cesteral/contract-schema";
+import {
+  WRITE_OUTCOME_VERSION,
+  bulkRowOutcomeSchema,
+  writeOutcomeSchema,
+} from "@cesteral/contract-schema";
+import type { BulkRowOutcome, WriteOutcome } from "@cesteral/contract-schema";
 import { McpError } from "../mcp-errors.js";
 import { ConfirmationRequired } from "./confirmation-rounds.js";
+import { EARLIER_ATTEMPT_MAY_HAVE_APPLIED } from "../http/retryable-fetch.js";
 import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
 
-export { WRITE_OUTCOME_VERSION, writeOutcomeSchema };
-export type { WriteOutcome };
+export { WRITE_OUTCOME_VERSION, writeOutcomeSchema, bulkRowOutcomeSchema };
+export type { WriteOutcome, BulkRowOutcome };
 
 export function writeOutcomeApplied(operationId?: string): WriteOutcome {
   return {
@@ -118,6 +123,10 @@ export function sanitizeOperationId(value: unknown): string | undefined {
  *   included: the platform did not process it). `refused`, with the
  *   status, the platform's code and its (already redacted, bounded) error body
  *   as evidence.
+ * - An earlier attempt of the same write was answered ambiguously (a 5xx) and
+ *   the call re-sent it (`earlierAttemptMayHaveApplied` on the error): `unknown`
+ *   whatever the final status, since a 404 or 409 may be the first attempt's
+ *   effect.
  * - No answer (a timeout or network error, which `executeWithRetry` rethrows as
  *   a plain `Error`), a 5xx, a 408, an `ambiguous` platform code, or a 4xx that
  *   is not a recognized `definitiveRejection` (a proxy's plain-text 400, an HTML
@@ -145,6 +154,15 @@ export function classifyUpstreamWriteError(
   if (httpStatus === undefined) {
     return writeOutcomeUnknown(
       "No upstream answer: the request may have been applied (timeout, network error, or a failure before the answer was read)",
+      operationId
+    );
+  }
+  if (data?.[EARLIER_ATTEMPT_MAY_HAVE_APPLIED] === true) {
+    // An earlier attempt of this write was answered ambiguously and the call
+    // re-sent it; this answer (a 404 on a re-sent DELETE, say) describes the
+    // state after that attempt, so it does not show the write did not happen.
+    return writeOutcomeUnknown(
+      `Upstream answered ${httpStatus} to a re-sent request after an earlier attempt answered ${String(data.earlierAttemptStatus ?? "ambiguously")}: the earlier attempt may have been applied`,
       operationId
     );
   }
@@ -259,6 +277,70 @@ export function attachWriteFailureOutcome<E>(
       : refusedBeforeDispatch(error)
   );
 }
+
+/**
+ * The outcome of one bulk row that failed, for its `results[]` entry. Same rules
+ * as a whole write: `refused` only for a check that ran before the row's
+ * request left (`dispatched: false`) or the platform's definitive rejection of
+ * it ({@link classifyUpstreamWriteError}); anything else, including a row whose
+ * request never got an answer, is `unknown`. A succeeded row is `applied`:
+ * {@link bulkRowApplied}.
+ */
+export function bulkRowOutcomeOfFailure(
+  error: unknown,
+  state: { dispatched: boolean; upstream?: UpstreamWriteErrorOptions }
+): Exclude<BulkRowOutcome, "applied"> {
+  const outcome = state.dispatched
+    ? classifyUpstreamWriteError(error, state.upstream)
+    : refusedBeforeDispatch(error);
+  return outcome.state === "refused" ? "refused" : "unknown";
+}
+
+/**
+ * The outcome of a whole bulk write from its rows. Every row applied is
+ * `applied`. Anything else is `unknown`: the batch holds a mix, or only rows
+ * that did not apply, and each row's own `outcome` says which. Fails closed: a
+ * batch with a row that may have landed never reads as "nothing changed".
+ */
+export function bulkWriteOutcome(rows: ReadonlyArray<{ outcome?: BulkRowOutcome }>): WriteOutcome {
+  const total = rows.length;
+  const applied = rows.filter((r) => r.outcome === "applied").length;
+  if (total > 0 && applied === total) return writeOutcomeApplied();
+  const refused = rows.filter((r) => r.outcome === "refused").length;
+  return writeOutcomeUnknown(
+    `${total - applied} of ${total} rows did not apply (${refused} refused, ${total - applied - refused} unknown); each row's outcome says which`
+  );
+}
+
+/**
+ * Run the body of a write tool and attach the write outcome to whatever it
+ * throws: a refusal before `markDispatched()` is called, a classified upstream
+ * failure after. The body calls `markDispatched()` just before its first
+ * upstream request; it returns the recorder position to pass to
+ * `recordedUpstreamTraceId`. For the tools that are not a single upstream call this is
+ * the whole `try`/`catch (error)` of docs/architecture/write-outcome.md.
+ */
+export async function withWriteFailureOutcome<T>(
+  upstream: UpstreamWriteErrorOptions | ((dispatchedAt: number) => UpstreamWriteErrorOptions),
+  run: (markDispatched: () => number) => Promise<T>
+): Promise<T> {
+  let dispatched = false;
+  let since = 0;
+  try {
+    return await run(() => {
+      dispatched = true;
+      since = markUpstreamRecords();
+      return since;
+    });
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: typeof upstream === "function" ? upstream(since) : upstream,
+    });
+  }
+}
+
+export const bulkRowApplied = "applied" as const satisfies BulkRowOutcome;
 
 // ---------------------------------------------------------------------------
 // Backstop for failures the factory's callback never sees

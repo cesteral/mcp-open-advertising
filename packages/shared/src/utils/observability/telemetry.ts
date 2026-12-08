@@ -28,6 +28,7 @@ import {
   type Tracer,
 } from "@opentelemetry/api";
 import type { IncomingMessage } from "http";
+import { redactUrl } from "./secret-redaction.js";
 import type { Logger } from "pino";
 
 // ---------------------------------------------------------------------------
@@ -90,6 +91,39 @@ export function buildExporters(config: OtelConfig): {
 /**
  * Initialize OpenTelemetry with GCP Cloud Run detection and configurable sampling.
  */
+/**
+ * The auto-instrumentations every server runs, as `initializeOpenTelemetry`
+ * hands them to the SDK. Exported so a test can drive exactly this
+ * configuration (the outgoing-URL redaction in particular).
+ */
+export function buildAutoInstrumentations(): ReturnType<typeof getNodeAutoInstrumentations> {
+  return getNodeAutoInstrumentations({
+    "@opentelemetry/instrumentation-http": {
+      enabled: true,
+      ignoreIncomingRequestHook: (req: IncomingMessage) => {
+        return (
+          req.url === "/health" ||
+          req.url === "/.well-known/oauth-protected-resource" ||
+          req.url === "/.well-known/mcp/server-card.json"
+        );
+      },
+    },
+    // Outgoing fetch spans record `url.full` and `url.query`. A query param can carry a
+    // credential (TikTok's `oauth2/advertiser/get/` takes the app secret there), so the
+    // span gets the redacted URL; the hook's attributes replace the defaults before start.
+    "@opentelemetry/instrumentation-undici": {
+      startSpanHook: (request: { origin: string; path: string }) =>
+        redactedOutgoingUrlAttributes(request),
+    },
+    "@opentelemetry/instrumentation-fs": {
+      enabled: false,
+    },
+    "@opentelemetry/instrumentation-dns": {
+      enabled: false,
+    },
+  });
+}
+
 export function initializeOpenTelemetry(config: OtelConfig, logger: Logger): NodeSDK | null {
   if (sdk) {
     logger.warn("OpenTelemetry SDK already initialized, skipping");
@@ -141,26 +175,7 @@ export function initializeOpenTelemetry(config: OtelConfig, logger: Logger): Nod
       resource,
       traceExporter,
       metricReader,
-      instrumentations: [
-        getNodeAutoInstrumentations({
-          "@opentelemetry/instrumentation-http": {
-            enabled: true,
-            ignoreIncomingRequestHook: (req: IncomingMessage) => {
-              return (
-                req.url === "/health" ||
-                req.url === "/.well-known/oauth-protected-resource" ||
-                req.url === "/.well-known/mcp/server-card.json"
-              );
-            },
-          },
-          "@opentelemetry/instrumentation-fs": {
-            enabled: false,
-          },
-          "@opentelemetry/instrumentation-dns": {
-            enabled: false,
-          },
-        }),
-      ],
+      instrumentations: buildAutoInstrumentations(),
     });
 
     sdk.start();
@@ -354,6 +369,28 @@ export function recordSpanError(error: unknown): void {
  * Each server calls this once with its platform prefix (e.g., "meta", "ttd")
  * to get a typed span wrapper that sets platform-scoped attributes.
  */
+/**
+ * The `url.full` / `url.query` attributes of an outgoing request with every
+ * credential-bearing query value redacted (`redactUrl`), for the undici
+ * instrumentation's `startSpanHook`. Empty when nothing needs redacting, so the
+ * instrumentation's own values stand.
+ */
+export function redactedOutgoingUrlAttributes(request: {
+  origin: string;
+  path: string;
+}): Record<string, string> {
+  let url: URL;
+  try {
+    url = new URL(request.path, request.origin);
+  } catch {
+    return {};
+  }
+  const full = url.toString();
+  const redacted = redactUrl(full);
+  if (redacted === full) return {};
+  return { "url.full": redacted, "url.query": new URL(redacted).search };
+}
+
 export function createPlatformSpanHelper(prefix: string) {
   return async function <T>(
     operation: string,

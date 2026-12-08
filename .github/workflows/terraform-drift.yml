@@ -1,6 +1,6 @@
 # Terraform state drift — early warning that live GCP no longer matches state.
 #
-# Why (docs/runbooks/2026-07-27-dev-fleet-lb-recovery.md): a closed billing
+# Why (docs/runbooks/load-balancer-recovery.md): a closed billing
 # account had GCP reclaim 43 resources — the load balancer, VPC, serverless
 # subnet, Cloud Router, Cloud NAT and 3 firewall rules. Terraform state still
 # listed every one of them as existing. Nothing detected it for a week; it
@@ -49,8 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `open-agentic-advertising-prod` exists but holds no Terraform state
-        # yet, so there is nothing there to drift. Adding prod is one entry here
+        # Only dev holds Terraform state today, so there is nothing else to drift. Adding prod is one entry here
         # plus its four secrets.
         include:
           - environment: dev

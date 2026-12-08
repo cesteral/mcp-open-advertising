@@ -23,6 +23,7 @@ const mockGetEntity = vi.fn();
 
 function services(): SessionServices {
   return {
+    boundAccountId: "100",
     msadsService: {
       duplicateEntity: mockDuplicateEntity,
       getEntity: mockGetEntity,

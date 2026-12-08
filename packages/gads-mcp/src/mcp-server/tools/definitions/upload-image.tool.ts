@@ -15,7 +15,15 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  gadsRequestId,
+  gadsWriteOutcomeOptions,
+  mutateAnswerOutcome,
+} from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -119,6 +127,11 @@ export const UploadImageOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Google Ads confirmed it with a resource name), `refused` (with evidence: a check that ran before any Google Ads request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx that does not confirm the write; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Google's request id when it gave one."
+      ),
   })
   .describe("Uploaded Google Ads image asset");
 
@@ -146,58 +159,65 @@ export async function uploadImageLogic(
     };
   }
 
-  const { gadsService } = resolveSessionServices(sdkContext);
+  // The write outcome (#444): the media download and every check before the
+  // `assets:mutate` request is a refusal with evidence; the answer decides the rest.
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    const { gadsService } = resolveSessionServices(sdkContext);
 
-  // A media-library asset is resolved through the control plane with this call's
-  // decision token; a URL is downloaded as before.
-  const { buffer, contentType } = input.asset
-    ? await resolveCreativeAsset({
-        asset: input.asset,
-        executableArgsExclude: EXECUTABLE_ARGS_EXCLUDE,
-        parsedArgs: input,
-        limits: ASSET_LIMITS,
-        context,
-      })
-    : await downloadFileToBuffer(input.mediaUrl as string, 120_000, context);
-  if (buffer.length > MAX_IMAGE_SIZE) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      `Image file too large: ${(buffer.length / 1024 / 1024).toFixed(1)}MB exceeds Google Ads' 5MB limit`
-    );
-  }
-  const mimeType = toImageMimeType(contentType);
-  if (!mimeType) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Unsupported image content type "${contentType}" — Google Ads image assets must be JPEG, PNG, or GIF`
-    );
-  }
+    // A media-library asset is resolved through the control plane with this call's
+    // decision token; a URL is downloaded as before.
+    const { buffer, contentType } = input.asset
+      ? await resolveCreativeAsset({
+          asset: input.asset,
+          executableArgsExclude: EXECUTABLE_ARGS_EXCLUDE,
+          parsedArgs: input,
+          limits: ASSET_LIMITS,
+          context,
+        })
+      : await downloadFileToBuffer(input.mediaUrl as string, 120_000, context);
+    if (buffer.length > MAX_IMAGE_SIZE) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        `Image file too large: ${(buffer.length / 1024 / 1024).toFixed(1)}MB exceeds Google Ads' 5MB limit`
+      );
+    }
+    const mimeType = toImageMimeType(contentType);
+    if (!mimeType) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Unsupported image content type "${contentType}" — Google Ads image assets must be JPEG, PNG, or GIF`
+      );
+    }
 
-  const result = (await gadsService.createEntity(
-    "asset",
-    input.customerId,
-    {
-      name: input.name,
-      type: "IMAGE",
-      imageAsset: { data: buffer.toString("base64"), mimeType },
-    },
-    context
-  )) as { results?: Array<{ resourceName?: string }> };
+    const since = markDispatched();
+    const result = (await gadsService.createEntity(
+      "asset",
+      input.customerId,
+      {
+        name: input.name,
+        type: "IMAGE",
+        imageAsset: { data: buffer.toString("base64"), mimeType },
+      },
+      context
+    )) as { results?: Array<{ resourceName?: string }> };
 
-  const resourceName = result?.results?.[0]?.resourceName;
+    const writeOutcome = mutateAnswerOutcome(result, 1, gadsRequestId(since));
+    const resourceName = result?.results?.[0]?.resourceName;
 
-  const effect: EffectResult = {
-    effectKind: "asset_uploaded",
-    summary: { asset_type: ASSET_TYPE, asset_handle: resourceName ?? "" },
-  };
+    const effect: EffectResult = {
+      effectKind: "asset_uploaded",
+      summary: { asset_type: ASSET_TYPE, asset_handle: resourceName ?? "" },
+    };
 
-  return {
-    ...(resourceName ? { resourceName } : {}),
-    result: result as Record<string, unknown>,
-    uploadedAt: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+    return {
+      ...(resourceName ? { resourceName } : {}),
+      result: result as Record<string, unknown>,
+      uploadedAt: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome,
+    };
+  });
 }
 
 /**
@@ -307,6 +327,8 @@ export const uploadImageTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -323,7 +345,7 @@ export const uploadImageTool = {
   responseFormatter: uploadImageResponseFormatter,
   // result is the raw AssetService response; the text prints only the new resource name. The dry run is symbolic, so $.dryRun is not declared.
   untrustedContent: {
-    structuredPaths: ["$.result"],
+    structuredPaths: ["$.result", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

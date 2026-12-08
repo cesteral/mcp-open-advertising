@@ -8,7 +8,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -37,7 +43,7 @@ Use this to activate a disabled schedule or disable an active one without deleti
 **Tips:**
 - Set \`status: "DISABLED"\` to pause a schedule without losing its configuration
 - Set \`status: "ACTIVE"\` to resume a previously disabled schedule
-- To permanently remove a schedule, use \`ttd_delete_report_schedule\` instead`;
+- \`ttd_delete_report_schedule\` also only disables: TTD does not remove schedules`;
 
 const EFFECT_KIND = "report_schedule_saved";
 const ENTITY_LABEL = "report_schedule";
@@ -75,6 +81,11 @@ export const UpdateReportScheduleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `update_schedule` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the update did: `applied` (TTD answered 200 with the schedule's status and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without the schedule's status). Present on every answer of a real update, error answers included; absent on a dry run, which changes nothing."
+      ),
   })
   .describe("Result of report schedule status update");
 
@@ -96,10 +107,27 @@ const UPDATE_REPORT_SCHEDULE_MUTATION = `mutation UpdateReportSchedule($input: M
   }
 }`;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function updateReportScheduleLogic(
   input: UpdateReportScheduleInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UpdateReportScheduleOutput> {
+  if (input.dry_run === true) return runUpdateReportSchedule(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runUpdateReportSchedule(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUpdateReportSchedule(
+  input: UpdateReportScheduleInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UpdateReportScheduleOutput> {
   // Effect-class write: a report schedule is not a canonical ad entity, so there
   // is no entity snapshot. The capability is `update_schedule` with a null kind.
@@ -129,6 +157,7 @@ export async function updateReportScheduleLogic(
     },
   };
 
+  markDispatched();
   const raw = (await ttdService.graphqlQuery(
     UPDATE_REPORT_SCHEDULE_MUTATION,
     variables,
@@ -160,6 +189,12 @@ export async function updateReportScheduleLogic(
     timestamp: new Date().toISOString(),
     ...(effect ? { effect } : {}),
     dispatchedCapability,
+    writeOutcome:
+      !errors?.length && typeof scheduleData.status === "string" && scheduleData.status !== ""
+        ? writeOutcomeApplied()
+        : writeOutcomeUnknown(
+            "TTD answered 200 without confirming the update (mutation errors, or no schedule status)"
+          ),
   };
 }
 
@@ -273,6 +308,8 @@ export const updateReportScheduleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.update_report_schedule.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -298,7 +335,7 @@ export const updateReportScheduleTool = {
   logic: updateReportScheduleLogic,
   responseFormatter: updateReportScheduleResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.errors", "$.rawResponse"],
+    structuredPaths: ["$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

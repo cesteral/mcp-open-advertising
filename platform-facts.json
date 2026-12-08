@@ -425,7 +425,7 @@
       "verifyBy": "2027-03-30",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:602"],
+      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:678"],
       "note": "Read 2026-10-01: 'GET https://api.linkedin.com/rest/adTargetingFacets' with no query string and no account. Not exercised against a live account."
     },
     {
@@ -440,7 +440,7 @@
       "verifyBy": "2027-03-30",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:649"],
+      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:725"],
       "note": "Not exercised against a live account."
     },
     {
@@ -515,7 +515,7 @@
       "verifyBy": "2027-03-30",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:768"],
+      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:847"],
       "note": "The page's samples write the range both as timeRange.start=... and as timeRange=(start:...,end:...); the record form is sent. Not exercised against a live account."
     },
     {
@@ -530,7 +530,7 @@
       "verifyBy": "2027-03-30",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:665"],
+      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:741"],
       "note": "The page's samples show no Linkedin-Version header; the client sends it on every request. Not exercised against a live account."
     },
     {
@@ -545,7 +545,7 @@
       "verifyBy": "2027-05-15",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/auth/linkedin-auth-adapter.ts:57"],
+      "codeRefs": ["packages/linkedin-mcp/src/auth/linkedin-auth-adapter.ts:58"],
       "note": "Replaces linkedin.me_stays_unversioned (#210). A member with no ad account role gets 200 with no rows: the token is accepted and the session carries no person URN. The page documents no paging parameters for this finder; none are sent. Not exercised against a live account."
     },
     {
@@ -609,8 +609,8 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": [
-        "packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:233",
-        "packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:266"
+        "packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:250",
+        "packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:289"
       ],
       "note": "The Images API page does not describe the image PUT itself; it links to the Vector Asset page's 'Upload the Image' step, which says the PUT needs the OAuth token and the video upload call does not accept one. Neither page's upload sample sends LinkedIn-Version or X-Restli-Protocol-Version to the upload URL, so the PUTs send neither. The server's own limit is 200 MB per video (it holds the file in memory). Not exercised against a live account (#210)."
     },
@@ -626,7 +626,7 @@
       "verifyBy": "2027-03-30",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:789"],
+      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-service.ts:868"],
       "note": "Replaces linkedin.ad_previews_is_an_action, whose claim (that the versioned equivalent is only the livePreviewForCreative action) was REFUTED for existing creatives by the Ad Preview page. Not exercised against a live account."
     },
     {
@@ -705,7 +705,7 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": [
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/types.ts:38",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/types.ts:49",
         "packages/amazon-dsp-mcp/src/mcp-server/tools/utils/account-id.ts:19"
       ],
       "verificationBasis": "vendor-docs",
@@ -811,7 +811,7 @@
       "claim": "X-Restli-Protocol-Version: 2.0.0 must be sent to use Rest.li 2.0 query syntax (List(...), (k:v)); without it a call defaults to protocol 1.0, which LinkedIn plans to deprecate. Read from LinkedIn's Protocol Version page, 2026-10-01.",
       "value": "2.0.0",
       "sourceUrl": "https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/protocol-version",
-      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-http-client.ts:263"],
+      "codeRefs": ["packages/linkedin-mcp/src/services/linkedin/linkedin-http-client.ts:284"],
       "status": "verified",
       "verifiedAt": "2026-10-01",
       "verifyBy": "2027-03-30",
@@ -956,7 +956,7 @@
       "verifyBy": "2027-03-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-reporting-service.ts:102"]
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-reporting-service.ts:109"]
     },
     {
       "id": "snapchat.stats_day_bounds_account_timezone",
@@ -1085,10 +1085,24 @@
       "codeRefs": ["packages/tiktok-mcp/src/mcp-server/tools/utils/smart-plus-mapping.ts:19"]
     },
     {
+      "id": "tiktok.campaign_copy_task",
+      "package": "tiktok-mcp",
+      "class": "behavioral-constraint",
+      "claim": "TikTok copies a Manual Campaign with an asynchronous task: `POST /campaign/copy/task/create/` (advertiser_id, campaign_id and request_id required; operation_status ENABLE|DISABLE, default DISABLE; campaign_name, budget, one shared ad group schedule; deep_copy_mode DEFAULT|CUSTOM) returns data.task_id, which is empty when adgroup_error_list is not empty; `GET /campaign/copy/task/check/` (advertiser_id, task_id) returns data.task_status RUNNING|SUCCESS|FAILURE and task_result.campaign_id, campaign_error_infos and adgroup_result_list. TikTok recommends waiting about a minute before the first check. There is no copy endpoint for an ad group or ad, and the official SDK defines none. The feature is allowlist-only. Read in a rendered browser, 2026-12-07.",
+      "value": "campaign/copy/task/create/",
+      "sourceUrl": "https://business-api.tiktok.com/portal/docs?id=1788434394151938",
+      "status": "verified",
+      "verifiedAt": "2026-12-07",
+      "verifyBy": "2027-06-05",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:690"]
+    },
+    {
       "id": "ttd.rate_limit_default",
       "package": "ttd-mcp",
       "class": "behavioral-constraint",
-      "claim": "The per-process default of 60 requests/min stays within the platform's API quota across the fleet's assumed 10 instances. Primary (vendored TTD_Foundations.md:624-657): limits are per client per endpoint within a time period (usually a minute) and can be lowered dynamically; no number is published; guidance is at most 4 concurrent callers per endpoint and to honour Retry-After or wait 1 minute after a 429. Keys are per client credential (`ttd:client:{quotaClient}`, a one-way hash of the TTD-Auth token), shared by REST and GraphQL and spanning all endpoints, so each tenant's bucket is coarser than TTD's per-endpoint scoping: one process sends at most the default per client, and 10 instances at most 10x that. Recorded 2026-09-24 from a quota sweep that found no primary source (vendor doc hosts blocked); the figures below are CORROBORATION ONLY (search snippets / third-party mirrors) and the default was deliberately NOT raised on them. Re-verify on the vendor page before changing the default.",
+      "claim": "The per-process default of 60 requests/min stays within the platform's API quota across the fleet's assumed 10 instances. Primary (TTD Foundations §12 \"Rate Limits\" and its FAQs, open.thetradedesk.com): limits are per client per endpoint within a time period (usually a minute) and can be lowered dynamically; no number is published; guidance is at most 4 concurrent callers per endpoint and to honour Retry-After or wait 1 minute after a 429. Keys are per client credential (`ttd:client:{quotaClient}`, a one-way hash of the TTD-Auth token), shared by REST and GraphQL and spanning all endpoints, so each tenant's bucket is coarser than TTD's per-endpoint scoping: one process sends at most the default per client, and 10 instances at most 10x that. Recorded 2026-09-24 from a quota sweep that found no primary source (vendor doc hosts blocked); the figures below are CORROBORATION ONLY (search snippets / third-party mirrors) and the default was deliberately NOT raised on them. Re-verify on the vendor page before changing the default.",
       "value": "default(60)",
       "sourceUrl": "https://partner.thetradedesk.com/v3/portal/api/doc/ApiRateLimiting",
       "status": "unverified",
@@ -1111,7 +1125,7 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": [
-        "packages/ttd-mcp/src/mcp-server/tools/definitions/graphql-mutation-bulk.tool.ts:246"
+        "packages/ttd-mcp/src/mcp-server/tools/definitions/graphql-mutation-bulk.tool.ts:272"
       ]
     },
     {
@@ -1184,7 +1198,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:568"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:613"]
     },
     {
       "id": "snapchat.ad_account_currency",
@@ -1198,7 +1212,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:835"]
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:911"]
     },
     {
       "id": "pinterest.ad_account_currency",
@@ -1212,7 +1226,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/pinterest-mcp/src/services/pinterest/pinterest-service.ts:417"]
+      "codeRefs": ["packages/pinterest-mcp/src/services/pinterest/pinterest-service.ts:460"]
     }
   ]
 }

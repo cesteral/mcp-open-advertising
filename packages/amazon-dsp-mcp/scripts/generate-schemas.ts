@@ -24,7 +24,6 @@ async function main(): Promise<void> {
       throw new Error(
         `OpenAPI spec not found at ${cfg.inputSpecPath}.\n` +
           `This file is gitignored — place a copy of the Amazon Ads API v1 spec there before running this generator.\n` +
-          `See docs/plans/2026-05-28-amazon-dsp-v1-commitments-design.md §5.\n` +
           `Note: this generator is contributor-only and is NOT run by CI; CI builds against the committed src/generated/v1/* output.`
       );
     }

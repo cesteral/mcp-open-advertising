@@ -11,6 +11,12 @@ import {
   type MsAdsEntityType,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
 import { type RequestContext, executeBulkConcurrent } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  markEarlierWritesSent,
+  markWriteNotSent,
+  msadsRowFailureOutcome,
+} from "./write-outcome.js";
 import { consumeMsAdsQuota, type MsAdsQuotaScope } from "./rate-limit-keys.js";
 import {
   assertMsAdsWriteSucceeded,
@@ -98,6 +104,13 @@ export interface MsAdsBulkItemResult {
   success: boolean;
   error?: string;
   errorCode?: string;
+  /**
+   * What this item's write did (#444): `applied` only when the platform's answer
+   * confirms it (no item error and, for an Add, an id for the item); an item the
+   * platform listed in PartialErrors is `unknown`, because no per-item error code
+   * is grounded as showing it did not apply.
+   */
+  outcome: BulkRowOutcome;
 }
 
 /** Per-adjustment outcome returned by `adjustBids`. */
@@ -106,6 +119,11 @@ export interface MsAdsBidAdjustmentResult {
   success: boolean;
   error?: string;
   errorCode?: string;
+  /**
+   * `refused` for an entity missing on the read-before-write (nothing was sent
+   * for it), `applied` when the Update's answer confirms it, otherwise `unknown`.
+   */
+  outcome: BulkRowOutcome;
 }
 
 interface MsAdsEntityMap {
@@ -335,12 +353,18 @@ export class MsAdsService {
       );
     }
 
-    const { entities } = await this.getEntity(
-      entityType,
-      [entityId],
-      { AccountId: Number(accountId) },
-      context
-    );
+    // The read-before-write sends no write: its failure leaves nothing created.
+    let entities: Awaited<ReturnType<MsAdsService["getEntity"]>>["entities"];
+    try {
+      ({ entities } = await this.getEntity(
+        entityType,
+        [entityId],
+        { AccountId: Number(accountId) },
+        context
+      ));
+    } catch (error) {
+      throw markWriteNotSent(error);
+    }
     const source = (entities[0] ?? {}) as unknown as Record<string, unknown>;
     if (Object.keys(source).length === 0) {
       throw new McpError(
@@ -437,19 +461,21 @@ export class MsAdsService {
         // Earlier chunks were already sent, and a delete cannot be undone: say so
         // instead of letting the failure read as "nothing was deleted".
         const cause = error instanceof Error ? error.message : String(error);
-        throw new McpError(
-          error instanceof McpError ? error.code : JsonRpcErrorCode.InternalError,
-          `${cause} — Microsoft Ads delete failed on entityIds[${offset}..${offset + chunk.length - 1}]; ` +
-            `the ${offset} id(s) before them were already sent for deletion in earlier batches ` +
-            `(their per-item outcome is in data.earlierResults).`,
-          {
-            ...(error instanceof McpError && error.data && typeof error.data === "object"
-              ? (error.data as Record<string, unknown>)
-              : {}),
-            submittedIds: entityIds.slice(0, offset),
-            earlierResults: mergeMsAdsDeleteResults(results),
-          },
-          { cause: error }
+        throw markEarlierWritesSent(
+          new McpError(
+            error instanceof McpError ? error.code : JsonRpcErrorCode.InternalError,
+            `${cause} — Microsoft Ads delete failed on entityIds[${offset}..${offset + chunk.length - 1}]; ` +
+              `the ${offset} id(s) before them were already sent for deletion in earlier batches ` +
+              `(their per-item outcome is in data.earlierResults).`,
+            {
+              ...(error instanceof McpError && error.data && typeof error.data === "object"
+                ? (error.data as Record<string, unknown>)
+                : {}),
+              submittedIds: entityIds.slice(0, offset),
+              earlierResults: mergeMsAdsDeleteResults(results),
+            },
+            { cause: error }
+          )
         );
       }
     }
@@ -480,19 +506,35 @@ export class MsAdsService {
 
     for (let i = 0; i < items.length; i += config.batchLimit) {
       const batch = items.slice(i, i + config.batchLimit);
-      await this.consumeQuota("write", 3);
-      const body = { ...parent, [config.pluralName]: batch };
-      this.logger.info(
-        { entityType, batchSize: batch.length, batchIndex: i },
-        "Bulk creating entities"
-      );
-      const result = await this.httpClient.post(config.addOperation, body, context);
+      let result: unknown;
+      try {
+        await this.consumeQuota("write", 3);
+        const body = { ...parent, [config.pluralName]: batch };
+        this.logger.info(
+          { entityType, batchSize: batch.length, batchIndex: i },
+          "Bulk creating entities"
+        );
+        result = await this.httpClient.post(config.addOperation, body, context);
+      } catch (error) {
+        // Earlier batches were answered and may have applied.
+        throw i > 0 ? markEarlierWritesSent(error) : error;
+      }
       const ids = (result as Record<string, unknown> | null)?.[config.idsField];
+      const answerIsObject =
+        typeof result === "object" && result !== null && !Array.isArray(result);
       for (const outcome of mapMsAdsItemOutcomes(result, batch.length, {
         idsField: config.idsField,
       })) {
         const createdId = outcome.success && Array.isArray(ids) ? ids[outcome.index] : undefined;
-        results.push(toBulkItemResult(i + outcome.index, outcome, createdId));
+        results.push(
+          toBulkItemResult(
+            i + outcome.index,
+            outcome,
+            createdId,
+            // An Add is confirmed by the id the platform minted for the item.
+            outcome.success && answerIsObject && createdId !== undefined && createdId !== null
+          )
+        );
       }
     }
 
@@ -517,13 +559,27 @@ export class MsAdsService {
 
     for (let i = 0; i < items.length; i += config.batchLimit) {
       const batch = items.slice(i, i + config.batchLimit);
-      await this.consumeQuota("write", 3);
-      const body = { ...parent, [config.pluralName]: batch };
-      this.logger.info({ entityType, batchSize: batch.length }, "Bulk updating entities");
-      const result = await this.httpClient.put(config.updateOperation, body, context);
+      let result: unknown;
+      try {
+        await this.consumeQuota("write", 3);
+        const body = { ...parent, [config.pluralName]: batch };
+        this.logger.info({ entityType, batchSize: batch.length }, "Bulk updating entities");
+        result = await this.httpClient.put(config.updateOperation, body, context);
+      } catch (error) {
+        // Earlier batches were answered and may have applied.
+        throw i > 0 ? markEarlierWritesSent(error) : error;
+      }
       for (const outcome of mapMsAdsItemOutcomes(result, batch.length)) {
         const item = batch[outcome.index] ?? {};
-        results.push(toBulkItemResult(i + outcome.index, outcome, item.Id ?? item.id));
+        results.push(
+          toBulkItemResult(
+            i + outcome.index,
+            outcome,
+            item.Id ?? item.id,
+            // An Update is confirmed by a JSON object answer with no error for the item.
+            outcome.success && isJsonObject(result)
+          )
+        );
       }
     }
 
@@ -539,7 +595,14 @@ export class MsAdsService {
     status: string,
     context?: RequestContext,
     parentId?: string
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     const config = getEntityConfig(entityType);
     const parent = this.buildWriteParent(config, entityType, parentId, "bulkUpdateStatus");
 
@@ -564,7 +627,7 @@ export class MsAdsService {
         });
         return result;
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: msadsRowFailureOutcome }
     );
 
     return {
@@ -572,6 +635,10 @@ export class MsAdsService {
         entityId: entityIds[i],
         success: r.success,
         error: r.error,
+        // A 2xx whose body is not a JSON object does not confirm the write.
+        outcome: (r.outcome === "applied" && !isJsonObject(r.entity)
+          ? "unknown"
+          : r.outcome) as BulkRowOutcome,
       })),
     };
   }
@@ -615,12 +682,18 @@ export class MsAdsService {
 
     // Read current entities
     const entityIds = adjustments.map((a) => a.entityId);
-    const { entities: currentEntities } = await this.getEntity(
-      entityType,
-      entityIds,
-      queryParams,
-      context
-    );
+    // The read-before-write sends no write: its failure leaves every bid as it was.
+    let currentEntities: Awaited<ReturnType<MsAdsService["getEntity"]>>["entities"];
+    try {
+      ({ entities: currentEntities } = await this.getEntity(
+        entityType,
+        entityIds,
+        queryParams,
+        context
+      ));
+    } catch (error) {
+      throw markWriteNotSent(error);
+    }
 
     // Apply bid changes — skip missing entities to prevent data loss
     // submittedFrom[k] = index in `adjustments` of the k-th entity sent.
@@ -662,7 +735,10 @@ export class MsAdsService {
       entityId: adj.entityId,
       success: false,
       error: `${config.displayName} ${adj.entityId} not found on read-before-write; not updated`,
+      // Never sent: nothing happened to it.
+      outcome: "refused" as BulkRowOutcome,
     }));
+    const updateConfirmed = isJsonObject(response);
     for (const outcome of mapMsAdsItemOutcomes(response, submittedFrom.length)) {
       const adjIndex = submittedFrom[outcome.index];
       const adj = adjIndex !== undefined ? adjustments[adjIndex] : undefined;
@@ -672,6 +748,7 @@ export class MsAdsService {
         success: outcome.success,
         ...(outcome.error ? { error: outcome.error } : {}),
         ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+        outcome: outcome.success && updateConfirmed ? "applied" : "unknown",
       };
     }
     return { response, results };
@@ -805,13 +882,19 @@ function countBatchItems(data: Record<string, unknown>, pluralName: string): num
   return Array.isArray(collection) && collection.length > 0 ? collection.length : 1;
 }
 
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function toBulkItemResult(
   index: number,
   outcome: { success: boolean; error?: string; errorCode?: string },
-  entityId: unknown
+  entityId: unknown,
+  confirmed: boolean
 ): MsAdsBulkItemResult {
   return {
     index,
+    outcome: confirmed ? "applied" : "unknown",
     ...(entityId !== undefined && entityId !== null ? { entityId: String(entityId) } : {}),
     success: outcome.success,
     ...(outcome.error ? { error: outcome.error } : {}),

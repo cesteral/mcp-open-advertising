@@ -56,8 +56,8 @@ describe("ttd_bulk_update_status governance contract (effect class)", () => {
       bulkCapacityCheck: unlimitedBulkCapacityCheck,
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
-          { entityId: "adg111aaa", success: true },
-          { entityId: "adg222bbb", success: false, error: "x" },
+          { entityId: "adg111aaa", success: true, outcome: "applied" },
+          { entityId: "adg222bbb", success: false, error: "x", outcome: "unknown" },
         ],
       }),
     };

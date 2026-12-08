@@ -9,7 +9,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -110,6 +116,11 @@ export const CreateReportScheduleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `create_schedule` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (CM360 answered 2xx with the created report, which carries its `id`), `refused` (a check before any CM360 request, such as a declined confirmation; CM360's own 4xx answers are never stated refused, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 4xx or 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Created report schedule");
 
@@ -120,6 +131,22 @@ export async function createReportScheduleLogic(
   input: CreateReportScheduleInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateReportScheduleOutput> {
+  // The write outcome (#422): a failure before the POST is a refusal with
+  // evidence; a failure of the request is `unknown` (no grounded
+  // definitive-rejection set, see services/cm360/write-outcome.ts); a dry run
+  // states none.
+  if (input.dry_run === true) return runCreateReportSchedule(input, context, sdkContext, () => {});
+  return withWriteFailureOutcome(cm360WriteOutcomeOptions, (markDispatched) =>
+    runCreateReportSchedule(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateReportSchedule(
+  input: CreateReportScheduleInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<CreateReportScheduleOutput> {
   // Effect-class write: a report schedule is not a canonical ad entity, so there
   // is no entity snapshot. The capability is `create_schedule` with a null kind.
@@ -150,21 +177,38 @@ export async function createReportScheduleLogic(
   const result = await cm360ReportingService.createReportSchedule(
     input.profileId,
     reportConfig as Parameters<typeof cm360ReportingService.createReportSchedule>[1],
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   );
 
-  const effect: EffectResult = {
-    effectKind: EFFECT_KIND,
-    summary: { entity_label: ENTITY_LABEL, schedule_handle: result.reportId },
-  };
+  // CM360 answers a report insert with the created report, which carries its
+  // id. Any other 2xx body does not confirm the create, and there is no
+  // schedule handle to name.
+  const confirmed =
+    (typeof result.reportId === "string" && result.reportId.length > 0) ||
+    (typeof result.reportId === "number" && result.reportId !== 0);
+
+  const effect: EffectResult | undefined = confirmed
+    ? {
+        effectKind: EFFECT_KIND,
+        summary: { entity_label: ENTITY_LABEL, schedule_handle: result.reportId },
+      }
+    : undefined;
 
   return {
     reportId: result.reportId,
     reportName: result.reportName,
     schedule: result.schedule,
     timestamp: new Date().toISOString(),
-    effect,
+    ...(effect ? { effect } : {}),
     dispatchedCapability,
+    writeOutcome: confirmed
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "CM360 answered 2xx without the created report's id, so the create is not confirmed"
+        ),
   };
 }
 
@@ -252,6 +296,8 @@ export const createReportScheduleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "cm360.create_report_schedule.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -303,7 +349,7 @@ export const createReportScheduleTool = {
   responseFormatter: createReportScheduleResponseFormatter,
   // reportName and schedule are read back from the CM360 report resource. The dry run is symbolic (no read).
   untrustedContent: {
-    structuredPaths: ["$.reportName", "$.schedule"],
+    structuredPaths: ["$.reportName", "$.schedule", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

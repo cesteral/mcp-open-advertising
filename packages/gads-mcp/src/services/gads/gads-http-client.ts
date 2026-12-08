@@ -138,9 +138,15 @@ export class GAdsHttpClient {
    * - Prepends `baseUrl` to `path`.
    * - Includes `developer-token` and optional `login-customer-id` headers.
    * - Retries on 429 and 5xx with exponential backoff (respects Retry-After).
+   * - `retry.readOnly` marks a POST that carries no write (a GAQL search), re-sent like a GET.
    * - Parses JSON or returns `{}` for 204 No Content.
    */
-  async fetch(path: string, context?: RequestContext, options?: RequestInit): Promise<unknown> {
+  async fetch(
+    path: string,
+    context?: RequestContext,
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
+  ): Promise<unknown> {
     const url = `${this.baseUrl}${path}`;
     const method = options?.method || "GET";
 
@@ -173,6 +179,7 @@ export class GAdsHttpClient {
         mapStatusCode: (status) => mapGAdsStatusCode(status),
         parseErrorBody: parseGAdsErrors,
         buildNextAction: buildGAdsNextAction,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
       });
       return result;
     });

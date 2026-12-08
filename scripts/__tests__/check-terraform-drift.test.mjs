@@ -16,8 +16,8 @@ import {
 } from "../check/check-terraform-drift.mjs";
 
 /**
- * Unit tests for the Terraform drift checker (runbook
- * 2026-07-27-dev-fleet-lb-recovery). The live plan is exercised by the
+ * Unit tests for the Terraform drift checker
+ * (docs/runbooks/load-balancer-recovery.md). The live plan is exercised by the
  * scheduled job; here we pin the decision logic against already-resolved facts,
  * and — most importantly — pin the failure handling that let the original
  * outage hide for a week.

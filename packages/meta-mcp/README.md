@@ -1,14 +1,6 @@
 # @cesteral/meta-mcp
 
-Meta Ads MCP Server - Campaign management via the configured Meta Graph API (default: v27.0).
-
-## Purpose
-
-Management server for Meta Ads. Provides full CRUD operations, performance
-insights, targeting discovery, bulk operations, and specialized features like
-entity duplication and delivery estimates. Designed for AI agents to manage Meta
-Ads campaigns programmatically through the Model Context Protocol with
-per-session Bearer token authentication.
+Meta Ads MCP server: campaign management, insights, targeting discovery, bulk operations and media uploads through the Meta Graph API (default `v27.0`), with per-session Bearer token authentication.
 
 ## Choose Your Path
 
@@ -23,13 +15,16 @@ per-session Bearer token authentication.
 
 - **Per-session Bearer token auth** via `MetaBearerAuthStrategy` (validates tokens against `GET /me`)
 - **Streamable HTTP + stdio transports** via Hono + the MCP SDK's web-standard transport
+- **Dry runs** on every write tool (`dry_run: true`) and on `meta_submit_report`
 - **OpenTelemetry** instrumentation for traces and metrics
-- **Rate limiting** via shared `RateLimiter` class (20/min default per process, override with `META_RATE_LIMIT_PER_MINUTE`; writes cost 3x). Buckets are per Graph user (the token's `/me` id): one for calls on a named ad account per account, one for everything else, so one tenant's traffic never queues another's
+- **Rate limiting** via the shared `RateLimiter` (20/min default per process, override with `META_RATE_LIMIT_PER_MINUTE`; writes cost 3x). Buckets are per Graph user (the token's `/me` id): one for calls on a named ad account per account, one for everything else, so one tenant's traffic never queues another's
 - **Structured logging** via Pino
-- **MCP Resources** for entity schemas, examples, insights reference, and targeting reference
-- **MCP Prompts** for campaign setup, insights reporting, troubleshooting, and schema exploration
+- **MCP Resources** for entity schemas, examples, field rules, insights reference, and targeting reference
+- **MCP Prompts** for campaign setup, insights reporting, targeting discovery, bulk operations, duplication, creative upload, troubleshooting, and schema exploration
 
 ## MCP Tools
+
+28 tools, listed in registration order. Every write tool accepts `dry_run` (boolean, default `false`): it validates the request and returns the would-be result under `dryRun` without calling Meta.
 
 ### Core CRUD
 
@@ -41,8 +36,8 @@ List Meta Ads entities with optional filtering and cursor-based pagination.
 
 - `entityType` (string, required): Type of entity to list
 - `adAccountId` (string, required): Ad Account ID (with or without `act_` prefix)
-- `fields` (string[], optional): Field names to return
-- `filtering` (array, optional): Filter objects in Meta filtering format
+- `fields` (string[], optional): Field names to return (defaults to common fields for the entity type)
+- `filtering` (array, optional): Filter objects in Meta filtering format, e.g. `[{field:'status',operator:'IN',value:['ACTIVE']}]`
 - `limit` (number, optional): Results per page (1-100, default 25)
 - `after` (string, optional): Cursor for next page
 
@@ -65,6 +60,7 @@ Create a new Meta Ads entity.
 - `entityType` (string, required): Type of entity to create
 - `adAccountId` (string, required): Ad Account ID
 - `data` (object, required): Entity fields as key-value pairs
+- `dry_run` (boolean, optional)
 
 #### 4. `meta_update_entity`
 
@@ -75,6 +71,7 @@ Update an existing Meta Ads entity (POST with PATCH semantics).
 - `entityType` (string, optional): Type of entity to update (informational only, not used in API call)
 - `entityId` (string, required): The entity ID to update
 - `data` (object, required): Fields to update as key-value pairs
+- `dry_run` (boolean, optional)
 
 #### 5. `meta_delete_entity`
 
@@ -84,6 +81,7 @@ Delete a Meta Ads entity.
 
 - `entityType` (string, required): Type of entity to delete
 - `entityId` (string, required): The entity ID to delete
+- `dry_run` (boolean, optional)
 
 ### Account
 
@@ -99,7 +97,7 @@ List ad accounts accessible to the authenticated user.
 
 ### Insights
 
-> All Meta reporting tools (`meta_get_insights`, `meta_get_insights_breakdowns`, and the `meta_download_report` tool used in async report flows) return data using the shared bounded report-view contract: `mode` (`"summary"` default — headers + counts + 10-row preview, or `"rows"` for a paginated rows page), `columns` (project to selected columns), `offset` (zero-based pagination), and `maxRows` (page size; default 10 for summary, 50 for rows; hard cap 200). `limit` and `after` remain available for cursoring across upstream Meta pages.
+> The Meta reporting tools (`meta_get_insights`, `meta_get_insights_breakdowns`, `meta_download_report`) return data using the shared bounded report-view contract: `mode` (`"summary"` default — headers + counts + 10-row preview, or `"rows"` for a paginated rows page), `columns` (project to selected columns), `offset` (zero-based pagination; not on `meta_download_report`, which pages by `cursor`), `maxRows` (page size; default 10 for summary, 50 for rows; hard cap 200), and `aggregateBy` / `aggregateMetrics` (group rows and aggregate the other columns with `sum`, `avg`, `count`, `min` or `max`). The upstream Meta page size is derived from these. `includeComputedMetrics` (boolean, default `false`) appends `cpa`, `roas`, `cpm`, `ctr` and `cpc` columns computed from the raw metrics.
 
 #### 7. `meta_get_insights`
 
@@ -107,15 +105,14 @@ Get performance insights for a Meta Ads entity (account, campaign, ad set, or ad
 
 **Parameters:**
 
-- `entityId` (string, required): Entity ID to get insights for
-- `fields` (string[], optional): Metrics/fields to return
+- `entityId` (string, required): Entity ID (`act_XXX`, campaign, ad set, or ad ID)
+- `fields` (string[], optional): Metrics/fields to return (defaults to common metrics)
 - `datePreset` (string, optional): Date preset (`today`, `yesterday`, `last_7d`, `last_30d`, etc.)
-- `timeRange` (object, optional): Object with `since` and `until` (YYYY-MM-DD)
+- `timeRange` (object, optional): Object with `since` and `until` (YYYY-MM-DD); mutually exclusive with `datePreset`
 - `timeIncrement` (string, optional): Granularity (`1` for daily, `7` for weekly, `monthly`, `all_days`)
 - `level` (string, optional): Aggregation level (`account`, `campaign`, `adset`, `ad`)
-- `limit` (number, optional): Upstream Meta page size (1-500). Use `maxRows` to control the bounded view's returned-row count.
 - `after` (string, optional): Cursor for next upstream page
-- `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params (see note above)
+- `includeComputedMetrics`, `mode`, `columns`, `offset`, `maxRows`, `aggregateBy`, `aggregateMetrics` (optional): see note above
 
 #### 8. `meta_get_insights_breakdowns`
 
@@ -131,9 +128,8 @@ Get performance insights broken down by dimension (age, gender, country, device,
 - `timeIncrement` (string, optional): Time granularity
 - `level` (string, optional): Aggregation level
 - `actionAttributionWindows` (string[], optional): Attribution windows (e.g., `['1d_click', '7d_click']`)
-- `limit` (number, optional): Upstream Meta page size (1-500). Use `maxRows` for bounded-view row count.
 - `after` (string, optional): Cursor for next upstream page
-- `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params (see note above)
+- `includeComputedMetrics`, `mode`, `columns`, `offset`, `maxRows`, `aggregateBy`, `aggregateMetrics` (optional): see note above
 
 #### 9. `meta_get_available_metrics`
 
@@ -141,7 +137,7 @@ List the Insights metrics, breakdowns and action breakdowns available (static ca
 
 **Parameters:**
 
-- `level` (string, optional): `account`, `campaign`, `adset`, or `ad`
+- `level` (string, optional): `account`, `campaign`, `adset`, or `ad` (the catalog is currently identical across levels)
 
 ### Async Reporting
 
@@ -171,8 +167,7 @@ Download rows from a completed async report (bounded report-view contract).
 
 - `reportRunId` (string, required): Report run ID
 - `cursor` (string, optional): `nextCursor` from a previous call
-- `includeComputedMetrics` (boolean, optional): Append `cpa`, `roas`, `cpm`, `ctr`, `cpc` columns, computed from `spend`, `impressions`, `clicks`, `actions` and `action_values`
-- `mode`, `columns`, `maxRows` (optional): Bounded report-view params
+- `includeComputedMetrics`, `mode`, `columns`, `maxRows`, `aggregateBy`, `aggregateMetrics` (optional): see the Insights note above
 
 ### Bulk Operations
 
@@ -185,6 +180,7 @@ Batch update status for multiple Meta Ads entities.
 - `entityType` (string, optional): Type of entities to update (informational only, not used in API call)
 - `entityIds` (string[], required): Entity IDs to update (max 50)
 - `status` (string, required): `ACTIVE`, `PAUSED`, or `ARCHIVED`
+- `dry_run` (boolean, optional)
 
 #### 14. `meta_bulk_create_entities`
 
@@ -195,6 +191,7 @@ Batch create multiple entities of the same type.
 - `entityType` (string, required): Type of entities to create
 - `adAccountId` (string, required): Ad Account ID
 - `items` (array, required): Array of entity data objects (max 50)
+- `dry_run` (boolean, optional)
 
 #### 15. `meta_bulk_update_entities`
 
@@ -204,6 +201,7 @@ Batch update multiple entities with individual data payloads.
 
 - `entityType` (string, optional): Type of entities being updated (informational only, not used in API call)
 - `items` (array, required): Array of update items (max 50), each with `entityId` and `data`
+- `dry_run` (boolean, optional)
 
 ### Targeting
 
@@ -215,8 +213,7 @@ Search for targeting options (interests, behaviors, demographics) by keyword.
 
 - `type` (string, required): Search type (`adinterest`, `adinterestsuggestion`, `adgeolocation`, `adlocale`, etc.)
 - `query` (string, required): Search keyword
-- `targetingClass` (string, optional): Meta's `class` parameter, used with `adTargetingCategory`
-- `limit` (number, optional): Max results (1-100, default 25)
+- `limit` (number, optional): Max results per page (1-100, default 25)
 - `after` (string, optional): `pagination.nextCursor` from a previous response
 
 #### 17. `meta_get_targeting_options`
@@ -239,7 +236,8 @@ Duplicate a campaign, ad set, or ad via `POST /{id}/copies`.
 - `entityType` (string, required): Type of entity to duplicate (`campaign`, `adSet`, `ad`)
 - `entityId` (string, required): ID of the entity to duplicate
 - `renameOptions` (object, optional): Object with `prefix` and/or `suffix` for naming
-- `statusOption` (string, optional): Status for copy (`ACTIVE`, `PAUSED`, `INHERITED_FROM_SOURCE`)
+- `statusOption` (string, optional): Status for copy (`ACTIVE`, `PAUSED`, `INHERITED_FROM_SOURCE`; default `PAUSED`)
+- `dry_run` (boolean, optional)
 
 #### 19. `meta_get_delivery_estimate`
 
@@ -262,48 +260,37 @@ Get preview HTML for an ad in a specific format.
 
 #### 21. `meta_adjust_bids`
 
-Batch adjust ad set bid amounts with percentage or absolute changes.
+Batch set new bid amounts on ad sets.
+
+**Parameters:**
+
+- `adjustments` (array, required): Bid adjustments (1-50), each with `adSetId` and `bidAmount` (integer, in cents: `100` = $1.00)
+- `reason` (string, optional): Reason for the adjustment
+- `dry_run` (boolean, optional)
+
+#### 22. `meta_upload_image`
+
+Upload an image to the ad account's image library (`/act_{id}/adimages`). Returns the image hash for creative payloads.
 
 **Parameters:**
 
 - `adAccountId` (string, required): Ad Account ID
-- `adjustments` (array, required): Array of bid adjustments (max 50), each with `adSetId`, `adjustmentType` (percentage/absolute), and `value`
-
-#### 22. `meta_validate_entity`
-
-Client-side validation of entity payloads without making API calls.
-
-**Parameters:**
-
-- `entityType` (string, required): Type of entity to validate
-- `mode` (string, required): Validation mode (`create` or `update`)
-- `data` (object, required): Entity data to validate
-- `adAccountId` (string, optional): Required for create mode
-- `entityId` (string, optional): Required for update mode
-
-#### 23. `meta_upload_image`
-
-Download an image from a URL and upload it to the ad account's image library (`/act_{id}/adimages`). Returns the image hash for creative payloads.
-
-**Parameters:**
-
-- `adAccountId` (string, required): Ad Account ID
-- `mediaUrl` (string, required): Publicly accessible image URL
+- `mediaUrl` or `asset` (exactly one): a publicly accessible image URL, or a media-library asset reference whose bytes are fetched only on a real execute (see [creative asset resolution](../../docs/architecture/creative-asset-resolution.md))
 - `name` (string, optional): Name in the media library
-- `dry_run` (boolean, optional): Validate without uploading
+- `dry_run` (boolean, optional): Validate without downloading or uploading
 
-#### 24. `meta_upload_video`
+#### 23. `meta_upload_video`
 
-Download a video from a URL, upload it to `/act_{id}/advideos`, and poll until processing completes.
+Upload a video to `/act_{id}/advideos` and poll until processing completes.
 
 **Parameters:**
 
 - `adAccountId` (string, required): Ad Account ID
-- `mediaUrl` (string, required): Publicly accessible video URL
+- `mediaUrl` or `asset` (exactly one): as for `meta_upload_image`
 - `title`, `description` (string, optional): Video metadata
-- `dry_run` (boolean, optional): Validate without uploading
+- `dry_run` (boolean, optional): Validate without downloading or uploading
 
-#### 25. `meta_attach_creative`
+#### 24. `meta_attach_creative`
 
 Attach media uploaded by `meta_upload_image` / `meta_upload_video` to an ad set: one `POST /act_{id}/ads` that creates a **PAUSED** ad with the creative written inline (`object_story_spec` with `link_data` for an image, `video_data` for a video). Effect-class governed write (`meta.attach_creative.v1`).
 
@@ -313,10 +300,10 @@ Attach media uploaded by `meta_upload_image` / `meta_upload_video` to an ad set:
 - `imageHash` or `videoId` (string, exactly one): the upload's handle
 - `thumbnailImageHash` or `thumbnailUrl` (video only, exactly one)
 - `link` (string, required): destination URL
-- `message`, `headline`, `description`, `callToActionType` (string, optional)
+- `message`, `headline`, `description`, `callToActionType` (string, optional); a video always carries a call to action (default `LEARN_MORE`)
 - `dry_run` (boolean, optional): Validate without creating
 
-#### 26. `meta_manage_budget_schedule`
+#### 25. `meta_manage_budget_schedule`
 
 Create or list budget schedules (high-demand periods) on a campaign via `/{campaignId}/budget_schedules`.
 
@@ -327,16 +314,29 @@ Create or list budget schedules (high-demand periods) on a campaign via `/{campa
 - `data` (object, required for create): `budget_value` (integer), `budget_value_type` (`ABSOLUTE` or `MULTIPLIER`), `time_start` and `time_end` (Unix timestamps in seconds)
 - `dry_run` (boolean, optional): Validate without creating
 
-#### 27. `meta_get_pacing_status`
+#### 26. `meta_get_pacing_status`
 
 Client-side pacing calculator (no Meta API call): actual vs expected spend for a flight.
 
 **Parameters:**
 
 - `adAccountId`, `campaignId` (string, required)
-- `spendToDate`, `budgetTotal` (number, required): In account currency
+- `spendToDate`, `budgetTotal` (number, required): In account currency, both in the same unit
 - `flightStartDate`, `flightEndDate` (string, required): `YYYY-MM-DD`
 - `currency` (string, optional): Default `USD`
+
+### Validation
+
+#### 27. `meta_validate_entity`
+
+Client-side validation of entity payloads without making API calls.
+
+**Parameters:**
+
+- `entityType` (string, required): Type of entity to validate
+- `mode` (string, required): Validation mode (`create` or `update`)
+- `data` (object, required): Entity data to validate
+- `adAccountId` (string, optional): Required for create mode
 
 ### Discovery
 
@@ -347,7 +347,7 @@ Rank this server's tools against a natural-language query.
 **Parameters:**
 
 - `query` (string, required): What you want to do
-- `limit` (number, optional): Max results (default 10)
+- `limit` (number, optional): Max results (1-50, default 10)
 
 ## Supported Entity Types
 
@@ -361,43 +361,54 @@ Rank this server's tools against a natural-language query.
 
 **Entity Hierarchy:** Ad Account > Campaign > Ad Set > Ad (+ Ad Creatives, Custom Audiences)
 
-## Current Status
+## MCP Resources
 
-**Phase: Production-Ready**
+| URI                                   | Content                                                |
+| ------------------------------------- | ------------------------------------------------------ |
+| `entity-hierarchy://meta`             | Campaign → Ad Set → Ad rules                           |
+| `entity-schema://meta/all`            | Field shapes for every entity type                     |
+| `entity-schema://meta/{entityType}`   | Field shapes for one entity type                       |
+| `entity-examples://meta/all`          | Example payloads for every entity type                 |
+| `entity-examples://meta/{entityType}` | Example payloads for one entity type                   |
+| `field-rules://meta/{entityType}`     | Required fields, enum suggestions and read-only fields |
+| `insights-reference://meta`           | Insights metrics, breakdowns and date presets          |
+| `targeting-reference://meta`          | Targeting spec reference                               |
+| `tool-examples://meta/all`            | Example calls for each tool                            |
+| `server-capabilities://meta`          | Tool groups, discovery flow and where to start         |
 
-All listed tools are fully implemented using the configured Meta Graph API with
-Bearer token authentication, insights reporting, and targeting discovery.
+## MCP Prompts
+
+`meta_campaign_setup_workflow`, `meta_insights_reporting_workflow`, `meta_targeting_discovery_workflow`, `meta_entity_update_workflow`, `meta_bulk_operations_workflow`, `meta_entity_duplication_workflow`, `meta_creative_upload_workflow`, `meta_troubleshoot_entity`, `meta_tool_schema_exploration`, plus the fleet-wide `cross_platform_campaign_setup` and `cross_platform_performance_comparison`.
 
 ## Development
 
 ```bash
-# Install dependencies
-pnpm install
-
-# Run in development mode
-pnpm run dev:http
-
-# Build
-pnpm run build
-
-# Start production server
-pnpm run start
-
-# Type check
-pnpm run typecheck
+pnpm install          # Install dependencies
+pnpm run dev:http     # Run in development mode (watch)
+pnpm run build        # Build
+pnpm run start        # Start the built server
+pnpm run typecheck    # Type check
+pnpm run test         # Run tests
 ```
 
 ## Environment Variables
 
-- `META_MCP_PORT`: Server port (default: 3005)
-- `META_MCP_HOST`: Server host (default: 127.0.0.1)
-- `MCP_AUTH_MODE`: Authentication mode - `meta-bearer` (default), `jwt`, or `none`
-- `MCP_AUTH_SECRET_KEY`: Required when `MCP_AUTH_MODE=jwt`
-- `META_API_BASE_URL`: Graph API base URL (default: `https://graph.facebook.com/v27.0`)
-- `META_API_VERSION`: Graph API version (e.g. `v27.0`); used to build the base URL on `graph.facebook.com` when `META_API_BASE_URL` is not set. An explicit `META_API_BASE_URL` wins.
-- `META_RATE_LIMIT_PER_MINUTE`: Rate limit ceiling per process (default: 20)
-- `META_ACCESS_TOKEN`: Access token for stdio mode
-- `META_VIDEO_UPLOAD_MAX_BUFFERED_BYTES`: Max buffered video upload size in bytes (default: `268435456`)
+| Variable                               | Default                            | Purpose                                                                                                                  |
+| -------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `META_MCP_PORT`                        | `3005`                             | Server port                                                                                                              |
+| `META_MCP_HOST`                        | `127.0.0.1`                        | Server host                                                                                                              |
+| `MCP_AUTH_MODE`                        | `meta-bearer`                      | `meta-bearer`, `jwt`, `oauth`, or `none`                                                                                 |
+| `MCP_AUTH_SECRET_KEY`                  | —                                  | Required when `MCP_AUTH_MODE=jwt`                                                                                        |
+| `META_ACCESS_TOKEN`                    | —                                  | Access token for stdio mode (and for `jwt` / `oauth` / `none` HTTP sessions)                                             |
+| `META_APP_ID`, `META_APP_SECRET`       | —                                  | Optional. With `META_ACCESS_TOKEN`, the env-credential adapter exchanges the token for a long-lived one                  |
+| `META_API_BASE_URL`                    | `https://graph.facebook.com/v27.0` | Graph API base URL                                                                                                       |
+| `META_API_VERSION`                     | —                                  | Graph API version (e.g. `v27.0`), used to build the base URL on `graph.facebook.com` when `META_API_BASE_URL` is not set |
+| `META_RATE_LIMIT_PER_MINUTE`           | `20`                               | Rate limit ceiling per process                                                                                           |
+| `META_VIDEO_UPLOAD_MAX_BUFFERED_BYTES` | `268435456` (256 MiB)              | Max buffered video upload size                                                                                           |
+| `META_VIDEO_UPLOAD_POLL_INTERVAL_MS`   | `15000`                            | Video processing poll interval                                                                                           |
+| `META_VIDEO_UPLOAD_MAX_POLL_ATTEMPTS`  | `20`                               | Video processing poll attempts                                                                                           |
+
+`oauth` mode verifies tokens from an external authorization server and is configured with `MCP_OAUTH_ISSUER`, `MCP_JWKS_URI` and `MCP_RESOURCE_URI`; see [OAuth mode](../../docs/architecture/http-transport-security.md#oauth-mode-jwks-verification-246). Shared variables (logging, OTEL, host checks) are in the [environment variables guide](../../docs/guides/ENV-VARIABLES-GUIDE.md).
 
 ## Architecture
 
@@ -408,22 +419,21 @@ pnpm run typecheck
 - **`MetaInsightsService`** - Insights queries with breakdowns, attribution windows, and time series
 - **`MetaTargetingService`** - Targeting search and category browsing
 - **`MetaBearerAuthStrategy`** - Bearer token auth via `GET /me` validation
-- **`MetaAuthAdapter`** - Token management for per-session API calls
+- **`MetaAuthAdapter`** - Token interface for per-session API calls (`MetaAccessTokenAdapter`, or `MetaRefreshTokenAdapter` when app credentials are set)
 - **`SessionServiceStore`** - Per-session service instances keyed by session ID
+
+Streamable HTTP via Hono + the MCP SDK's web-standard transport. Health check at `/health`.
 
 ### Key Gotchas
 
-- Budget values are in **cents** (e.g., `1000` = $10.00)
+- Budget values are in the account currency's **minor unit** (cents for USD, e.g. `1000` = $10.00; the base unit for zero-decimal currencies such as JPY)
 - `special_ad_categories` is required on campaign creation even if empty (`[]`)
-- `meta_update_entity` returns `{success: true}` — fetch the entity after to confirm changes
+- Meta's update endpoint returns only `{ success: true }`; `meta_update_entity` re-reads the entity to report its post-write state
 - `targeting` on ad sets replaces entirely on update (no merge semantics)
 - `ARCHIVED` status is permanent and cannot be reversed
 - Insights data may lag up to 48 hours for recent activity
 - Video uploads use a buffered proxy path and are intentionally capped below Meta's largest native upload limits
-
-### Transport
-
-Streamable HTTP via Hono + the MCP SDK's web-standard transport. Health check at `/health`.
+- Graph API version-specific targeting changes (v26/v27) are covered in [CLAUDE.md](CLAUDE.md)
 
 ## Contributing
 

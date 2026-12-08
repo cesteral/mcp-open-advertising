@@ -32,18 +32,27 @@ const amazonDspService = {
     nextToken: undefined,
   })),
   bulkUpdateStatus: vi.fn(async (_entityType: string, _accountId: string, entityIds: string[]) => ({
-    results: entityIds.map((entityId) => ({ entityId, success: true })),
+    results: entityIds.map((entityId) => ({ entityId, success: true, outcome: "applied" })),
   })),
   bulkCreateEntities: vi.fn(async (_entityType: string, _accountId: string, items: unknown[]) => ({
-    results: items.map(() => ({ success: true, entity: { id: "new" } })),
+    results: items.map(() => ({ success: true, outcome: "applied", entity: { id: "new" } })),
   })),
   bulkUpdateEntities: vi.fn(
     async (_entityType: string, _accountId: string, items: Array<{ entityId: string }>) => ({
-      results: items.map((item) => ({ entityId: item.entityId, success: true })),
+      results: items.map((item) => ({
+        entityId: item.entityId,
+        success: true,
+        outcome: "applied",
+      })),
     })
   ),
   adjustBids: vi.fn(async (_accountId: string, adjustments: Array<{ lineItemId: string }>) => ({
-    results: adjustments.map((a) => ({ lineItemId: a.lineItemId, success: true, newBid: 1 })),
+    results: adjustments.map((a) => ({
+      lineItemId: a.lineItemId,
+      success: true,
+      outcome: "applied",
+      newBid: 1,
+    })),
   })),
   searchAudienceSegments: vi.fn(async () => ({
     audienceSegments: [{ id: "seg-1", name: "Gamers" }],

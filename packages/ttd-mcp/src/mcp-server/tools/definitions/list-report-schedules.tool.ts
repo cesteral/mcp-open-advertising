@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { computeNextPageToken } from "../../../services/ttd/ttd-service.js";
 import {
   fromTtdSchedule,
   ReportScheduleSummarySchema,
@@ -17,17 +18,18 @@ const TOOL_TITLE = "List TTD Report Schedules";
 const TOOL_DESCRIPTION = `List report schedules (saved recurring or one-time reports).
 
 Returns all report schedules accessible to the authenticated partner.
-Filter by advertiser IDs to narrow results.
+Filter by name to narrow results. TTD's schedule query has no working advertiser filter.
 
-Use \`ttd_get_report_schedule\` to fetch full details for a specific schedule.
-Use \`ttd_delete_report_schedule\` to remove a schedule.`;
+Returns a summary per schedule. Use \`ttd_get_report_schedule\` to fetch TTD's full record for one.
+Deleted schedules stay listed as disabled.`;
 
 export const ListReportSchedulesInputSchema = z
   .object({
-    advertiserIds: z
-      .array(z.string())
+    nameContains: z
+      .string()
+      .min(1)
       .optional()
-      .describe("Filter to schedules belonging to these advertiser IDs"),
+      .describe("Only schedules whose name contains this text"),
     pageSize: z
       .number()
       .int()
@@ -51,10 +53,6 @@ export const ListReportSchedulesOutputSchema = z
     schedules: z
       .array(ReportScheduleSummarySchema)
       .describe("Canonical ReportScheduleSummary entries"),
-    raw: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe("Raw TTD schedule envelopes (kept for platform-specific debugging)"),
     pagination: PaginationOutputSchema,
     timestamp: z.string().datetime(),
   })
@@ -78,11 +76,8 @@ export async function listReportSchedulesLogic(
     PageStartIndex: pageStartIndex,
   };
 
-  if (input.advertiserIds && input.advertiserIds.length > 0) {
-    query.AdvertiserFilters = input.advertiserIds.map((id) => ({
-      Type: "AdvertiserId",
-      Value: id,
-    }));
+  if (input.nameContains) {
+    query.NameContains = input.nameContains;
   }
 
   const result = (await ttdReportingService.listReportSchedules(query, context)) as Record<
@@ -93,14 +88,19 @@ export async function listReportSchedulesLogic(
   const rawSchedules = (result.Result as Array<Record<string, unknown>>) ?? [];
   const totalCount = result.TotalFilteredCount as number | undefined;
   const schedules = rawSchedules.map((r) => fromTtdSchedule(r));
-  const hasMore = totalCount !== undefined ? pageStartIndex + schedules.length < totalCount : false;
-  const nextStartIndex = pageStartIndex + schedules.length;
+  // This endpoint answers with `ResultCount` (the rows in this page) and no
+  // total, so a full page is what says there may be more.
+  const nextPageStartIndex = computeNextPageToken(
+    pageStartIndex,
+    schedules.length,
+    pageSize,
+    result
+  );
 
   return {
     schedules,
-    raw: rawSchedules,
     pagination: buildPaginationOutput({
-      nextCursor: hasMore ? String(nextStartIndex) : null,
+      nextCursor: nextPageStartIndex ?? null,
       pageSize: schedules.length,
       totalCount,
       nextPageInputKey: "pageStartIndex",
@@ -151,9 +151,9 @@ export const listReportSchedulesTool = {
       input: {},
     },
     {
-      label: "Filter by advertiser",
+      label: "Filter by name",
       input: {
-        advertiserIds: ["adv123"],
+        nameContains: "Weekly performance",
         pageSize: 25,
       },
     },
@@ -161,7 +161,7 @@ export const listReportSchedulesTool = {
   logic: listReportSchedulesLogic,
   responseFormatter: listReportSchedulesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.schedules", "$.raw"],
+    structuredPaths: ["$.schedules"],
     contentBlocks: [0],
   },
 };

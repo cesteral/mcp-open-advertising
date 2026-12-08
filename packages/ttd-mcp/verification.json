@@ -1,35 +1,264 @@
 {
-  "$comment": "Verification ledger (#203). The source of truth for how far each governed tool has been verified — deliberately NOT the tool annotation, so a tool cannot promote itself. A tool absent from this file ships as `declared`. A `fixture-verified` or `live-verified` entry MUST carry the verifiedDefinitionHash it was verified against; generation demotes it to `declared` automatically the moment that hash stops matching the definition being shipped.",
+  "$comment": "Verification ledger (#203). The source of truth for how far each tool has been verified — deliberately NOT the tool annotation, so a tool cannot promote itself. A tool absent from this file is `declared`. Only governed tools reach the release manifest; the others are listed for docs/verification-status.md. A `fixture-verified` or `live-verified` entry MUST carry the verifiedDefinitionHash it was verified against; it is demoted to `declared` automatically the moment that hash stops matching the definition being shipped. `testedAt` dates a run that left a path unexercised.",
   "package": "ttd-mcp",
-  "$backfill": "Everything starts at `declared`, including the tools genuinely exercised live on 2026-04-01. That run predates hash binding and recorded no definitionHash, so its results cannot be bound to a definition — and an unbindable claim is exactly what this mechanism exists to refuse. The notes below preserve which tools have prior evidence, so a future live run knows what to re-exercise first. They are NOT a promotion queue: re-running the tool is what promotes it.",
+  "$evidence": "A supervised live run on 2026-12-07 against the production API. Writes went only to a test advertiser, on objects created for the run. A hash covers the definition, not the implementation: fixes found during the run (#472-#475) changed some behaviour after a tool was exercised, and a tool whose definition changed afterwards is bound to the hash it ran with.",
   "tools": {
-    "ttd_get_entity": {
-      "status": "declared",
-      "note": "Exercised live 2026-04-01 (advertiser + campaign) per docs/plans/2026-04-01-ttd-mcp-live-test-findings-and-fixes.md. Unbound: no definitionHash recorded."
+    "ttd_get_context": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "4acef7117d25b34042e335df2f8129e6542b674445f6b54b08ab034825b53050",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Resolved the partner for the credential."
+    },
+    "ttd_search_tools": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b8094c40ba4439154b779b51182ec65f59883b23f66cd68792804139bc4cce31",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One search."
     },
     "ttd_list_entities": {
-      "status": "declared",
-      "note": "Exercised live 2026-04-01 (advertiser, campaign, adGroup, creative) per the same report. Unbound: no definitionHash recorded."
+      "status": "live-verified",
+      "verifiedDefinitionHash": "e2482f10097022033e482facb0200d921a7d5d55ca989443f4b867e1bba9a455",
+      "verifiedAt": "2026-12-07",
+      "evidence": "All five entity types; ad groups filtered by campaign."
+    },
+    "ttd_get_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "f3acfc4d1782b74a0058e70dfae7800e6b9119af9c7e1e47f099cf9f8390ca22",
+      "verifiedAt": "2026-12-07",
+      "evidence": "All five entity types, and test objects after writes."
     },
     "ttd_validate_entity": {
-      "status": "declared",
-      "note": "Exercised live 2026-04-01, valid and invalid payloads. Unbound: no definitionHash recorded."
+      "status": "live-verified",
+      "verifiedDefinitionHash": "8fbd8e8ff937ae27f42ab077ff9dab2a31901e554eded537e2498e5d67905c66",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Campaign payload."
+    },
+    "ttd_get_ad_preview": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b6bf9ed53cb87a8298c9a67e4022df474795c451c75fab0295a1a82ce415578b",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One creative."
+    },
+    "ttd_get_pacing_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "d768c6e3c5ce5eeeb1531925af215564ee9a3a979815a93cfe6433035dee7df9",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One call."
     },
     "ttd_create_entity": {
-      "status": "declared",
-      "note": "The 2026-04-01 report marks this PASS (untested live) on the basis of 'code review clean'. That is not evidence of verification and must not be read as one — it is a governed write that has never been exercised."
+      "status": "live-verified",
+      "verifiedDefinitionHash": "dbbb01de1e06a47ca5837ec3f5d6b453eaaed4b1f01e6a9525761612c4419513",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Campaign and ad group. Creative and conversion tracker not created."
     },
     "ttd_update_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "355180919552f3de77721b69940d8e3a714f2eb33e3e141f4989ee50eac51689",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Campaign and ad group."
+    },
+    "ttd_delete_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "aabf1bd7658c69768f43a52922c78beeb5cb53372c830e5697b9e1a481590c42",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Campaign and ad group, archived."
+    },
+    "ttd_duplicate_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "7ad8862839d1653e2fc680f1e927410fa98d172f2fd54d22f038c68157fc76c7",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One campaign."
+    },
+    "ttd_bulk_create_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "a5c4b50786cbeb9afbd12d9fd9488cb67310f769f1d6bd4c1f720ed7823f1dab",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Two ad groups. Campaigns not run."
+    },
+    "ttd_bulk_update_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "9f89b2515f69fbc389b3740cff6f102799bd403acb10d2861af81131e9712400",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Two ad groups. Campaigns not run."
+    },
+    "ttd_bulk_update_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "f0409f4ed92bb48c766b8414e1fe6507d0917943f6bfb0684078aea469b99e1c",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Ad groups paused and resumed."
+    },
+    "ttd_archive_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "349d10d93042e3e0e80cbbfe87d526c302fd927120997359392654b1ef1a8af7",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One ad group. Campaigns not run."
+    },
+    "ttd_adjust_bids": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "98a8a28c64d8fbbaf57c94867e73dd90367eca4598d71204d7b8a4528ead7679",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One ad group, base and max bid."
+    },
+    "ttd_get_report": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "7efd758b9afdcc3d2d5434470ae793ed317d15cf7c0d7dc362691699992bc35e",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One report to completion."
+    },
+    "ttd_submit_report": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "3d2f274bb423a189c07e0dbae9e4620f44a1f9dc69908212d6bbf84701bbac72",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One report to completion."
+    },
+    "ttd_check_report_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "8e557bb09e0fd17505ee474401969fae284c3ac16f4cf62203d68d2335cd1aff",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Pending, complete and cancelled runs."
+    },
+    "ttd_download_report": {
       "status": "declared",
-      "note": "As ttd_create_entity: PASS (untested live), code review only. Governed write, never exercised."
+      "testedAt": "2026-12-07",
+      "note": "Only an empty file; real rows have never been parsed."
+    },
+    "ttd_get_report_executions": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "5c07239ee99faee46f68e75f267d3e992d0ddbd5f5ad48f329533c0ad0551658",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Single-schedule and list mode."
+    },
+    "ttd_get_entity_report_types": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "759487c1875951d296ade6e78c4685336c5cb1efea629dbad304d0220a4dbf16",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Ad group and campaign."
+    },
+    "ttd_execute_entity_report": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "4bdf3edb7119f4d8df805f043fce0ca6cf97ede3d496e7aa2b2f5d10d8804cda",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Ad group report."
+    },
+    "ttd_rerun_report_schedule": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "e71ac44fdba5c7195b91e4b661c76ee11ecd0fda858256061168840fa1f11267",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One rerun."
+    },
+    "ttd_cancel_report_execution": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "ecb9a04e3020dd5eed83a5c79b5e7a463e8b24e35a5b75ea790aee4f50a8c9b0",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One queued run."
+    },
+    "ttd_list_report_types": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "cccdb302af4aabf1174cc376b5ac2d7c1ec7fe187b9434123b35d93ca1ca875d",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One call."
+    },
+    "ttd_get_report_type_schema": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "3abc13ed52087e73ec310cfa6b9e94edd4da3755e9e7a9f4c98a1fddd2485e50",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One call."
+    },
+    "ttd_list_report_templates": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "66ec5f0489b6b7089053bebc72b9f621a2336bc370468f446c4f1098f36f106f",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One account."
+    },
+    "ttd_get_report_template": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "34d7e55c3f7c2f94bffc99d47c9ebda46c9a96fe746511a8d870add95ffd89ba",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One template."
+    },
+    "ttd_list_report_schedules": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "6992dff88f61e6a3e05f5301b35acb03c6e71830b7c5788994964a9814db82da",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Name filter."
+    },
+    "ttd_get_report_schedule": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "3f5d8e3c4aa5308302c8b9cfbed67df5f39f23cfc75c2749e7e61e82007e799b",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Active and disabled schedules."
+    },
+    "ttd_create_report_schedule": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "0343b85526b24a67aa4bd166cbfcc5699ebb8c6df2f1c35a01063bcd2e201711",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One daily schedule."
+    },
+    "ttd_create_template_schedule": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "d419a76245dc466bf9390790512c647da90751c42f80353f157db9e929c9ade9",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One daily schedule."
+    },
+    "ttd_update_report_schedule": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "8eaeb9f1e681238089c5cc47b57b53a733dc65c4e81b124e2807b272c2bd2a1c",
+      "verifiedAt": "2026-12-07",
+      "evidence": "Disabled and enabled."
+    },
+    "ttd_delete_report_schedule": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "cb8d500edf71f677919041f581eafb601094572c03cfaaa22cdda1217558300a",
+      "verifiedAt": "2026-12-07",
+      "evidence": "TTD disables the schedule; it does not remove it."
+    },
+    "ttd_graphql_query": {
+      "status": "declared",
+      "testedAt": "2026-12-07",
+      "note": "Queries only; no mutation sent."
+    },
+    "ttd_graphql_query_bulk": {
+      "status": "declared",
+      "testedAt": "2026-12-07",
+      "note": "Without variables only."
+    },
+    "ttd_graphql_bulk_job": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "09c110a0522a83f1d0c8382ebe3e2997a42e86d81abf2ccf4af8d2c6dd6710fc",
+      "verifiedAt": "2026-12-07",
+      "evidence": "One query job, and an unknown job ID."
     },
     "ttd_graphql_mutation_bulk": {
       "status": "declared",
-      "note": "PASS (untested live), 'no schema issues in code review'. Governed write, never exercised."
+      "note": "Never run. Sandbox only unless the operator opts in."
     },
-    "ttd_delete_report_schedule": {
+    "ttd_graphql_cancel_bulk_job": {
       "status": "declared",
-      "note": "PASS (untested live), 'simple DELETE, no schema issues'. Never exercised, and terminal — see registry operational.terminalOperations."
+      "note": "Never run."
+    },
+    "ttd_create_report_template": {
+      "status": "declared",
+      "note": "Never run. Templates cannot be deleted through this server."
+    },
+    "ttd_update_report_template": {
+      "status": "declared",
+      "note": "Never run."
+    },
+    "ttd_manage_bid_list": {
+      "status": "declared",
+      "note": "Never run."
+    },
+    "ttd_bulk_manage_bid_lists": {
+      "status": "declared",
+      "note": "Never run."
+    },
+    "ttd_manage_seed": {
+      "status": "declared",
+      "note": "Never run."
+    },
+    "ttd_upload_video": {
+      "status": "declared",
+      "note": "Never run."
     }
   }
 }

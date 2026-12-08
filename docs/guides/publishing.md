@@ -1,12 +1,12 @@
 # Publishing & Deployment Targets
 
-Cesteral MCP servers ship to **three independent registries**, each with a distinct purpose. This guide is the single overview — see the deeper guides linked below for each target.
+Cesteral MCP servers ship to **three independent registries**, each with a distinct purpose. Only servers with registry `status: "stable"` are published or deployed (`node scripts/fleet.mjs deployable`).
 
-| Registry                                   | What we ship                            | Audience                               | Required for       | Deeper guide                                                 |
-| ------------------------------------------ | --------------------------------------- | -------------------------------------- | ------------------ | ------------------------------------------------------------ |
-| **GCP Artifact Registry** (`europe-west2`) | Docker images (one per server)          | Cloud Run (us) and self-hosters on GCP | Hosted deployments | [`deployment-instructions.md`](./deployment-instructions.md) |
-| **npm** (`@cesteral/*`)                    | TypeScript packages (stdio entry point) | Local installs (Claude Desktop, CI)    | MCP Registry       | This doc                                                     |
-| **MCP Registry** (`io.github.cesteral/*`)  | Server manifests (`server.json`)        | LLM clients discovering servers        | Public discovery   | [`mcp-registry-publishing.md`](./mcp-registry-publishing.md) |
+| Registry                                   | What we ship                            | Audience                            | Required for       | Deeper guide                                                 |
+| ------------------------------------------ | --------------------------------------- | ----------------------------------- | ------------------ | ------------------------------------------------------------ |
+| **GCP Artifact Registry** (`europe-west2`) | Docker images (one per server)          | Cloud Run deployments on GCP        | Hosted deployments | [`deployment-instructions.md`](./deployment-instructions.md) |
+| **npm** (`@cesteral/*`)                    | TypeScript packages (stdio entry point) | Local installs (Claude Desktop, CI) | MCP Registry       | This doc                                                     |
+| **MCP Registry** (`io.github.cesteral/*`)  | Server manifests (`server.json`)        | LLM clients discovering servers     | Public discovery   | [Target 3](#target-3-mcp-registry)                           |
 
 The three are **independent** — you can ship to any one without the others. In practice the release order is:
 
@@ -67,14 +67,14 @@ The `terraform-deployer` SA has `roles/artifactregistry.admin` (granted by `init
 ## Target 2: npm
 
 **Scope:** `@cesteral/*` — public, scoped packages requiring `--access public` on every publish.
-**Publisher:** `scripts/publish-all.sh` publishes each package from its directory with a single `pnpm publish --access public --no-git-checks [--provenance]`. `pnpm publish` packs on the fly, rewriting `"workspace:*"` dependency ranges to the resolved versions _inside_ the uploaded tarball (a plain `npm publish` of a source directory would ship the literal `workspace:*` string and break consumers), and forwards `--provenance` to the underlying `npm publish` so CI runs attach the build attestation. Historical note: pnpm 8.15 (pinned until June 2026) had no provenance support, which forced a two-step `pnpm pack` + `npm publish <tarball>` workaround — collapsed after the pnpm 10 migration per `docs/plans/2026-06-10-pnpm-provenance-followup.md`.
+**Publisher:** `scripts/publish-all.sh` publishes each package from its directory with a single `pnpm publish --access public --no-git-checks [--provenance]`. `pnpm publish` packs on the fly, rewriting `"workspace:*"` dependency ranges to the resolved versions _inside_ the uploaded tarball (a plain `npm publish` of a source directory would ship the literal `workspace:*` string and break consumers), and forwards `--provenance` to the underlying `npm publish` so CI runs attach the build attestation.
 **Source of truth for version:** each package's `package.json` `version` field. Bump per release.
 
 Release builds from `release.yml` attach **npm provenance** to every published tarball, and each governed `@cesteral/<server>-mcp` tarball additionally ships a `dist/cesteral-manifest.json` attestation manifest (consumed by the downstream governance system to verify provenance and bless tool hashes).
 
 ### Auth setup (first time on a new machine)
 
-The `@cesteral` org enforces **2FA on publish**. `npm login` alone is **not sufficient** — its session token doesn't bypass 2FA at publish time, and the script publishes 14 packages back-to-back, which makes per-publish OTP prompts impractical (OTPs expire in 30s). You need a token that bypasses 2FA. Two paths:
+The `@cesteral` org enforces **2FA on publish**. `npm login` alone is **not sufficient** — its session token doesn't bypass 2FA at publish time, and the script publishes every package back-to-back, which makes per-publish OTP prompts impractical (OTPs expire in 30s). You need a token that bypasses 2FA. Two paths:
 
 1. **Granular Access Token (recommended).** npmjs.com → Profile → Access Tokens → "Generate New Token" → "Granular Access Token". Required settings:
    - **Permissions on the `cesteral` organization:** Read and write. This is a separate grant from per-user packages — without it, publishes to `@cesteral/*` are rejected with the misleading message "Two-factor authentication or granular access token with bypass 2fa enabled is required" (the underlying issue is missing org access, not the bypass-2FA flag).
@@ -106,6 +106,8 @@ The repo ships a single script that publishes in dependency order: the leaf cont
 ```bash
 ./scripts/publish-all.sh                  # npm + MCP Registry
 ./scripts/publish-all.sh --npm-only       # npm only
+./scripts/publish-all.sh --registry-only  # MCP Registry only (packages must already be on npm)
+./scripts/publish-all.sh --contracts-only # only the two contract libraries
 ./scripts/publish-all.sh --dry-run        # print what would happen
 ```
 
@@ -123,7 +125,7 @@ pnpm publish --access public              # rewrites workspace:* deps
 
 ### What goes in the tarball
 
-Each `package.json` has `"files": ["dist/", "README.md", "LICENSE.md"]`. Tests, fixtures, and source TS are excluded. `LICENSE.md` in each package is a symlink to the repo-root `LICENSE.md` so the Apache-2.0 grant ships with every tarball without duplicating the file 14 times in git.
+Each `package.json` has `"files": ["dist/", "README.md", "LICENSE.md"]`. Tests, fixtures, and source TS are excluded. `LICENSE.md` in each package is a symlink to the repo-root `LICENSE.md` so the Apache-2.0 grant ships with every tarball without duplicating the file in git.
 
 ### Version bumping
 
@@ -141,23 +143,45 @@ For automated npm publish from CI, set `NPM_TOKEN` in the build environment. The
 
 ## Target 3: MCP Registry
 
-**Namespace:** `io.github.cesteral/*`
-**Manifest:** `packages/<server>/server.json` (generated — never hand-edit).
-**Verification:** GitHub OIDC via `mcp-publisher login github`. Each `package.json` carries an `mcpName` matching the manifest name; the registry validates this.
+**Namespace:** `io.github.cesteral/*` (e.g. `io.github.cesteral/dv360-mcp`)
+**Verification:** GitHub OIDC via `mcp-publisher login github`. Each `package.json` carries an `mcpName` that must equal the `name` in its generated `server.json`, and must start with `io.github.cesteral/`.
 
-See [`mcp-registry-publishing.md`](./mcp-registry-publishing.md) for the full generator workflow, `registry.json` ↔ `server.json` ownership boundary, and validation checks. The short version:
+### Where the metadata lives
+
+| File                      | Role                                                                                       | Committed |
+| ------------------------- | ------------------------------------------------------------------------------------------ | --------- |
+| `registry.json`           | Canonical source of rich metadata (tools, resources, prompts, auth, tags) for every server | Yes       |
+| `packages/*/server.json`  | Official MCP Registry manifest, generated from `registry.json` + `package.json`            | Yes       |
+| `packages/*/package.json` | `mcpName` for registry ownership verification, and `version`                               | Yes       |
+
+`server.json` files are **generated** (`scripts/generate/generate-server-json.mjs`) — never edit them by hand. The generator fills them as follows:
+
+| Field         | Source                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `name`        | `mcpName` from `package.json`                                                                                |
+| `title`       | `title` from the `registry.json` server entry                                                                |
+| `description` | `description` from the `registry.json` server entry                                                          |
+| `repository`  | `repository` from `registry.json` (top level)                                                                |
+| `version`     | `version` from `package.json`                                                                                |
+| `remotes`     | Streamable HTTP transport with a `{host}` template variable, URL from `remoteUrlTemplate` in `registry.json` |
+| `packages`    | npm package with stdio transport, identifier from `package.json` `name`                                      |
+
+Tool lists live in `registry.json`, not in `server.json`, so adding or renaming a tool needs only `pnpm run sync:registry-tools`.
 
 ```bash
-brew install mcp-publisher                # one-time; alternative: curl install in ~/.local/bin
-mcp-publisher login github                # one-time per shell — but see JWT expiry note below
+pnpm run sync:registry-tools              # refresh tool lists in registry.json from the tool definitions
+pnpm run check:registry-tools             # CI gate: registry.json tool lists match the source
+pnpm run generate:registry                # regenerate every server.json
+pnpm run check:registry                   # CI gate: committed server.json files match the generator
+```
 
-# After bumping versions in package.json:
-pnpm run sync:registry-tools              # refresh tool lists in registry.json
-pnpm run generate:registry                # regenerate all server.json
-pnpm run check:registry                   # CI gate — verify generated files match committed
+### Publishing
 
-# Publish (handled inside publish-all.sh):
-for dir in packages/*-mcp; do (cd "$dir" && mcp-publisher publish); done
+Install `mcp-publisher` (`brew install mcp-publisher`, or download the release archive for your OS from [modelcontextprotocol/registry releases](https://github.com/modelcontextprotocol/registry/releases/latest) onto your `PATH`). `publish-all.sh` runs the publish loop for you; by hand:
+
+```bash
+mcp-publisher login github                # see JWT expiry below
+cd packages/dv360-mcp && mcp-publisher publish
 ```
 
 **Prerequisite:** the corresponding npm package version must already be live on npm, because the registry resolves the npm tarball during publish.
@@ -166,23 +190,13 @@ for dir in packages/*-mcp; do (cd "$dir" && mcp-publisher publish); done
 
 These are non-obvious from the schema docs and have rejected real publishes — keep them in mind when editing `registry.json`:
 
-- **`description` ≤ 100 chars.** The registry rejects longer values with HTTP 422 `expected length <= 100`. `pnpm run generate:registry` does not pre-validate this; if you'd like a local guard, add a length check to the generator or rely on the first publish-time error.
-- **`remotes[].url` must be globally unique across all publishers on the registry.** The registry stores the literal template string (e.g. `https://{host}/dbm-mcp/mcp`) as a unique key — `{host}` is **not** resolved before comparison. Our generator embeds each server's package name into the path via a `{server}` marker substituted at write time, which guarantees uniqueness across our 13 servers and avoids collisions with other publishers' templates. If you change `remoteUrlTemplate` in `registry.json`, keep the `{server}` marker.
-
-### JWT expiry mid-run
-
-`mcp-publisher login github` issues a short-lived JWT (observed ~10 minute lifetime). For a fresh `./scripts/publish-all.sh` run that does all 13 servers, the JWT can expire partway through the loop — surfacing as:
-
-```
-Error: publish failed: server returned status 401:
-  "Invalid or expired Registry JWT token"
-```
-
-When this happens: the npm side is unaffected (it uses a different token), and the script's MCP Registry loop records each per-server failure and reports them at the end. Re-run `mcp-publisher login github`, then `./scripts/publish-all.sh` again — already-published packages are tolerated by the conflict regex on the npm side, and unpublished servers are picked up cleanly on the second pass. The full flow is idempotent.
+- **`description` ≤ 100 chars.** The registry rejects longer values with HTTP 422 `expected length <= 100`. `pnpm run generate:registry` does not pre-validate this.
+- **`remotes[].url` must be globally unique across all publishers on the registry.** The registry stores the literal template string (e.g. `https://{host}/dbm-mcp/mcp`) as a unique key — `{host}` is **not** resolved before comparison. The generator embeds each server's package name into the path via a `{server}` marker substituted at write time, which keeps every URL distinct. If you change `remoteUrlTemplate` in `registry.json`, keep the `{server}` marker.
+- **JWT expiry.** `mcp-publisher login github` issues a short-lived JWT (observed ~10 minute lifetime). A long publish loop can outlast it and start failing with `401 Invalid or expired Registry JWT token`. The npm side is unaffected; the script records each per-server failure and reports them at the end. Re-run `mcp-publisher login github`, then the publish — already-published servers are tolerated.
 
 ## Release flow (recommended ordering)
 
-The **routine release path is now the tag-triggered `.github/workflows/release.yml`**: pushing a `vX.Y.Z` git tag runs build + gate + attestation-manifest generation + `./scripts/publish-all.sh --provenance` (npm with provenance + MCP Registry publish) + `gh release create`. For a routine cross-cutting release that touches multiple servers, the local steps are:
+The **routine release path is the tag-triggered `.github/workflows/release.yml`**: pushing a `vX.Y.Z` git tag runs build + gate + attestation-manifest generation, `./scripts/publish-all.sh --provenance --npm-only`, then `./scripts/publish-all.sh --registry-only` as a separate step, then `gh release create`. A `contract-vX.Y.Z` tag publishes only `@cesteral/contract-hash` and `@cesteral/contract-schema` (`--contracts-only`). For a routine cross-cutting release that touches multiple servers, the local steps are:
 
 1. **Verify clean** — `pnpm run build && pnpm run typecheck && pnpm run test`
 2. **Bump versions** in affected `package.json` files
@@ -214,7 +228,7 @@ The token used for the publish doesn't bypass 2FA. Several distinct causes give 
 
 ### `npm publish` looks successful but `npm view` returns 404 for that package
 
-Observed once during the 1.0.0 publish for `@cesteral/gads-mcp`: `pnpm publish` exited 0 but no tarball landed on the registry. Cause was not isolated. On retry, the second attempt published cleanly. Diagnosis path:
+`pnpm publish` has been seen to exit 0 with no tarball landing on the registry; a retry published cleanly. Diagnosis path:
 
 ```bash
 # Verify the gap is real (not stale cache)
@@ -224,7 +238,7 @@ npm view @cesteral/<pkg> --registry=https://registry.npmjs.org/
 cd packages/<pkg> && pnpm publish --access public --no-git-checks
 ```
 
-The publish loop is idempotent — `./scripts/publish-all.sh` can be re-run safely; the conflict regex will tolerate the 13 packages already live and only attempt the missing one.
+The publish loop is idempotent — `./scripts/publish-all.sh` can be re-run safely; the conflict regex will tolerate the packages already live and only attempt the missing one.
 
 ### `mcp-publisher publish` fails with 422 `expected length <= 100`
 
@@ -238,7 +252,7 @@ pnpm run check:registry
 
 ### `mcp-publisher publish` fails with 400 `remote URL <url> is already used by server <other>`
 
-The MCP Registry treats `remotes[].url` as a globally unique string across all publishers. The template — including unresolved `{host}` placeholders — must be unique. Our `remoteUrlTemplate` embeds `{server}` to encode the package name in the URL path; if you change the template, preserve that marker. See [Registry constraints](#registry-constraints-enforced-server-side).
+See [Registry constraints](#registry-constraints-enforced-server-side): preserve the `{server}` marker in `remoteUrlTemplate`.
 
 ### `mcp-publisher publish` fails with 401 `Invalid or expired Registry JWT token`
 

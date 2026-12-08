@@ -115,6 +115,7 @@ export class AmazonDspHttpClient {
    * @param accept      - Override Accept header. Defaults to contentType
    *                       (Amazon expects matching Accept on entity writes).
    * @param extraHeaders - Per-call headers (e.g. `Amazon-Ads-AccountId`).
+   * @param retry        - `readOnly` marks a POST that carries no write (a query or retrieve).
    */
   async post(
     path: string,
@@ -122,7 +123,8 @@ export class AmazonDspHttpClient {
     context?: RequestContext,
     accept?: string,
     contentType?: string,
-    extraHeaders?: Record<string, string>
+    extraHeaders?: Record<string, string>,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const url = this.buildUrl(path);
     const body = JSON.stringify(data ?? {});
@@ -136,11 +138,17 @@ export class AmazonDspHttpClient {
       headers.Accept = contentType;
     }
 
-    return this.executeRequest(path, url, context, {
-      method: "POST",
-      headers,
-      body,
-    });
+    return this.executeRequest(
+      path,
+      url,
+      context,
+      {
+        method: "POST",
+        headers,
+        body,
+      },
+      retry
+    );
   }
 
   /**
@@ -188,7 +196,8 @@ export class AmazonDspHttpClient {
     path: string,
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
 
@@ -201,6 +210,7 @@ export class AmazonDspHttpClient {
         context,
         logger: this.logger,
         fetchFn: fetchWithTimeout,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();
           const v1 = isAmazonAdsV1Path(path);

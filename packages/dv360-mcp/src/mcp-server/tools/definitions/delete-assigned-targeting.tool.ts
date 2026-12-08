@@ -20,8 +20,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
-import { createLogger, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import { createLogger } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -92,6 +98,11 @@ export const DeleteAssignedTargetingOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (DV360 answered the DELETE with a readable 2xx), `refused` (with evidence: a declined confirmation or other check before any DV360 request, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, an unreadable 2xx, a re-sent DELETE that ended in a 4xx). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Delete result");
 
@@ -105,6 +116,20 @@ export async function deleteAssignedTargetingLogic(
   input: DeleteAssignedTargetingInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteAssignedTargetingOutput> {
+  // The write outcome (#422): a failure before the DELETE request is a refusal
+  // with evidence, a failure of the request is classified by what DV360
+  // answered (services/dv360/write-outcome.ts); a dry run states none.
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runDeleteAssignedTargeting(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteAssignedTargeting(
+  input: DeleteAssignedTargetingInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DeleteAssignedTargetingOutput> {
   // Effect-class write: no canonical entity snapshot for a targeting option.
   const dispatchedCapability: DispatchedCapability = {
@@ -210,6 +235,7 @@ export async function deleteAssignedTargetingLogic(
       targetingType: input.targetingType,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
     };
   }
 
@@ -223,7 +249,10 @@ export async function deleteAssignedTargetingLogic(
     ids,
     input.targetingType as TargetingType,
     input.assignedTargetingOptionId,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   );
 
   const effect: EffectResult = {
@@ -244,6 +273,9 @@ export async function deleteAssignedTargetingLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // The DELETE answered 2xx with a readable body (DV360 answers an empty
+    // object, which the client also takes for a 204), the documented success.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -344,6 +376,8 @@ export const deleteAssignedTargetingTool = {
       entityIdArgs: ["advertiserId", "assignedTargetingOptionId"],
       schemaVersion: 1,
       contractId: "dv360.delete_assigned_targeting.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -353,5 +387,5 @@ export const deleteAssignedTargetingTool = {
   logic: deleteAssignedTargetingLogic,
   responseFormatter: deleteAssignedTargetingResponseFormatter,
   // Output carries only ids and caller input echoed back; the dry run existence check reports a fixed message, not the platform's.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: { structuredPaths: ["$.writeOutcome.evidence"], contentBlocks: [] },
 };

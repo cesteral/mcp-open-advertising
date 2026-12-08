@@ -10,8 +10,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { sanitizeOperationId } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { WriteOutcomeField } from "../utils/write-outcome-fields.js";
 import { AMAZON_DSP_REPORTING_CONTRACT } from "../../../services/amazon-dsp/amazon-dsp-api-contract.js";
 import type {
   RequestContext,
@@ -120,6 +125,7 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: WriteOutcomeField,
   })
   .describe("Report submission result");
 
@@ -149,39 +155,56 @@ export async function submitReportLogic(
     };
   }
 
-  const { amazonDspReportingService } = resolveSessionServices(sdkContext);
+  // The write outcome (#444): a failure before the request path (no session, a
+  // date preset that does not resolve) is a refusal with evidence; from
+  // `markDispatched` on, a failure is classified by what Amazon answered (never
+  // a refusal, see AMAZON_DSP_WRITE_OUTCOME). The report is `applied` only when
+  // Amazon's answer names the report task.
+  const result = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    const { amazonDspReportingService } = resolveSessionServices(sdkContext);
 
-  let resolvedStartDate = input.startDate;
-  let resolvedEndDate = input.endDate;
-  if (input.datePreset) {
-    const resolved = resolveDatePreset(input.datePreset);
-    resolvedStartDate = resolved.startDate;
-    resolvedEndDate = resolved.endDate;
-  }
+    let resolvedStartDate = input.startDate;
+    let resolvedEndDate = input.endDate;
+    if (input.datePreset) {
+      const resolved = resolveDatePreset(input.datePreset);
+      resolvedStartDate = resolved.startDate;
+      resolvedEndDate = resolved.endDate;
+    }
 
-  const result = await amazonDspReportingService.submitReport(
-    {
-      accountId: input.accountId,
-      startDate: resolvedStartDate!,
-      endDate: resolvedEndDate!,
-      type: input.type,
-      dimensions: input.dimensions,
-      metrics: input.metrics,
-      timeUnit: input.timeUnit,
-    },
-    context
-  );
+    markDispatched();
+    return amazonDspReportingService.submitReport(
+      {
+        accountId: input.accountId,
+        startDate: resolvedStartDate!,
+        endDate: resolvedEndDate!,
+        type: input.type,
+        dimensions: input.dimensions,
+        metrics: input.metrics,
+        timeUnit: input.timeUnit,
+      },
+      context
+    );
+  });
+
+  const taskId =
+    typeof result?.taskId === "string" && result.taskId !== "" ? result.taskId : undefined;
+  const operationId = sanitizeOperationId(taskId);
 
   const effect: EffectResult = {
     effectKind: "report_requested",
-    summary: { report_type: input.type, report_handle: result.taskId },
+    summary: { report_type: input.type, report_handle: taskId ?? null },
   };
 
   return {
-    taskId: result.taskId,
+    ...(taskId ? { taskId } : {}),
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: taskId
+      ? writeOutcomeApplied(operationId)
+      : writeOutcomeUnknown(
+          "Amazon answered 2xx without a reportId, so the report request is not confirmed"
+        ),
   };
 }
 
@@ -236,6 +259,14 @@ export function submitReportResponseFormatter(result: SubmitReportOutput): McpTe
       },
     ];
   }
+  if (!result.taskId) {
+    return [
+      {
+        type: "text" as const,
+        text: `Amazon answered the report request without a report id, so the submission is not confirmed (see writeOutcome).\n\nTimestamp: ${result.timestamp}`,
+      },
+    ];
+  }
   return [
     {
       type: "text" as const,
@@ -268,6 +299,8 @@ export const submitReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "amazon_dsp.submit_report.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Amazon DSP has
       // no native report validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -280,7 +313,7 @@ export const submitReportTool = {
     {
       label: "Daily order-level CAMPAIGN report, last 7 days",
       input: {
-        accountId: "577020615253975655",
+        accountId: "123456789012345678",
         datePreset: "LAST_7_DAYS",
         type: "CAMPAIGN",
         dimensions: ["ORDER"],
@@ -291,5 +324,9 @@ export const submitReportTool = {
   ],
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // The only platform text is a refusal's evidence. The report id is a bounded token.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

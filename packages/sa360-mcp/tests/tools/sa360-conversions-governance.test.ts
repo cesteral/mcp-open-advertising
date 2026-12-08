@@ -219,6 +219,15 @@ describe("sa360 conversions governance contract (effect class)", () => {
       expect(result.dispatchedCapability.canonicalEntityKind).toBeNull();
     });
 
+    it("execute counts nothing and omits the effect when the answer has no conversion list", async () => {
+      conversionService.insertConversions.mockResolvedValueOnce({});
+      const result = await insertConversionsLogic({ ...input } as any, ctx, sdk);
+      expect(result.insertedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(result.effect).toBeUndefined();
+      expect(result.writeOutcome?.state).toBe("unknown");
+    });
+
     it("declined confirmation reports the capability, no effect", async () => {
       mockElicitConversion.mockResolvedValue(false);
       const result = await insertConversionsLogic({ ...input } as any, ctx, sdk);
@@ -433,6 +442,15 @@ describe("sa360 conversions governance contract (effect class)", () => {
       expect(result.updatedCount).toBe(0);
       expect(result.failedCount).toBe(1);
       expect(result.effect).toBeUndefined();
+    });
+
+    it("execute counts nothing and omits the effect when the answer has no conversion list", async () => {
+      conversionService.updateConversions.mockResolvedValueOnce({});
+      const result = await updateConversionsLogic({ ...input } as any, ctx, sdk);
+      expect(result.updatedCount).toBe(0);
+      expect(result.failedCount).toBe(1);
+      expect(result.effect).toBeUndefined();
+      expect(result.writeOutcome?.state).toBe("unknown");
     });
 
     it("declined confirmation reports the capability, no effect", async () => {

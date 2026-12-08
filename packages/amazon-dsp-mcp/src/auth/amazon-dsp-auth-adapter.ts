@@ -20,6 +20,7 @@ import {
   classifyOAuth2RefreshFailure,
   extractHeader,
   fetchWithTimeout,
+  fingerprintAppCredentials,
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
@@ -258,23 +259,17 @@ export function parseAmazonDspTokenFromHeaders(
 /**
  * Extract Amazon DSP profile ID from HTTP headers.
  * Expects `Amazon-Advertising-API-Scope: <profileId>` header (real Amazon DSP header).
+ * Absent means the session is opened without an account (#447): the caller
+ * can list the accounts its grant reaches, and only account-free tools run.
  */
 export function getAmazonDspProfileIdFromHeaders(
   headers: Record<string, string | string[] | undefined>
-): string {
+): string | undefined {
   const profileId =
     extractHeader(headers, "amazon-advertising-api-scope") ??
     extractHeader(headers, "Amazon-Advertising-API-Scope");
 
-  if (!profileId) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
-      "Missing required Amazon-Advertising-API-Scope header (DSP entity ID / profile ID). " +
-        "Also ensure Amazon-Advertising-API-ClientId header is set."
-    );
-  }
-
-  return profileId;
+  return profileId || undefined;
 }
 
 /**
@@ -282,4 +277,23 @@ export function getAmazonDspProfileIdFromHeaders(
  */
 export function getAmazonDspCredentialFingerprint(accessToken: string, profileId: string): string {
   return fingerprintCredentials(accessToken, profileId);
+}
+
+/**
+ * Fingerprint the refresh-token flow (for session and principal binding). It
+ * covers the app secret and the refresh token, not just the public app id:
+ * see `fingerprintAppCredentials`.
+ */
+export function getAmazonDspRefreshCredentialFingerprint(
+  credentials: AmazonDspRefreshCredentials,
+  profileId: string
+): string {
+  return fingerprintAppCredentials(
+    {
+      appId: credentials.appId,
+      appSecret: credentials.appSecret,
+      userGrant: credentials.refreshToken,
+    },
+    profileId
+  );
 }

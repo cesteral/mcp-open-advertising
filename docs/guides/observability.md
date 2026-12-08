@@ -41,7 +41,7 @@ trail is attached.
   "upstream": [
     {
       "method": "POST",
-      "url": "https://graph.facebook.com/v24.0/23851111",
+      "url": "https://graph.facebook.com/v27.0/23851111",
       "status": 200,
       "attempt": 1,
       "durationMs": 184,
@@ -50,7 +50,7 @@ trail is attached.
     },
     {
       "method": "POST",
-      "url": "https://graph.facebook.com/v24.0/23852222",
+      "url": "https://graph.facebook.com/v27.0/23852222",
       "status": 403,
       "attempt": 1,
       "durationMs": 92,
@@ -70,7 +70,7 @@ no "we'll add full request bodies in the enterprise tier."
 
 ## What you can answer
 
-The records land in BigQuery (hosted) or rotating JSONL (self-host).
+The records land in GCS, queryable from BigQuery (hosted), or rotating JSONL (self-host).
 A few one-liners:
 
 ```sql
@@ -121,10 +121,10 @@ Records are redacted before they leave the process. The redactor strips:
   `password`, and other common token-shaped JSON fields
 - **Response bodies**: truncated at 8 KB to prevent accidental PII spillover
 
-The redaction surface lives in
-[`http-request-recorder.ts`](../../packages/shared/src/utils/observability/http-request-recorder.ts)
-and is unit-tested. If a platform-specific header gets added that contains
-credentials, add it to the redactor — that's the single place to extend.
+The redaction patterns live in
+[`secret-redaction.ts`](../../packages/shared/src/utils/observability/secret-redaction.ts)
+and are unit-tested. If a platform-specific header or field gets added that
+contains credentials, add it there — that's the single place to extend.
 
 ---
 

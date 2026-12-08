@@ -3,7 +3,7 @@
 
 /**
  * `@cesteral/meta-mcp/testkit` — public testing surface for downstream
- * consumers (notably `cesteral-intelligence`'s preview test suite) and
+ * consumers (notably the downstream governance layer's preview test suite) and
  * upstream conformance tests.
  *
  * Exports:
@@ -15,8 +15,7 @@
  *   consumers can wire their own assertions
  *
  * NOTE: scrubbed fixtures are hand-authored for round 1. A live-capture +
- * scrub script (`scripts/capture-fixtures.ts`) is deferred — see
- * docs/plans/2026-05-13-mcp-server-write-contract-declaration.md.
+ * scrub script (`scripts/capture-fixtures.ts`) is deferred.
  */
 
 import { applyMetaPatch } from "../mcp-server/tools/utils/dry-run.js";

@@ -616,7 +616,7 @@ describe("tool-handler-factory authorization", () => {
     // Profile scoping is enforced by `assertAccountScope` instead, which
     // compares the caller-supplied profile against the SESSION-BOUND one.
     // If this test ever starts failing because profileId was added to
-    // SCOPED_ID_KEYS, read docs/AUTHORIZATION_MODELS.md before "fixing" it.
+    // SCOPED_ID_KEYS, read this comment again before "fixing" it.
     const tool = {
       name: "amazon_tool",
       description: "Amazon DSP scoped tool",
@@ -629,5 +629,103 @@ describe("tool-handler-factory authorization", () => {
 
     expect((result as any).isError).toBeUndefined();
     expect(tool.logic).toHaveBeenCalled();
+  });
+});
+
+// #447: a session opened without an ad account runs only account-free tools.
+describe("tool-handler-factory account-unbound sessions", () => {
+  const listTool = {
+    name: "pinterest_list_ad_accounts",
+    description: "Lists the accounts a grant reaches",
+    inputSchema: z.object({}),
+    logic: vi.fn().mockResolvedValue({ accounts: [] }),
+  };
+  const scopedTool = {
+    name: "probe_list_campaigns",
+    description: "Lists one account's campaigns",
+    inputSchema: z.object({}),
+    logic: vi.fn().mockResolvedValue({ campaigns: [] }),
+  };
+
+  function setup(authContext: SessionAuthContext) {
+    const server = createMockServer();
+    listTool.logic.mockClear();
+    scopedTool.logic.mockClear();
+    registerToolsFromDefinitions({
+      server,
+      tools: [listTool, scopedTool],
+      logger: createMockLogger(),
+      sessionId: "s1",
+      transformSchema: (s) => s,
+      createRequestContext: ({ operation }) => ({
+        requestId: "req-1",
+        timestamp: new Date().toISOString(),
+        operation,
+      }),
+      authContextResolver: () => authContext,
+    });
+    return server;
+  }
+
+  const unbound: SessionAuthContext = {
+    authInfo: { clientId: "u", authType: "probe-bearer" },
+    accountUnbound: true,
+  };
+
+  it("runs an account-free tool", async () => {
+    const server = setup(unbound);
+    const result = (await server.callTool("pinterest_list_ad_accounts", {})) as {
+      isError?: boolean;
+    };
+    expect(result.isError).toBeFalsy();
+    expect(listTool.logic).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses any other tool before its logic runs, naming what can run", async () => {
+    const server = setup(unbound);
+    const result = (await server.callTool("probe_list_campaigns", {})) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain("opened without one");
+    expect(result.content[0]!.text).toContain("pinterest_list_ad_accounts");
+    expect(scopedTool.logic).not.toHaveBeenCalled();
+  });
+
+  it("refuses an account-scoped tool before it parses the input", async () => {
+    const server = setup(unbound);
+    scopedTool.logic.mockClear();
+    const strict = {
+      ...scopedTool,
+      name: "probe_strict",
+      inputSchema: z.object({ id: z.string() }),
+    };
+    registerToolsFromDefinitions({
+      server,
+      tools: [strict],
+      logger: createMockLogger(),
+      sessionId: "s1",
+      transformSchema: (s) => s,
+      createRequestContext: ({ operation }) => ({
+        requestId: "req-1",
+        timestamp: new Date().toISOString(),
+        operation,
+      }),
+      authContextResolver: () => unbound,
+    });
+    const result = (await server.callTool("probe_strict", {})) as {
+      isError?: boolean;
+      content: Array<{ text: string }>;
+    };
+    expect(result.content[0]!.text).toContain("account_not_selected");
+    expect(scopedTool.logic).not.toHaveBeenCalled();
+  });
+
+  it("leaves a bound session alone", async () => {
+    const server = setup({ authInfo: { clientId: "u", authType: "probe-bearer" } });
+    const result = (await server.callTool("probe_list_campaigns", {})) as { isError?: boolean };
+    expect(result.isError).toBeFalsy();
+    expect(scopedTool.logic).toHaveBeenCalledTimes(1);
   });
 });

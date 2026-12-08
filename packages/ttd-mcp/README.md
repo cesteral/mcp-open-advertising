@@ -4,7 +4,7 @@ TTD MCP Server - The Trade Desk campaign entity management and reporting via TTD
 
 ## Purpose
 
-Management and reporting server for The Trade Desk. Provides full CRUD operations on TTD campaign entities (advertisers, campaigns, ad groups, ads) and on-demand report generation via the MyReports API. Designed for AI agents to manage TTD campaigns programmatically through the Model Context Protocol.
+Management and reporting server for The Trade Desk. Provides CRUD operations on TTD entities (advertisers, campaigns, ad groups, creatives, conversion trackers), bulk operations, GraphQL passthrough, and report generation via MyReports. Designed for AI agents to manage TTD campaigns programmatically through the Model Context Protocol.
 
 ## Features
 
@@ -17,6 +17,8 @@ Management and reporting server for The Trade Desk. Provides full CRUD operation
 
 ## MCP Tools
 
+46 tools: 45 TTD tools plus the generated `ttd_search_tools` discovery tool.
+
 ### Core CRUD
 
 | Tool                    | Description                                                                 |
@@ -25,7 +27,7 @@ Management and reporting server for The Trade Desk. Provides full CRUD operation
 | `ttd_get_entity`        | Get a single TTD entity by ID                                               |
 | `ttd_create_entity`     | Create a new TTD entity                                                     |
 | `ttd_update_entity`     | Update an existing TTD entity (PUT)                                         |
-| `ttd_delete_entity`     | Delete a TTD entity by ID                                                   |
+| `ttd_delete_entity`     | Retire a TTD entity by ID (sets `Availability=Archived`; no hard delete)    |
 | `ttd_validate_entity`   | Dry-run validate entity payload without persisting                          |
 | `ttd_duplicate_entity`  | Copy a campaign's core settings into a new campaign (not live)              |
 | `ttd_get_pacing_status` | Compute campaign pacing from caller-supplied spend and flight (no API call) |
@@ -47,14 +49,14 @@ Management and reporting server for The Trade Desk. Provides full CRUD operation
 
 ### Bulk Operations
 
-| Tool                        | Description                                               |
-| --------------------------- | --------------------------------------------------------- |
-| `ttd_bulk_create_entities`  | Batch create campaigns/ad groups (up to 50)               |
-| `ttd_bulk_update_entities`  | Batch update campaigns/ad groups (up to 50)               |
-| `ttd_bulk_update_status`    | Batch pause/resume/archive entities                       |
-| `ttd_archive_entities`      | Batch archive (soft-delete) entities                      |
-| `ttd_adjust_bids`           | Batch adjust ad group bid CPMs (partial PUT per ad group) |
-| `ttd_bulk_manage_bid_lists` | Batch get/update bid lists (up to 50)                     |
+| Tool                        | Description                                     |
+| --------------------------- | ----------------------------------------------- |
+| `ttd_bulk_create_entities`  | Batch create campaigns/ad groups (up to 50)     |
+| `ttd_bulk_update_entities`  | Batch update campaigns/ad groups (up to 50)     |
+| `ttd_bulk_update_status`    | Batch pause/resume/archive entities (up to 100) |
+| `ttd_archive_entities`      | Batch archive entities (up to 100)              |
+| `ttd_adjust_bids`           | Batch adjust ad group bid CPMs (up to 50)       |
+| `ttd_bulk_manage_bid_lists` | Batch get/update bid lists (up to 50)           |
 
 ### Bid Lists
 
@@ -73,8 +75,8 @@ Management and reporting server for The Trade Desk. Provides full CRUD operation
 | Tool                          | Description                                             |
 | ----------------------------- | ------------------------------------------------------- |
 | `ttd_graphql_query`           | Execute GraphQL query/mutation against TTD GraphQL API  |
-| `ttd_graphql_query_bulk`      | Execute bulk GraphQL queries                            |
-| `ttd_graphql_mutation_bulk`   | Execute bulk GraphQL mutations                          |
+| `ttd_graphql_query_bulk`      | Submit a bulk GraphQL query job (`createQueryBulk`)     |
+| `ttd_graphql_mutation_bulk`   | Submit a bulk GraphQL mutation job (sandbox-only)       |
 | `ttd_graphql_bulk_job`        | Poll a GraphQL bulk job's status, errors and result URL |
 | `ttd_graphql_cancel_bulk_job` | Cancel a running GraphQL bulk job                       |
 
@@ -99,7 +101,7 @@ Management and reporting server for The Trade Desk. Provides full CRUD operation
 | `ttd_cancel_report_execution`  | Cancel an in-progress report execution via GraphQL           |
 | `ttd_rerun_report_schedule`    | Trigger a fresh execution from an existing schedule          |
 | `ttd_get_report_executions`    | Retrieve execution history, statuses, and download links     |
-| `ttd_create_report_schedule`   | Legacy-compatible REST wrapper for schedule creation         |
+| `ttd_create_report_schedule`   | Create a report schedule through the REST endpoint           |
 | `ttd_list_report_schedules`    | List existing report schedules                               |
 | `ttd_get_report_schedule`      | Get a specific report schedule                               |
 | `ttd_delete_report_schedule`   | Delete a report schedule                                     |
@@ -110,143 +112,31 @@ Management and reporting server for The Trade Desk. Provides full CRUD operation
 | -------------------- | ----------------------------------------------- |
 | `ttd_get_ad_preview` | Get preview URL and metadata for a TTD creative |
 
-## GraphQL API Reference
+## GraphQL
 
-TTD exposes a GraphQL API alongside its REST API. All GraphQL calls go to:
+TTD exposes a GraphQL API alongside REST at `POST https://desk.thetradedesk.com/graphql`, authenticated with the same `TTD-Auth` token. Introspection is disabled, so the working query patterns, pagination styles, bulk-job flow and known field constraints are served as the MCP resource `graphql-reference://ttd`; read it before writing GraphQL for `ttd_graphql_query`.
 
-```
-POST https://desk.thetradedesk.com/graphql
-TTD-Auth: <api_token>
-Content-Type: application/json
-```
-
-> **Introspection is disabled.** `__type` queries return `null`. The full query reference is available as an MCP resource at `graphql-reference://ttd` — call `resources/read` on that URI for working patterns and known field constraints.
-
-### Authentication
-
-Same `TTD-Auth` token as the REST API. Set via session headers (HTTP mode) or `TTD_API_TOKEN` env var (stdio mode).
-
-### Cold Start
-
-```graphql
-{
-  partners {
-    nodes {
-      id
-      name
-    }
-  }
-}
-```
-
-Returns all accessible partner IDs. Use with `ttd_list_entities` (entityType: `"advertiser"`) or the `ttd_get_context` tool.
-
-### Pagination
-
-TTD uses two styles depending on the endpoint:
-
-| Style                                                       | Used for                                     |
-| ----------------------------------------------------------- | -------------------------------------------- |
-| `edges { node { ... } } pageInfo { hasNextPage endCursor }` | campaigns, adGroups, and most entity queries |
-| `nodes { ... } pageInfo { hasNextPage endCursor }`          | partners, report templates                   |
-
-Add `first: N` and `after: "cursor"` for forward pagination.
-
-### Mutation Pattern
-
-All mutations return `data` + `errors` (or `userErrors` on entity report mutations):
-
-```graphql
-mutation ExampleMutation($input: ExampleInput!) {
-  exampleMutation(input: $input) {
-    data {
-      id
-    }
-    errors {
-      __typename
-      ... on MutationError {
-        field
-        message
-      }
-    }
-  }
-}
-```
-
-Enum values are UPPERCASE in JSON variables (`"format": "EXCEL"`, `"dateFormat": "INTERNATIONAL"`).
-
-### Seed / Audience Management
-
-| Operation                   | Mutation / Query                                                       |
-| --------------------------- | ---------------------------------------------------------------------- |
-| Create seed                 | `seedCreate(input: { advertiserId, name, ... })`                       |
-| Update seed                 | `seedUpdate(input: { id, ... })`                                       |
-| Get seed                    | `query { seed(id: $id) { id name status quality activeSeedIdCount } }` |
-| Set advertiser default seed | `advertiserSetDefaultSeed(input: { advertiserId, seedId })`            |
-| Attach seed to campaign     | `campaignUpdateSeed(input: { campaignId, seedId })`                    |
-
-Use `ttd_manage_seed` to execute these without writing GraphQL manually.
-
-### Bulk GraphQL Jobs
-
-Run the same query or mutation across many variable sets in parallel:
-
-```graphql
-mutation CreateQueryBulk($input: CreateQueryBulkInput!) {
-  createQueryBulk(input: $input) {
-    data {
-      id
-      status
-    }
-    errors {
-      __typename
-    }
-  }
-}
-```
-
-Variables: `{ "input": { "query": "...", "queryVariables": "[{...},{...}]" } }` (variables JSON-encoded as a string).
-
-Poll with `{ bulkJob(id: $id) { status url } }` — results expire after **1 hour**. Use `ttd_graphql_query_bulk`, `ttd_graphql_mutation_bulk`, `ttd_graphql_bulk_job`, and `ttd_graphql_cancel_bulk_job` to avoid managing this flow manually.
-
-### Error Codes
-
-All GraphQL errors return HTTP 200. Check `errors[].extensions.code`:
-
-| Code                         | Meaning                                                  |
-| ---------------------------- | -------------------------------------------------------- |
-| `AUTHENTICATION_FAILURE`     | Invalid or expired token                                 |
-| `VALIDATION_FAILURE`         | Input failed server-side validation                      |
-| `GRAPHQL_VALIDATION_FAILED`  | Query syntax / field error                               |
-| `RESOURCE_LIMIT_EXCEEDED`    | Rate or complexity limit hit — reduce page size or retry |
-| `NOT_FOUND`                  | Entity does not exist                                    |
-| `UNAUTHORIZED_FIELD_OR_TYPE` | Feature not enabled on account (e.g. MyReports)          |
-
----
+- `ttd_get_context` runs the cold-start `partners` query and returns the partner IDs the token can access.
+- `ttd_manage_seed` and `ttd_manage_bid_list` wrap the seed and bid-list mutations, so you need not write them by hand.
+- `ttd_graphql_mutation_bulk` has never been run against TTD and a mutation job cannot be cancelled, so it refuses production unless the operator sets `TTD_ALLOW_UNVERIFIED_MUTATION_BULK=true`, and it takes at most 25 inputs per call. `ttd_graphql_query` and `ttd_graphql_query_bulk` refuse documents that would submit a bulk mutation job around that guard.
+- Bulk job results expire one hour after the job completes.
+- GraphQL errors arrive with HTTP 200; the code is in `errors[].extensions.code` (`AUTHENTICATION_FAILURE`, `VALIDATION_FAILURE`, `GRAPHQL_VALIDATION_FAILED`, `RESOURCE_LIMIT_EXCEEDED`, `UNAUTHORIZED_FIELD_OR_TYPE` when a feature such as MyReports is not enabled on the account).
 
 ## Supported Entity Types
 
-| Entity Type         | API Path               | ID Field        |
-| ------------------- | ---------------------- | --------------- |
-| `advertiser`        | `/advertiser`          | `AdvertiserId`  |
-| `campaign`          | `/campaign`            | `CampaignId`    |
-| `adGroup`           | `/adgroup`             | `AdGroupId`     |
-| `ad`                | `/ad`                  | `AdId`          |
-| `creative`          | `/creative`            | `CreativeId`    |
-| `siteList`          | `/sitelist`            | `SiteListId`    |
-| `deal`              | `/deal`                | `DealId`        |
-| `conversionTracker` | `/tracking/conversion` | `TrackingTagId` |
-| `bidList`           | `/bidlist`             | `BidListId`     |
+| Entity Type         | API Path       | ID Field        | Required parent IDs          |
+| ------------------- | -------------- | --------------- | ---------------------------- |
+| `advertiser`        | `/advertiser`  | `AdvertiserId`  | none (listed by `partnerId`) |
+| `campaign`          | `/campaign`    | `CampaignId`    | `advertiserId`               |
+| `adGroup`           | `/adgroup`     | `AdGroupId`     | `advertiserId`, `campaignId` |
+| `creative`          | `/creative`    | `CreativeId`    | `advertiserId`               |
+| `conversionTracker` | `/trackingtag` | `TrackingTagId` | `advertiserId`               |
 
-**Entity Hierarchy:** partner > advertiser > campaign > adGroup > ad
+**Entity Hierarchy:** partner > advertiser > campaign > adGroup. Bid lists and seeds are managed through their own GraphQL tools (`ttd_manage_bid_list`, `ttd_bulk_manage_bid_lists`, `ttd_manage_seed`). The bulk create/update tools accept `campaign` and `adGroup`; `ttd_duplicate_entity` accepts `campaign`.
 
 ## Current Status
 
-**Phase: Production-Ready**
-
-All listed tools are implemented using TTD API v3 and GraphQL. Entity CRUD,
-bulk operations, GraphQL passthrough, MyReports templates/schedules, and
-creative preview are available via TTD API token authentication.
+All listed tools call TTD API v3 (REST) and GraphQL with a TTD API token. Request shapes are checked against TTD's documentation in wire-request tests, and every governed tool ships at `declared` verification (see `verification.json`).
 
 ## Development
 
@@ -268,22 +158,33 @@ pnpm run typecheck
 
 # Lint
 pnpm run lint
+
+# Run tests
+pnpm run test
 ```
 
 ## Environment Variables
 
 - `TTD_MCP_PORT`: Server port (default: 3003)
-- `TTD_API_TOKEN`: Preferred direct TTD API token for stdio mode or env-based HTTP sessions
-- `MCP_AUTH_MODE`: Authentication mode - `ttd-token` (default), `jwt`, or `none`
+- `TTD_MCP_HOST`: Server host (default: `127.0.0.1` in development, `0.0.0.0` in production)
+- `MCP_AUTH_MODE`: Authentication mode - `ttd-token` (default), `jwt`, `oauth`, or `none` (see [HTTP transport security](../../docs/architecture/http-transport-security.md) for `oauth`)
 - `MCP_AUTH_SECRET_KEY`: Required when `MCP_AUTH_MODE=jwt`
+- `TTD_API_TOKEN`: TTD API token for stdio mode or env-based HTTP sessions. In `ttd-token` mode each HTTP request carries its own token in the `TTD-Auth` header
+- `TTD_USE_SANDBOX`: `true` routes REST and GraphQL to the TTD Partner Sandbox (`ext-api.sb.thetradedesk.com`); startup fails if an explicit base URL below still points at production
+- `TTD_API_BASE_URL`: REST base URL (default: `https://api.thetradedesk.com/v3`)
+- `TTD_GRAPHQL_URL`: GraphQL URL (default: `https://desk.thetradedesk.com/graphql`)
+- `TTD_RATE_LIMIT_PER_MINUTE`: Requests per minute per TTD credential, shared by REST and GraphQL (default: 60)
+- `TTD_REPORT_POLL_INTERVAL_MS`: Report poll interval in ms (default: 2000)
+- `TTD_REPORT_MAX_POLL_ATTEMPTS`: Max report poll attempts (default: 60)
+- `TTD_ALLOW_UNVERIFIED_MUTATION_BULK`: `true` lets `ttd_graphql_mutation_bulk` run against production
 
 ## Architecture
 
 ### Key Components
 
 - **`TtdHttpClient`** - HTTP client for TTD API v3, accepts `TtdAuthAdapter`
-- **`TtdEntityService`** - CRUD operations for all supported entity types
-- **`TtdReportingService`** - Report generation via MyReports API
+- **`TtdService`** - Entity CRUD, bulk operations, and GraphQL calls
+- **`TtdReportingService`** - Async report generation via MyReports
 - **`TtdTokenAuthStrategy`** - Reads direct API tokens from the `TTD-Auth` header
 - **`SessionServiceStore`** - Per-session service instances keyed by session ID
 
@@ -293,13 +194,15 @@ pnpm run lint
 - `AdvertiserId` is required in most entity payloads
 - Report generation is async: submit → poll → download CSV
 - MyReports templates and schedules are separate concepts; GraphQL is the primary path for template-driven reporting
-- Archive is a soft-delete; archived entities cannot be reactivated
-- Direct `TTD-Auth` API tokens can be used for both REST and GraphQL requests
+- There is no hard delete: `ttd_delete_entity` and `ttd_archive_entities` set `Availability=Archived`, which cannot be reversed through this server
+- The same `TTD-Auth` token authenticates REST and GraphQL
 
 ### Transport
 
 - **Streamable HTTP**: MCP protocol via Hono + the MCP SDK's web-standard transport
 - **Health check**: `/health` endpoint
+
+Architecture details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Platform quirks: [CLAUDE.md](CLAUDE.md).
 
 ## Contributing
 
