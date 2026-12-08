@@ -728,19 +728,19 @@
   },
   "msads-mcp": {
     "msads_adjust_bids": {
-      "structuredPaths": ["$.results", "$.response"],
+      "structuredPaths": ["$.results", "$.response", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_check_report_status": {
@@ -748,19 +748,19 @@
       "contentBlocks": []
     },
     "msads_create_entity": {
-      "structuredPaths": ["$.result", "$.after"],
+      "structuredPaths": ["$.result", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_create_report_schedule": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "msads_delete_entity": {
-      "structuredPaths": ["$.results", "$.response"],
+      "structuredPaths": ["$.results", "$.response", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_delete_report_schedule": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "msads_download_report": {
@@ -774,7 +774,7 @@
       "contentBlocks": [0]
     },
     "msads_duplicate_entity": {
-      "structuredPaths": ["$.result", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.result", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_get_ad_details": {
@@ -814,7 +814,7 @@
       "contentBlocks": []
     },
     "msads_import_from_google": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_list_accounts": {
@@ -830,11 +830,11 @@
       "contentBlocks": []
     },
     "msads_manage_ad_extensions": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_manage_criterions": {
-      "structuredPaths": ["$.result"],
+      "structuredPaths": ["$.result", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_search_targeting": {
@@ -846,11 +846,11 @@
       "contentBlocks": []
     },
     "msads_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "msads_update_entity": {
-      "structuredPaths": ["$.result", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.result", "$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_validate_entity": {

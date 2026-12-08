@@ -33,7 +33,7 @@ describe("msads_adjust_bids governance contract (effect class)", () => {
     svc = {
       adjustBids: vi.fn().mockResolvedValue({
         response: { PartialErrors: [] },
-        results: [{ entityId: "111", success: true }],
+        results: [{ entityId: "111", success: true, outcome: "applied" }],
       }),
     };
     mockResolveSessionServices.mockReturnValue({ msadsService: svc });
