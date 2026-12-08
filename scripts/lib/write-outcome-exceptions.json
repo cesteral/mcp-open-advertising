@@ -16,18 +16,6 @@
     {
       "package": "meta-mcp",
       "tool": "meta_upload_video"
-    },
-    {
-      "package": "sa360-mcp",
-      "tool": "sa360_insert_conversions"
-    },
-    {
-      "package": "sa360-mcp",
-      "tool": "sa360_submit_report"
-    },
-    {
-      "package": "sa360-mcp",
-      "tool": "sa360_update_conversions"
     }
   ]
 }
