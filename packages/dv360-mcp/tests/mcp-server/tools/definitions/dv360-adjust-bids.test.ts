@@ -197,7 +197,8 @@ describe("dv360_adjust_line_item_bids", () => {
         { bidStrategy: { fixedBid: { bidAmountMicros: "5000000" } } },
         "bidStrategy.fixedBid.bidAmountMicros",
         expect.any(Object),
-        expect.any(Object) // currentEntity passed to avoid redundant GET
+        expect.any(Object), // currentEntity passed to avoid redundant GET
+        expect.any(Function) // onDispatch
       );
     });
 
