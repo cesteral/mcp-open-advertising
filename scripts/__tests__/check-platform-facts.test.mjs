@@ -125,6 +125,8 @@ describe("the shipped ledger", () => {
     ["pinterest.api_base", "2026-11-18"],
     ["tiktok.api_base", "2026-11-18"],
     ["amazon_dsp.api_base", "2026-11-18"],
+    // Read with curl from Meta's v27.0 reference pages (see the fact's note).
+    ["meta.execution_options_validate_only", "2026-12-05"],
   ]);
 
   it("records a fact as verified only when it is in the reviewed set, with the date it was read", () => {

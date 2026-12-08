@@ -23,7 +23,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [dv360-mcp](#dv360-mcp) | 27 | 0 | 0 | 0 | 27 |
 | [gads-mcp](#gads-mcp) | 20 | 0 | 0 | 0 | 20 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
-| [meta-mcp](#meta-mcp) | 28 | 10 | 7 | 1 | 10 |
+| [meta-mcp](#meta-mcp) | 28 | 9 | 8 | 1 | 10 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 |
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 |
@@ -215,7 +215,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `meta_search_targeting` | ⚠️ Changed since test | 2026-12-02 | Ran on 2026-12-02. adinterestsuggestion and adinterestvalid failed, and were confirmed live with the #429 fix, which also changed the definition. Bound to the definition from before that fix. |
 | `meta_search_tools` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
 | `meta_submit_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: four async runs submitted, polled to Job Completed and downloaded. |
-| `meta_update_entity` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: campaign rename and budget, ad set budget and bid on TEST. The results carry writeOutcome v1, so they came from the post-#424 definition. |
+| `meta_update_entity` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: campaign rename and budget, ad set budget and bid on TEST. The results carry writeOutcome v1, so they came from the post-#424 definition. |
 | `meta_upload_image` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: failed before the #433 base64 fix, then returned an image hash on TEST with it. #433 did not change the definition hash. |
 | `meta_upload_video` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: video uploaded to TEST, status ready. |
 | `meta_validate_entity` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |

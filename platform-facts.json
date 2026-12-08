@@ -1171,6 +1171,22 @@
       "codeRefs": ["packages/meta-mcp/src/mcp-server/tools/utils/capture-snapshot.ts:82"]
     },
     {
+      "id": "meta.execution_options_validate_only",
+      "package": "meta-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Marketing API v27.0 creates (POST /act_{id}/campaigns, /adsets, /ads, /adcreatives) and updates (POST /{campaign-id}, /{ad-set-id}, /{ad-id}) take execution_options, a list whose enum holds validate_only: 'when this option is specified, the API call will not perform the mutation but will run through the validation rules against values of each field.' meta_create_entity, meta_update_entity, meta_bulk_create_entities and meta_bulk_update_entities pass their free-form payloads to those calls unchanged, so each declares the switch in validationOnlyControls (contract-schema 2.5.0) at the path it sends it, and the governance layer refuses a governed call that turns it on (cesteral-governance-layer owner ruling, 5 Dec 2026).",
+      "value": "validate_only",
+      "sourceUrl": "https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/v27.0",
+      "status": "verified",
+      "verifiedAt": "2026-12-05",
+      "verifyBy": "2027-06-03",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/meta-mcp/src/mcp-server/tools/utils/validation-only-controls.ts:29"],
+      "verificationBasis": "vendor-docs",
+      "note": "Read 2026-12-05 with curl (server-rendered) from Meta's version-pinned v27.0 reference pages: /docs/marketing-api/reference/ad-campaign-group/v27.0 (create and update), /adgroup/v27.0 (update), /ad-account/campaigns/v27.0, /ad-account/adsets/v27.0, /ad-account/ads/v27.0 and /ad-account/adcreatives/v27.0 each list execution_options with validate_only. The ad-set node page (/ad-campaign/v27.0) did not render the parameter; for the ad-set update, facebook-business-sdk-codegen 5c1fa8a1 api_specs/specs/AdSet.json apis[POST — #update] lists execution_options (adcampaign_execution_options: include_recommendations, validate_only). No validate_only call has been made with a live account."
+    },
+    {
       "id": "tiktok.advertiser_currency",
       "package": "tiktok-mcp",
       "class": "behavioral-constraint",
