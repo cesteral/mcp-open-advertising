@@ -139,6 +139,7 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
         if (r.host && r.host !== req.host) return false;
         return typeof r.path === "string" ? r.path === req.path : r.path.test(req.path);
       });
+      const status = typeof match?.status === "function" ? match.status(req) : match?.status;
       if (match?.rawBody !== undefined) {
         return new Response(match.rawBody, {
           status: status ?? 200,
@@ -148,7 +149,6 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
           },
         });
       }
-      const status = typeof match?.status === "function" ? match.status(req) : match?.status;
       const payload =
         typeof match?.response === "function"
           ? (match.response as (r: WireRequest) => unknown)(req)
