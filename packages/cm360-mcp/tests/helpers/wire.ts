@@ -44,8 +44,15 @@ export interface WireRoute {
   method?: string;
   /** Exact pathname, or a pattern tested against the pathname. */
   path: string | RegExp;
-  status?: number;
+  /** HTTP status, or a function of the request (a route that answers differently each time). */
+  status?: number | ((req: WireRequest) => number);
   response?: unknown | ((req: WireRequest) => unknown);
+  /** Raw (non-JSON) response body, e.g. an HTML error page. Takes precedence over `response`. */
+  rawBody?: string;
+  /** Content type for `rawBody`. */
+  contentType?: string;
+  /** Extra response headers (e.g. `Retry-After: 0` so a retried write does not sleep). */
+  headers?: Record<string, string>;
 }
 
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -120,13 +127,20 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
         if (r.method && r.method.toUpperCase() !== req.method) return false;
         return typeof r.path === "string" ? r.path === req.path : r.path.test(req.path);
       });
+      const status = typeof match?.status === "function" ? match.status(req) : match?.status;
+      if (match?.rawBody !== undefined) {
+        return new Response(match.rawBody, {
+          status: status ?? 200,
+          headers: { "content-type": match.contentType ?? "text/plain", ...match.headers },
+        });
+      }
       const payload =
         typeof match?.response === "function"
           ? (match.response as (r: WireRequest) => unknown)(req)
           : (match?.response ?? {});
       return new Response(JSON.stringify(payload), {
-        status: match?.status ?? 200,
-        headers: { "content-type": "application/json" },
+        status: status ?? 200,
+        headers: { "content-type": "application/json", ...match?.headers },
       });
     });
 

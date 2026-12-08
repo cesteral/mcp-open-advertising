@@ -187,12 +187,18 @@ describe("MsAdsService — PartialErrors on HTTP 200", () => {
     const results = await service.bulkCreateEntities("ad", items, undefined, "77");
 
     expect(results).toHaveLength(52);
-    expect(results[0]).toEqual({ index: 0, entityId: "1000", success: true });
-    expect(results[3]).toMatchObject({ index: 3, success: false, errorCode: "InvalidBid" });
+    expect(results[0]).toEqual({ index: 0, entityId: "1000", success: true, outcome: "applied" });
+    expect(results[3]).toMatchObject({
+      index: 3,
+      success: false,
+      errorCode: "InvalidBid",
+      // An item in PartialErrors is not shown to have been refused: no per-item code is grounded.
+      outcome: "unknown",
+    });
     expect(results[3]?.entityId).toBeUndefined();
     // Second batch Index 0 → caller item 50.
     expect(results[50]).toMatchObject({ index: 50, success: false, errorCode: "AdTextTooLong" });
-    expect(results[51]).toEqual({ index: 51, entityId: "2001", success: true });
+    expect(results[51]).toEqual({ index: 51, entityId: "2001", success: true, outcome: "applied" });
     expect(results.filter((r) => !r.success)).toHaveLength(2);
   });
 
@@ -226,8 +232,8 @@ describe("MsAdsService — PartialErrors on HTTP 200", () => {
       undefined,
       "5"
     );
-    expect(results[0]).toEqual({ entityId: "1", success: true });
-    expect(results[1]).toMatchObject({ entityId: "2", success: false });
+    expect(results[0]).toEqual({ entityId: "1", success: true, outcome: "applied" });
+    expect(results[1]).toMatchObject({ entityId: "2", success: false, outcome: "unknown" });
     expect(results[1]?.error).toContain("Cannot change status");
   });
 
@@ -254,8 +260,9 @@ describe("MsAdsService — PartialErrors on HTTP 200", () => {
       { AdGroupId: 9 }
     );
 
-    expect(results[0]).toEqual({ entityId: "1", success: true });
-    expect(results[1]).toMatchObject({ entityId: "2", success: false });
+    expect(results[0]).toEqual({ entityId: "1", success: true, outcome: "applied" });
+    // Never sent: nothing happened to it.
+    expect(results[1]).toMatchObject({ entityId: "2", success: false, outcome: "refused" });
     expect(results[1]?.error).toMatch(/not found/);
     expect(results[2]).toMatchObject({
       entityId: "3",

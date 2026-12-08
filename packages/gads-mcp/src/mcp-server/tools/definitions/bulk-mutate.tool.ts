@@ -15,7 +15,17 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  bulkRowOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  gadsWriteOutcomeOptions,
+  mutateRowOutcome,
+  partialFailureErrors,
+} from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -87,13 +97,27 @@ export const BulkMutateOutputSchema = z
     successCount: z
       .number()
       .describe(
-        "Operations applied, derived from the mutate response (all of them in atomic mode on success)"
+        "Operations the answer confirms as applied (a resource name for each, no error named against it)"
       ),
     failureCount: z
       .number()
       .describe(
-        "Operations that failed: with `partialFailure: true`, those named by the response; 0 in atomic mode (a failure throws)"
+        "Operations not confirmed as applied: failed under `partialFailure: true`, or without a result in the answer. Each row's `outcome` says which"
       ),
+    results: z
+      .array(
+        z.object({
+          index: z.number().describe("Position of the operation in `operations`"),
+          success: z.boolean(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this operation did: `applied` exactly when `success` is true. An operation Google Ads reports as failed in a 2xx partial-failure answer, or one whose result the answer does not carry, is `unknown`; treat it as possibly applied."
+          ),
+          resourceName: z.string().optional(),
+          error: z.string().optional(),
+        })
+      )
+      .optional()
+      .describe("One row per operation, in order. Absent on a dry run."),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No entities were mutated."
@@ -104,6 +128,11 @@ export const BulkMutateOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Google Ads request stopped it (validation, a declined confirmation), otherwise `unknown`: read each row's `outcome`. A row Google Ads reports as failed in a 2xx partial-failure answer is `unknown`, never `applied`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk mutate result");
 
@@ -138,54 +167,76 @@ export async function bulkMutateLogic(
     };
   }
 
-  const { gadsService } = resolveSessionServices(sdkContext);
+  // The write outcome (#444): a failure or a declined confirmation before the
+  // :mutate request is a refusal with evidence; each operation states its own
+  // outcome and the batch's follows from its rows (`bulkWriteOutcome`).
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    const { gadsService } = resolveSessionServices(sdkContext);
 
-  // A `remove`, or an `update` whose mask sets status REMOVED, cannot be undone.
-  // Ask once for the whole batch, before the single :mutate call, listing those
-  // operations. A batch of creates and ordinary updates does not prompt.
-  await assertTerminalTransitionsConfirmed({
-    count: input.operations.length,
-    entityLabel: `${input.entityType} operation`,
-    terminalItems: terminalOperationsOf(input.operations),
-    sdkContext,
+    // A `remove`, or an `update` whose mask sets status REMOVED, cannot be undone.
+    // Ask once for the whole batch, before the single :mutate call, listing those
+    // operations. A batch of creates and ordinary updates does not prompt.
+    await assertTerminalTransitionsConfirmed({
+      count: input.operations.length,
+      entityLabel: `${input.entityType} operation`,
+      terminalItems: terminalOperationsOf(input.operations),
+      sdkContext,
+    });
+
+    markDispatched();
+    const result = await gadsService.bulkMutate(
+      input.entityType as GAdsEntityType,
+      input.customerId,
+      input.operations,
+      input.partialFailure,
+      context
+    );
+
+    // One row per operation; applied only on a resource name for it and no error
+    // named against it (a partialFailure answer is a 2xx, so a failed operation
+    // is `unknown` here, never `applied`).
+    const partial = partialFailureErrors(result);
+    const rows = input.operations.map((_op, index) => {
+      const row = mutateRowOutcome(result, index, partial);
+      return {
+        index,
+        success: row.outcome === "applied",
+        outcome: row.outcome,
+        ...(row.resourceName ? { resourceName: row.resourceName } : {}),
+        ...(row.error ? { error: row.error } : {}),
+      };
+    });
+
+    // Google Ads can return HTTP 200 with per-operation failures, especially
+    // under partialFailure:true, so the effect summary counts the rows the answer
+    // confirms, never the operations merely sent.
+    const succeeded = rows.filter((r) => r.outcome === "applied").length;
+    const failed = rows.length - succeeded;
+
+    const effect: EffectResult = {
+      effectKind: EFFECT_KIND,
+      summary: {
+        entity_kind: input.entityType,
+        requested: input.operations.length,
+        succeeded,
+        failed,
+        partial_success: succeeded > 0 && failed > 0,
+        partial_failure: input.partialFailure,
+      },
+    };
+
+    return {
+      mutateResult: result as Record<string, any>,
+      operationCount: input.operations.length,
+      successCount: succeeded,
+      failureCount: failed,
+      results: rows,
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(rows),
+    };
   });
-
-  const result = await gadsService.bulkMutate(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    input.operations,
-    input.partialFailure,
-    context
-  );
-
-  // Google Ads can return HTTP 200 with per-operation failures — especially
-  // under partialFailure:true, where the whole batch (or every op) can fail
-  // while the request itself "succeeds". Parse the response so the effect
-  // summary records real applied/failed counts instead of overstating a
-  // completed mutation.
-  const { succeeded, failed } = summarizeBulkMutateResult(result, input.operations.length);
-
-  const effect: EffectResult = {
-    effectKind: EFFECT_KIND,
-    summary: {
-      entity_kind: input.entityType,
-      requested: input.operations.length,
-      succeeded,
-      failed,
-      partial_success: succeeded > 0 && failed > 0,
-      partial_failure: input.partialFailure,
-    },
-  };
-
-  return {
-    mutateResult: result as Record<string, any>,
-    operationCount: input.operations.length,
-    successCount: succeeded,
-    failureCount: failed,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
 }
 
 /**
@@ -222,78 +273,6 @@ function terminalOperationsOf(
     }
   });
   return terminal;
-}
-
-/**
- * Derive applied/failed counts from a Google Ads `:mutate` response. The
- * response carries one `results[]` entry per operation, in order; a successful
- * operation has a non-empty `resourceName`, a failed one is an empty object
- * (under partialFailure:true). When `results` is absent we fall back to the
- * `partialFailureError` operation indices, and finally — atomic-mode success
- * path, where any failure would have thrown before we got here — assume all
- * requested operations applied. Pure (no I/O).
- */
-function summarizeBulkMutateResult(
-  result: unknown,
-  requested: number
-): { succeeded: number; failed: number } {
-  const r = (result ?? {}) as Record<string, unknown>;
-
-  const results = Array.isArray(r.results) ? (r.results as Array<unknown>) : null;
-  if (results) {
-    let succeeded = 0;
-    for (const item of results) {
-      const resourceName =
-        item && typeof item === "object"
-          ? (item as Record<string, unknown>).resourceName
-          : undefined;
-      if (typeof resourceName === "string" && resourceName.length > 0) succeeded++;
-    }
-    return { succeeded, failed: results.length - succeeded };
-  }
-
-  // No results array — infer failed operation indices from the partial-failure error.
-  const failedIndices = extractFailedOperationIndices(r.partialFailureError);
-  if (failedIndices !== null) {
-    const failed = Math.min(requested, failedIndices.size);
-    return { succeeded: Math.max(0, requested - failed), failed };
-  }
-
-  // Atomic-mode success path: no per-op failures could have reached this point.
-  return { succeeded: requested, failed: 0 };
-}
-
-/**
- * Collect the distinct `operations[]` indices referenced by a Google Ads
- * `partialFailureError` (a google.rpc.Status whose details carry GoogleAdsFailure
- * entries). Returns null when the shape can't be interpreted. Pure (no I/O).
- */
-function extractFailedOperationIndices(partialFailureError: unknown): Set<number> | null {
-  if (!partialFailureError || typeof partialFailureError !== "object") return null;
-  const details = (partialFailureError as Record<string, unknown>).details;
-  if (!Array.isArray(details)) return null;
-
-  const indices = new Set<number>();
-  for (const detail of details) {
-    const errors =
-      detail && typeof detail === "object" ? (detail as Record<string, unknown>).errors : undefined;
-    if (!Array.isArray(errors)) continue;
-    for (const err of errors) {
-      const fieldPathElements = (err as Record<string, any>)?.location?.fieldPathElements;
-      if (!Array.isArray(fieldPathElements)) continue;
-      for (const el of fieldPathElements) {
-        if (
-          el &&
-          typeof el === "object" &&
-          (el as Record<string, unknown>).fieldName === "operations" &&
-          typeof (el as Record<string, unknown>).index === "number"
-        ) {
-          indices.add((el as Record<string, number>).index);
-        }
-      }
-    }
-  }
-  return indices;
 }
 
 /**
@@ -401,6 +380,8 @@ export const bulkMutateTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -454,7 +435,7 @@ export const bulkMutateTool = {
   responseFormatter: bulkMutateResponseFormatter,
   // mutateResult is the raw :mutate response, including partialFailureError messages. The dry run is symbolic (local validation only), so $.dryRun is not declared.
   untrustedContent: {
-    structuredPaths: ["$.mutateResult"],
+    structuredPaths: ["$.mutateResult", "$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

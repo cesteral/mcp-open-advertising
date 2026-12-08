@@ -23,7 +23,13 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 
 const logger = createLogger("dv360-delete-entity");
 import type {
@@ -76,6 +82,11 @@ export const DeleteEntityOutputSchema = z.object({
   dispatchedCapability: DispatchedCapabilitySchema.describe(
     "The concrete (operation, entityKind) this call resolved to. Present on every response — dry-run, decline, and real delete alike."
   ),
+  writeOutcome: writeOutcomeSchema
+    .optional()
+    .describe(
+      "What the write did: `applied`, `refused` (with evidence: a declined confirmation or other check before any DV360 request, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the delete). Present on every answer of a real delete, error answers included; absent on a dry run, which writes nothing."
+    ),
 });
 
 type DeleteEntityInput = z.infer<typeof DeleteEntityInputSchema>;
@@ -85,6 +96,20 @@ export async function deleteEntityLogic(
   input: DeleteEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteEntityOutput> {
+  // The write outcome (#422): a failure before the DELETE request is a refusal
+  // with evidence, a failure of the request is classified by what DV360
+  // answered (services/dv360/write-outcome.ts).
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runDeleteEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteEntity(
+  input: DeleteEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DeleteEntityOutput> {
   const entityIds = extractEntityIds(input, input.entityType);
   const primaryId =
@@ -123,6 +148,7 @@ export async function deleteEntityLogic(
       deletedEntity: {},
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
     };
   }
 
@@ -161,7 +187,9 @@ export async function deleteEntityLogic(
     currency
   );
 
-  await dv360Service.deleteEntity(input.entityType, entityIds, context);
+  await dv360Service.deleteEntity(input.entityType, entityIds, context, () => {
+    markDispatched();
+  });
 
   // Record the operator-supplied audit reason (finding M1). This is a
   // snapshot-class write with no effect summary, so the reason is emitted to the
@@ -190,6 +218,9 @@ export async function deleteEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // The DELETE answered 2xx with a readable body (DV360 answers an empty
+    // object, which the client also takes for a 204), the documented success.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -286,6 +317,8 @@ export const deleteEntityTool = {
       },
       schemaVersion: 1,
       contractId: "dv360.delete_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate (incl. the archived-before-delete
       // precondition for campaign / IO / line item / creative) +
       // symbolic apply (expected post-state = entity with status `deleted`).
@@ -299,7 +332,13 @@ export const deleteEntityTool = {
   responseFormatter: deleteEntityResponseFormatter,
   // The dry run reads the entity (displayName in expectedPostState).
   untrustedContent: {
-    structuredPaths: ["$.deletedEntity", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: [
+      "$.deletedEntity",
+      "$.dryRun",
+      "$.before",
+      "$.after",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

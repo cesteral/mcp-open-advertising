@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getDuplicateEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  assertMutateOpSupported,
+  getDuplicateEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { runGAdsDuplicateDryRun, resolveGAdsDuplicateCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
 import { buildGAdsDuplicateCopy } from "../utils/duplicate-copy.js";
@@ -15,7 +19,15 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   createLogger,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  gadsRequestId,
+  gadsWriteOutcomeOptions,
+  mutateAnswerOutcome,
+} from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -103,6 +115,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Google Ads confirmed it with a resource name), `refused` (with evidence: a check that ran before any Google Ads request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx that does not confirm the write; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Google's request id when it gave one."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -113,6 +130,21 @@ export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DuplicateEntityOutput> {
+  // A dry run writes nothing and states no outcome. A real run: the source read
+  // and the copy build are checks before the create request (a refusal with
+  // evidence); the :mutate answer decides the rest (#444).
+  if (input.dry_run === true) return runDuplicateEntity(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, (markDispatched) =>
+    runDuplicateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDuplicateEntity(
+  input: DuplicateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DuplicateEntityOutput> {
   const { gadsService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveGAdsDuplicateCapability(input.entityType);
@@ -160,12 +192,16 @@ export async function duplicateEntityLogic(
     };
   }
 
+  assertMutateOpSupported(input.entityType as GAdsEntityType, "create");
+
+  const since = markDispatched();
   const result = (await gadsService.createEntity(
     input.entityType as GAdsEntityType,
     input.customerId,
     payload,
     context
   )) as Record<string, unknown>;
+  const writeOutcome = mutateAnswerOutcome(result, 1, gadsRequestId(since));
 
   // Re-read the created copy by its new ID for the canonical `after` snapshot.
   // Duplicate has no `before`. Best-effort: undefined on read failure.
@@ -182,6 +218,7 @@ export async function duplicateEntityLogic(
     ...copyAdjustments,
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -250,6 +287,8 @@ export const duplicateEntityTool = {
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -275,7 +314,7 @@ export const duplicateEntityTool = {
   responseFormatter: duplicateEntityResponseFormatter,
   // The dry run reads the source entity and validationErrors carry Google's raw validateOnly error body, printed in the dry-run text.
   untrustedContent: {
-    structuredPaths: ["$.result", "$.dryRun", "$.after"],
+    structuredPaths: ["$.result", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };
