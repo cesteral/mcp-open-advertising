@@ -31,16 +31,33 @@ const tiktokService = {
   deleteEntity: vi.fn(async () => ({})),
   listAdvertisers: vi.fn(async () => ({ list: [{ advertiser_id: "123" }] })),
   bulkUpdateStatus: vi.fn(async (_entityType: string, entityIds: string[]) => ({
-    results: entityIds.map((entityId) => ({ entityId, success: true })),
+    results: entityIds.map((entityId) => ({
+      entityId,
+      success: true,
+      outcome: "applied" as const,
+    })),
   })),
   bulkCreateEntities: vi.fn(async (_entityType: string, items: unknown[]) => ({
-    results: items.map(() => ({ success: true, entity: { id: "new" } })),
+    results: items.map(() => ({
+      success: true,
+      entity: { id: "new" },
+      outcome: "applied" as const,
+    })),
   })),
   bulkUpdateEntities: vi.fn(async (_entityType: string, items: Array<{ entityId: string }>) => ({
-    results: items.map((item) => ({ entityId: item.entityId, success: true })),
+    results: items.map((item) => ({
+      entityId: item.entityId,
+      success: true,
+      outcome: "applied" as const,
+    })),
   })),
   adjustBids: vi.fn(async (adjustments: Array<{ adGroupId: string }>) => ({
-    results: adjustments.map((a) => ({ adGroupId: a.adGroupId, success: true, newBid: 1 })),
+    results: adjustments.map((a) => ({
+      adGroupId: a.adGroupId,
+      success: true,
+      newBid: 1,
+      outcome: "applied" as const,
+    })),
   })),
   searchTargeting: vi.fn(async () => ({ targeting_tag_list: [{ name: "Stockholm" }] })),
   getTargetingOptions: vi.fn(async () => ({ list: [{ id: "targeting-option-1" }] })),
