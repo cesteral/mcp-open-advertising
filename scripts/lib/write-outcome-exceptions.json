@@ -2,54 +2,6 @@
   "$comment": "Governed write tools that do not yet declare writeOutcomeVersion (#444). write-outcome-declaration.test.mjs requires every kind:write tool to declare it or be listed here. This list may only shrink: remove an entry in the PR that makes the tool declare the version. Never add one. Keep sorted by package:tool.",
   "exempt": [
     {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_adjust_bids"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_bulk_create_entities"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_bulk_update_entities"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_bulk_update_status"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_create_commitment"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_create_entity"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_delete_entity"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_duplicate_entity"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_submit_report"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_update_commitment"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_update_entity"
-    },
-    {
-      "package": "amazon-dsp-mcp",
-      "tool": "amazon_dsp_upload_video"
-    },
-    {
       "package": "meta-mcp",
       "tool": "meta_manage_budget_schedule"
     },

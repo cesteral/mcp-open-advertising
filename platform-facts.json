@@ -705,7 +705,7 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": [
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/types.ts:38",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/types.ts:49",
         "packages/amazon-dsp-mcp/src/mcp-server/tools/utils/account-id.ts:19"
       ],
       "verificationBasis": "vendor-docs",

@@ -18,7 +18,13 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
 } from "@cesteral/shared";
+import {
+  createdEntityOutcome,
+  withAmazonDspFailureOutcome,
+} from "../../../services/amazon-dsp/write-outcome.js";
+import { WriteOutcomeField } from "../utils/write-outcome-fields.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -82,6 +88,7 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: WriteOutcomeField,
   })
   .describe("Entity creation result");
 
@@ -111,36 +118,42 @@ export async function createEntityLogic(
     };
   }
 
-  // Fail fast on a mismatched account — but only on the real-execution path, so a
-  // dry-run preview with a different id is allowed (matches the other write tools).
-  assertAccountScope(input.profileId, boundProfileId, "profileId");
+  // The write outcome (#444): a failure before the request path is a refusal
+  // with evidence; from `markDispatched` on, a failure is classified by what
+  // Amazon answered (never a refusal, see AMAZON_DSP_WRITE_OUTCOME).
+  const entity = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    // Fail fast on a mismatched account — but only on the real-execution path, so a
+    // dry-run preview with a different id is allowed (matches the other write tools).
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
 
-  // Fail fast on an empty or invalid create payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses (finding 6.20).
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to create an Amazon DSP entity."
+    // Fail fast on an empty or invalid create payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses (finding 6.20).
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to create an Amazon DSP entity."
+      );
+    }
+    const createValidationErrors = symbolicValidateCreate(
+      input.entityType,
+      input.data,
+      input.accountId
     );
-  }
-  const createValidationErrors = symbolicValidateCreate(
-    input.entityType,
-    input.data,
-    input.accountId
-  );
-  if (createValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
-    );
-  }
+    if (createValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
 
-  const entity = await amazonDspService.createEntity(
-    input.entityType as AmazonDspEntityType,
-    input.accountId,
-    input.data,
-    context
-  );
+    return amazonDspService.createEntity(
+      input.entityType as AmazonDspEntityType,
+      input.accountId,
+      input.data,
+      context,
+      { onDispatch: markDispatched }
+    );
+  });
 
   // Normalize the created entity (the 207 `success[0].<item>`) for the
   // canonical `after` snapshot. Create has no `before`. Best-effort: undefined
@@ -160,6 +173,9 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // `createEntity` returns only when the 207 names the item in `success[]`; it
+    // confirms the create when the item also carries its own id.
+    writeOutcome: createdEntityOutcome(entity, idField),
   };
 }
 
@@ -220,6 +236,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "amazon_dsp.create_entity.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Symbolic create dry-run — the Unified DSP spec declares no
       // validate-only mode on create/campaigns|adGroups.
       // Validation runs symbolic business rules; expected post-state is the
@@ -283,7 +301,7 @@ export const createEntityTool = {
   logic: createEntityLogic,
   responseFormatter: createEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

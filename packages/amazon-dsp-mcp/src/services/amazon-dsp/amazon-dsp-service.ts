@@ -29,7 +29,10 @@ import {
   translateUpdatePayload,
   type UnifiedPayloadIssue,
 } from "./unified-payload.js";
+import { AMAZON_MULTI_STATUS_KEY, outcomeOfRowError, runOutcomeRow } from "./write-outcome.js";
+import type { BulkRowOutcome } from "@cesteral/shared";
 import type {
+  WriteHooks,
   AmazonDspAdvertiserAccount,
   AmazonDspAdvertiserAccountPage,
   AmazonDspApiError,
@@ -97,7 +100,10 @@ export function unwrapSingleMultiStatus(
   };
   const success = Array.isArray(r.success) ? r.success : [];
   const errors = Array.isArray(r.error) ? r.error : [];
-  const hit = success.find((s) => s?.index === 0) ?? success[0];
+  // The request carried one item, so the entry that confirms it is the one at
+  // index 0 (or one that states no index): an entry naming another index is
+  // not this item's.
+  const hit = success.find((s) => s?.index === 0 || s?.index === undefined);
   const item = hit?.[contract.unified.itemKey];
   if (errors.length === 0 && item && typeof item === "object") {
     return item as AmazonDspUnifiedEntity;
@@ -113,13 +119,13 @@ export function unwrapSingleMultiStatus(
     throw new McpError(
       JsonRpcErrorCode.InvalidParams,
       `Amazon DSP rejected the ${op} ${contract.displayName.toLowerCase()} request: ${detail || "no error detail"}`,
-      { error: errors }
+      { error: errors, [AMAZON_MULTI_STATUS_KEY]: "item_error" }
     );
   }
   throw new McpError(
     JsonRpcErrorCode.InternalError,
     `Amazon DSP returned an unexpected multi-status shape for a single-item ${op} (success=${success.length}, error=${errors.length})`,
-    { raw }
+    { raw, [AMAZON_MULTI_STATUS_KEY]: "unexpected_shape" }
   );
 }
 
@@ -318,7 +324,8 @@ export class AmazonDspService {
     entityType: AmazonDspEntityType,
     accountId: string,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: WriteHooks
   ): Promise<AmazonDspUnifiedEntity> {
     const contract = getEntityContract(entityType);
     unsupported(contract.createUnsupportedReason, `Creating a ${entityType}`);
@@ -329,6 +336,7 @@ export class AmazonDspService {
     );
     throwIssues("create", issues);
 
+    hooks?.onDispatch?.();
     await this.rateLimiter.consume("amazon_dsp:write", 3);
     const raw = await this.unifiedPost(
       unifiedEntityPath("create", contract.unified.resource),
@@ -345,7 +353,8 @@ export class AmazonDspService {
     accountId: string,
     entityId: string,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: WriteHooks
   ): Promise<AmazonDspUnifiedEntity> {
     const contract = getEntityContract(entityType);
     unsupported(contract.updateUnsupportedReason, `Updating a ${entityType}`);
@@ -357,6 +366,7 @@ export class AmazonDspService {
     );
     throwIssues("update", issues);
 
+    hooks?.onDispatch?.();
     await this.rateLimiter.consume("amazon_dsp:write", 3);
     const raw = await this.unifiedPost(
       unifiedEntityPath("update", contract.unified.resource),
@@ -373,9 +383,10 @@ export class AmazonDspService {
     accountId: string,
     entityId: string,
     state: string,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: WriteHooks
   ): Promise<AmazonDspUnifiedEntity> {
-    return this.updateEntity(entityType, accountId, entityId, { state }, context);
+    return this.updateEntity(entityType, accountId, entityId, { state }, context, hooks);
   }
 
   /**
@@ -392,12 +403,14 @@ export class AmazonDspService {
     entityType: AmazonDspEntityType,
     accountId: string,
     entityId: string,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: WriteHooks
   ): Promise<{ mode: AmazonDspRemovalMode; entity: unknown }> {
     const contract = getEntityContract(entityType);
     unsupported(contract.deleteUnsupportedReason, `Removing a ${entityType}`);
 
     if (contract.unified.deleteIdsKey) {
+      hooks?.onDispatch?.();
       await this.rateLimiter.consume("amazon_dsp:write", 3);
       const raw = await this.unifiedPost(
         unifiedEntityPath("delete", contract.unified.resource),
@@ -410,6 +423,7 @@ export class AmazonDspService {
 
     if (contract.legacyArchive) {
       const path = interpolatePath(contract.legacyArchive.pathTemplate, { entityId });
+      hooks?.onDispatch?.();
       await this.rateLimiter.consume("amazon_dsp:write", 3);
       const entity = await this.httpClient.put(
         path,
@@ -500,11 +514,12 @@ export class AmazonDspService {
     accountId: string,
     entityId: string,
     options?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: WriteHooks
   ): Promise<AmazonDspUnifiedEntity> {
     const source = await this.getEntity(entityType, accountId, entityId, context);
     const copy = buildDuplicatePayload(getCanonicalEntityType(entityType), source, options);
-    return this.createEntity(entityType, accountId, copy, context);
+    return this.createEntity(entityType, accountId, copy, context, hooks);
   }
 
   // ─── Bid Adjustment ─────────────────────────────────────────────
@@ -513,6 +528,10 @@ export class AmazonDspService {
    * Set an ad group's (line item's) `bid.baseBid`. Reads the ad group, then
    * `POST /adsApi/v1/update/adGroups` with `bid: { baseBid, maxAverageBid? }`
    * (DSPUpdateAdGroupBid — `currencyCode` is read-only and not sent).
+   *
+   * Each row states its write `outcome` (#444): a failed read, or a check
+   * before the update, sent nothing and is `refused`; a failure from the update
+   * request on is `unknown`.
    */
   async adjustBids(
     accountId: string,
@@ -522,6 +541,7 @@ export class AmazonDspService {
     results: Array<{
       lineItemId: string;
       success: boolean;
+      outcome: BulkRowOutcome;
       previousBid?: number;
       newBid?: number;
       error?: string;
@@ -530,6 +550,7 @@ export class AmazonDspService {
     const results: Array<{
       lineItemId: string;
       success: boolean;
+      outcome: BulkRowOutcome;
       previousBid?: number;
       newBid?: number;
       error?: string;
@@ -537,26 +558,39 @@ export class AmazonDspService {
 
     for (const adjustment of adjustments) {
       try {
-        const entity = await this.getEntity("lineItem", accountId, adjustment.lineItemId, context);
-        const currentBid = (entity.bid ?? {}) as Record<string, unknown>;
-        const previousBid = typeof currentBid.baseBid === "number" ? currentBid.baseBid : undefined;
-        const bid: Record<string, unknown> = { baseBid: adjustment.bidAmount };
-        if (typeof currentBid.maxAverageBid === "number") {
-          bid.maxAverageBid = currentBid.maxAverageBid;
-        }
+        const row = await runOutcomeRow(async (markDispatched) => {
+          const entity = await this.getEntity(
+            "lineItem",
+            accountId,
+            adjustment.lineItemId,
+            context
+          );
+          const currentBid = (entity.bid ?? {}) as Record<string, unknown>;
+          const previousBid =
+            typeof currentBid.baseBid === "number" ? currentBid.baseBid : undefined;
+          const bid: Record<string, unknown> = { baseBid: adjustment.bidAmount };
+          if (typeof currentBid.maxAverageBid === "number") {
+            bid.maxAverageBid = currentBid.maxAverageBid;
+          }
 
-        await this.updateEntity("lineItem", accountId, adjustment.lineItemId, { bid }, context);
+          await this.updateEntity("lineItem", accountId, adjustment.lineItemId, { bid }, context, {
+            onDispatch: markDispatched,
+          });
+          return previousBid;
+        });
 
         results.push({
           lineItemId: adjustment.lineItemId,
           success: true,
-          previousBid,
+          outcome: "applied",
+          previousBid: row,
           newBid: adjustment.bidAmount,
         });
       } catch (error) {
         results.push({
           lineItemId: adjustment.lineItemId,
           success: false,
+          outcome: outcomeOfRowError(error),
           error: error instanceof Error ? error.message : String(error),
         });
       }
@@ -566,6 +600,11 @@ export class AmazonDspService {
   }
 
   // ─── Bulk Operations ────────────────────────────────────────────
+  //
+  // Every row states its write `outcome` (#444): `applied` when its multi-status
+  // answer names the item, `refused` when a check failed before its request,
+  // otherwise `unknown`. Rows run concurrently, so no row takes an id from the
+  // shared request recorder.
 
   async bulkCreateEntities(
     entityType: AmazonDspEntityType,
@@ -573,12 +612,27 @@ export class AmazonDspService {
     items: Record<string, unknown>[],
     context?: RequestContext
   ): Promise<{
-    results: Array<{ success: boolean; entity?: AmazonDspUnifiedEntity; error?: string }>;
+    results: Array<{
+      success: boolean;
+      outcome: BulkRowOutcome;
+      entity?: AmazonDspUnifiedEntity;
+      error?: string;
+    }>;
   }> {
-    const results = await executeBulkConcurrent(items, async (data) => {
-      return this.createEntity(entityType, accountId, data, context);
-    });
-    return { results };
+    const results = await executeBulkConcurrent(
+      items,
+      (data) =>
+        runOutcomeRow((markDispatched) =>
+          this.createEntity(entityType, accountId, data, context, { onDispatch: markDispatched })
+        ),
+      { classifyFailure: outcomeOfRowError }
+    );
+    return {
+      results: results.map((r) => ({
+        ...r,
+        outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
+      })),
+    };
   }
 
   async bulkUpdateEntities(
@@ -586,15 +640,30 @@ export class AmazonDspService {
     accountId: string,
     items: Array<{ entityId: string; data: Record<string, unknown> }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
-    const bulkResults = await executeBulkConcurrent(items, async (item) => {
-      return this.updateEntity(entityType, accountId, item.entityId, item.data, context);
-    });
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      outcome: BulkRowOutcome;
+      error?: string;
+    }>;
+  }> {
+    const bulkResults = await executeBulkConcurrent(
+      items,
+      (item) =>
+        runOutcomeRow((markDispatched) =>
+          this.updateEntity(entityType, accountId, item.entityId, item.data, context, {
+            onDispatch: markDispatched,
+          })
+        ),
+      { classifyFailure: outcomeOfRowError }
+    );
 
     return {
       results: bulkResults.map((r, i) => ({
         entityId: items[i].entityId,
         success: r.success,
+        outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
         error: r.error,
       })),
     };
@@ -606,15 +675,30 @@ export class AmazonDspService {
     entityIds: string[],
     status: string,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
-    const bulkResults = await executeBulkConcurrent(entityIds, async (entityId) => {
-      return this.updateEntityStatus(entityType, accountId, entityId, status, context);
-    });
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      outcome: BulkRowOutcome;
+      error?: string;
+    }>;
+  }> {
+    const bulkResults = await executeBulkConcurrent(
+      entityIds,
+      (entityId) =>
+        runOutcomeRow((markDispatched) =>
+          this.updateEntityStatus(entityType, accountId, entityId, status, context, {
+            onDispatch: markDispatched,
+          })
+        ),
+      { classifyFailure: outcomeOfRowError }
+    );
 
     return {
       results: bulkResults.map((r, i) => ({
         entityId: entityIds[i],
         success: r.success,
+        outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
         error: r.error,
       })),
     };

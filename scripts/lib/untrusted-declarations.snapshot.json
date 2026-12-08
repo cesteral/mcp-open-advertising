@@ -1,19 +1,19 @@
 {
   "amazon-dsp-mcp": {
     "amazon_dsp_adjust_bids": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_bulk_create_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_bulk_update_entities": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_bulk_update_status": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_check_report_status": {
@@ -21,15 +21,15 @@
       "contentBlocks": []
     },
     "amazon_dsp_create_commitment": {
-      "structuredPaths": ["$.commitment", "$.after"],
+      "structuredPaths": ["$.commitment", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_create_entity": {
-      "structuredPaths": ["$.entity", "$.after"],
+      "structuredPaths": ["$.entity", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_delete_entity": {
-      "structuredPaths": ["$.results"],
+      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_download_report": {
@@ -43,7 +43,7 @@
       "contentBlocks": [0]
     },
     "amazon_dsp_duplicate_entity": {
-      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after"],
+      "structuredPaths": ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_get_ad_preview": {
@@ -111,19 +111,25 @@
       "contentBlocks": []
     },
     "amazon_dsp_submit_report": {
-      "structuredPaths": [],
+      "structuredPaths": ["$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "amazon_dsp_update_commitment": {
-      "structuredPaths": ["$.commitment", "$.dryRun", "$.before", "$.after"],
+      "structuredPaths": [
+        "$.commitment",
+        "$.dryRun",
+        "$.before",
+        "$.after",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": []
     },
     "amazon_dsp_update_entity": {
-      "structuredPaths": ["$.dryRun", "$.before", "$.after"],
+      "structuredPaths": ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "amazon_dsp_upload_video": {
-      "structuredPaths": ["$.asset"],
+      "structuredPaths": ["$.asset", "$.writeOutcome.evidence"],
       "contentBlocks": []
     },
     "amazon_dsp_validate_entity": {
