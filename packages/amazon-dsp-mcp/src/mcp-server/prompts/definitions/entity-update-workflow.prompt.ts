@@ -77,7 +77,7 @@ Save the current values for rollback. Targets cannot be read by ID — list them
 
 ## Step 2: Update Entity Fields
 
-\`amazon_dsp_update_entity\` sends \`POST /adsApi/v1/update/{resource}\` with \`[{ <id>: entityId, ...data }]\` — only the fields you send change. Pass \`dry_run: true\` first to see the validated payload's effect.
+\`amazon_dsp_update_entity\` sends \`POST /adsApi/v1/update/{resource}\` with \`[{ <id>: entityId, ...data }]\` — only the fields you send change. Preview change first to see the validated payload's effect.
 
 ### Order (campaign)
 

@@ -43,9 +43,8 @@ McpError(InvalidParams) with the original Amazon ErrorCode + fieldLocation.
 
 Governed write (entity class): the create payload is symbolically validated,
 and the response carries an \`after\` canonical snapshot (a create has no
-\`before\`) plus \`dispatchedCapability\`. When \`dry_run: true\` the call returns
-a \`dryRun\` payload (symbolic validation + symbolic post-state) without creating
-anything.`;
+\`before\`) plus \`dispatchedCapability\`. Preview change returns the symbolic
+validation and the expected commitment without creating anything.`;
 
 export const CreateCommitmentInputSchema = z
   .object({
