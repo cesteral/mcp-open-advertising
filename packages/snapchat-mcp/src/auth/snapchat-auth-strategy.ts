@@ -28,6 +28,7 @@ import {
   getSnapchatAdvertiserIdFromHeaders,
   getSnapchatOrgIdFromHeaders,
   getSnapchatCredentialFingerprint,
+  getSnapchatRefreshCredentialFingerprint,
 } from "./snapchat-auth-adapter.js";
 
 export class SnapchatBearerAuthStrategy extends BearerAuthStrategyBase {
@@ -47,17 +48,18 @@ export class SnapchatBearerAuthStrategy extends BearerAuthStrategyBase {
     const refreshCreds = parseSnapchatRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return null;
 
-    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers);
+    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers) ?? "";
     const orgId = getSnapchatOrgIdFromHeaders(headers);
     const adapter = new SnapchatRefreshTokenAdapter(refreshCreds, adAccountId, this.baseUrl, orgId);
     await adapter.validate();
 
     return {
       adapter,
-      // Fingerprint based on app ID + advertiser (stable, not the rotating token)
-      fingerprint: getSnapchatCredentialFingerprint(refreshCreds.appId, adAccountId),
+      fingerprint: getSnapchatRefreshCredentialFingerprint(refreshCreds, adAccountId, orgId),
       userId: adapter.userId,
       authFlow: "refresh-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: adAccountId === "",
       logContext: { adAccountId, orgId },
     };
   }
@@ -66,16 +68,18 @@ export class SnapchatBearerAuthStrategy extends BearerAuthStrategyBase {
     headers: Record<string, string | string[] | undefined>
   ): Promise<BearerAdapterResult> {
     const token = parseSnapchatTokenFromHeaders(headers);
-    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers);
+    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers) ?? "";
     const orgId = getSnapchatOrgIdFromHeaders(headers);
     const adapter = new SnapchatAccessTokenAdapter(token, adAccountId, this.baseUrl, orgId);
     await adapter.validate();
 
     return {
       adapter,
-      fingerprint: getSnapchatCredentialFingerprint(token, adAccountId),
+      fingerprint: getSnapchatCredentialFingerprint(token, adAccountId, orgId),
       userId: adapter.userId,
       authFlow: "static-token",
+      // No account header: open the session for account-free tools only (#447).
+      accountUnbound: adAccountId === "",
       logContext: { adAccountId, orgId },
     };
   }
@@ -85,13 +89,15 @@ export class SnapchatBearerAuthStrategy extends BearerAuthStrategyBase {
   ): string | undefined {
     const refreshCreds = parseSnapchatRefreshCredentialsFromHeaders(headers);
     if (!refreshCreds) return undefined;
-    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers);
-    return getSnapchatCredentialFingerprint(refreshCreds.appId, adAccountId);
+    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers) ?? "";
+    const orgId = getSnapchatOrgIdFromHeaders(headers);
+    return getSnapchatRefreshCredentialFingerprint(refreshCreds, adAccountId, orgId);
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {
     const token = parseSnapchatTokenFromHeaders(headers);
-    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers);
-    return getSnapchatCredentialFingerprint(token, adAccountId);
+    const adAccountId = getSnapchatAdvertiserIdFromHeaders(headers) ?? "";
+    const orgId = getSnapchatOrgIdFromHeaders(headers);
+    return getSnapchatCredentialFingerprint(token, adAccountId, orgId);
   }
 }

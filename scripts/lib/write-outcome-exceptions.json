@@ -1,0 +1,21 @@
+{
+  "$comment": "Governed write tools that do not yet declare writeOutcomeVersion (#444). write-outcome-declaration.test.mjs requires every kind:write tool to declare it or be listed here. This list may only shrink: remove an entry in the PR that makes the tool declare the version. Never add one. Keep sorted by package:tool.",
+  "exempt": [
+    {
+      "package": "meta-mcp",
+      "tool": "meta_manage_budget_schedule"
+    },
+    {
+      "package": "meta-mcp",
+      "tool": "meta_submit_report"
+    },
+    {
+      "package": "meta-mcp",
+      "tool": "meta_upload_image"
+    },
+    {
+      "package": "meta-mcp",
+      "tool": "meta_upload_video"
+    }
+  ]
+}

@@ -89,10 +89,22 @@ export {
 export {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
+  BULK_ROW_OUTCOMES,
+  bulkRowOutcomeSchema,
+  bulkRowOutcomeFieldsSchema,
+  type BulkRowOutcome,
   type WriteOutcome,
   type WriteOutcomeState,
   type WriteRefusalEvidence,
 } from "./write-outcome.js";
+
+// Validation-only switches a write tool passes through (Meta's validate_only)
+export {
+  VALIDATION_ONLY_CONTROL_ANY_ELEMENT,
+  validationOnlyControlSchema,
+  validationOnlyControlIsOn,
+  type ValidationOnlyControl,
+} from "./validation-only-control.js";
 
 // Release attestation manifest
 export {

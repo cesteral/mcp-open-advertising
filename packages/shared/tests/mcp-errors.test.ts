@@ -135,31 +135,27 @@ describe("ErrorHandler", () => {
       expect(result).toBe(original);
     });
 
-    it("converts keyword-based errors", () => {
-      const notFound = ErrorHandler.handleError(new Error("Item not found"), {
-        operation: "test",
-      });
-      expect(notFound.code).toBe(JsonRpcErrorCode.NotFound);
+    it("does not classify a plain Error by its message text (#448)", () => {
+      for (const message of [
+        "Item not found",
+        "Request timed out",
+        "Rate limit exceeded",
+        "Unauthorized access",
+        "Permission denied",
+        "invalid response from upstream",
+        "validation failed",
+      ]) {
+        const result = ErrorHandler.handleError(new Error(message), { operation: "test" });
+        expect(result.code).toBe(JsonRpcErrorCode.InternalError);
+        expect(result.message).toBe(message);
+      }
+    });
 
-      const timeout = ErrorHandler.handleError(new Error("Request timed out"), {
-        operation: "test",
-      });
-      expect(timeout.code).toBe(JsonRpcErrorCode.Timeout);
-
-      const rateLimit = ErrorHandler.handleError(new Error("Rate limit exceeded"), {
-        operation: "test",
-      });
-      expect(rateLimit.code).toBe(JsonRpcErrorCode.RateLimited);
-
-      const unauthorized = ErrorHandler.handleError(new Error("Unauthorized access"), {
-        operation: "test",
-      });
-      expect(unauthorized.code).toBe(JsonRpcErrorCode.Unauthorized);
-
-      const forbidden = ErrorHandler.handleError(new Error("Permission denied"), {
-        operation: "test",
-      });
-      expect(forbidden.code).toBe(JsonRpcErrorCode.Forbidden);
+    it("still maps a structured HTTP status on the error", () => {
+      const err = Object.assign(new Error("gone"), { statusCode: 404 });
+      expect(ErrorHandler.handleError(err, { operation: "test" }).code).toBe(
+        JsonRpcErrorCode.NotFound
+      );
     });
 
     it("defaults to InternalError for unknown errors", () => {

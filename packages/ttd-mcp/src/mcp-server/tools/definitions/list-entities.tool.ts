@@ -33,8 +33,7 @@ export const ListEntitiesInputSchema = z
     campaignId: z
       .string()
       .optional()
-      .describe("Campaign ID (optional — filters adGroup queries to a single campaign)"),
-    adGroupId: z.string().optional().describe("Ad Group ID, sent as an AdGroupId query filter"),
+      .describe("Campaign ID (adGroup only: lists that campaign's ad groups)"),
     filter: z
       .record(z.string(), z.unknown())
       .optional()
@@ -64,7 +63,13 @@ export const ListEntitiesInputSchema = z
         path: ["advertiserId"],
       });
     }
-    // adGroup queries use /adgroup/query/advertiser — campaignId is optional (filters by campaign when provided)
+    if (data.campaignId && data.entityType !== "adGroup") {
+      ctx.addIssue({
+        code: "custom",
+        message: `campaignId only filters adGroup listings, not ${data.entityType}`,
+        path: ["campaignId"],
+      });
+    }
   })
   .describe("Parameters for listing TTD entities");
 
@@ -95,9 +100,6 @@ export async function listEntitiesLogic(
   }
   if (input.campaignId) {
     filters.CampaignId = input.campaignId;
-  }
-  if (input.adGroupId) {
-    filters.AdGroupId = input.adGroupId;
   }
 
   const result = await ttdService.listEntities(

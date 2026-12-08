@@ -8,7 +8,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -48,6 +54,7 @@ This is the step after \`ttd_create_report_template\` — it links an existing r
 3. Use \`ttd_get_report_executions\` to check execution status and retrieve download links when complete
 
 **Tips:**
+- The output is always an Excel file, even from a CSV template, and \`ttd_download_report\` cannot read it. For CSV use \`ttd_create_report_schedule\`
 - Use \`frequency: SINGLE_RUN\` for one-time on-demand reports
 - \`reportFilters\` is **required** — each entry needs a \`reportType\` plus at least one of \`partnerIds\` or \`advertiserIds\`
 - \`startDate\` sets when the first run occurs (ISO 8601, e.g. \`2025-10-10T00:00:00Z\`)
@@ -155,6 +162,11 @@ export const CreateTemplateScheduleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `create_schedule` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the create did: `applied` (TTD answered 200 with a scheduleId and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without a scheduleId). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+      ),
   })
   .describe("Result of report schedule creation from template");
 
@@ -176,10 +188,27 @@ const CREATE_TEMPLATE_SCHEDULE_MUTATION = `mutation CreateTemplateSchedule($inpu
   }
 }`;
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function createTemplateScheduleLogic(
   input: CreateTemplateScheduleInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateTemplateScheduleOutput> {
+  if (input.dry_run === true) return runCreateTemplateSchedule(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runCreateTemplateSchedule(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateTemplateSchedule(
+  input: CreateTemplateScheduleInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateTemplateScheduleOutput> {
   // Effect-class write: a report schedule is not a canonical ad entity, so there
   // is no entity snapshot. The capability is `create_schedule` with a null kind.
@@ -227,6 +256,7 @@ export async function createTemplateScheduleLogic(
     },
   };
 
+  markDispatched();
   const raw = (await ttdService.graphqlQuery(
     CREATE_TEMPLATE_SCHEDULE_MUTATION,
     variables,
@@ -266,6 +296,11 @@ export async function createTemplateScheduleLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: effect
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "TTD answered 200 without confirming the schedule (mutation errors, or no scheduleId)"
+        ),
   };
 }
 
@@ -411,6 +446,8 @@ export const createTemplateScheduleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.create_template_schedule.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -461,7 +498,7 @@ export const createTemplateScheduleTool = {
   logic: createTemplateScheduleLogic,
   responseFormatter: createTemplateScheduleResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.errors", "$.rawResponse"],
+    structuredPaths: ["$.errors", "$.rawResponse", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

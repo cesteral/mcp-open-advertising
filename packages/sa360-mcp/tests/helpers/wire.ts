@@ -43,8 +43,14 @@ export interface WireRoute {
   method?: string;
   /** Exact pathname, or a pattern tested against the pathname. */
   path: string | RegExp;
-  status?: number;
+  status?: number | ((req: WireRequest) => number);
   response?: unknown | ((req: WireRequest) => unknown);
+  /** Raw (non-JSON) response body, e.g. a proxy's plain-text error. Takes precedence over `response`. */
+  rawBody?: string;
+  /** Content type for `rawBody`. */
+  contentType?: string;
+  /** Extra response headers. */
+  headers?: Record<string, string>;
 }
 
 /** Google's OAuth2 token endpoint — the adapter's refresh-token exchange. */
@@ -111,13 +117,21 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
         if (r.method && r.method.toUpperCase() !== req.method) return false;
         return typeof r.path === "string" ? r.path === req.path : r.path.test(req.path);
       });
+      const status =
+        typeof match?.status === "function" ? match.status(req) : (match?.status ?? 200);
+      if (match?.rawBody !== undefined) {
+        return new Response(match.rawBody, {
+          status,
+          headers: { "content-type": match.contentType ?? "text/plain", ...match.headers },
+        });
+      }
       const payload =
         typeof match?.response === "function"
           ? (match.response as (r: WireRequest) => unknown)(req)
           : (match?.response ?? {});
       return new Response(JSON.stringify(payload), {
-        status: match?.status ?? 200,
-        headers: { "content-type": "application/json" },
+        status,
+        headers: { "content-type": "application/json", ...match?.headers },
       });
     });
 

@@ -2,6 +2,9 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { WRITE_OUTCOME_VERSION, bulkWriteOutcome, refusedBeforeDispatch } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { BulkWriteOutcomeField, RowOutcomeField } from "../utils/write-outcome-fields.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
@@ -83,6 +86,7 @@ export const BulkUpdateEntitiesOutputSchema = z
     results: z.array(
       BulkOperationResultSchema.extend({
         entityId: z.string(),
+        outcome: RowOutcomeField,
       })
     ),
     timestamp: z.string().datetime(),
@@ -95,16 +99,35 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: BulkWriteOutcomeField,
   })
   .describe("Bulk update result");
 
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+/**
+ * The write outcome (#444): a failure or decline before the Amazon requests
+ * (validation, capacity, the confirmation prompt, a mismatched account) is a
+ * refusal with evidence; the batch's own outcome follows from its rows
+ * (`bulkWriteOutcome`); a failure from `markDispatched` on is `unknown`. A dry
+ * run states none.
+ */
 export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateEntitiesOutput> {
+  return withAmazonDspFailureOutcome((markDispatched) =>
+    runBulkUpdateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<BulkUpdateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -166,12 +189,15 @@ export async function bulkUpdateEntitiesLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { amazonDspService, boundProfileId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.profileId, boundProfileId, "profileId");
 
+  // The rows run from here; a failure of a row's own checks is that row's.
+  markDispatched();
   const bulkResult = await amazonDspService.bulkUpdateEntities(
     input.entityType as AmazonDspEntityType,
     input.accountId,
@@ -179,7 +205,8 @@ export async function bulkUpdateEntitiesLogic(
     context
   );
 
-  const totalSucceeded = bulkResult.results.filter((r) => r.success).length;
+  const results = bulkResult.results;
+  const totalSucceeded = results.filter((r) => r.success).length;
   const failureCount = input.items.length - totalSucceeded;
 
   const effect: EffectResult = {
@@ -198,10 +225,11 @@ export async function bulkUpdateEntitiesLogic(
     totalRequested: input.items.length,
     successCount: totalSucceeded,
     failureCount,
-    results: bulkResult.results,
+    results,
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -334,6 +362,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "amazon_dsp.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -357,7 +387,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

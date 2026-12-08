@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { assertMsAdsAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   assertMsAdsChunkedBulkCapacity,
@@ -16,7 +17,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
 } from "@cesteral/shared";
+import { guardBeforeWrite, withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -72,6 +78,9 @@ export const BulkCreateEntitiesOutputSchema = z
             .describe("Created ID (create) or targeted ID (update); absent when unknown"),
           error: z.string().optional(),
           errorCode: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's write did: `applied` when Microsoft Ads' answer confirms it, `refused` when nothing was sent for it, otherwise `unknown` (an item listed in PartialErrors, a 2xx that does not confirm it)."
+          ),
         })
       )
       .describe("Per-item outcome, one per input item, in request order"),
@@ -89,6 +98,11 @@ export const BulkCreateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk creation result");
 
@@ -100,6 +114,10 @@ export async function bulkCreateEntitiesLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<BulkCreateEntitiesOutput> {
+  // The write outcome (#422, #444): everything from the first check to the Add
+  // requests is guarded, so a failure before a request left is a refusal with
+  // evidence. The batch's own outcome follows from its rows.
+  guardBeforeWrite(input.dry_run, () => assertMsAdsAccountScope(sdkContext, input.accountId));
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
   // deferred to a future `bulkEntity` contract (see project memory).
@@ -110,7 +128,9 @@ export async function bulkCreateEntitiesLogic(
 
   // The per-user / per-customer rate-limit buckets come from the session, so
   // resolve it before the capacity projection (dry-run and execute alike).
-  const { msadsService } = resolveSessionServices(sdkContext);
+  const { msadsService } = guardBeforeWrite(input.dry_run, () =>
+    resolveSessionServices(sdkContext)
+  );
 
   // Symbolic dry-run: validate the batch and project the would-be effect. No API call.
   if (input.dry_run === true) {
@@ -135,60 +155,64 @@ export async function bulkCreateEntitiesLogic(
     };
   }
 
-  // Reuse the symbolic batch validator on the execute path: the dry-run
-  // branch is opt-in, so without this an empty/degenerate item (Zod's
-  // z.record admits {}) would otherwise reach the platform API.
-  const preflight = buildBulkEffectDryRun(input);
-  if (!preflight.wouldSucceed) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid bulk create payload: ${preflight.validationErrors.map((e) => e.message).join("; ")}`
+  return withMsAdsWriteOutcome(async (markDispatched) => {
+    // Reuse the symbolic batch validator on the execute path: the dry-run
+    // branch is opt-in, so without this an empty/degenerate item (Zod's
+    // z.record admits {}) would otherwise reach the platform API.
+    const preflight = buildBulkEffectDryRun(input);
+    if (!preflight.wouldSucceed) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid bulk create payload: ${preflight.validationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    // Refuse a batch the rate limiter cannot admit in time — before the first
+    // Add. One 3-token write per batchLimit-sized chunk, on both quota buckets.
+    assertMsAdsChunkedBulkCapacity(
+      TOOL_NAME,
+      msadsService.quotaScope,
+      input.entityType,
+      input.items.length
     );
-  }
 
-  // Refuse a batch the rate limiter cannot admit in time — before the first
-  // Add. One 3-token write per batchLimit-sized chunk, on both quota buckets.
-  assertMsAdsChunkedBulkCapacity(
-    TOOL_NAME,
-    msadsService.quotaScope,
-    input.entityType,
-    input.items.length
-  );
+    markDispatched();
+    const results = await msadsService.bulkCreateEntities(
+      input.entityType as MsAdsEntityType,
+      input.items,
+      context,
+      resolveParentId(input)
+    );
 
-  const results = await msadsService.bulkCreateEntities(
-    input.entityType as MsAdsEntityType,
-    input.items,
-    context,
-    resolveParentId(input)
-  );
+    // Microsoft Ads returns HTTP 200 even when items are rejected; the service
+    // maps each batch's PartialErrors / null ids back to per-item outcomes, so the
+    // effect reports the real outcome rather than blanket success.
+    const requested = input.items.length;
+    const succeeded = results.filter((r) => r.success).length;
+    const failed = requested - succeeded;
+    const effect: EffectResult = {
+      effectKind: EFFECT_KIND,
+      summary: {
+        entity_kind: input.entityType,
+        requested,
+        succeeded,
+        failed,
+        partial_success: succeeded > 0 && failed > 0,
+      },
+    };
 
-  // Microsoft Ads returns HTTP 200 even when items are rejected; the service
-  // maps each batch's PartialErrors / null ids back to per-item outcomes, so the
-  // effect reports the real outcome rather than blanket success.
-  const requested = input.items.length;
-  const succeeded = results.filter((r) => r.success).length;
-  const failed = requested - succeeded;
-  const effect: EffectResult = {
-    effectKind: EFFECT_KIND,
-    summary: {
-      entity_kind: input.entityType,
-      requested,
-      succeeded,
-      failed,
-      partial_success: succeeded > 0 && failed > 0,
-    },
-  };
-
-  return {
-    results,
-    entityType: input.entityType,
-    totalItems: input.items.length,
-    successCount: succeeded,
-    failureCount: failed,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+    return {
+      results,
+      entityType: input.entityType,
+      totalItems: input.items.length,
+      successCount: succeeded,
+      failureCount: failed,
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(results),
+    };
+  });
 }
 
 /**
@@ -283,6 +307,8 @@ export const bulkCreateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.bulk_create_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -303,7 +329,7 @@ export const bulkCreateEntitiesTool = {
   responseFormatter: bulkCreateEntitiesResponseFormatter,
   // results holds raw batch responses (incl. BatchErrors text), printed in block 0. dryRun is symbolic over caller input.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -17,7 +17,16 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   UNKNOWN_CURRENCY,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
+  recordedUpstreamTraceId,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -74,6 +83,11 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response — dry-run, decline, and real delete alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a declined confirmation or other check before any Graph request, or a Graph 4xx rejection) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the delete). Present on every answer of a real delete, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity deletion result");
 
@@ -123,57 +137,81 @@ export async function deleteEntityLogic(
     };
   }
 
-  const confirmed = await elicitDeleteConfirmation({
-    entityLabel: input.entityType,
-    entityId: input.entityId,
-    sdkContext,
-  });
-  if (!confirmed) {
+  // The write outcome (#422): a failure or decline before the Graph request is
+  // a refusal with evidence; a failure of the request is classified by what Graph
+  // answered (metaWriteOutcomeOptions); anything that cannot show the delete did
+  // not happen is unknown.
+  return withWriteFailureOutcome(metaWriteOutcomeOptions, async (markDispatched) => {
+    const confirmed = await elicitDeleteConfirmation({
+      entityLabel: input.entityType,
+      entityId: input.entityId,
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        success: false,
+        entityId: input.entityId,
+        entityType: input.entityType,
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
+      };
+    }
+
+    // Capture pre-delete raw state once; reused to build both `before` and the
+    // symbolic `after` (a re-read after a hard delete 404s).
+    const beforeRaw = await readMetaEntityRaw(
+      metaService,
+      input.entityType,
+      input.entityId,
+      context
+    );
+    const currency = beforeRaw
+      ? await resolveMetaCurrency(metaService, input.entityType ?? "", beforeRaw, context)
+      : UNKNOWN_CURRENCY;
+    const before: NormalizedEntitySnapshot | undefined = beforeRaw
+      ? (buildMetaSnapshot(input.entityType, input.entityId, beforeRaw, {}, currency) ?? undefined)
+      : undefined;
+
+    const since = markDispatched();
+    const result = await metaService.deleteEntity(input.entityId, context);
+    const operationId = sanitizeOperationId(recordedUpstreamTraceId("x-fb-trace-id", since));
+    const success = (result as Record<string, unknown>)?.success === true;
+
+    const after: NormalizedEntitySnapshot | undefined =
+      success && beforeRaw
+        ? (buildMetaSnapshot(
+            input.entityType,
+            input.entityId,
+            beforeRaw,
+            { status: "DELETED" },
+            currency
+          ) ?? undefined)
+        : undefined;
+
+    // Graph answered 2xx. Only `{ success: true }` confirms the delete; any other
+    // body leaves it unsettled, so it is unknown rather than applied or refused.
+    const writeOutcome = success
+      ? writeOutcomeApplied(operationId)
+      : writeOutcomeUnknown(
+          "Graph answered 2xx without `success: true`, so the delete is not confirmed",
+          operationId
+        );
+
     return {
-      confirmed: false,
-      declineReason: "user_declined",
-      success: false,
+      confirmed: true,
+      success,
       entityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
+      ...(before ? { before } : {}),
+      ...(after ? { after } : {}),
       dispatchedCapability,
+      writeOutcome,
     };
-  }
-
-  // Capture pre-delete raw state once; reused to build both `before` and the
-  // symbolic `after` (a re-read after a hard delete 404s).
-  const beforeRaw = await readMetaEntityRaw(metaService, input.entityType, input.entityId, context);
-  const currency = beforeRaw
-    ? await resolveMetaCurrency(metaService, input.entityType ?? "", beforeRaw, context)
-    : UNKNOWN_CURRENCY;
-  const before: NormalizedEntitySnapshot | undefined = beforeRaw
-    ? (buildMetaSnapshot(input.entityType, input.entityId, beforeRaw, {}, currency) ?? undefined)
-    : undefined;
-
-  const result = await metaService.deleteEntity(input.entityId, context);
-  const success = (result as Record<string, unknown>)?.success === true;
-
-  const after: NormalizedEntitySnapshot | undefined =
-    success && beforeRaw
-      ? (buildMetaSnapshot(
-          input.entityType,
-          input.entityId,
-          beforeRaw,
-          { status: "DELETED" },
-          currency
-        ) ?? undefined)
-      : undefined;
-
-  return {
-    confirmed: true,
-    success,
-    entityId: input.entityId,
-    entityType: input.entityType,
-    timestamp: new Date().toISOString(),
-    ...(before ? { before } : {}),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
+  });
 }
 
 export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTextContent[] {
@@ -232,6 +270,8 @@ export const deleteEntityTool = {
       },
       schemaVersion: 1,
       contractId: "meta.delete_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic apply (expected post-state is
       // the entity with canonical status `deleted`). before/after captured via
       // the read partner around the real delete.
@@ -254,7 +294,7 @@ export const deleteEntityTool = {
   responseFormatter: deleteEntityResponseFormatter,
   // The dry run reads the current entity. The text names only the entity type and ID.
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

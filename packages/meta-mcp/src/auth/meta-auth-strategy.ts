@@ -21,6 +21,7 @@ import {
   MetaRefreshTokenAdapter,
   parseMetaTokenFromHeaders,
   parseMetaAppCredentialsFromHeaders,
+  getMetaAppCredentialFingerprint,
   getMetaCredentialFingerprint,
 } from "./meta-auth-adapter.js";
 
@@ -48,7 +49,7 @@ export class MetaBearerAuthStrategy extends BearerAuthStrategyBase {
 
     return {
       adapter,
-      fingerprint: getMetaCredentialFingerprint(appCreds.appId),
+      fingerprint: getMetaAppCredentialFingerprint(appCreds, token),
       userId: adapter.userId,
       authFlow: "token-exchange",
     };
@@ -74,7 +75,7 @@ export class MetaBearerAuthStrategy extends BearerAuthStrategyBase {
   ): string | undefined {
     const appCreds = parseMetaAppCredentialsFromHeaders(headers);
     if (!appCreds) return undefined;
-    return getMetaCredentialFingerprint(appCreds.appId);
+    return getMetaAppCredentialFingerprint(appCreds, parseMetaTokenFromHeaders(headers));
   }
 
   protected getTokenFingerprint(headers: Record<string, string | string[] | undefined>): string {

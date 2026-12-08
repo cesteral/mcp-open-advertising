@@ -22,6 +22,8 @@ import {
   type ContractTool,
 } from "../../src/testkit/index.js";
 
+import { describeWriteDuration } from "../../src/utils/transport/write-duration.js";
+
 function tool(
   name: string,
   outputShape: z.ZodRawShape = {}
@@ -80,6 +82,8 @@ function repoRegistry(): { protocol_version: string; servers: Array<Record<strin
   return JSON.parse(readFileSync(resolve(dir, "registry.json"), "utf8"));
 }
 
+const fixtureRetryConfig = { timeoutMs: 10_000, maxRetries: 3, maxBackoffMs: 10_000 };
+
 /** A stand-in for a server's `createMcpHttpServer` that serves the card the registry describes. */
 function fakeServerFactory(received: unknown[]) {
   const registry = repoRegistry();
@@ -99,7 +103,10 @@ function fakeServerFactory(received: unknown[]) {
               documentation_url: entry.documentation_url,
               mcp_protocol_versions: [registry.protocol_version],
               transports: [{ type: "streamable_http", endpoint: "/mcp" }],
-              operational: { rollback: { terminalOperations: [{ tool: "dv360_update_entity" }] } },
+              operational: {
+                rollback: { terminalOperations: [{ tool: "dv360_update_entity" }] },
+                writeDuration: describeWriteDuration({ retryConfig: fixtureRetryConfig }),
+              },
             }),
             { status: 200 }
           ),
@@ -111,6 +118,7 @@ function fakeServerFactory(received: unknown[]) {
 
 const received: Array<Record<string, unknown>> = [];
 const serverCard = {
+  retryConfig: fixtureRetryConfig,
   packageName: "dv360-mcp",
   createServer: fakeServerFactory(received),
   platformConfig: { port: 3002, dv360ApiBaseUrl: "https://example.test" },

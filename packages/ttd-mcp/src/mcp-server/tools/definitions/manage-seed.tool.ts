@@ -10,7 +10,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -183,6 +189,11 @@ export const ManageSeedOutputSchema = z.object({
   dispatchedCapability: DispatchedCapabilitySchema.describe(
     "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class; a seed is not a canonical entity). Present on every response."
   ),
+  writeOutcome: writeOutcomeSchema
+    .optional()
+    .describe(
+      "What a create, update, set_default_advertiser or attach_to_campaign did: `applied` (TTD answered 200 with the written object and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or without the written object). Absent on `get` and on a dry run, which write nothing."
+    ),
 });
 
 type ManageSeedInput = z.infer<typeof ManageSeedInputSchema>;
@@ -196,10 +207,30 @@ function throwIfUserErrors(userErrors: unknown[], defaultMessage: string): void 
   });
 }
 
+/**
+ * The write outcome (#422): a failure before the GraphQL request is a refusal
+ * with evidence; a request that was sent is `applied` only when TTD's 200 carries
+ * the written object and no errors, and `unknown` otherwise. A dry run and a
+ * `get` write nothing and state none.
+ */
 export async function manageSeedLogic(
   input: ManageSeedInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<ManageSeedOutput> {
+  if (input.dry_run === true || input.operation === "get") {
+    return runManageSeed(input, context, sdkContext, () => 0);
+  }
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runManageSeed(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runManageSeed(
+  input: ManageSeedInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<ManageSeedOutput> {
   const timestamp = new Date().toISOString();
 
@@ -227,6 +258,7 @@ export async function manageSeedLogic(
 
   switch (input.operation) {
     case "create": {
+      markDispatched();
       const result = (await ttdService.graphqlQuery(
         SEED_CREATE_MUTATION,
         { input: { advertiserId: input.advertiserId, ...input.data } },
@@ -245,6 +277,7 @@ export async function manageSeedLogic(
     }
 
     case "update": {
+      markDispatched();
       const result = (await ttdService.graphqlQuery(
         SEED_UPDATE_MUTATION,
         { input: { id: input.seedId, ...input.data } },
@@ -278,6 +311,7 @@ export async function manageSeedLogic(
     }
 
     case "set_default_advertiser": {
+      markDispatched();
       const result = (await ttdService.graphqlQuery(
         ADVERTISER_SET_DEFAULT_SEED_MUTATION,
         { input: { advertiserId: input.advertiserId, seedId: input.seedId } },
@@ -295,6 +329,7 @@ export async function manageSeedLogic(
     }
 
     case "attach_to_campaign": {
+      markDispatched();
       const result = (await ttdService.graphqlQuery(
         CAMPAIGN_UPDATE_SEED_MUTATION,
         { input: { campaignId: input.campaignId, seedId: input.seedId } },
@@ -326,6 +361,18 @@ export async function manageSeedLogic(
     timestamp,
     effect,
     dispatchedCapability,
+    ...(input.operation === "get"
+      ? {}
+      : {
+          // Only a written object in the 200 confirms the mutation; a create must
+          // also name the new seed.
+          writeOutcome:
+            resultData && typeof resultData === "object" && (input.operation !== "create" || seedId)
+              ? writeOutcomeApplied()
+              : writeOutcomeUnknown(
+                  "TTD answered 200 without the written object, so the answer does not confirm the write"
+                ),
+        }),
   };
 }
 
@@ -432,6 +479,8 @@ export const manageSeedTool = {
       entityIdArgs: ["seedId"],
       schemaVersion: 1,
       contractId: "ttd.manage_seed.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -474,7 +523,7 @@ export const manageSeedTool = {
   logic: manageSeedLogic,
   responseFormatter: manageSeedResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.result"],
+    structuredPaths: ["$.result", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

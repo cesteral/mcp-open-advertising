@@ -10,6 +10,12 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -28,6 +34,7 @@ import {
   resolveSmartPlusCreateCapability,
   smartPlusCreateErrors,
 } from "../utils/smart-plus-dry-run.js";
+import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import { smartPlusIdOf, smartPlusSnapshotFromEntity } from "../utils/smart-plus-snapshot.js";
 import { resolveTiktokCurrency } from "../utils/capture-snapshot.js";
 
@@ -82,6 +89,11 @@ export const CreateSmartPlusEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the create did: `applied` (TikTok answered `code: 0` and named the created id), `refused` (with evidence: a check before any TikTok request, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer that names no created id). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+      ),
   })
   .describe("Upgraded Smart+ entity creation result");
 
@@ -115,32 +127,55 @@ export async function createSmartPlusEntityLogic(
 
   // Fail fast on a mismatched account — only on the real-execution path, so a
   // dry-run preview with a different id is allowed (as on the other write tools).
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+  // The write outcome (#422): a failure before the TikTok request is a refusal
+  // with evidence; a failure of the request is classified by what TikTok answered
+  // (tiktokWriteOutcomeOptions); anything that cannot show the create did not
+  // happen is unknown.
+  let dispatched = false;
+  let writeStart = 0;
+  try {
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  const errors = smartPlusCreateErrors(entityType, input.data);
-  if (errors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid create payload: ${errors.map((e) => e.message).join("; ")}`
+    const errors = smartPlusCreateErrors(entityType, input.data);
+    if (errors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid create payload: ${errors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const entity = await tiktokService.createSmartPlusEntity(entityType, input.data, context);
+    const createdId = smartPlusIdOf(entityType, entity ?? {});
+    const writeOutcome =
+      createdId !== ""
+        ? writeOutcomeApplied()
+        : writeOutcomeUnknown(
+            `TikTok answered code 0 but named no ${entityType} id, so the create is not confirmed`
+          );
+
+    const after: NormalizedEntitySnapshot | undefined = smartPlusSnapshotFromEntity(
+      entityType,
+      createdId,
+      entity,
+      await resolveTiktokCurrency(tiktokService, entityType, entity, context)
     );
+
+    return {
+      entity,
+      entityType,
+      timestamp: new Date().toISOString(),
+      ...(after ? { after } : {}),
+      dispatchedCapability,
+      writeOutcome,
+    };
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
   }
-
-  const entity = await tiktokService.createSmartPlusEntity(entityType, input.data, context);
-
-  const after: NormalizedEntitySnapshot | undefined = smartPlusSnapshotFromEntity(
-    entityType,
-    smartPlusIdOf(entityType, entity),
-    entity,
-    await resolveTiktokCurrency(tiktokService, entityType, entity, context)
-  );
-
-  return {
-    entity,
-    entityType,
-    timestamp: new Date().toISOString(),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
 }
 
 export function createSmartPlusEntityResponseFormatter(
@@ -194,6 +229,8 @@ export const createSmartPlusEntityTool = {
       },
       schemaVersion: 1,
       contractId: "tiktok.create_smart_plus_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
@@ -260,7 +297,7 @@ export const createSmartPlusEntityTool = {
   logic: createSmartPlusEntityLogic,
   responseFormatter: createSmartPlusEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

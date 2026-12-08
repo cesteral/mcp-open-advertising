@@ -36,6 +36,27 @@ function buildLinkedInNextAction(
   return defaultHint;
 }
 
+/**
+ * LinkedIn's own error fields, kept on `McpError.data` for the write outcome. An
+ * answer that is not a JSON object (a proxy's plain text, an HTML page) yields
+ * none, so it is never read as LinkedIn rejecting the write.
+ */
+function linkedinErrorData(_status: number, errorBody: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(errorBody);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const body = parsed as { code?: unknown; serviceErrorCode?: unknown };
+    return {
+      ...(typeof body.code === "string" ? { linkedinCode: body.code } : {}),
+      ...(typeof body.serviceErrorCode === "number"
+        ? { linkedinServiceErrorCode: body.serviceErrorCode }
+        : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
 export const LINKEDIN_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
   initialBackoffMs: 2_000,
@@ -273,6 +294,7 @@ export class LinkedInHttpClient {
           }
         },
         buildNextAction: buildLinkedInNextAction,
+        buildErrorData: linkedinErrorData,
       });
       return readLinkedInResponse(response);
     });

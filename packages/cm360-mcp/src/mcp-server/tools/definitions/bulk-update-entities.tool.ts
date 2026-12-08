@@ -15,7 +15,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  refusedBeforeDispatch,
+  bulkWriteOutcome,
+  withWriteFailureOutcome,
+  BulkOperationResultWithOutcomeSchema,
 } from "@cesteral/shared";
+import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -71,11 +78,8 @@ export const BulkUpdateEntitiesOutputSchema = z
     failureCount: z.number().describe("Number of items that failed"),
     results: z
       .array(
-        z.object({
+        BulkOperationResultWithOutcomeSchema.extend({
           entityId: z.string(),
-          success: z.boolean(),
-          entity: z.record(z.string(), z.any()).optional(),
-          error: z.string().optional(),
         })
       )
       .describe("Per-item results"),
@@ -89,6 +93,11 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any CM360 write request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk update result");
 
@@ -99,6 +108,22 @@ export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateEntitiesOutput> {
+  // The write outcome (#422): a failure before the first CM360 write request
+  // (validation, capacity, a declined or unanswerable confirmation) is a
+  // refusal with evidence; the batch's own outcome follows from its rows
+  // (`bulkWriteOutcome`); a dry run states none.
+  if (input.dry_run === true) return runBulkUpdateEntities(input, context, sdkContext, () => {});
+  return withWriteFailureOutcome(cm360WriteOutcomeOptions, (markDispatched) =>
+    runBulkUpdateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<BulkUpdateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -158,9 +183,12 @@ export async function bulkUpdateEntitiesLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
+  // Every check that refuses is behind us: from here the rows may send writes.
+  markDispatched();
   const bulkResults = await cm360Service.bulkUpdateEntities(
     input.entityType as CM360EntityType,
     input.profileId,
@@ -176,11 +204,12 @@ export async function bulkUpdateEntitiesLogic(
       return {
         entityId: r.entityId,
         success: true,
+        outcome: r.outcome,
         entity: r.entity as unknown as Record<string, any>,
       };
     }
     failed++;
-    return { entityId: r.entityId, success: false, error: r.error };
+    return { entityId: r.entityId, success: false, outcome: r.outcome, error: r.error };
   });
 
   const effect: EffectResult = {
@@ -202,6 +231,7 @@ export async function bulkUpdateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -330,6 +360,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "cm360.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -358,7 +390,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

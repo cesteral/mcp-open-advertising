@@ -12,6 +12,11 @@ import {
   resolveDatePreset,
 } from "@cesteral/shared";
 import type { ReportDimension } from "./report-dimensions.js";
+import {
+  envelopeRequestId,
+  unconfirmedAnswerError,
+  type SnapchatWriteHooks,
+} from "./write-outcome.js";
 import { accountDayRange, assertOnHourBoundary } from "../../utils/report-time.js";
 import {
   fetchGuardedDownload,
@@ -79,14 +84,16 @@ export class SnapchatReportingService {
    */
   async submitReport(
     reportConfig: SnapchatReportConfig,
-    context?: RequestContext
-  ): Promise<{ task_id: string }> {
+    context?: RequestContext,
+    hooks?: SnapchatWriteHooks
+  ): Promise<{ task_id: string; request_id?: string }> {
     const granularity = reportConfig.granularity ?? "DAY";
     if (granularity === "DAY" || granularity === "HOUR") {
       assertOnHourBoundary("start_time", reportConfig.start_time);
       assertOnHourBoundary("end_time", reportConfig.end_time);
     }
 
+    hooks?.onSend?.();
     await consumeSnapchatReportingQuota(this.rateLimiter, this.httpClient);
 
     const queryParams: Record<string, string> = {
@@ -115,13 +122,16 @@ export class SnapchatReportingService {
 
     const reportId = result.async_stats_reports?.[0]?.async_stats_report?.report_run_id;
     if (!reportId) {
-      throw new McpError(
-        JsonRpcErrorCode.InternalError,
-        "Snapchat async reporting: no report id returned from submit"
+      throw unconfirmedAnswerError(
+        "Snapchat async reporting: no report id returned from submit",
+        envelopeRequestId(result),
+        {},
+        JsonRpcErrorCode.InternalError
       );
     }
 
-    return { task_id: reportId };
+    const requestId = envelopeRequestId(result);
+    return { task_id: reportId, ...(requestId ? { request_id: requestId } : {}) };
   }
 
   /**

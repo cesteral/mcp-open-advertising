@@ -11,6 +11,10 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -27,6 +31,10 @@ import {
   summarizeConversionOutcome,
   findDuplicateConversionIds,
 } from "../utils/conversion-governance.js";
+import {
+  SA360_WRITE_OUTCOME_OPTIONS,
+  conversionAnswerOutcome,
+} from "../../../services/sa360-v2/write-outcome.js";
 
 const TOOL_NAME = "sa360_update_conversions";
 const TOOL_TITLE = "Update SA360 Conversions";
@@ -127,6 +135,11 @@ export const UpdateConversionsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload_conversions` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (SA360 echoed every submitted conversion row with no row error), `refused` (with evidence: a check that ran before any SA360 request, or a declined confirmation) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx that does not confirm every row; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Conversion update result");
 
@@ -161,78 +174,87 @@ export async function updateConversionsLogic(
     };
   }
 
-  // v2 requires a unique conversionId per conversion in a request; refuse
-  // before prompting or spending an API call.
-  const duplicates = findDuplicateConversionIds(input.conversions);
-  if (duplicates.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      duplicates.map((d) => `conversion[${d.index}]: ${d.message}`).join("; ")
+  // The write outcome (#444): a failure or decline before the SA360 request is a
+  // refusal with evidence; the answer decides the rest (SA360_WRITE_OUTCOME_OPTIONS).
+  return withWriteFailureOutcome(SA360_WRITE_OUTCOME_OPTIONS, async (markDispatched) => {
+    // v2 requires a unique conversionId per conversion in a request; refuse
+    // before prompting or spending an API call.
+    const duplicates = findDuplicateConversionIds(input.conversions);
+    if (duplicates.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        duplicates.map((d) => `conversion[${d.index}]: ${d.message}`).join("; ")
+      );
+    }
+
+    const confirmed = await elicitConversionUploadConfirmation({
+      count: input.conversions.length,
+      operation: "update",
+      impactPreview: input.conversions.map((c) => c.conversionId),
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        result: {},
+        requestedCount: 0,
+        updatedCount: 0,
+        failedCount: 0,
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch(
+          "The conversion update was declined at the confirmation prompt"
+        ),
+      };
+    }
+
+    const { conversionService } = resolveSessionServices(sdkContext);
+
+    markDispatched();
+    const result = await conversionService.updateConversions(
+      input.agencyId,
+      input.advertiserId,
+      input.conversions,
+      context,
+      input.customerId
     );
-  }
 
-  const confirmed = await elicitConversionUploadConfirmation({
-    count: input.conversions.length,
-    operation: "update",
-    impactPreview: input.conversions.map((c) => c.conversionId),
-    sdkContext,
-  });
-  if (!confirmed) {
+    // Reconcile the API response against the request: SA360 can return HTTP 200
+    // while rejecting individual rows. Only count rows the API acknowledged.
+    const outcome = summarizeConversionOutcome(result, input.conversions.length);
+
+    // Effect emitted ONLY when SA360 accepted at least one row. A fully-rejected
+    // update is not a completed conversion write — emitting an effect would record
+    // a governance action that did not happen. The summary is scalar-only and
+    // non-PII (no conversionId/clickId/revenue rows or raw payloads).
+    const effect: EffectResult | undefined =
+      outcome.succeeded > 0
+        ? {
+            effectKind: EFFECT_KIND,
+            summary: {
+              agency_id: input.agencyId,
+              advertiser_id: input.advertiserId,
+              requested_count: outcome.requested,
+              succeeded_count: outcome.succeeded,
+              failed_count: outcome.failed,
+              operation: "update",
+            },
+          }
+        : undefined;
+
     return {
-      confirmed: false,
-      declineReason: "user_declined",
-      result: {},
-      requestedCount: 0,
-      updatedCount: 0,
-      failedCount: 0,
+      confirmed: true,
+      result: result as Record<string, any>,
+      requestedCount: outcome.requested,
+      updatedCount: outcome.succeeded,
+      failedCount: outcome.failed,
       timestamp: new Date().toISOString(),
+      effect,
       dispatchedCapability,
+      writeOutcome: conversionAnswerOutcome(result, input.conversions.length),
     };
-  }
-
-  const { conversionService } = resolveSessionServices(sdkContext);
-
-  const result = await conversionService.updateConversions(
-    input.agencyId,
-    input.advertiserId,
-    input.conversions,
-    context,
-    input.customerId
-  );
-
-  // Reconcile the API response against the request: SA360 can return HTTP 200
-  // while rejecting individual rows. Only count rows the API acknowledged.
-  const outcome = summarizeConversionOutcome(result, input.conversions.length);
-
-  // Effect emitted ONLY when SA360 accepted at least one row. A fully-rejected
-  // update is not a completed conversion write — emitting an effect would record
-  // a governance action that did not happen. The summary is scalar-only and
-  // non-PII (no conversionId/clickId/revenue rows or raw payloads).
-  const effect: EffectResult | undefined =
-    outcome.succeeded > 0
-      ? {
-          effectKind: EFFECT_KIND,
-          summary: {
-            agency_id: input.agencyId,
-            advertiser_id: input.advertiserId,
-            requested_count: outcome.requested,
-            succeeded_count: outcome.succeeded,
-            failed_count: outcome.failed,
-            operation: "update",
-          },
-        }
-      : undefined;
-
-  return {
-    confirmed: true,
-    result: result as Record<string, any>,
-    requestedCount: outcome.requested,
-    updatedCount: outcome.succeeded,
-    failedCount: outcome.failed,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+  });
 }
 
 /**
@@ -354,6 +376,8 @@ export const updateConversionsTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -395,7 +419,7 @@ export const updateConversionsTool = {
   logic: updateConversionsLogic,
   responseFormatter: updateConversionsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.result"],
+    structuredPaths: ["$.result", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

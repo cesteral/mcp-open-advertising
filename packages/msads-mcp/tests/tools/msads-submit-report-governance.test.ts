@@ -33,7 +33,10 @@ describe("msads_submit_report governance contract (effect class)", () => {
     svc = {
       submitReport: vi.fn().mockResolvedValue("req-1"),
     };
-    mockResolveSessionServices.mockReturnValue({ msadsReportingService: svc });
+    mockResolveSessionServices.mockReturnValue({
+      boundAccountId: "123456789",
+      msadsReportingService: svc,
+    });
   });
 
   it("dry_run returns a symbolic effect preview, no API call", async () => {

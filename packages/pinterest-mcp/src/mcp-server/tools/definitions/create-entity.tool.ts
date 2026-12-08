@@ -3,13 +3,21 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
 import { getEntityTypeEnum, type PinterestEntityType } from "../utils/entity-mapping.js";
 import {
   runPinterestCreateDryRun,
   resolvePinterestCreateCapability,
   symbolicValidate,
 } from "../utils/dry-run.js";
-import { McpError, JsonRpcErrorCode, assertAccountScope } from "@cesteral/shared";
+import {
+  McpError,
+  JsonRpcErrorCode,
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+} from "@cesteral/shared";
 import { BILLABLE_EVENTS, ENTITY_STATUSES, OBJECTIVE_TYPES } from "../utils/pinterest-fields.js";
 import {
   resolvePinterestCurrency,
@@ -79,6 +87,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the create did: `applied` when Pinterest's answer carried the created entity and its id, `refused` (with evidence) when a check ran before any Pinterest request, otherwise `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity creation result");
 
@@ -89,6 +102,18 @@ export async function createEntityLogic(
   input: CreateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateEntityOutput> {
+  if (input.dry_run === true) return runCreateEntity(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runCreateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateEntity(
+  input: CreateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateEntityOutput> {
   const { pinterestService, boundAdAccountId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
@@ -125,6 +150,7 @@ export async function createEntityLogic(
     );
   }
 
+  markDispatched();
   const entity = (await pinterestService.createEntity(
     input.entityType as PinterestEntityType,
     { adAccountId: input.adAccountId },
@@ -154,6 +180,7 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -206,6 +233,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "pinterest.create_entity.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
@@ -267,7 +296,7 @@ export const createEntityTool = {
   responseFormatter: createEntityResponseFormatter,
   // The dry run is symbolic over caller data (no read), so $.dryRun is not declared.
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

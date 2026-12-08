@@ -10,8 +10,9 @@ const TOOL_NAME = "ttd_get_report_schedule";
 const TOOL_TITLE = "Get TTD Report Schedule";
 const TOOL_DESCRIPTION = `Get full details for a specific TTD report schedule by ID.
 
-Returns the complete schedule configuration including dimensions, metrics, filters,
-schedule type, and date range settings.
+Returns a normalized summary (name, frequency, status, template ID, advertiser IDs, creation time)
+and TTD's raw record, which carries the date range, entity filters, file format and email recipients.
+Dimensions and metrics belong to the report template: see \`ttd_get_report_template\`.
 
 Use \`ttd_list_report_schedules\` to discover schedule IDs.`;
 

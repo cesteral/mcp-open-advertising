@@ -52,6 +52,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 vi.hoisted(() => {
   process.env.TIKTOK_VIDEO_UPLOAD_POLL_INTERVAL_MS = "1";
   process.env.TIKTOK_VIDEO_UPLOAD_MAX_POLL_ATTEMPTS = "3";
+  // Campaign copy task polling (10 s by default): timing only.
+  process.env.TIKTOK_COPY_TASK_POLL_INTERVAL_MS = "1";
+  process.env.TIKTOK_COPY_TASK_MAX_POLL_ATTEMPTS = "3";
 });
 
 import { mcpConfig } from "../../src/config/index.js";
@@ -1016,20 +1019,230 @@ describe("tiktok_adjust_bids → adgroup/get/ then adgroup/update/ {bid_price} p
   });
 });
 
-describe("tiktok_duplicate_entity refuses (no copy endpoint in the SDK)", () => {
-  it("sends nothing", async () => {
+describe("tiktok_duplicate_entity → campaign/copy/task/create/ + campaign/copy/task/check/", () => {
+  // basis: TikTok for Business API docs, read in a rendered browser 2026-12-07
+  // (the official SDK has no copy endpoint):
+  //   - POST /campaign/copy/task/create/, doc id 1788434394151938
+  //     https://business-api.tiktok.com/portal/docs?id=1788434394151938
+  //     body: advertiser_id, campaign_id, request_id (all required; request_id
+  //     "a string representation of a 64-bit integer"), operation_status
+  //     (ENABLE | DISABLE, default DISABLE), campaign_name, budget,
+  //     schedule_type / schedule_start_time / schedule_end_time (one shared
+  //     schedule for all new ad groups), deep_copy_mode (DEFAULT | CUSTOM).
+  //     Response data: task_id ("" when adgroup_error_list is not empty),
+  //     adgroup_error_list[{ adgroup_id, error_message }].
+  //   - GET /campaign/copy/task/check/, doc id 1788434463507458
+  //     https://business-api.tiktok.com/portal/docs?id=1788434463507458
+  //     params: advertiser_id, task_id (required). Response data: task_status
+  //     (RUNNING | SUCCESS | FAILURE), task_info, task_result { campaign_id,
+  //     campaign_name, campaign_error_infos[], adgroup_result_list[] }.
+  //   - Guide: https://business-api.tiktok.com/portal/docs/copy-a-campaign/v1.3
+  // The check page's curl example sends advertiser_id and task_id in a GET body;
+  // this server sends them as query parameters like every other TikTok GET.
+  const SOURCE = "1800000000000001";
+  const NEW_CAMPAIGN = "1800000000000099";
+  const TASK = "1900000000000001";
+
+  function routeCopy(checks: Array<Record<string, unknown>>) {
+    stub.route({
+      method: "POST",
+      path: `${V}/campaign/copy/task/create/`,
+      data: { task_id: TASK, adgroup_error_list: [] },
+    });
+    let n = 0;
+    stub.route({
+      method: "GET",
+      path: `${V}/campaign/copy/task/check/`,
+      data: () => checks[Math.min(n++, checks.length - 1)],
+    });
+  }
+  const running = { task_status: "RUNNING" };
+  const success = {
+    task_status: "SUCCESS",
+    task_info: {
+      total_ad_count: 2,
+      success_ad_count: 2,
+      total_smart_creative_adgroup_count: 0,
+      success_smart_creative_adgroup_count: 0,
+    },
+    task_result: {
+      campaign_id: NEW_CAMPAIGN,
+      campaign_name: "COPIED_Source",
+      campaign_error_infos: [],
+      adgroup_result_list: [
+        {
+          adgroup_id: "1700000000000099",
+          adgroup_name: "AG",
+          total_ad_count: 2,
+          success_ad_count: 2,
+          adgroup_error_list: [],
+          ad_status: "ALL_SUCCESS",
+          is_smart_creative: false,
+        },
+      ],
+    },
+  };
+  function routeCopyRead(status: string) {
+    stub.route({
+      method: "GET",
+      path: `${V}/campaign/get/`,
+      data: {
+        list: [
+          {
+            campaign_id: NEW_CAMPAIGN,
+            campaign_name: "COPIED_Source",
+            status,
+            objective_type: "TRAFFIC",
+            budget: 100,
+            budget_mode: "BUDGET_MODE_DAY",
+          },
+        ],
+      },
+    });
+    routeAdvertiserCurrency();
+  }
+  const input = (extra: Record<string, unknown> = {}) =>
+    DuplicateEntityInputSchema.parse({
+      entityType: "campaign",
+      advertiserId: ADV,
+      entityId: SOURCE,
+      ...extra,
+    });
+
+  it("creates the task DISABLEd in default copy mode, polls the check, and returns the disabled copy", async () => {
+    routeCopy([running, success]);
+    routeCopyRead("CAMPAIGN_STATUS_DISABLE");
+
+    const out = await duplicateEntityLogic(
+      input({
+        options: { campaign_name: "COPIED_Source", budget: 100, operation_status: "ENABLE" },
+      }),
+      ctx,
+      sdk
+    );
+
+    const create = onlyWrite();
+    expect(create.method).toBe("POST");
+    expect(create.url).toBe(`${API}/campaign/copy/task/create/`);
+    expectJsonAuth(create);
+    expect(create.body).toEqual({
+      advertiser_id: ADV,
+      campaign_id: SOURCE,
+      request_id: expect.stringMatching(/^[1-9]\d{0,18}$/),
+      operation_status: "DISABLE", // the caller's ENABLE is ignored
+      deep_copy_mode: "DEFAULT",
+      campaign_name: "COPIED_Source",
+      budget: 100,
+    });
+
+    const checks = apiRequests().filter((r) => r.path === `${V}/campaign/copy/task/check/`);
+    expect(checks).toHaveLength(2); // RUNNING, then SUCCESS
+    for (const c of checks) {
+      expect(c.method).toBe("GET");
+      expect(c.url.startsWith(`${API}/campaign/copy/task/check/?`)).toBe(true);
+      expect(c.query).toEqual({ advertiser_id: ADV, task_id: TASK });
+      expect(c.headers["access-token"]).toBe(TEST_ACCESS_TOKEN);
+    }
+
+    expect(out.newEntity.campaign_id).toBe(NEW_CAMPAIGN);
+    expect(out.copy).toMatchObject({
+      taskId: TASK,
+      taskStatus: "SUCCESS",
+      successAdCount: 2,
+      warnings: [],
+    });
+    expect(out.after?.status.canonical).toBe("paused");
+    expect(out.after?.platformEntityId).toBe(NEW_CAMPAIGN);
+    // A disabled copy needs no corrective write.
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("sends one shared ad group schedule when asked", async () => {
+    routeCopy([success]);
+    routeCopyRead("CAMPAIGN_STATUS_DISABLE");
+    await duplicateEntityLogic(
+      input({
+        options: { schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: "2027-03-01 00:00:00" },
+      }),
+      ctx,
+      sdk
+    );
+    expect(onlyWrite().body).toMatchObject({
+      schedule_type: "SCHEDULE_FROM_NOW",
+      schedule_start_time: "2027-03-01 00:00:00",
+    });
+  });
+
+  it("disables the copy when TikTok did not honour DISABLE", async () => {
+    routeCopy([success]);
+    routeCopyRead("CAMPAIGN_STATUS_ENABLE");
+    stub.route({ method: "POST", path: `${V}/campaign/status/update/`, data: {} });
+
+    await duplicateEntityLogic(input(), ctx, sdk);
+
+    const w = writes();
+    expect(w).toHaveLength(2);
+    expect(w[1]!.url).toBe(`${API}/campaign/status/update/`);
+    expect(w[1]!.body).toEqual({
+      advertiser_id: ADV,
+      campaign_ids: [NEW_CAMPAIGN],
+      operation_status: "DISABLE",
+    });
+  });
+
+  it("throws on a FAILURE task, with TikTok's errors and the 2027 hint", async () => {
+    routeCopy([
+      {
+        task_status: "FAILURE",
+        task_result: {
+          campaign_id: NEW_CAMPAIGN,
+          campaign_name: "x",
+          campaign_error_infos: ["objective cannot be copied"],
+        },
+      },
+    ]);
+    await expect(duplicateEntityLogic(input(), ctx, sdk)).rejects.toThrow(
+      /objective cannot be copied[\s\S]*2027-01-01/
+    );
+  });
+
+  it("starts no check when TikTok returns no task id (ad group errors)", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/campaign/copy/task/create/`,
+      data: {
+        task_id: "",
+        adgroup_error_list: [
+          { adgroup_id: "1700000000000002", error_message: "Start time is in the past" },
+        ],
+      },
+    });
+    await expect(duplicateEntityLogic(input(), ctx, sdk)).rejects.toThrow(
+      /Start time is in the past/
+    );
+    expect(apiRequests().filter((r) => r.path.endsWith("/check/"))).toHaveLength(0);
+  });
+
+  it("gives up with a Timeout naming the task when it never finishes", async () => {
+    routeCopy([running]);
+    await expect(duplicateEntityLogic(input(), ctx, sdk)).rejects.toMatchObject({
+      code: -32004,
+      message: expect.stringContaining(TASK),
+    });
+  });
+
+  it.each(["adGroup", "ad"] as const)("%s refuses and sends nothing", async (entityType) => {
     await expect(
-      duplicateEntityLogic(
-        DuplicateEntityInputSchema.parse({
-          entityType: "campaign",
-          advertiserId: ADV,
-          entityId: "1800000000000001",
-        }),
-        ctx,
-        sdk
-      )
-    ).rejects.toMatchObject({ code: -32600 });
-    // basis: no `*/copy/` path among the SDK's api/*.py operations.
+      duplicateEntityLogic(input({ entityType, entityId: "1700000000000001" }), ctx, sdk)
+    ).rejects.toMatchObject({ code: -32600, message: expect.stringContaining("campaigns only") });
+    // basis: the docs above define only /campaign/copy/task/*; the SDK has no ad group / ad copy path.
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  it("refuses an unknown option before any request", async () => {
+    await expect(
+      duplicateEntityLogic(input({ options: { adgroup_list: [] } }), ctx, sdk)
+    ).rejects.toMatchObject({ code: -32602 });
     expect(stub.requests).toHaveLength(0);
   });
 });

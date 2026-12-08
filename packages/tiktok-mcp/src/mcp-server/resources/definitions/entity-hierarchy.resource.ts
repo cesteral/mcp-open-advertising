@@ -117,7 +117,7 @@ TikTok uses page-based pagination (NOT cursor-based):
 | \`tiktok_adjust_bids\` | Batch bid adjustment | ✓ |
 | \`tiktok_search_targeting\` | Search targeting options | |
 | \`tiktok_get_targeting_options\` | Browse targeting categories | |
-| \`tiktok_duplicate_entity\` | Duplicate campaign/adGroup/ad | |
+| \`tiktok_duplicate_entity\` | Duplicate a campaign with its ad groups and ads (TikTok copy task, campaigns only; the copy is disabled) | |
 | \`tiktok_get_audience_estimate\` | Audience size estimation | |
 | \`tiktok_get_ad_preview\` | Not available (no v1.3 preview endpoint) | |
 | \`tiktok_validate_entity\` | Client-side payload validation | |

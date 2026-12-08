@@ -210,7 +210,7 @@ describe("TtdService", () => {
     });
 
     // TTD v3 paged responses carry TotalFilteredCount / TotalUnfilteredCount
-    // (docs/api/TTD_Foundations.md §12). There is no `TotalCount` field — the
+    // (TTD Foundations §12 "Rate Limits"). There is no `TotalCount` field — the
     // old read of it left totalCount at 0 and stopped every listing at page 1.
     function page(n: number, startId = 0) {
       return Array.from({ length: n }, (_, i) => ({ CampaignId: `c${startId + i}` }));

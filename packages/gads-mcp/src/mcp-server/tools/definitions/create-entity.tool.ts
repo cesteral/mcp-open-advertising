@@ -8,7 +8,19 @@ import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import { runGAdsCreateDryRun, resolveGAdsCreateCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import {
+  McpError,
+  JsonRpcErrorCode,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+} from "@cesteral/shared";
+import { assertMutateOpSupported } from "../utils/entity-mapping.js";
+import {
+  gadsRequestId,
+  gadsWriteOutcomeOptions,
+  mutateAnswerOutcome,
+} from "../../../services/gads/write-outcome.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -70,6 +82,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Google Ads confirmed it with a resource name), `refused` (with evidence: a check that ran before any Google Ads request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx that does not confirm the write; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Google's request id when it gave one."
+      ),
   })
   .describe("Entity creation result");
 
@@ -98,39 +115,54 @@ export async function createEntityLogic(
     };
   }
 
-  // Fail fast on an empty create payload before hitting the API (finding 6.20).
-  // Google Ads validates field-level payloads server-side via the mutate call
-  // (native validateOnly), so no extra client-side symbolic pass is added here —
-  // only the empty-payload guard, which the API would otherwise reject opaquely.
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to create a Google Ads entity."
-    );
-  }
+  // The write outcome (#444): a check before the :mutate request is a refusal
+  // with evidence; the answer decides the rest (see docs/write-outcome.md).
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    // Fail fast on an empty create payload before hitting the API (finding 6.20).
+    // Google Ads validates field-level payloads server-side via the mutate call
+    // (native validateOnly), so no extra client-side symbolic pass is added here —
+    // only the empty-payload guard, which the API would otherwise reject opaquely.
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to create a Google Ads entity."
+      );
+    }
 
-  const result = (await gadsService.createEntity(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    input.data,
-    context
-  )) as Record<string, any>;
+    assertMutateOpSupported(input.entityType as GAdsEntityType, "create");
 
-  // Re-read the created entity for the canonical `after` snapshot. The mutate
-  // response carries the new resourceName; its last segment is the entity ID.
-  // Create has no `before`. Best-effort: undefined for out-of-scope kinds.
-  const resourceName: unknown = result?.results?.[0]?.resourceName ?? result?.resourceName;
-  const createdId = typeof resourceName === "string" ? resourceName.split("/").pop() : undefined;
-  const after: NormalizedEntitySnapshot | undefined = createdId
-    ? await captureGAdsSnapshot(gadsService, input.entityType, input.customerId, createdId, context)
-    : undefined;
+    const since = markDispatched();
+    const result = (await gadsService.createEntity(
+      input.entityType as GAdsEntityType,
+      input.customerId,
+      input.data,
+      context
+    )) as Record<string, any>;
+    const writeOutcome = mutateAnswerOutcome(result, 1, gadsRequestId(since));
 
-  return {
-    mutateResult: result,
-    timestamp: new Date().toISOString(),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
+    // Re-read the created entity for the canonical `after` snapshot. The mutate
+    // response carries the new resourceName; its last segment is the entity ID.
+    // Create has no `before`. Best-effort: undefined for out-of-scope kinds.
+    const resourceName: unknown = result?.results?.[0]?.resourceName ?? result?.resourceName;
+    const createdId = typeof resourceName === "string" ? resourceName.split("/").pop() : undefined;
+    const after: NormalizedEntitySnapshot | undefined = createdId
+      ? await captureGAdsSnapshot(
+          gadsService,
+          input.entityType,
+          input.customerId,
+          createdId,
+          context
+        )
+      : undefined;
+
+    return {
+      mutateResult: result,
+      timestamp: new Date().toISOString(),
+      ...(after ? { after } : {}),
+      dispatchedCapability,
+      writeOutcome,
+    };
+  });
 }
 
 export function createEntityResponseFormatter(result: CreateEntityOutput): McpTextContent[] {
@@ -188,6 +220,8 @@ export const createEntityTool = {
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -229,7 +263,7 @@ export const createEntityTool = {
   responseFormatter: createEntityResponseFormatter,
   // The dry run is validated natively (validateOnly), so validationErrors carry Google's raw error body; after carries the created entity's displayName.
   untrustedContent: {
-    structuredPaths: ["$.mutateResult", "$.after", "$.dryRun"],
+    structuredPaths: ["$.mutateResult", "$.after", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

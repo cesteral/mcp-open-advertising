@@ -229,6 +229,18 @@ describe("TikTokHttpClient", () => {
       }
     });
 
+    it("marks an envelope error as an HTTP 200 and carries the TikTok code (#448)", async () => {
+      mockTikTokErrorResponse(40999, "unlisted");
+
+      try {
+        await client.get("/open_api/v1.3/campaign/get/");
+        expect.fail("Should have thrown");
+      } catch (error: any) {
+        expect(error.data?.httpStatus).toBe(200);
+        expect(error.data?.tiktokCode).toBe(40999);
+      }
+    });
+
     it("does not treat 40002 PARAM_ERROR as an auth failure", async () => {
       mockTikTokErrorResponse(40002, "Invalid parameter");
 

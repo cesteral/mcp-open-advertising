@@ -20,7 +20,13 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { cm360WriteOutcomeOptions, hasEntityId } from "../../../services/cm360/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -70,6 +76,11 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (CM360 answered 2xx with the updated entity, which carries its `id`), `refused` (a check before any CM360 request; CM360's own 4xx answers are never stated refused, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 4xx or 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity update result");
 
@@ -80,6 +91,23 @@ export async function updateEntityLogic(
   input: UpdateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UpdateEntityOutput> {
+  // The write outcome (#422): a failure before the PATCH request (validation,
+  // an unconfirmed irreversible change, the before-snapshot read) is a refusal
+  // with evidence; a failure of the request is `unknown` (no grounded
+  // definitive-rejection set, see services/cm360/write-outcome.ts); a dry run
+  // states none.
+  if (input.dry_run === true) return runUpdateEntity(input, context, sdkContext, () => {});
+  return withWriteFailureOutcome(cm360WriteOutcomeOptions, (markDispatched) =>
+    runUpdateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUpdateEntity(
+  input: UpdateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<UpdateEntityOutput> {
   const { cm360Service } = resolveSessionServices(sdkContext);
 
@@ -153,7 +181,10 @@ export async function updateEntityLogic(
     input.profileId,
     input.entityId,
     input.data,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   );
 
   // R4-U2: the CM360 PATCH returns the updated entity — normalize it directly,
@@ -179,6 +210,13 @@ export async function updateEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // CM360 answers a PATCH with the updated resource, which carries its id.
+    // Any other 2xx body does not confirm the update.
+    writeOutcome: hasEntityId(entity)
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "CM360 answered 2xx without the updated entity's id, so the update is not confirmed"
+        ),
   };
 }
 
@@ -238,6 +276,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "cm360.update_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // R4-U2: `dry_run` is symbolic apply — CM360 exposes no native validate
       // / preview / draft mode. Validation runs symbolic business rules;
       // expected post-state is the read-partner snapshot merged with the patch
@@ -279,7 +319,7 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // The dry run reads the current entity (read partner) and merges the patch, so its expected post-state carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.entity", "$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

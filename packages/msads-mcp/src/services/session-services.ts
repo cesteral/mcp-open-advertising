@@ -13,6 +13,12 @@ export interface SessionServices {
   msadsService: MsAdsService;
   msadsCustomerService: MsAdsService;
   msadsReportingService: MsAdsReportingService;
+  /**
+   * The account the `CustomerAccountId` header pinned for this session. Every
+   * upstream request carries it, so a tool's own `accountId` argument may only
+   * repeat it (see `assertMsAdsAccountScope`).
+   */
+  boundAccountId: string;
 }
 
 export interface MsAdsSessionConfig {
@@ -66,5 +72,10 @@ export function createSessionServices(
     config.reportPollIntervalMs
   );
 
-  return { msadsService, msadsCustomerService, msadsReportingService };
+  return {
+    msadsService,
+    msadsCustomerService,
+    msadsReportingService,
+    boundAccountId: authAdapter.accountId,
+  };
 }

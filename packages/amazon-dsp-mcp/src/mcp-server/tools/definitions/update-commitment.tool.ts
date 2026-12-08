@@ -13,7 +13,12 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { WriteOutcomeField } from "../utils/write-outcome-fields.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   DSPCommitmentSchema,
@@ -118,6 +123,7 @@ export const UpdateCommitmentOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The (operation, entityKind) this call resolved to. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: WriteOutcomeField,
   })
   .describe("Commitment update result");
 
@@ -148,9 +154,8 @@ export async function updateCommitmentLogic(
   // then labels the projected snapshot with the caller's profileId. Gating only
   // the wet path left that misattribution live in governance PREVIEW data,
   // which is exactly what a reviewer approves from.
-  assertAccountScope(input.profileId, boundProfileId, "profileId");
-
   if (input.dry_run === true) {
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
     const dryRun = await runCommitmentUpdateDryRun(
       {
         commitmentId: input.commitmentId,
@@ -169,37 +174,51 @@ export async function updateCommitmentLogic(
     };
   }
 
-  // Best-effort pre-state capture. A read failure leaves `before` undefined
-  // (mirrors update_entity behavior); the write still proceeds because a
-  // missing pre-snapshot is non-fatal for the governance contract.
-  const before = await captureCommitmentSnapshot(
-    amazonDspV1Service,
-    input.commitmentId,
-    input.profileId,
-    context
-  );
+  // The write outcome (#444): a mismatched account is a refusal with evidence;
+  // from `markDispatched` on, a failure is classified by what Amazon answered
+  // (never a refusal, see AMAZON_DSP_WRITE_OUTCOME). A commitment moves money:
+  // the update is `applied` only when Amazon's answer names the commitment that
+  // was asked to change.
+  let before: Awaited<ReturnType<typeof captureCommitmentSnapshot>> = undefined;
+  const updated = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
 
-  // Spread `data` first, then pin commitmentId from the top-level input —
-  // the top-level field is the authoritative ID; any value smuggled into
-  // `data.commitmentId` is ignored.
-  const updated = (await amazonDspV1Service.updateCommitment(
-    { ...input.data, commitmentId: input.commitmentId } as DSPCommitmentUpdateT,
-    context
-  )) as DSPCommitmentT;
+    // Best-effort pre-state capture. A read failure leaves `before` undefined
+    // (mirrors update_entity behavior); the write still proceeds because a
+    // missing pre-snapshot is non-fatal for the governance contract.
+    before = await captureCommitmentSnapshot(
+      amazonDspV1Service,
+      input.commitmentId,
+      input.profileId,
+      context
+    );
 
-  // The Amazon DSP update endpoint returns the full updated commitment in
-  // success[0].commitment (already unwrapped by the service layer). Normalise
-  // it directly — same pattern as snapshotFromAmazonDspEntity.
+    markDispatched();
+    return (await amazonDspV1Service.updateCommitment(
+      { ...input.data, commitmentId: input.commitmentId } as DSPCommitmentUpdateT,
+      context
+    )) as DSPCommitmentT;
+  });
+
+  const confirmed =
+    (updated as Record<string, unknown> | undefined)?.commitmentId === input.commitmentId;
+
   const after = buildCommitmentSnapshot(input.commitmentId, input.profileId, updated, {});
 
   return {
     commitmentId: input.commitmentId,
-    updated: true,
+    updated: confirmed,
     commitment: updated,
     timestamp: new Date().toISOString(),
     ...(before ? { before } : {}),
-    after,
+    // Only an update Amazon's answer confirms carries a post-write snapshot.
+    ...(confirmed ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: confirmed
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "Amazon answered 2xx with a commitment that does not carry the requested commitmentId, so the update is not confirmed"
+        ),
   };
 }
 
@@ -258,6 +277,8 @@ export const updateCommitmentTool = {
       },
       schemaVersion: 1,
       contractId: "amazon_dsp.update_commitment.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Amazon's v1 commitment update endpoint exposes no native preview;
       // dry-run is symbolic apply (validation + post-state via read partner
       // + shallow patch merge). before/after are captured pre-write and
@@ -290,7 +311,7 @@ export const updateCommitmentTool = {
   responseFormatter: updateCommitmentResponseFormatter,
   // Formatter prints only commitmentId and symbolic validation text over caller input, so no content block carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.commitment", "$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.commitment", "$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

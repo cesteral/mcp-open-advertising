@@ -8,7 +8,7 @@
 //
 //   contractId === `${contractPlatformSlug}.${contractToolSlug}.v${schemaVersion}`
 //
-// Downstream governance (`cesteral-intelligence` admitWriteTool) reads the
+// Downstream governance (its write-tool admission) reads the
 // annotation's `contractPlatformSlug` / `contractToolSlug` fields and rejects a
 // tool whose `contractId` does not match the slug-derived form. The release
 // manifest historically *derived* the slugs from `contractId` and never

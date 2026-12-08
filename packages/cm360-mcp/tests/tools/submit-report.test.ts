@@ -217,7 +217,8 @@ describe("submitReportLogic", () => {
         type: "STANDARD",
         criteria: { dateRange: { relativeDateRange: "LAST_7_DAYS" } },
       },
-      mockContext
+      mockContext,
+      expect.any(Function)
     );
   });
 

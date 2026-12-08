@@ -34,6 +34,7 @@ import {
 import { registerToolScopes } from "../../src/auth/tool-scopes.js";
 import { currentServingEra, type McpServingEra } from "../../src/utils/mcp/serving-era.js";
 import type { AuthStrategy, AuthResult } from "../../src/auth/auth-strategy.js";
+import { authSettingError } from "../../src/utils/mcp-errors.js";
 
 const MODERN = "2026-07-28";
 
@@ -41,6 +42,11 @@ function fakeAuthStrategy(authType: string): AuthStrategy {
   const fp = (headers: Record<string, string | string[] | undefined>) => {
     const v = headers["x-fake-cred"];
     const cred = Array.isArray(v) ? v[0] : v;
+    // A credential without its account setting, like a TikTok token without
+    // X-TikTok-Advertiser-Id: a connection setting is missing (#445).
+    if (cred && headers["x-fake-no-account"]) {
+      throw authSettingError("Missing required X-Fake-Account header");
+    }
     return cred ? `fp-${cred}` : undefined;
   };
   return {
@@ -54,6 +60,8 @@ function fakeAuthStrategy(authType: string): AuthStrategy {
           scopes: headers["x-fake-scope"] ? String(headers["x-fake-scope"]).split(" ") : [],
         },
         credentialFingerprint: f,
+        // A credential without its account header (#447).
+        ...(headers["x-fake-unbound"] ? { accountUnbound: true } : {}),
       };
     },
     async getCredentialFingerprint(headers) {
@@ -243,6 +251,40 @@ describe("2026-07-28 stateless serving (#243)", () => {
     expect(res.headers.get("www-authenticate")).toContain("Bearer");
     const body = await res.json();
     expect(body).toMatchObject({ jsonrpc: "2.0", id: 7, error: { message: "no credentials" } });
+    expect(active.createSessionForAuth).not.toHaveBeenCalled();
+  });
+
+  it("stores an account-unbound verification on the principal (#447)", async () => {
+    active = makeHarness();
+    await modernPost(
+      active.app,
+      "tools/list",
+      {},
+      { "x-fake-cred": "alice", "x-fake-unbound": "1" }
+    );
+    const key = principalSessionKey("fp-alice");
+    expect(active.store.getAuthContext(key)?.accountUnbound).toBe(true);
+  });
+
+  it("answers a missing connection setting as JSON-RPC -32600 with HTTP 400 (#445)", async () => {
+    active = makeHarness({ authMode: "jwt" });
+    const res = await modernPost(
+      active.app,
+      "tools/list",
+      {},
+      { "x-fake-cred": "alice", "x-fake-no-account": "1" }
+    );
+    expect(res.status).toBe(400);
+    expect(res.headers.get("www-authenticate")).toBeNull();
+    expect(await res.json()).toMatchObject({
+      jsonrpc: "2.0",
+      id: 7,
+      error: {
+        code: -32600,
+        message: "Missing required X-Fake-Account header",
+        data: { hint: "provide X-Fake-Cred" },
+      },
+    });
     expect(active.createSessionForAuth).not.toHaveBeenCalled();
   });
 

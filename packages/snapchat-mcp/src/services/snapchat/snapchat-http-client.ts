@@ -11,6 +11,7 @@ import {
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withSnapchatApiSpan } from "../../utils/platform.js";
+import { UNCONFIRMED_ANSWER, SNAPCHAT_REQUEST_ID, envelopeRequestId } from "./write-outcome.js";
 
 export const SNAPCHAT_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -94,10 +95,15 @@ function validateSnapchatEnvelope(body: unknown): unknown {
   const message = json.display_message ?? json.debug_message;
   const nextAction = buildSnapchatEnvelopeNextAction(message);
 
+  const requestId = envelopeRequestId(json);
   throw new McpError(
     JsonRpcErrorCode.InvalidRequest,
     message ?? `Snapchat API error: request_status=${requestStatus}`,
     {
+      // A 2xx answer that states the request failed: it does not show whether a
+      // write took effect, so a write outcome reads it as unknown.
+      [UNCONFIRMED_ANSWER]: true,
+      ...(requestId ? { [SNAPCHAT_REQUEST_ID]: requestId } : {}),
       errorCode: json.error_code,
       ...(json.debug_message && json.debug_message !== message
         ? { debugMessage: json.debug_message }
@@ -147,14 +153,20 @@ export class SnapchatHttpClient {
   async post(
     path: string,
     data?: Record<string, unknown> | unknown[],
-    context?: RequestContext
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const url = this.buildUrl(path);
-    return this.executeRequest(url, context, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    return this.executeRequest(
+      url,
+      context,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      },
+      retry
+    );
   }
 
   /** Make an authenticated PUT request with JSON body. Returns raw Snapchat envelope. */
@@ -224,7 +236,7 @@ export class SnapchatHttpClient {
       const uploadConfig = { ...SNAPCHAT_RETRY_CONFIG, timeoutMs: SNAPCHAT_UPLOAD_TIMEOUT_MS };
       const result = await executeWithRetry(uploadConfig, {
         url,
-        fetchOptions: { method: "POST", body },
+        fetchOptions: { method: "POST", body, redirect: "error" },
         context,
         logger: this.logger,
         fetchFn: fetchWithTimeout,
@@ -244,10 +256,20 @@ export class SnapchatHttpClient {
   }
 
   private buildUrl(path: string, params?: Record<string, string>): string {
-    const url =
-      path.startsWith("http://") || path.startsWith("https://")
-        ? new URL(path)
-        : new URL(`${this.baseUrl}${path}`);
+    const absolute = path.startsWith("http://") || path.startsWith("https://");
+    if (absolute && !URL.canParse(path)) {
+      throw new McpError(JsonRpcErrorCode.InvalidParams, "cursor is not a valid URL.");
+    }
+    const url = absolute ? new URL(path) : new URL(`${this.baseUrl}${path}`);
+    // An absolute URL is a pagination cursor (`next_link`) the caller handed
+    // back. The bearer token is attached to whatever this returns, so it may
+    // only name the configured Snapchat API origin.
+    if (absolute && url.origin !== new URL(this.baseUrl).origin) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "cursor is not a Snapchat Ads API page link: pass back the nextCursor a previous response returned."
+      );
+    }
     if (params) {
       for (const [key, value] of Object.entries(params)) {
         if (value !== undefined && value !== null) {
@@ -261,7 +283,8 @@ export class SnapchatHttpClient {
   private async executeRequest(
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
 
@@ -270,7 +293,9 @@ export class SnapchatHttpClient {
       span.setAttribute("http.url", url);
       return executeWithRetry(SNAPCHAT_RETRY_CONFIG, {
         url,
-        fetchOptions: options,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
+        // The bearer token rides on every request: never follow a redirect.
+        fetchOptions: { ...options, redirect: "error" },
         context,
         logger: this.logger,
         fetchFn: fetchWithTimeout,

@@ -150,7 +150,7 @@ describe("executeWithRetry backoff", () => {
     expect(fetchFn.calls).toBe(1);
   });
 
-  it("keeps write safety: POST is retried on 429 but not on 5xx", async () => {
+  it("keeps write safety: POST is retried on neither 5xx nor an unconfirmed 429; PUT is retried on 429", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
 
     const post503 = sequence(status(503), ok);
@@ -159,9 +159,14 @@ describe("executeWithRetry backoff", () => {
     expect(post503.calls).toBe(1);
 
     const post429 = sequence(status(429), ok);
-    const result = run(post429, "POST");
+    const refused = await run(post429, "POST").catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(McpError);
+    expect(post429.calls).toBe(1);
+
+    const put429 = sequence(status(429), ok);
+    const result = run(put429, "PUT");
     await vi.advanceTimersByTimeAsync(500);
-    expect(post429.calls).toBe(2);
+    expect(put429.calls).toBe(2);
     await expect(result).resolves.toEqual({ ok: true });
   });
 });

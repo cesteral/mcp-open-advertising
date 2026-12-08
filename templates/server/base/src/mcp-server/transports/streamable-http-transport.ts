@@ -46,6 +46,8 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     rateLimiter,
     // The server card publishes the retry policy callers actually meet.
     retryDescriptor: { maxRetries: {{ENV}}_RETRY_CONFIG.maxRetries },
+    // The card's worst-case write duration is derived from the same config.
+    writeDuration: { retryConfig: {{ENV}}_RETRY_CONFIG },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,
       adapterFromAuth: (authResult) =>

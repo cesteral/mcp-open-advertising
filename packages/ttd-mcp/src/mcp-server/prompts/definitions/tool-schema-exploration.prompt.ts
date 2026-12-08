@@ -161,7 +161,7 @@ This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foun
 | \`ttd_update_report_schedule\` | Enable or disable a report schedule via GraphQL | Write |
 | \`ttd_list_report_schedules\` | List existing report schedules | Read |
 | \`ttd_get_report_schedule\` | Get a specific report schedule | Read |
-| \`ttd_delete_report_schedule\` | Delete a report schedule | Write |
+| \`ttd_delete_report_schedule\` | Delete (disable) a report schedule | Write |
 | \`ttd_cancel_report_execution\` | Cancel an in-progress report execution via GraphQL | Write |
 | \`ttd_rerun_report_schedule\` | Trigger a fresh execution from an existing schedule | Write |
 | \`ttd_get_report_executions\` | Retrieve execution history and download links | Read |

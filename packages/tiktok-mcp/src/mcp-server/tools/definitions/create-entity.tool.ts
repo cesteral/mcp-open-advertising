@@ -16,7 +16,15 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
 } from "@cesteral/shared";
+import {
+  outcomeOfCreateData,
+  tiktokWriteOutcomeOptions,
+} from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -78,6 +86,11 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the create did: `applied` (TikTok answered `code: 0` and named the created id), `refused` (with evidence: a check before any TikTok request, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer that names no created id). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+      ),
   })
   .describe("Entity creation result");
 
@@ -107,51 +120,68 @@ export async function createEntityLogic(
     };
   }
 
-  // Fail fast on a mismatched account — but only on the real-execution path, so a
-  // dry-run preview with a different id is allowed (matches the other write tools).
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+  // The write outcome (#422): a failure before the TikTok request is a refusal
+  // with evidence; a failure of the request is classified by what TikTok answered
+  // (tiktokWriteOutcomeOptions); anything that cannot show the create did not
+  // happen is unknown.
+  let dispatched = false;
+  let writeStart = 0;
+  try {
+    // Fail fast on a mismatched account — but only on the real-execution path, so a
+    // dry-run preview with a different id is allowed (matches the other write tools).
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  // Fail fast on an empty or invalid create payload before hitting the API,
-  // applying the same symbolic validation the dry-run path uses (finding 6.20).
-  if (Object.keys(input.data).length === 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      "`data` must contain at least one field to create a TikTok entity."
+    // Fail fast on an empty or invalid create payload before hitting the API,
+    // applying the same symbolic validation the dry-run path uses (finding 6.20).
+    if (Object.keys(input.data).length === 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "`data` must contain at least one field to create a TikTok entity."
+      );
+    }
+    const createValidationErrors = symbolicValidate(input.data);
+    if (createValidationErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const entity = (await tiktokService.createEntity(
+      input.entityType as TikTokEntityType,
+      input.data,
+      context
+    )) as unknown as Record<string, unknown>;
+    const writeOutcome = outcomeOfCreateData(entity, `the ${input.entityType} create`);
+
+    // Normalize the created entity for the canonical `after` snapshot. Create has
+    // no `before`. Best-effort: undefined for out-of-scope kinds.
+    const createdId = String(
+      entity?.campaign_id ?? entity?.adgroup_id ?? entity?.ad_id ?? entity?.id ?? ""
     );
-  }
-  const createValidationErrors = symbolicValidate(input.data);
-  if (createValidationErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid create payload: ${createValidationErrors.map((e) => e.message).join("; ")}`
+    const after: NormalizedEntitySnapshot | undefined = snapshotFromTiktokEntity(
+      input.entityType,
+      createdId,
+      entity,
+      await resolveTiktokCurrency(tiktokService, input.entityType, entity, context)
     );
+
+    return {
+      entity,
+      entityType: input.entityType,
+      timestamp: new Date().toISOString(),
+      ...(after ? { after } : {}),
+      dispatchedCapability,
+      writeOutcome,
+    };
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
   }
-
-  const entity = (await tiktokService.createEntity(
-    input.entityType as TikTokEntityType,
-    input.data,
-    context
-  )) as unknown as Record<string, unknown>;
-
-  // Normalize the created entity for the canonical `after` snapshot. Create has
-  // no `before`. Best-effort: undefined for out-of-scope kinds.
-  const createdId = String(
-    entity?.campaign_id ?? entity?.adgroup_id ?? entity?.ad_id ?? entity?.id ?? ""
-  );
-  const after: NormalizedEntitySnapshot | undefined = snapshotFromTiktokEntity(
-    input.entityType,
-    createdId,
-    entity,
-    await resolveTiktokCurrency(tiktokService, input.entityType, entity, context)
-  );
-
-  return {
-    entity,
-    entityType: input.entityType,
-    timestamp: new Date().toISOString(),
-    ...(after ? { after } : {}),
-    dispatchedCapability,
-  };
 }
 
 export function createEntityResponseFormatter(result: CreateEntityOutput): McpTextContent[] {
@@ -203,6 +233,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "tiktok.create_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
@@ -246,7 +278,7 @@ export const createEntityTool = {
   logic: createEntityLogic,
   responseFormatter: createEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

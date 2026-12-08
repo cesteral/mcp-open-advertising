@@ -22,6 +22,8 @@ through the Model Context Protocol.
 
 ## MCP Tools
 
+28 tools: 27 Microsoft Advertising tools plus the generated `msads_search_tools` discovery tool.
+
 ### Core CRUD
 
 | Tool                  | Description                                        |
@@ -30,7 +32,7 @@ through the Model Context Protocol.
 | `msads_get_entity`    | Get a single entity by ID                          |
 | `msads_create_entity` | Create a new entity                                |
 | `msads_update_entity` | Update an existing entity                          |
-| `msads_delete_entity` | Delete an entity                                   |
+| `msads_delete_entity` | Permanently delete entities                        |
 | `msads_list_accounts` | List accessible ad accounts                        |
 
 ### Reporting
@@ -56,18 +58,18 @@ All reporting tools below accept the shared bounded report-view params: `mode` (
 
 ### Specialized
 
-| Tool                          | Description                                      |
-| ----------------------------- | ------------------------------------------------ |
-| `msads_manage_ad_extensions`  | Manage ad extensions (sitelinks, callouts, etc.) |
-| `msads_manage_criterions`     | Manage targeting criterions                      |
-| `msads_search_targeting`      | Search available targeting options               |
-| `msads_get_ad_details`        | Get stored ad details (copy, URLs, status)       |
-| `msads_validate_entity`       | Validate entity payload                          |
-| `msads_import_from_google`    | Import campaigns from Google Ads                 |
-| `msads_duplicate_entity`      | Copy a campaign (always created `Paused`)        |
-| `msads_get_targeting_options` | Static criterion values for `manage_criterions`  |
-| `msads_get_pacing_status`     | Client-side pacing calculator (no API call)      |
-| `msads_search_tools`          | Rank this server's tools against a query         |
+| Tool                          | Description                                        |
+| ----------------------------- | -------------------------------------------------- |
+| `msads_manage_ad_extensions`  | Manage ad extensions (sitelinks, callouts, etc.)   |
+| `msads_manage_criterions`     | Manage targeting criterions                        |
+| `msads_search_targeting`      | Static age/gender/device enum values (no API call) |
+| `msads_get_ad_details`        | Get stored ad details (copy, URLs, status)         |
+| `msads_validate_entity`       | Validate entity payload                            |
+| `msads_import_from_google`    | Import campaigns from Google Ads                   |
+| `msads_duplicate_entity`      | Copy a campaign (always created `Paused`)          |
+| `msads_get_targeting_options` | Static criterion values for `manage_criterions`    |
+| `msads_get_pacing_status`     | Client-side pacing calculator (no API call)        |
+| `msads_search_tools`          | Rank this server's tools against a query           |
 
 ### Report Schedules (not supported by the platform)
 
@@ -127,8 +129,13 @@ pnpm run test
 ### Server Configuration
 
 - `MSADS_MCP_PORT`: Server port (default: 3013)
-- `MCP_AUTH_MODE`: Authentication mode - `msads-bearer` (default), `jwt`, or `none`
+- `MSADS_MCP_HOST`: Server host (default: `127.0.0.1` in development, `0.0.0.0` in production)
+- `MCP_AUTH_MODE`: Authentication mode - `msads-bearer` (default), `jwt`, `oauth`, or `none` (see [HTTP transport security](../../docs/architecture/http-transport-security.md) for `oauth`)
 - `MCP_AUTH_SECRET_KEY`: Required when `MCP_AUTH_MODE=jwt`
+
+### HTTP Mode Headers
+
+In `msads-bearer` mode each request carries `Authorization: Bearer <access token>`, `X-MSAds-Developer-Token`, `X-MSAds-Customer-Id` and `X-MSAds-Account-Id`. A missing ID or developer-token header is answered with HTTP 400; a missing or invalid access token with 401.
 
 ### Stdio Mode Credentials
 
@@ -154,16 +161,16 @@ When running in stdio transport mode (e.g., Claude Desktop), set these environme
 
 - **`MsAdsHttpClient`** (`src/services/msads/msads-http-client.ts`) — HTTP client for Microsoft Advertising API v13 JSON endpoints with retry on 429/5xx, timeout handling, and OpenTelemetry tracing
 - **`MsAdsService`** (`src/services/msads/msads-service.ts`) — Generic entity CRUD wrapping `MsAdsHttpClient`; routes operations to collection and query endpoints via entity mapping
-- **`MsAdsReportingService`** (`src/services/msads/msads-reporting-service.ts`) — Async reporting flow: SubmitGenerateReport, PollGenerateReport, download CSV/TSV
-- **`MsAdsBearerAuthStrategy`** (`src/auth/msads-auth-strategy.ts`) — Extracts OAuth2 token + 3 additional credentials from HTTP headers; validates via Customer Management API
-- **`MsAdsAccessTokenAdapter`** (`src/auth/msads-auth-adapter.ts`) — Holds pre-generated OAuth2 token plus developer token and account identifiers; validates via the Customer Management user query endpoint
+- **`MsAdsReportingService`** (`src/services/msads/msads-reporting-service.ts`) — Async reporting flow: `/GenerateReport/Submit`, `/GenerateReport/Poll`, then download the CSV/TSV
+- **`MsAdsBearerAuthStrategy`** (`src/auth/msads-auth-strategy.ts`) — Extracts the OAuth2 token and the three `X-MSAds-*` headers; validates via the Customer Management API
+- **`MsAdsAccessTokenAdapter`** (`src/auth/msads-auth-adapter.ts`) — Holds the OAuth2 token plus developer token and account identifiers; validates via Customer Management `User/Query`
 - **`SessionServiceStore`** — Per-session service instances keyed by session ID (created on connect, cleaned up on close/timeout)
 
 ### Key Gotchas
 
-- **All operations use POST** — Microsoft Advertising JSON endpoints use POST for both mutations and queries.
-- **4 auth headers required per request** — Every JSON API call must include `Authorization: Bearer <token>`, `DeveloperToken`, `CustomerId`, and `CustomerAccountId`.
-- **No hard delete for most entities** — Use status change (e.g., set status to `Deleted` or `Paused`) rather than expecting a true DELETE operation. The `delete_entity` tool wraps the platform's delete endpoint, but behavior varies by entity type.
+- **Verb per operation** — adds and queries use POST (queries go to `/QueryBy*` endpoints), updates use PUT, and deletes use DELETE on the collection endpoint.
+- **4 auth headers required per upstream request** — Every JSON API call carries `Authorization: Bearer <token>`, `DeveloperToken`, `CustomerId`, and `CustomerAccountId`.
+- **Deletes are permanent** — Microsoft Advertising has no undelete. `msads_delete_entity`, and setting `Status: "Deleted"` through `msads_update_entity` or `msads_bulk_update_entities`, cannot be reversed; use `Paused` to stop delivery reversibly.
 - **Collection + query routing** — Mutations use collection endpoints such as `/Campaigns`, while reads use query endpoints such as `/Campaigns/QueryByAccountId` and `/Campaigns/QueryByIds`.
 - **Batch limits vary by entity type** — Ads have a limit of 50 per batch, while keywords and ad groups allow up to 1000.
 

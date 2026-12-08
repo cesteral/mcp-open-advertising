@@ -142,13 +142,22 @@ describe("TikTokService", () => {
   });
 
   describe("unsupported endpoints", () => {
-    it("duplicateEntity refuses without calling any /copy/ path", async () => {
-      await expect(service.duplicateEntity("campaign", "1")).rejects.toMatchObject({
-        code: -32600,
-      });
-      expect(mockPost).not.toHaveBeenCalled();
-      expect(mockGet).not.toHaveBeenCalled();
-    });
+    it.each(["adGroup", "ad"] as const)(
+      "duplicateEntity refuses a %s without calling TikTok (campaigns only)",
+      async (entityType) => {
+        await expect(
+          service.duplicateEntity(entityType, "1", undefined, undefined, {
+            intervalMs: 1,
+            maxAttempts: 2,
+          })
+        ).rejects.toMatchObject({
+          code: -32600,
+          message: expect.stringContaining("campaigns only"),
+        });
+        expect(mockPost).not.toHaveBeenCalled();
+        expect(mockGet).not.toHaveBeenCalled();
+      }
+    );
 
     it("getAdPreviews refuses without calling ad/preview/", async () => {
       await expect(service.getAdPreviews("1")).rejects.toMatchObject({ code: -32600 });
@@ -187,7 +196,8 @@ describe("TikTokService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/open_api/v1.3/ad/audience_size/estimate/",
         { location_ids: ["6252001"] },
-        undefined
+        undefined,
+        { readOnly: true }
       );
     });
   });
@@ -308,6 +318,7 @@ describe("TikTokService", () => {
         success: true,
         previousBid: 1.5,
         newBid: 2.25,
+        outcome: "applied",
       });
     });
   });
@@ -327,7 +338,8 @@ describe("TikTokService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/open_api/v1.3/tool/targeting/search/",
         body,
-        undefined
+        undefined,
+        { readOnly: true }
       );
       expect(result).toEqual({ targeting_tag_list: [{ name: "Stockholm" }] });
     });

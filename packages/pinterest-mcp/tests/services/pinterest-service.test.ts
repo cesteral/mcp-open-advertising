@@ -321,8 +321,8 @@ describe("PinterestService", () => {
       expect(result).toEqual({
         removal: "archived",
         results: [
-          { entityId: "111", success: true },
-          { entityId: "222", success: true },
+          { entityId: "111", success: true, outcome: "applied" },
+          { entityId: "222", success: true, outcome: "applied" },
         ],
       });
     });
@@ -335,7 +335,7 @@ describe("PinterestService", () => {
       const result = await service.deleteEntity("campaign", filters, ["111", "222"]);
 
       expect(result.removal).toBe("archived");
-      expect(result.results[0]).toEqual({ entityId: "111", success: true });
+      expect(result.results[0]).toEqual({ entityId: "111", success: true, outcome: "applied" });
       expect(result.results[1]).toMatchObject({ entityId: "222", success: false });
       expect(result.results[1].error).toContain("Campaign not found");
     });
@@ -351,8 +351,8 @@ describe("PinterestService", () => {
       expect(result).toEqual({
         removal: "deleted",
         results: [
-          { entityId: "900", success: true },
-          { entityId: "901", success: false, error: "404" },
+          { entityId: "900", success: true, outcome: "applied" },
+          { entityId: "901", success: false, error: "404", outcome: "unknown" },
         ],
       });
     });
@@ -432,7 +432,8 @@ describe("PinterestService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/v5/ad_accounts/549755813599/ad_groups/audience_sizing",
         { targeting_spec: spec },
-        undefined
+        undefined,
+        { readOnly: true }
       );
       expect(result).toEqual({ audience_size_lower_bound: 100, audience_size_upper_bound: 200 });
     });
@@ -449,7 +450,8 @@ describe("PinterestService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/v5/ad_accounts/549755813599/ad_previews",
         { pin_id: "7389", creative_type: "MAX_VIDEO" },
-        undefined
+        undefined,
+        { readOnly: true }
       );
       expect(result).toEqual({
         pinId: "7389",
@@ -562,7 +564,13 @@ describe("PinterestService", () => {
         undefined
       );
       expect(result.results).toEqual([
-        { adGroupId: "1700000001", success: true, previousBid: 2, newBid: 1.1 },
+        {
+          adGroupId: "1700000001",
+          success: true,
+          previousBid: 2,
+          newBid: 1.1,
+          outcome: "applied",
+        },
       ]);
     });
 
@@ -604,7 +612,11 @@ describe("PinterestService", () => {
         { name: "B" },
       ]);
 
-      expect(result.results[0]).toEqual({ success: true, entity: { id: "c1", name: "A" } });
+      expect(result.results[0]).toEqual({
+        success: true,
+        entity: { id: "c1", name: "A" },
+        outcome: "applied",
+      });
       expect(result.results[1].success).toBe(false);
       expect(result.results[1].error).toContain("Invalid objective_type");
     });
@@ -645,11 +657,21 @@ describe("PinterestService", () => {
       );
 
       expect(result.results).toHaveLength(3);
-      expect(result.results[0]).toEqual({ entityId: "111", success: true, error: undefined });
+      expect(result.results[0]).toEqual({
+        entityId: "111",
+        success: true,
+        error: undefined,
+        outcome: "applied",
+      });
       expect(result.results[1].entityId).toBe("222");
       expect(result.results[1].success).toBe(false);
       expect(result.results[1].error).toContain("Entity 222 not found");
-      expect(result.results[2]).toEqual({ entityId: "333", success: true, error: undefined });
+      expect(result.results[2]).toEqual({
+        entityId: "333",
+        success: true,
+        error: undefined,
+        outcome: "applied",
+      });
     });
 
     it("reports an item Pinterest rejected with HTTP 200 as a failure", async () => {

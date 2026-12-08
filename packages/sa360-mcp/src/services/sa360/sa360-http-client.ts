@@ -107,7 +107,12 @@ export class SA360HttpClient {
   /**
    * Make an authenticated request to the SA360 Reporting API v0.
    */
-  async fetch(path: string, context?: RequestContext, options?: RequestInit): Promise<unknown> {
+  async fetch(
+    path: string,
+    context?: RequestContext,
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
+  ): Promise<unknown> {
     const url = `${this.baseUrl}${path}`;
     const method = options?.method || "GET";
 
@@ -122,6 +127,7 @@ export class SA360HttpClient {
         context,
         logger: this.logger,
         fetchFn: fetchWithTimeout,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();
           const headers: Record<string, string> = {
