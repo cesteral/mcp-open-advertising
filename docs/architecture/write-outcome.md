@@ -36,6 +36,17 @@ The rules live in `classifyUpstreamWriteError` (`packages/shared/src/utils/mcp/w
 
 Before the request, a check that refuses (input validation, an unconfirmed irreversible change) is `refused` with `pre_dispatch` evidence. `ConfirmationRequired` is the factory's signal to ask the client a question, not a failure, and is never marked.
 
+### A spent time budget
+
+When the caller sent `cesteral/timeBudgetMs` (see [CROSS_SERVER_CONTRACT.md](../CROSS_SERVER_CONTRACT.md#per-call-time-budget-cesteraltimebudgetms)) and it ran out, the connector stops with `DeadlineExceeded` (-32008) and `classifyUpstreamWriteError` reads `data.reason`:
+
+- `deadline_before_dispatch`: nothing that could change anything upstream had been sent by this tool call (the limiter queue, the token wait, or before attempt 1). `refused` with `pre_dispatch` evidence whose message starts with the reason. "Nothing was sent" is tracked, not assumed: the first non-read request to begin sets a flag on the call's budget, and it stays set. A token fetch and a POST that is really a read (`readOnly`) never set it.
+- `deadline_after_dispatch`: a write request may have left (a stop before a re-send, even after a clean 429; a poll after the write). `unknown`. A deadline stop is never `applied`.
+- A clamped attempt that times out is a plain timeout, `unknown`, as every timeout is.
+- A multi-step upload that stops polling returns `unknown` with the media or job id as `operationId`, the answer it already gives when its poll window runs out (`pollUntilComplete` throws a `ReportTimeoutError` carrying `DeadlineExceeded`).
+- Bulk rows track the flag per row (`executeBulkConcurrent`), so a row stopped before its own request is `refused`.
+- A snapshot read the budget cannot cover is skipped and logged; it never changes the write's outcome.
+
 ### Meta (every declared Meta write)
 
 - Only a Graph error object whose `error.code` (in `data.metaCode`) is in the explicit set of documented definitive codes is a rejection: validation 100, session and token 102 and 190, permission 10 and 200-299, and the call-limit throttles Graph answers instead of running the call (4, 17, 32, 613, 80000-80014). `isMetaDefinitiveRejectionCode` is that set, and the client's retry guard uses the same one. Any other 4xx is `unknown`: a proxy's plain text, a code outside the set, 341 (Meta documents it as possible downtime or throttling), or 1 and 2.

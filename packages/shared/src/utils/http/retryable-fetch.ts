@@ -14,6 +14,7 @@ import { McpError, ErrorHandler, JsonRpcErrorCode } from "../mcp-errors.js";
 import { fetchWithTimeout } from "./fetch-with-timeout.js";
 import {
   assertWaitFits,
+  awaitWithinBudget,
   claimAttemptMs,
   getTimeBudget,
   noteWriteDispatch,
@@ -524,8 +525,9 @@ export async function executeWithRetry(
   const timeBudget = getTimeBudget();
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    // Auth headers may fetch a token: bounded by the budget, never a dispatch.
-    const headers = await runInHeadersScope(() => getHeaders());
+    // Auth headers may fetch a token: this call's wait for it is bounded by the
+    // budget (the refresh itself is not), and it is never a dispatch.
+    const headers = await awaitWithinBudget(runInHeadersScope(() => getHeaders()));
     const requestHeadersRedacted = redactHeaders({
       ...headers,
       ...(fetchOptions?.headers as Record<string, string> | undefined),

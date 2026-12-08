@@ -35,7 +35,10 @@ export async function fetchWithTimeout(
 ): Promise<Response> {
   const requestedTimeoutMs = timeoutMs;
   const budget = getTimeBudget();
-  if (budget) {
+  // A token fetch (scope "headers") keeps its own timeout: its result is shared
+  // by every caller waiting on one single-flight refresh, so one caller's budget
+  // must not abort it. `executeWithRetry` bounds that caller's WAIT instead.
+  if (budget && currentDispatchScope() !== "headers") {
     const method = (options?.method ?? "GET").toUpperCase();
     const scope = currentDispatchScope();
     if (scope === "attempt") {
@@ -45,8 +48,8 @@ export async function fetchWithTimeout(
     } else {
       const read = isReadOnlyMethod(method);
       timeoutMs = claimAttemptMs(timeoutMs, {
-        stage: scope === "headers" ? "token" : "fetch",
-        kind: scope === "headers" ? "auth" : read ? "read" : "write",
+        stage: "fetch",
+        kind: read ? "read" : "write",
         method,
         url,
       });

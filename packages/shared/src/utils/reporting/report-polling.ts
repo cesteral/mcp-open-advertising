@@ -7,6 +7,7 @@ import {
   TIME_BUDGET_MIN_ATTEMPT_MS,
   describeBudgetStop,
   getTimeBudget,
+  isTimeBudgetStop,
   remainingBudgetMs,
 } from "../http/time-budget.js";
 
@@ -134,7 +135,18 @@ export async function pollUntilComplete<T>(opts: PollOptions<T>): Promise<T> {
     if (budget && remainingBudgetMs(budget) < TIME_BUDGET_MIN_ATTEMPT_MS) {
       throw stopForBudget(attempt, TIME_BUDGET_MIN_ATTEMPT_MS);
     }
-    const status = await fetchStatus();
+    let status: T;
+    try {
+      status = await fetchStatus();
+    } catch (error) {
+      // A status request the budget could not cover (the limiter, or the fetch
+      // itself) ends the poll the same way a spent budget does, so a caller that
+      // handles a timeout still answers "started, not confirmed" with its id.
+      if (budget && isTimeBudgetStop(error) && !(error instanceof ReportTimeoutError)) {
+        throw stopForBudget(attempt, TIME_BUDGET_MIN_ATTEMPT_MS);
+      }
+      throw error;
+    }
     if (isFailed?.(status)) throw new ReportFailedError(status);
     if (isComplete(status)) return status;
     if (attempt === maxAttempts) break;

@@ -732,7 +732,11 @@ export class TikTokService {
           // The task keeps running at TikTok: a copy may still appear.
           throw new McpError(
             JsonRpcErrorCode.Timeout,
-            `TikTok's campaign copy task ${taskId} had not finished after ${poll.maxAttempts} checks. ` +
+            `TikTok's campaign copy task ${taskId} had not finished when polling stopped (${
+              error.data?.reason === "deadline_after_dispatch"
+                ? "the call's time budget ran out"
+                : `after ${poll.maxAttempts} checks`
+            }). ` +
               "The copy may still complete (it is created disabled): look for a new campaign with " +
               "tiktok_list_entities before copying again, or a duplicate will result.",
             { taskId }

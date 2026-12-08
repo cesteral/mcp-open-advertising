@@ -355,3 +355,39 @@ export function assertWaitFits(
     throw budgetStop(budget, { ...request, requiredMs });
   }
 }
+
+/**
+ * Wait for `work` (building auth headers, which may await a token refresh shared
+ * with other callers) for no longer than this call's budget allows, leaving the
+ * floor for the request itself. The work is never cancelled: a refresh other
+ * callers are waiting on carries on with its own timeout, and a late failure of
+ * it is swallowed here. Throws the stop (`token` stage) when the wait runs out.
+ * With no budget it returns `work` unchanged.
+ */
+export function awaitWithinBudget<T>(work: Promise<T>): Promise<T> {
+  const budget = getTimeBudget();
+  if (!budget) return work;
+  const waitMs = remainingBudgetMs(budget) - TIME_BUDGET_MIN_ATTEMPT_MS;
+  const stop = (): McpError =>
+    budgetStop(budget, { stage: "token", kind: "auth", requiredMs: TIME_BUDGET_MIN_ATTEMPT_MS });
+  if (waitMs <= 0) {
+    work.catch(() => undefined);
+    return Promise.reject(stop());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      work.catch(() => undefined);
+      reject(stop());
+    }, waitMs);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}

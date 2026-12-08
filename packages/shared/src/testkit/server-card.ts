@@ -191,6 +191,16 @@ export function describeServerCard(options: ServerCardOptions): void {
       expect(wd.worstCaseMs).toBeGreaterThanOrEqual(wd.worstCaseExcludingQueueMs);
     });
 
+    it("states whether it honours the caller's time budget, and names the key", async () => {
+      const body = await readServerCard(options);
+      const wd = body.operational?.writeDuration;
+      // A server with a write tool sends it through the shared layer that stops
+      // at the budget (a ratchet in scripts/lib/time-budget-coverage.test.mjs
+      // keeps every request on that layer); one with no write tool has nothing to honour.
+      expect(wd.honoursTimeBudget).toBe(!options.noWriteTools);
+      expect(wd.timeBudgetMetaKey).toBe("cesteral/timeBudgetMs");
+    });
+
     const { terminalTools } = options;
     if (terminalTools) {
       it(`declares ${terminalTools.join(", ")} terminal`, async () => {
