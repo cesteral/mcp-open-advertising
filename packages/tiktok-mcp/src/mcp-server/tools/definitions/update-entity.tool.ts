@@ -223,7 +223,13 @@ export async function updateEntityLogic(
     const afterEntity: Record<string, unknown> = {
       ...(updated as unknown as Record<string, unknown>),
     };
-    for (const key of ["advertiser_id", "campaign_id", "campaign_name"]) {
+    // A campaign's own campaign_name is a field the write can change, so it is an
+    // ancestor only for ad groups and ads.
+    const ancestorKeys =
+      input.entityType === "campaign"
+        ? ["advertiser_id"]
+        : ["advertiser_id", "campaign_id", "campaign_name"];
+    for (const key of ancestorKeys) {
       if (afterEntity[key] == null && pre?.entity[key] != null) afterEntity[key] = pre.entity[key];
     }
     let after = snapshotFromTiktokEntity(
