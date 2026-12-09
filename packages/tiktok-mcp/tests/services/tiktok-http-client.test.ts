@@ -269,7 +269,8 @@ describe("TikTokHttpClient", () => {
     });
 
     it("gives the advertiser / permission hint only for the advertiser and permission codes", async () => {
-      for (const code of [40001, 40300, 40301, 40013]) {
+      // 40001 has its own typed hints (permission-errors.test.ts).
+      for (const code of [40300, 40301, 40013]) {
         mockTikTokErrorResponse(code, "No permission to operate advertiser");
         try {
           await client.get("/open_api/v1.3/campaign/get/");

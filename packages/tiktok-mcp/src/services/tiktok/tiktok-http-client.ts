@@ -83,6 +83,48 @@ function mapTikTokErrorToJsonRpc(tiktokCode: number, httpStatus: number): JsonRp
   return mapHttpStatusToJsonRpc(httpStatus);
 }
 
+/**
+ * The stable machine-readable reasons a 40001 PERMISSION_ERROR carries in
+ * `error.data.reason` (#502). TikTok reuses one code for different problems
+ * with different fixes; the message tells them apart (the Marketing API
+ * authorization FAQ, v1.3).
+ */
+export const TIKTOK_PERMISSION_REASON = {
+  /** The authorizing user's role on this advertiser is too low. */
+  advertiserRoleInsufficient: "advertiser_role_insufficient",
+  /** The advertiser did not grant the app this scope. */
+  appScopeNotGranted: "app_scope_not_granted",
+  /** 40001 whose message matches neither known cause. */
+  permissionDenied: "permission_denied",
+} as const;
+
+export type TikTokPermissionReason =
+  (typeof TIKTOK_PERMISSION_REASON)[keyof typeof TIKTOK_PERMISSION_REASON];
+
+const PERMISSION_FIX_HINT: Record<TikTokPermissionReason, string> = {
+  advertiser_role_insufficient:
+    "The user who authorized this connection has a role on this advertiser that is too low for this call (for example Analyst). Ask a Business Center admin to grant that user access with a higher role, or have a different user authorize. Retrying does not help.",
+  app_scope_not_granted:
+    "The advertiser did not grant this app the permission (scope) this call needs. Re-authorize (Reconnect) and grant that scope. Retrying does not help.",
+  permission_denied:
+    "TikTok refused the call as not permitted (code 40001). Check the authorizing user's role on this advertiser in Business Center and that the app's scopes were granted; re-authorize if needed. Retrying does not help.",
+};
+
+/**
+ * Tell the causes of 40001 apart by message. The scope message is checked
+ * first: it also contains the word "permission".
+ */
+export function classifyTikTokPermissionError(message: string | undefined): TikTokPermissionReason {
+  const text = message ?? "";
+  if (/does not grant you the permission/i.test(text)) {
+    return TIKTOK_PERMISSION_REASON.appScopeNotGranted;
+  }
+  if (/permission to operate advertiser|insufficient advertiser permission/i.test(text)) {
+    return TIKTOK_PERMISSION_REASON.advertiserRoleInsufficient;
+  }
+  return TIKTOK_PERMISSION_REASON.permissionDenied;
+}
+
 function buildTikTokEnvelopeNextAction(tiktokCode: number): string | undefined {
   if (AUTH_ERROR_CODES.has(tiktokCode)) {
     return "Renew the TikTok access token. Regenerate it in TikTok Business Center and update TIKTOK_ACCESS_TOKEN.";
@@ -156,7 +198,12 @@ function validateTikTokEnvelope(body: unknown): unknown {
 
   const jsonRpcCode = mapTikTokErrorToJsonRpc(json.code, 200);
   const retryable = RATE_LIMIT_CODES.has(json.code);
-  const nextAction = buildTikTokEnvelopeNextAction(json.code);
+  // 40001 is a typed refusal, never retried: the fix is a role or a scope.
+  const permissionReason =
+    json.code === 40001 ? classifyTikTokPermissionError(json.message) : undefined;
+  const nextAction = permissionReason
+    ? PERMISSION_FIX_HINT[permissionReason]
+    : buildTikTokEnvelopeNextAction(json.code);
 
   throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
     // The HTTP response was 200: the refusal is only in the envelope. Say so,
@@ -165,6 +212,7 @@ function validateTikTokEnvelope(body: unknown): unknown {
     tiktokCode: json.code,
     tiktokRequestId: json.request_id,
     retryable,
+    ...(permissionReason ? { reason: permissionReason } : {}),
     ...(nextAction ? { nextAction } : {}),
   });
 }

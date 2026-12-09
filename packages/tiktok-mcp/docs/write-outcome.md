@@ -46,6 +46,10 @@ The create request (`campaign/copy/task/create/`) is classified like any write. 
 
 An error's `request_id` (the envelope's, as `tiktokRequestId`) when it is id-shaped. A success carries none for an update or create: the client unwraps `data` and drops the envelope's `request_id`. A report submission, an upload and a copy carry the task, image or video id when it is id-shaped (an image id that contains `/` is dropped).
 
+## 40001 PERMISSION_ERROR (#502)
+
+An envelope 40001 is a typed `Forbidden` refusal whose `data.reason` is stable: `advertiser_role_insufficient` (message "You don't have permission to operate advertiser ..." / "Insufficient advertiser permission": the authorizing user's role is too low), `app_scope_not_granted` ("Advertiser does not grant you the permission for ...": re-authorize and grant the scope), or `permission_denied` (neither). Each carries a fix hint in `data.nextAction` and `retryable: false`, and is never re-sent. It is answered as HTTP 200, so its write outcome stays `unknown` (above).
+
 ## Retries
 
 `TIKTOK_RETRY_CONFIG` allows 3 retries. A POST is re-sent only after an envelope error with a throttle code (40100, 40132: `retryable`, answered as HTTP 200, a path the shared method guard does not govern). It is not re-sent after an HTTP 429 (the client supplies no `isPlatformThrottle` hook, so a 429 is not shown to be TikTok's own), a timeout, a network error or a 5xx (the shared guard `isMethodSafeToResend`), and no endpoint here opts into `retryNonIdempotent`. Every write in this package is a POST, uploads included (multipart, same guard). A write re-sent after a throttle envelope answered with HTTP 200 carries `earlierAttemptMayHaveApplied`, so one that then fails is `unknown`; one that then succeeds is `applied`.
