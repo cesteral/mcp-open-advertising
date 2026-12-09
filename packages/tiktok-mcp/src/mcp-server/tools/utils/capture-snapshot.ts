@@ -191,14 +191,15 @@ export function buildTiktokSnapshot(
     ({ isDaily, isLifetime } = budgetKindOf(merged.budget_mode));
   }
 
-  const displayName =
-    typeof merged.campaign_name === "string"
-      ? merged.campaign_name
-      : typeof merged.adgroup_name === "string"
-        ? merged.adgroup_name
-        : typeof merged.ad_name === "string"
-          ? merged.ad_name
-          : null;
+  // The entity's own name field: ad group and ad reads also carry their
+  // ancestors' names (campaign_name, adgroup_name), which are not theirs.
+  const ownNameField =
+    entityKind === "campaign"
+      ? "campaign_name"
+      : entityKind === "ad_group"
+        ? "adgroup_name"
+        : "ad_name";
+  const displayName = typeof merged[ownNameField] === "string" ? merged[ownNameField] : null;
 
   return {
     schemaVersion: 1,

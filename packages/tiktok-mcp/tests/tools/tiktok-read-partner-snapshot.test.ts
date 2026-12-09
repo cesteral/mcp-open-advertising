@@ -81,6 +81,8 @@ describe("tiktok_get_entity as a governance read partner", () => {
       getAccountCurrency: vi.fn().mockResolvedValue("SEK"),
     });
     const parsed = NormalizedEntitySnapshotSchema.parse(await read("adGroup"));
+    // Its own name, not the campaign_name the read also carries.
+    expect(parsed.displayName).toBe("Group");
     expect(parsed.accountId).toBe("7000000000001");
     expect(parsed.budget.daily).toEqual({ amountMinor: 70_000, currency: "SEK" });
     expect(parsed.schedule).toEqual({
@@ -88,6 +90,23 @@ describe("tiktok_get_entity as a governance read partner", () => {
       endAt: "2026-03-31 20:00:00",
     });
     expect(parsed.parents).toEqual([{ kind: "campaign", id: "c1", name: "Spring" }]);
+  });
+
+  it("names an ad by ad_name, not its ancestors' names", async () => {
+    useService({
+      getEntity: vi.fn().mockResolvedValue({
+        advertiser_id: "7000000000001",
+        ad_id: "a1",
+        ad_name: "Ad",
+        adgroup_id: "g1",
+        adgroup_name: "Group",
+        campaign_id: "c1",
+        campaign_name: "Spring",
+        operation_status: "ENABLE",
+      }),
+    });
+    const parsed = NormalizedEntitySnapshotSchema.parse(await read("ad"));
+    expect(parsed.displayName).toBe("Ad");
   });
 
   it("falls back to the session's advertiser when the read names none", async () => {
