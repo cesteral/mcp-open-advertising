@@ -28,7 +28,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 0 | 0 | 0 | 29 |
+| [tiktok-mcp](#tiktok-mcp) | 29 | 15 | 1 | 5 | 8 |
 | [ttd-mcp](#ttd-mcp) | 46 | 16 | 19 | 3 | 8 |
 
 ## amazon-dsp-mcp
@@ -339,35 +339,35 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `tiktok_adjust_bids` | Not verified |  |  |
-| `tiktok_bulk_create_entities` | Not verified |  |  |
-| `tiktok_bulk_update_entities` | Not verified |  |  |
-| `tiktok_bulk_update_status` | Not verified |  |  |
-| `tiktok_check_report_status` | Not verified |  |  |
-| `tiktok_create_entity` | Not verified |  |  |
-| `tiktok_create_smart_plus_entity` | Not verified |  |  |
-| `tiktok_delete_entity` | Not verified |  |  |
-| `tiktok_download_report` | Not verified |  |  |
-| `tiktok_duplicate_entity` | Not verified |  |  |
-| `tiktok_get_ad_preview` | Not verified |  |  |
-| `tiktok_get_audience_estimate` | Not verified |  |  |
-| `tiktok_get_entity` | Not verified |  |  |
-| `tiktok_get_pacing_status` | Not verified |  |  |
-| `tiktok_get_report` | Not verified |  |  |
-| `tiktok_get_report_breakdowns` | Not verified |  |  |
-| `tiktok_get_smart_plus_entity` | Not verified |  |  |
-| `tiktok_get_targeting_options` | Not verified |  |  |
-| `tiktok_list_advertisers` | Not verified |  |  |
-| `tiktok_list_entities` | Not verified |  |  |
-| `tiktok_search_targeting` | Not verified |  |  |
-| `tiktok_search_tools` | Not verified |  |  |
-| `tiktok_submit_report` | Not verified |  |  |
-| `tiktok_update_entity` | Not verified |  |  |
-| `tiktok_update_smart_plus_entity` | Not verified |  |  |
-| `tiktok_update_smart_plus_status` | Not verified |  |  |
-| `tiktok_upload_image` | Not verified |  |  |
-| `tiktok_upload_video` | Not verified |  |  |
-| `tiktok_validate_entity` | Not verified |  |  |
+| `tiktok_adjust_bids` | ✅ Live-verified | 2026-12-09 | On TEST: one ad group bid raised twice, with the previous bid reported. |
+| `tiktok_bulk_create_entities` | ✅ Live-verified | 2026-12-09 | On TEST: two ad groups created disabled. Ad groups only. |
+| `tiktok_bulk_update_entities` | ✅ Live-verified | 2026-12-09 | On TEST: two ad groups renamed. Ad groups only. |
+| `tiktok_bulk_update_status` | ✅ Live-verified | 2026-12-09 | On TEST: one ad group set ENABLE, then DISABLE. |
+| `tiktok_check_report_status` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. |
+| `tiktok_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: campaign and ad group created disabled on TEST. Ad creation never ran (no creative or identity on the account), so the tool is not promoted. |
+| `tiktok_create_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
+| `tiktok_delete_entity` | ✅ Live-verified | 2026-12-09 | On TEST: two ad groups deleted, then read back as deleted. |
+| `tiktok_download_report` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. |
+| `tiktok_duplicate_entity` | Not verified |  | Never run. TikTok limits the campaign copy task to allowlisted apps. |
+| `tiktok_get_ad_preview` | ✅ Live-verified | 2026-12-09 | Returned its documented refusal: TikTok's v1.3 API has no ad-preview endpoint. |
+| `tiktok_get_audience_estimate` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No estimate has been returned. |
+| `tiktok_get_entity` | ✅ Live-verified | 2026-12-09 | Campaigns and ad groups, including the snapshot of each TEST object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only. |
+| `tiktok_get_pacing_status` | ⚠️ Changed since test | 2026-12-09 | Campaign pacing against a supplied spend and budget, before the definition gained the optional currency. |
+| `tiktok_get_report` | ✅ Live-verified | 2026-12-09 | Synchronous report at campaign and ad group level, with truncation and nextOffset. |
+| `tiktok_get_report_breakdowns` | ✅ Live-verified | 2026-12-09 | Campaign level, broken down by gender and age. |
+| `tiktok_get_smart_plus_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: only the not-found path ran; neither account has an Upgraded Smart+ campaign. |
+| `tiktok_get_targeting_options` | ✅ Live-verified | 2026-12-09 | LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. |
+| `tiktok_list_advertisers` | ✅ Live-verified | 2026-12-09 | Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. |
+| `tiktok_list_entities` | ✅ Live-verified | 2026-12-09 | Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL. |
+| `tiktok_search_targeting` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No result has been returned. |
+| `tiktok_search_tools` | ✅ Live-verified | 2026-12-09 | One search by intent. |
+| `tiktok_submit_report` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40118): asynchronous reports are allowlist-only and the app is not allowlisted. |
+| `tiktok_update_entity` | ✅ Live-verified | 2026-12-09 | On TEST: campaign rename and budget; ad group schedule and budget. Ads not updated. |
+| `tiktok_update_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
+| `tiktok_update_smart_plus_status` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
+| `tiktok_upload_image` | Not verified |  | Never run. |
+| `tiktok_upload_video` | Not verified |  | Never run. |
+| `tiktok_validate_entity` | ✅ Live-verified | 2026-12-09 | Campaign create payload. |
 
 ## ttd-mcp
 
