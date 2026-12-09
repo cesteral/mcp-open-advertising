@@ -73,6 +73,13 @@ describe("default read fields feed the snapshot", () => {
     }
   });
 
+  it("an ad group asks for its bid, which tiktok_adjust_bids reads as previousBid", () => {
+    // Live finding: adjust_bids reported no previousBid because the read never asked for it.
+    expect(getEntityConfig("adGroup").defaultFields).toEqual(
+      expect.arrayContaining(["bid_type", "bid_price"])
+    );
+  });
+
   it("an ad group asks for its schedule and campaign", () => {
     const fields = getEntityConfig("adGroup").defaultFields;
     expect(fields).toEqual(

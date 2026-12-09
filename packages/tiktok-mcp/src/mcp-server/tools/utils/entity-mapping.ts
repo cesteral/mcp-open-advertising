@@ -104,6 +104,9 @@ function buildEntityConfigs(): Record<TikTokEntityType, TikTokEntityConfig> {
         "schedule_type",
         "schedule_start_time",
         "schedule_end_time",
+        // tiktok_adjust_bids reads the current bid through getEntity.
+        "bid_type",
+        "bid_price",
         "create_time",
       ],
       supportsStatusUpdate: true,
