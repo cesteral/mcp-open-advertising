@@ -22,7 +22,12 @@
  * lifetime:null}`.
  */
 
-import { majorToMinorUnits, resolveSnapshotCurrency, UNKNOWN_CURRENCY } from "@cesteral/shared";
+import {
+  buildSnapshotParents,
+  majorToMinorUnits,
+  resolveSnapshotCurrency,
+  UNKNOWN_CURRENCY,
+} from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -34,6 +39,8 @@ export interface TiktokServiceLike {
   // Loosened from `TikTokService.getEntity` (generic over the entity-type
   // union) so the helper accepts arbitrary `entityType` strings.
   getEntity?: (entityType: any, entityId: string, context?: RequestContext) => Promise<unknown>;
+  /** The session's advertiser id (`TikTokService.advertiserId`), the `accountId` fallback. */
+  advertiserId?: string;
   /** ISO 4217 currency of the session's advertiser (`TikTokService.getAccountCurrency`). */
   getAccountCurrency?: (context?: RequestContext) => Promise<string>;
 }
@@ -69,6 +76,69 @@ export function normalizeStatus(raw: unknown): {
   return { canonical, platformRaw };
 }
 
+/**
+ * The pieces of a snapshot the legacy and Upgraded Smart+ builders share, so a
+ * budget mode, an account id or a parent is read one way.
+ */
+
+/**
+ * `BUDGET_MODE_DAY` is a daily budget and so is `BUDGET_MODE_DYNAMIC_DAILY_BUDGET`
+ * (TikTok's default campaign mode, an average daily budget); `BUDGET_MODE_TOTAL`
+ * is a lifetime budget. `BUDGET_MODE_INFINITE` (and an absent mode) is neither.
+ */
+export function budgetKindOf(budgetMode: unknown): { isDaily: boolean; isLifetime: boolean } {
+  return {
+    isDaily: budgetMode === "BUDGET_MODE_DAY" || budgetMode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET",
+    isLifetime: budgetMode === "BUDGET_MODE_TOTAL",
+  };
+}
+
+/**
+ * The advertiser the entity belongs to: its own `advertiser_id` (TikTok returns
+ * a string; a number is stringified), else the session's advertiser the read was
+ * made for, else null.
+ */
+export function snapshotAccountId(
+  merged: Record<string, unknown>,
+  fallbackAccountId?: string
+): string | null {
+  const own = merged.advertiser_id;
+  if (typeof own === "string" && own.trim()) return own.trim();
+  if (typeof own === "number" && Number.isFinite(own)) return String(own);
+  return fallbackAccountId?.trim() || null;
+}
+
+/**
+ * `schedule_start_time` / `schedule_end_time` are ad group fields only (a
+ * campaign has no schedule). The contract takes any string, so TikTok's own
+ * `YYYY-MM-DD HH:MM:SS` is passed through unchanged: it names no zone, and
+ * guessing one would be wrong.
+ */
+export function snapshotSchedule(merged: Record<string, unknown>): {
+  startAt: string | null;
+  endAt: string | null;
+} {
+  const text = (raw: unknown) => (typeof raw === "string" && raw.trim() ? raw : null);
+  return { startAt: text(merged.schedule_start_time), endAt: text(merged.schedule_end_time) };
+}
+
+/**
+ * An ad group's and an ad's campaign: the only ancestor kind the contract has
+ * (`campaign` / `insertion_order`; an ad group is neither). A campaign has none
+ * above it (its advertiser is `accountId`). Absent means unknown, so a response
+ * without `campaign_id` yields no key.
+ */
+export function snapshotParentsOf(
+  entityKind: CanonicalEntityKind,
+  merged: Record<string, unknown>
+): { parents?: NonNullable<ReturnType<typeof buildSnapshotParents>> } {
+  if (entityKind === "campaign") return {};
+  const parents = buildSnapshotParents([
+    { kind: "campaign", id: merged.campaign_id, name: merged.campaign_name },
+  ]);
+  return parents ? { parents } : {};
+}
+
 /** The entity fields that carry an amount, and so need a currency. */
 const AMOUNT_FIELDS = ["budget"] as const;
 
@@ -102,7 +172,8 @@ export function buildTiktokSnapshot(
   entityId: string,
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
-  currency: string
+  currency: string,
+  fallbackAccountId?: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -117,8 +188,7 @@ export function buildTiktokSnapshot(
   if (entityKind !== "ad") {
     const amountMinor = majorToMinorUnits(merged.budget, currency);
     money = amountMinor != null ? { amountMinor, currency } : null;
-    isDaily = merged.budget_mode === "BUDGET_MODE_DAY";
-    isLifetime = merged.budget_mode === "BUDGET_MODE_TOTAL";
+    ({ isDaily, isLifetime } = budgetKindOf(merged.budget_mode));
   }
 
   const displayName =
@@ -136,16 +206,14 @@ export function buildTiktokSnapshot(
     entityKind,
     platformEntityId: entityId,
     displayName,
-    accountId: typeof merged.advertiser_id === "string" ? merged.advertiser_id : null,
+    accountId: snapshotAccountId(merged, fallbackAccountId),
     status: normalizeStatus(merged.operation_status),
     budget: {
       daily: isDaily ? money : null,
       lifetime: isLifetime ? money : null,
     },
-    schedule: {
-      startAt: typeof merged.schedule_start_time === "string" ? merged.schedule_start_time : null,
-      endAt: typeof merged.schedule_end_time === "string" ? merged.schedule_end_time : null,
-    },
+    schedule: snapshotSchedule(merged),
+    ...snapshotParentsOf(entityKind, merged),
   };
 }
 
@@ -183,7 +251,14 @@ export async function captureTiktokEntity(
       | undefined;
     if (!current || typeof current !== "object") return undefined;
     const currency = await resolveTiktokCurrency(service, entityType, current, context);
-    const snapshot = buildTiktokSnapshot(entityType, entityId, current, {}, currency);
+    const snapshot = buildTiktokSnapshot(
+      entityType,
+      entityId,
+      current,
+      {},
+      currency,
+      service.advertiserId
+    );
     return { entity: current, ...(snapshot ? { snapshot } : {}) };
   } catch {
     return undefined;
@@ -202,7 +277,8 @@ export function snapshotFromTiktokEntity(
   entityType: string,
   entityId: string,
   entity: Record<string, unknown>,
-  currency: string
+  currency: string,
+  fallbackAccountId?: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
@@ -215,6 +291,13 @@ export function snapshotFromTiktokEntity(
   ) {
     return undefined;
   }
-  const snapshot = buildTiktokSnapshot(entityType, entityId, entity, {}, currency);
+  const snapshot = buildTiktokSnapshot(
+    entityType,
+    entityId,
+    entity,
+    {},
+    currency,
+    fallbackAccountId
+  );
   return snapshot ?? undefined;
 }

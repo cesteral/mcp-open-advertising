@@ -62,7 +62,8 @@ export async function getEntityLogic(
         input.entityType,
         input.entityId,
         record,
-        await resolveTiktokCurrency(tiktokService, input.entityType, record, context)
+        await resolveTiktokCurrency(tiktokService, input.entityType, record, context),
+        tiktokService.advertiserId
       )
     : undefined;
 

@@ -637,6 +637,11 @@ export class TikTokService {
     ) as Promise<TikTokAdvertiserListData>;
   }
 
+  /** The session's advertiser id: the `accountId` of a snapshot whose entity names none. */
+  get advertiserId(): string {
+    return this.httpClient.advertiserId;
+  }
+
   /**
    * The session advertiser's ISO 4217 currency (`advertiser/info/`), read once
    * per session. Every budget this connector returns is in it.

@@ -1096,7 +1096,7 @@
       "verifyBy": "2027-06-05",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:690"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:695"]
     },
     {
       "id": "ttd.rate_limit_default",

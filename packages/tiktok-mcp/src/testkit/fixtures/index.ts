@@ -14,7 +14,7 @@
  * enforces this.
  *
  * TikTok budget amounts are in advertiser-currency major units; the canonical
- * snapshot stores minor units, so amounts are ×100. `campaign` / `adGroup`
+ * snapshot stores minor units, so amounts are ×100 (USD). `campaign` / `adGroup`
  * carry a flat `budget` number with a sibling `budget_mode`; `ad` carries no
  * budget. The snapshot status comes from `operation_status`
  * (ENABLE / DISABLE / DELETE), the field the v1.3 read endpoints return and the
@@ -98,6 +98,7 @@ export const updateBudgetAdGroup: TiktokWriteFixture = {
       lifetime: { amountMinor: 100_000, currency: "USD" },
     },
     schedule: { startAt: "2026-01-01 00:00:00", endAt: "2026-12-31 00:00:00" },
+    parents: [{ kind: "campaign", id: "camp-REDACTED-1" }],
   },
   description: "update_budget: ad-group lifetime budget increase $500 → $1,000",
 };
@@ -172,6 +173,7 @@ export const pauseAdGroup: TiktokWriteFixture = {
       lifetime: null,
     },
     schedule: { startAt: null, endAt: null },
+    parents: [{ kind: "campaign", id: "camp-REDACTED-2" }],
   },
   description: "pause: ad-group operation_status DISABLE",
 };
@@ -206,6 +208,7 @@ export const pauseAd: TiktokWriteFixture = {
     status: { canonical: "paused", platformRaw: "DISABLE" },
     budget: { daily: null, lifetime: null },
     schedule: { startAt: null, endAt: null },
+    parents: [{ kind: "campaign", id: "camp-REDACTED-2" }],
   },
   description: "pause: ad operation_status DISABLE (no budget)",
 };
@@ -280,6 +283,7 @@ export const resumeAdGroup: TiktokWriteFixture = {
       lifetime: null,
     },
     schedule: { startAt: null, endAt: null },
+    parents: [{ kind: "campaign", id: "camp-REDACTED-3" }],
   },
   description: "resume: ad-group operation_status ENABLE",
 };
@@ -314,6 +318,7 @@ export const resumeAd: TiktokWriteFixture = {
     status: { canonical: "active", platformRaw: "ENABLE" },
     budget: { daily: null, lifetime: null },
     schedule: { startAt: null, endAt: null },
+    parents: [{ kind: "campaign", id: "camp-REDACTED-3" }],
   },
   description: "resume: ad operation_status ENABLE (no budget)",
 };
@@ -380,6 +385,7 @@ export const createAdGroup: TiktokWriteFixture = {
     status: { canonical: "unknown", platformRaw: "" },
     budget: { daily: { amountMinor: 5_000, currency: "USD" }, lifetime: null },
     schedule: { startAt: null, endAt: null },
+    parents: [{ kind: "campaign", id: "camp-REDACTED-1" }],
   },
   description: "create: adGroup (would-be-created, $50 daily)",
 };

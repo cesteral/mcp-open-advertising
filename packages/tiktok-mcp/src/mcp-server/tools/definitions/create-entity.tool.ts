@@ -165,7 +165,8 @@ export async function createEntityLogic(
       input.entityType,
       createdId,
       entity,
-      await resolveTiktokCurrency(tiktokService, input.entityType, entity, context)
+      await resolveTiktokCurrency(tiktokService, input.entityType, entity, context),
+      tiktokService.advertiserId
     );
 
     return {
