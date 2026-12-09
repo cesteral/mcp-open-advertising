@@ -111,10 +111,13 @@ DV360 campaign management — writes, targeting, custom bidding, previews, and m
 
 ### Credentials (stdio)
 
-| Variable                     | Needed                              | Secret | What it is                                                   |
-| ---------------------------- | ----------------------------------- | ------ | ------------------------------------------------------------ |
-| `DV360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with DV360 access. |
-| `DV360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.     |
+| Variable                     | Needed                              | Secret | What it is                                                                                                                                    |
+| ---------------------------- | ----------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DV360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with DV360 access.                                                                                  |
+| `DV360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                                                                                      |
+| `DV360_CLIENT_ID`            | one of: oauth-user                  | no     | OAuth2 client ID (Desktop app), to run as your own Google user. Set with DV360_CLIENT_SECRET and DV360_REFRESH_TOKEN, and no service account. |
+| `DV360_CLIENT_SECRET`        | one of: oauth-user                  | yes    | OAuth2 client secret.                                                                                                                         |
+| `DV360_REFRESH_TOKEN`        | one of: oauth-user                  | yes    | OAuth2 refresh token for scope https://www.googleapis.com/auth/display-video.                                                                 |
 
 ### Claude Code, stdio
 
