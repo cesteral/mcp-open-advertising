@@ -92,6 +92,39 @@ describe("tiktok_get_entity as a governance read partner", () => {
     expect(parsed.parents).toEqual([{ kind: "campaign", id: "c1", name: "Spring" }]);
   });
 
+  it("reports a deleted ad group as deleted, though operation_status still says DISABLE", async () => {
+    // Live adgroup/get/ answer after adgroup/status/update/ with DELETE.
+    useService({
+      getEntity: vi.fn().mockResolvedValue({
+        advertiser_id: "7000000000001",
+        adgroup_id: "g1",
+        adgroup_name: "Group",
+        campaign_id: "c1",
+        operation_status: "DISABLE",
+        secondary_status: "ADGROUP_STATUS_DELETE",
+        budget_mode: "BUDGET_MODE_DAY",
+        budget: 400,
+      }),
+      getAccountCurrency: vi.fn().mockResolvedValue("SEK"),
+    });
+    const parsed = NormalizedEntitySnapshotSchema.parse(await read("adGroup"));
+    expect(parsed.status).toEqual({ canonical: "deleted", platformRaw: "ADGROUP_STATUS_DELETE" });
+  });
+
+  it("keeps a paused ad group paused when only its campaign is off", async () => {
+    useService({
+      getEntity: vi.fn().mockResolvedValue({
+        adgroup_id: "g1",
+        adgroup_name: "Group",
+        operation_status: "DISABLE",
+        secondary_status: "ADGROUP_STATUS_CAMPAIGN_DISABLE",
+      }),
+      getAccountCurrency: vi.fn().mockResolvedValue("SEK"),
+    });
+    const parsed = NormalizedEntitySnapshotSchema.parse(await read("adGroup"));
+    expect(parsed.status).toEqual({ canonical: "paused", platformRaw: "DISABLE" });
+  });
+
   it("names an ad by ad_name, not its ancestors' names", async () => {
     useService({
       getEntity: vi.fn().mockResolvedValue({

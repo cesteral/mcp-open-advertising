@@ -63,11 +63,23 @@ export const ENTITY_KIND_MAP: Record<string, CanonicalEntityKind> = {
  * patch and a read overlay on one key. `secondary_status` (the delivery state,
  * `CAMPAIGN_STATUS_DELIVERY_OK` and the like) is not the canonical status. The
  * `status` field the v1.3 read endpoints reject is not read.
+ *
+ * The one exception is deletion. A deleted entity still reads back with
+ * `operation_status: "DISABLE"`; only `secondary_status` says
+ * `{CAMPAIGN,ADGROUP,AD}_STATUS_DELETE` (seen live, 2026-12-09, after
+ * `adgroup/status/update/` with DELETE). So a `_STATUS_DELETE` secondary status
+ * wins and reports `deleted`, with that value as `platformRaw`.
  */
-export function normalizeStatus(raw: unknown): {
+export function normalizeStatus(
+  raw: unknown,
+  secondaryStatus?: unknown
+): {
   canonical: CanonicalStatus;
   platformRaw: string;
 } {
+  if (typeof secondaryStatus === "string" && secondaryStatus.endsWith("_STATUS_DELETE")) {
+    return { canonical: "deleted", platformRaw: secondaryStatus };
+  }
   const platformRaw = typeof raw === "string" ? raw : "";
   let canonical: CanonicalStatus = "unknown";
   if (platformRaw === "ENABLE") canonical = "active";
@@ -208,7 +220,7 @@ export function buildTiktokSnapshot(
     platformEntityId: entityId,
     displayName,
     accountId: snapshotAccountId(merged, fallbackAccountId),
-    status: normalizeStatus(merged.operation_status),
+    status: normalizeStatus(merged.operation_status, merged.secondary_status),
     budget: {
       daily: isDaily ? money : null,
       lifetime: isLifetime ? money : null,

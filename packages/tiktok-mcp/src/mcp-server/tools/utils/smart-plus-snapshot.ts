@@ -65,7 +65,7 @@ export function buildSmartPlusSnapshot(
     platformEntityId: entityId,
     displayName,
     accountId: snapshotAccountId(merged, fallbackAccountId),
-    status: normalizeStatus(merged.operation_status),
+    status: normalizeStatus(merged.operation_status, merged.secondary_status),
     budget: {
       daily: isDaily ? money : null,
       lifetime: isLifetime ? money : null,
