@@ -221,6 +221,47 @@ describe("tiktok_create_entity governance contract", () => {
     expect(result.dispatchedCapability.canonicalEntityKind).toBe("campaign");
   });
 
+  it("an ad group's after snapshot names the new ad group, not its campaign", async () => {
+    // Live adgroup/create/ answer: carries the parent's campaign_id beside adgroup_id.
+    mockCreateEntity.mockResolvedValue({
+      adgroup_id: "g-555",
+      adgroup_name: "New Group",
+      campaign_id: "c-999",
+      campaign_name: "New Campaign",
+      operation_status: "DISABLE",
+    });
+    const result = await createEntityLogic(
+      {
+        entityType: "adGroup",
+        advertiserId: "1",
+        data: { campaign_id: "c-999", adgroup_name: "New Group" },
+      } as any,
+      baseContext,
+      baseSdk
+    );
+    expect(result.after?.platformEntityId).toBe("g-555");
+    expect(result.after?.displayName).toBe("New Group");
+    expect(result.after?.parents).toEqual([
+      { kind: "campaign", id: "c-999", name: "New Campaign" },
+    ]);
+  });
+
+  it("an ad's after snapshot names the new ad", async () => {
+    mockCreateEntity.mockResolvedValue({
+      ad_id: "a-1",
+      ad_name: "New Ad",
+      adgroup_id: "g-555",
+      campaign_id: "c-999",
+      operation_status: "DISABLE",
+    });
+    const result = await createEntityLogic(
+      { entityType: "ad", advertiserId: "1", data: { adgroup_id: "g-555" } } as any,
+      baseContext,
+      baseSdk
+    );
+    expect(result.after?.platformEntityId).toBe("a-1");
+  });
+
   it("out-of-scope kind resolves canonicalEntityKind:null", async () => {
     mockCreateEntity.mockResolvedValue({ id: "x" });
     const result = await createEntityLogic(

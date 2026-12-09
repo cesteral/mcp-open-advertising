@@ -4,7 +4,12 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
-import { getEntityTypeEnum, type TikTokEntityType } from "../utils/entity-mapping.js";
+import {
+  getEntityConfig,
+  getSupportedEntityTypes,
+  getEntityTypeEnum,
+  type TikTokEntityType,
+} from "../utils/entity-mapping.js";
 import {
   runTiktokCreateDryRun,
   resolveTiktokCreateCapability,
@@ -158,9 +163,13 @@ export async function createEntityLogic(
 
     // Normalize the created entity for the canonical `after` snapshot. Create has
     // no `before`. Best-effort: undefined for out-of-scope kinds.
-    const createdId = String(
-      entity?.campaign_id ?? entity?.adgroup_id ?? entity?.ad_id ?? entity?.id ?? ""
-    );
+    // The created entity's own id field: an ad group or ad response also carries
+    // its parents' ids (campaign_id first would name the campaign).
+    // An out-of-scope kind (no entity config) gets no snapshot and must not throw.
+    const idField = getSupportedEntityTypes().includes(input.entityType as TikTokEntityType)
+      ? getEntityConfig(input.entityType as TikTokEntityType).idField
+      : undefined;
+    const createdId = String((idField ? entity?.[idField] : undefined) ?? entity?.id ?? "");
     const after: NormalizedEntitySnapshot | undefined = snapshotFromTiktokEntity(
       input.entityType,
       createdId,
