@@ -24,7 +24,7 @@ const campaign = {
   campaign_id: "c1",
   campaign_name: "Spring",
   advertiser_id: "adv_1",
-  status: "CAMPAIGN_STATUS_ENABLE",
+  operation_status: "ENABLE",
   budget: 1500,
   budget_mode: "BUDGET_MODE_DAY",
 };
@@ -73,7 +73,7 @@ describe("tiktok_get_entity as a governance read partner", () => {
   it("reads no currency for an ad, which has no budget", async () => {
     const getAccountCurrency = vi.fn();
     useService({
-      getEntity: vi.fn().mockResolvedValue({ ad_id: "c1", status: "AD_STATUS_DISABLE" }),
+      getEntity: vi.fn().mockResolvedValue({ ad_id: "c1", operation_status: "DISABLE" }),
       getAccountCurrency,
     });
     const result = await read("ad");

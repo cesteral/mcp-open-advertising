@@ -12,7 +12,7 @@
  *   fallback), normalize both.
  *
  * Governed scope is `campaign`, `adGroup` (ad-group-equivalent) and `ad` — the
- * TikTok entities that carry a `status`. `creative` has no canonical entity
+ * TikTok entities that carry an `operation_status`. `creative` has no canonical entity
  * kind and falls through.
  *
  * TikTok budget amounts are expressed in the advertiser's currency major
@@ -50,22 +50,22 @@ export const ENTITY_KIND_MAP: Record<string, CanonicalEntityKind> = {
 };
 
 /**
- * TikTok read `status` values are platform enums suffixed with the lifecycle
- * verb: `CAMPAIGN_STATUS_ENABLE`, `ADGROUP_STATUS_DISABLE`, `AD_STATUS_DELETE`,
- * etc. Canonicalize by suffix.
+ * TikTok reads (`campaign/get/`, `adgroup/get/`, `ad/get/`) carry the
+ * advertiser's own on/off switch as `operation_status` (`ENABLE` / `DISABLE` /
+ * `DELETE`), the same field and values the status-update writes use, so a dry-run
+ * patch and a read overlay on one key. `secondary_status` (the delivery state,
+ * `CAMPAIGN_STATUS_DELIVERY_OK` and the like) is not the canonical status. The
+ * `status` field the v1.3 read endpoints reject is not read.
  */
-function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRaw: string } {
+export function normalizeStatus(raw: unknown): {
+  canonical: CanonicalStatus;
+  platformRaw: string;
+} {
   const platformRaw = typeof raw === "string" ? raw : "";
-  let canonical: CanonicalStatus;
-  if (platformRaw.endsWith("_ENABLE")) {
-    canonical = "active";
-  } else if (platformRaw.endsWith("_DISABLE")) {
-    canonical = "paused";
-  } else if (platformRaw.endsWith("_DELETE")) {
-    canonical = "deleted";
-  } else {
-    canonical = "unknown";
-  }
+  let canonical: CanonicalStatus = "unknown";
+  if (platformRaw === "ENABLE") canonical = "active";
+  else if (platformRaw === "DISABLE") canonical = "paused";
+  else if (platformRaw === "DELETE") canonical = "deleted";
   return { canonical, platformRaw };
 }
 
@@ -137,7 +137,7 @@ export function buildTiktokSnapshot(
     platformEntityId: entityId,
     displayName,
     accountId: typeof merged.advertiser_id === "string" ? merged.advertiser_id : null,
-    status: normalizeStatus(merged.status),
+    status: normalizeStatus(merged.operation_status),
     budget: {
       daily: isDaily ? money : null,
       lifetime: isLifetime ? money : null,
@@ -207,7 +207,7 @@ export function snapshotFromTiktokEntity(
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
     !entity ||
-    (entity.status == null &&
+    (entity.operation_status == null &&
       entity.campaign_name == null &&
       entity.adgroup_name == null &&
       entity.ad_name == null &&

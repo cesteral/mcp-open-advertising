@@ -16,10 +16,10 @@
  * TikTok budget amounts are in advertiser-currency major units; the canonical
  * snapshot stores minor units, so amounts are ×100. `campaign` / `adGroup`
  * carry a flat `budget` number with a sibling `budget_mode`; `ad` carries no
- * budget. The snapshot status comes from the READ `status` field — a
- * pause/resume `data` only sets `operation_status`, which the symbolic
- * shallow-merge leaves the read `status` field untouched, so each fixture's
- * `expectedPostState.status` reflects its `preState.status`.
+ * budget. The snapshot status comes from `operation_status`
+ * (ENABLE / DISABLE / DELETE), the field the v1.3 read endpoints return and the
+ * status writes send, so a pause/resume `data` overlays the read value and
+ * `expectedPostState.status` follows it.
  */
 
 import type { TiktokWriteFixture } from "../types.js";
@@ -41,7 +41,7 @@ export const updateBudgetCampaign: TiktokWriteFixture = {
     campaign_id: "camp-REDACTED-1",
     campaign_name: "Sample Campaign",
     advertiser_id: advertiserId,
-    status: "CAMPAIGN_STATUS_ENABLE",
+    operation_status: "ENABLE",
     objective_type: "TRAFFIC",
     budget: 100,
     budget_mode: "BUDGET_MODE_DAY",
@@ -53,7 +53,7 @@ export const updateBudgetCampaign: TiktokWriteFixture = {
     platformEntityId: "camp-REDACTED-1",
     displayName: "Sample Campaign",
     accountId: advertiserId,
-    status: { canonical: "active", platformRaw: "CAMPAIGN_STATUS_ENABLE" },
+    status: { canonical: "active", platformRaw: "ENABLE" },
     budget: {
       daily: { amountMinor: 20_000, currency: "USD" },
       lifetime: null,
@@ -79,7 +79,7 @@ export const updateBudgetAdGroup: TiktokWriteFixture = {
     adgroup_name: "Sample Ad Group",
     campaign_id: "camp-REDACTED-1",
     advertiser_id: advertiserId,
-    status: "ADGROUP_STATUS_ENABLE",
+    operation_status: "ENABLE",
     budget: 500,
     budget_mode: "BUDGET_MODE_TOTAL",
     schedule_start_time: "2026-01-01 00:00:00",
@@ -92,7 +92,7 @@ export const updateBudgetAdGroup: TiktokWriteFixture = {
     platformEntityId: "ag-REDACTED-1",
     displayName: "Sample Ad Group",
     accountId: advertiserId,
-    status: { canonical: "active", platformRaw: "ADGROUP_STATUS_ENABLE" },
+    status: { canonical: "active", platformRaw: "ENABLE" },
     budget: {
       daily: null,
       lifetime: { amountMinor: 100_000, currency: "USD" },
@@ -102,7 +102,7 @@ export const updateBudgetAdGroup: TiktokWriteFixture = {
   description: "update_budget: ad-group lifetime budget increase $500 → $1,000",
 };
 
-/** pause: campaign DISABLE (read status unchanged by symbolic merge). */
+/** pause: campaign DISABLE. */
 export const pauseCampaign: TiktokWriteFixture = {
   contractToolSlug: "update_entity",
   operation: "pause",
@@ -117,7 +117,7 @@ export const pauseCampaign: TiktokWriteFixture = {
     campaign_id: "camp-REDACTED-2",
     campaign_name: "Sample Campaign 2",
     advertiser_id: advertiserId,
-    status: "CAMPAIGN_STATUS_ENABLE",
+    operation_status: "ENABLE",
     objective_type: "TRAFFIC",
     budget: 100,
     budget_mode: "BUDGET_MODE_DAY",
@@ -129,17 +129,17 @@ export const pauseCampaign: TiktokWriteFixture = {
     platformEntityId: "camp-REDACTED-2",
     displayName: "Sample Campaign 2",
     accountId: advertiserId,
-    status: { canonical: "active", platformRaw: "CAMPAIGN_STATUS_ENABLE" },
+    status: { canonical: "paused", platformRaw: "DISABLE" },
     budget: {
       daily: { amountMinor: 10_000, currency: "USD" },
       lifetime: null,
     },
     schedule: { startAt: null, endAt: null },
   },
-  description: "pause: campaign operation_status DISABLE (read status preserved)",
+  description: "pause: campaign operation_status DISABLE",
 };
 
-/** pause: ad-group DISABLE (read status unchanged by symbolic merge). */
+/** pause: ad-group DISABLE. */
 export const pauseAdGroup: TiktokWriteFixture = {
   contractToolSlug: "update_entity",
   operation: "pause",
@@ -155,7 +155,7 @@ export const pauseAdGroup: TiktokWriteFixture = {
     adgroup_name: "Sample Ad Group 2",
     campaign_id: "camp-REDACTED-2",
     advertiser_id: advertiserId,
-    status: "ADGROUP_STATUS_ENABLE",
+    operation_status: "ENABLE",
     budget: 500,
     budget_mode: "BUDGET_MODE_DAY",
   },
@@ -166,17 +166,17 @@ export const pauseAdGroup: TiktokWriteFixture = {
     platformEntityId: "ag-REDACTED-2",
     displayName: "Sample Ad Group 2",
     accountId: advertiserId,
-    status: { canonical: "active", platformRaw: "ADGROUP_STATUS_ENABLE" },
+    status: { canonical: "paused", platformRaw: "DISABLE" },
     budget: {
       daily: { amountMinor: 50_000, currency: "USD" },
       lifetime: null,
     },
     schedule: { startAt: null, endAt: null },
   },
-  description: "pause: ad-group operation_status DISABLE (read status preserved)",
+  description: "pause: ad-group operation_status DISABLE",
 };
 
-/** pause: ad DISABLE (read status unchanged by symbolic merge; no budget). */
+/** pause: ad DISABLE (no budget). */
 export const pauseAd: TiktokWriteFixture = {
   contractToolSlug: "update_entity",
   operation: "pause",
@@ -193,7 +193,7 @@ export const pauseAd: TiktokWriteFixture = {
     adgroup_id: "ag-REDACTED-2",
     campaign_id: "camp-REDACTED-2",
     advertiser_id: advertiserId,
-    status: "AD_STATUS_ENABLE",
+    operation_status: "ENABLE",
     creative_type: "SINGLE_VIDEO",
   },
   expectedPostState: {
@@ -203,14 +203,14 @@ export const pauseAd: TiktokWriteFixture = {
     platformEntityId: "ad-REDACTED-2",
     displayName: "Sample Ad 2",
     accountId: advertiserId,
-    status: { canonical: "active", platformRaw: "AD_STATUS_ENABLE" },
+    status: { canonical: "paused", platformRaw: "DISABLE" },
     budget: { daily: null, lifetime: null },
     schedule: { startAt: null, endAt: null },
   },
-  description: "pause: ad operation_status DISABLE (read status preserved, no budget)",
+  description: "pause: ad operation_status DISABLE (no budget)",
 };
 
-/** resume: campaign ENABLE (read status unchanged by symbolic merge). */
+/** resume: campaign ENABLE. */
 export const resumeCampaign: TiktokWriteFixture = {
   contractToolSlug: "update_entity",
   operation: "resume",
@@ -225,7 +225,7 @@ export const resumeCampaign: TiktokWriteFixture = {
     campaign_id: "camp-REDACTED-3",
     campaign_name: "Sample Campaign 3",
     advertiser_id: advertiserId,
-    status: "CAMPAIGN_STATUS_DISABLE",
+    operation_status: "DISABLE",
     objective_type: "TRAFFIC",
     budget: 100,
     budget_mode: "BUDGET_MODE_DAY",
@@ -237,17 +237,17 @@ export const resumeCampaign: TiktokWriteFixture = {
     platformEntityId: "camp-REDACTED-3",
     displayName: "Sample Campaign 3",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "CAMPAIGN_STATUS_DISABLE" },
+    status: { canonical: "active", platformRaw: "ENABLE" },
     budget: {
       daily: { amountMinor: 10_000, currency: "USD" },
       lifetime: null,
     },
     schedule: { startAt: null, endAt: null },
   },
-  description: "resume: campaign operation_status ENABLE (read status preserved)",
+  description: "resume: campaign operation_status ENABLE",
 };
 
-/** resume: ad-group ENABLE (read status unchanged by symbolic merge). */
+/** resume: ad-group ENABLE. */
 export const resumeAdGroup: TiktokWriteFixture = {
   contractToolSlug: "update_entity",
   operation: "resume",
@@ -263,7 +263,7 @@ export const resumeAdGroup: TiktokWriteFixture = {
     adgroup_name: "Sample Ad Group 3",
     campaign_id: "camp-REDACTED-3",
     advertiser_id: advertiserId,
-    status: "ADGROUP_STATUS_DISABLE",
+    operation_status: "DISABLE",
     budget: 500,
     budget_mode: "BUDGET_MODE_DAY",
   },
@@ -274,17 +274,17 @@ export const resumeAdGroup: TiktokWriteFixture = {
     platformEntityId: "ag-REDACTED-3",
     displayName: "Sample Ad Group 3",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "ADGROUP_STATUS_DISABLE" },
+    status: { canonical: "active", platformRaw: "ENABLE" },
     budget: {
       daily: { amountMinor: 50_000, currency: "USD" },
       lifetime: null,
     },
     schedule: { startAt: null, endAt: null },
   },
-  description: "resume: ad-group operation_status ENABLE (read status preserved)",
+  description: "resume: ad-group operation_status ENABLE",
 };
 
-/** resume: ad ENABLE (read status unchanged by symbolic merge; no budget). */
+/** resume: ad ENABLE (no budget). */
 export const resumeAd: TiktokWriteFixture = {
   contractToolSlug: "update_entity",
   operation: "resume",
@@ -301,7 +301,7 @@ export const resumeAd: TiktokWriteFixture = {
     adgroup_id: "ag-REDACTED-3",
     campaign_id: "camp-REDACTED-3",
     advertiser_id: advertiserId,
-    status: "AD_STATUS_DISABLE",
+    operation_status: "DISABLE",
     creative_type: "SINGLE_VIDEO",
   },
   expectedPostState: {
@@ -311,11 +311,11 @@ export const resumeAd: TiktokWriteFixture = {
     platformEntityId: "ad-REDACTED-3",
     displayName: "Sample Ad 3",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "AD_STATUS_DISABLE" },
+    status: { canonical: "active", platformRaw: "ENABLE" },
     budget: { daily: null, lifetime: null },
     schedule: { startAt: null, endAt: null },
   },
-  description: "resume: ad operation_status ENABLE (read status preserved, no budget)",
+  description: "resume: ad operation_status ENABLE (no budget)",
 };
 
 /**
@@ -412,7 +412,7 @@ export const createAd: TiktokWriteFixture = {
 /**
  * duplicate fixtures. The copy does not exist yet, so `entityId` is the empty
  * placeholder and `data` is the disabled-status overlay (the copy lands in a
- * `*_STATUS_DISABLE` → paused state) the dry-run applies to the SOURCE
+ * disabled → paused state) the dry-run applies to the SOURCE
  * (`preState`).
  */
 export const duplicateCampaign: TiktokWriteFixture = {
@@ -423,13 +423,13 @@ export const duplicateCampaign: TiktokWriteFixture = {
     entityType: "campaign",
     advertiserId,
     entityId: "",
-    data: { status: "CAMPAIGN_STATUS_DISABLE" },
+    data: { operation_status: "DISABLE" },
   },
   preState: {
     campaign_id: "camp-REDACTED-9",
     campaign_name: "Source Campaign",
     advertiser_id: advertiserId,
-    status: "CAMPAIGN_STATUS_ENABLE",
+    operation_status: "ENABLE",
     objective_type: "TRAFFIC",
     budget: 100,
     budget_mode: "BUDGET_MODE_DAY",
@@ -441,7 +441,7 @@ export const duplicateCampaign: TiktokWriteFixture = {
     platformEntityId: "",
     displayName: "Source Campaign",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "CAMPAIGN_STATUS_DISABLE" },
+    status: { canonical: "paused", platformRaw: "DISABLE" },
     budget: { daily: { amountMinor: 10_000, currency: "USD" }, lifetime: null },
     schedule: { startAt: null, endAt: null },
   },
@@ -456,13 +456,13 @@ export const duplicateAdGroup: TiktokWriteFixture = {
     entityType: "adGroup",
     advertiserId,
     entityId: "",
-    data: { status: "ADGROUP_STATUS_DISABLE" },
+    data: { operation_status: "DISABLE" },
   },
   preState: {
     adgroup_id: "ag-REDACTED-9",
     adgroup_name: "Source Ad Group",
     advertiser_id: advertiserId,
-    status: "ADGROUP_STATUS_ENABLE",
+    operation_status: "ENABLE",
     budget: 50,
     budget_mode: "BUDGET_MODE_DAY",
   },
@@ -473,7 +473,7 @@ export const duplicateAdGroup: TiktokWriteFixture = {
     platformEntityId: "",
     displayName: "Source Ad Group",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "ADGROUP_STATUS_DISABLE" },
+    status: { canonical: "paused", platformRaw: "DISABLE" },
     budget: { daily: { amountMinor: 5_000, currency: "USD" }, lifetime: null },
     schedule: { startAt: null, endAt: null },
   },
@@ -489,13 +489,13 @@ export const duplicateAd: TiktokWriteFixture = {
     entityType: "ad",
     advertiserId,
     entityId: "",
-    data: { status: "AD_STATUS_DISABLE" },
+    data: { operation_status: "DISABLE" },
   },
   preState: {
     ad_id: "ad-REDACTED-9",
     ad_name: "Source Ad",
     advertiser_id: advertiserId,
-    status: "AD_STATUS_ENABLE",
+    operation_status: "ENABLE",
   },
   expectedPostState: {
     schemaVersion: 1,
@@ -504,7 +504,7 @@ export const duplicateAd: TiktokWriteFixture = {
     platformEntityId: "",
     displayName: "Source Ad",
     accountId: advertiserId,
-    status: { canonical: "paused", platformRaw: "AD_STATUS_DISABLE" },
+    status: { canonical: "paused", platformRaw: "DISABLE" },
     budget: { daily: null, lifetime: null },
     schedule: { startAt: null, endAt: null },
   },

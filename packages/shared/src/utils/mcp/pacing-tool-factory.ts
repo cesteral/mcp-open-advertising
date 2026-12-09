@@ -21,6 +21,7 @@
 
 import { z } from "zod";
 import { calculatePacingStatus } from "../reporting/pacing.js";
+import { UNKNOWN_CURRENCY } from "../money/minor-units.js";
 import { NO_UNTRUSTED_CONTENT } from "./untrusted-content.js";
 import type { SdkContext, ToolDefinition } from "../../types/tool-types.js";
 import type { McpTextContent } from "./tool-handler-factory.js";
@@ -100,6 +101,13 @@ export interface PacingToolOptions<K extends string> {
   populateGuidance: string;
   /** Overrides for the default `spendToDate` / `budgetTotal` descriptions. */
   descriptions?: { spendToDate?: string; budgetTotal?: string };
+  /**
+   * Set where the repo rule "never default to USD" applies. `currency` then has
+   * no default: it is an optional label for the caller's amounts, and the result
+   * carries the ISO "unknown" code (`XXX`) when it is omitted. Unset keeps the
+   * legacy `USD` default.
+   */
+  currencyOptional?: boolean;
   /** Account and campaign ids for the two published input examples. */
   exampleIds: readonly [
     { accountId: string; campaignId: string },
@@ -145,7 +153,14 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         .describe(opts.descriptions?.budgetTotal ?? "Total campaign budget in account currency"),
       flightStartDate: flightDate("Flight start date (YYYY-MM-DD)"),
       flightEndDate: flightDate("Flight end date (YYYY-MM-DD)"),
-      currency: z.string().default("USD").describe("Currency code (default: USD)"),
+      currency: opts.currencyOptional
+        ? z
+            .string()
+            .optional()
+            .describe(
+              `ISO 4217 currency code of the spend and budget amounts. Optional: when omitted the result's currency is ${UNKNOWN_CURRENCY} (unknown) and amounts print without a code`
+            )
+        : z.string().default("USD").describe("Currency code (default: USD)"),
     })
     .describe("Parameters for checking campaign pacing status") as unknown as z.ZodType<
     PacingToolInput<K>,
@@ -199,7 +214,7 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         total: input.budgetTotal,
         spent: input.spendToDate,
         remaining: Math.max(0, input.budgetTotal - input.spendToDate),
-        currency: input.currency,
+        currency: input.currency ?? UNKNOWN_CURRENCY,
       },
       flight: {
         startDate: input.flightStartDate,
@@ -244,7 +259,7 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
           budgetTotal: 50000,
           flightStartDate: "2026-03-01",
           flightEndDate: "2026-03-31",
-          currency: "USD",
+          ...(opts.currencyOptional ? {} : { currency: "USD" }),
         },
       },
       {
@@ -272,7 +287,10 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
 function formatPacingStatus(result: PacingToolOutput<string>): McpTextContent[] {
   // Amounts are in the caller's `currency`, not always dollars: print the ISO
   // code rather than a hard-coded "$".
-  const money = (amount: number) => `${amount.toLocaleString()} ${result.budget.currency}`;
+  const money = (amount: number) =>
+    result.budget.currency === UNKNOWN_CURRENCY
+      ? amount.toLocaleString()
+      : `${amount.toLocaleString()} ${result.budget.currency}`;
   const statusEmoji =
     result.pacing.status === "ON_PACE"
       ? "[OK]"

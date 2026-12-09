@@ -32,11 +32,11 @@ const sdk = { sessionId: "s" } as any;
 const SOURCE_CAMPAIGN = {
   campaign_id: "1800000000000001",
   campaign_name: "Summer",
-  status: "CAMPAIGN_STATUS_ENABLE",
+  operation_status: "ENABLE",
   objective_type: "TRAFFIC",
   budget: 100,
   budget_mode: "BUDGET_MODE_DAY",
-  created_time: "2026-01-01 00:00:00",
+  create_time: "2026-01-01 00:00:00",
 };
 
 describe("tiktok_duplicate_entity (campaign copy task)", () => {
@@ -146,7 +146,7 @@ describe("tiktok_duplicate_entity (campaign copy task)", () => {
       campaign: {
         campaign_id: "1800000000000099",
         campaign_name: "COPIED_Summer",
-        status: "CAMPAIGN_STATUS_DISABLE",
+        operation_status: "DISABLE",
         budget: 100,
         budget_mode: "BUDGET_MODE_DAY",
       },

@@ -182,7 +182,7 @@ describe("tiktok_create_entity governance contract", () => {
     mockCreateEntity.mockReset().mockResolvedValue({
       campaign_id: "c-999",
       campaign_name: "New Campaign",
-      status: "CAMPAIGN_STATUS_ENABLE",
+      operation_status: "ENABLE",
     });
     mockResolveSession.mockReturnValue({
       tiktokService: { createEntity: mockCreateEntity },

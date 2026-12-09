@@ -436,7 +436,7 @@ describe("tiktok_update_entity → {campaign,adgroup,ad}/update/", () => {
       path: `${V}/ad/get/`,
       data: {
         list: [
-          { ad_id: AD_ID, adgroup_id: AD_GROUP_ID, ad_name: "Autumn", status: "AD_STATUS_ENABLE" },
+          { ad_id: AD_ID, adgroup_id: AD_GROUP_ID, ad_name: "Autumn", operation_status: "ENABLE" },
         ],
         page_info: { page: 1, page_size: 1, total_number: 1, total_page: 1 },
       },
@@ -1091,7 +1091,7 @@ describe("tiktok_duplicate_entity → campaign/copy/task/create/ + campaign/copy
           {
             campaign_id: NEW_CAMPAIGN,
             campaign_name: "COPIED_Source",
-            status,
+            operation_status: status,
             objective_type: "TRAFFIC",
             budget: 100,
             budget_mode: "BUDGET_MODE_DAY",
@@ -1111,7 +1111,7 @@ describe("tiktok_duplicate_entity → campaign/copy/task/create/ + campaign/copy
 
   it("creates the task DISABLEd in default copy mode, polls the check, and returns the disabled copy", async () => {
     routeCopy([running, success]);
-    routeCopyRead("CAMPAIGN_STATUS_DISABLE");
+    routeCopyRead("DISABLE");
 
     const out = await duplicateEntityLogic(
       input({
@@ -1159,7 +1159,7 @@ describe("tiktok_duplicate_entity → campaign/copy/task/create/ + campaign/copy
 
   it("sends one shared ad group schedule when asked", async () => {
     routeCopy([success]);
-    routeCopyRead("CAMPAIGN_STATUS_DISABLE");
+    routeCopyRead("DISABLE");
     await duplicateEntityLogic(
       input({
         options: { schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: "2027-03-01 00:00:00" },
@@ -1175,7 +1175,7 @@ describe("tiktok_duplicate_entity → campaign/copy/task/create/ + campaign/copy
 
   it("disables the copy when TikTok did not honour DISABLE", async () => {
     routeCopy([success]);
-    routeCopyRead("CAMPAIGN_STATUS_ENABLE");
+    routeCopyRead("ENABLE");
     stub.route({ method: "POST", path: `${V}/campaign/status/update/`, data: {} });
 
     await duplicateEntityLogic(input(), ctx, sdk);
@@ -1297,13 +1297,16 @@ describe("tiktok_get_audience_estimate → POST ad/audience_size/estimate/", () 
       data: { user_count: { lower_end: 1000, upper_end: 2000 } },
     });
     const targetingConfig = {
-      objective_type: "TRAFFIC",
-      placements: ["PLACEMENT_TIKTOK"],
       location_ids: ["6252001"],
       age_groups: ["AGE_25_34"],
     };
     await getAudienceEstimateLogic(
-      GetAudienceEstimateInputSchema.parse({ advertiserId: ADV, targetingConfig }),
+      GetAudienceEstimateInputSchema.parse({
+        advertiserId: ADV,
+        objectiveType: "TRAFFIC",
+        placements: ["PLACEMENT_TIKTOK"],
+        targetingConfig,
+      }),
       ctx,
       sdk
     );
@@ -1316,8 +1319,38 @@ describe("tiktok_get_audience_estimate → POST ad/audience_size/estimate/", () 
     expect(req.method).toBe("POST");
     expect(req.url).toBe(`${API}/ad/audience_size/estimate/`);
     expectJsonAuth(req);
-    expect(req.body).toEqual({ advertiser_id: ADV, ...targetingConfig });
+    // objective_type is required by TikTok (live answer: "objective_type: Missing
+    // data for required field"), so it is an explicit tool parameter, not a
+    // targetingConfig convention.
+    expect(req.body).toEqual({
+      advertiser_id: ADV,
+      ...targetingConfig,
+      objective_type: "TRAFFIC",
+      placements: ["PLACEMENT_TIKTOK"],
+    });
     expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS);
+  });
+
+  it("requires objectiveType and lets it win over a same-named targetingConfig key", async () => {
+    expect(() =>
+      GetAudienceEstimateInputSchema.parse({ advertiserId: ADV, targetingConfig: {} })
+    ).toThrow();
+    stub.route({ method: "POST", path: `${V}/ad/audience_size/estimate/`, data: {} });
+    await getAudienceEstimateLogic(
+      GetAudienceEstimateInputSchema.parse({
+        advertiserId: ADV,
+        objectiveType: "REACH",
+        promotionType: "WEBSITE",
+        targetingConfig: { objective_type: "TRAFFIC" },
+      }),
+      ctx,
+      sdk
+    );
+    expect(onlyWrite().body).toEqual({
+      advertiser_id: ADV,
+      objective_type: "REACH",
+      promotion_type: "WEBSITE",
+    });
   });
 });
 

@@ -2,9 +2,10 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { majorToMinorUnits } from "@cesteral/shared";
-import type { CanonicalStatus, NormalizedEntitySnapshot, RequestContext } from "@cesteral/shared";
+import type { NormalizedEntitySnapshot, RequestContext } from "@cesteral/shared";
 import {
   ENTITY_KIND_MAP,
+  normalizeStatus,
   resolveTiktokCurrency,
   type TiktokServiceLike,
 } from "./capture-snapshot.js";
@@ -13,25 +14,13 @@ import { getSmartPlusEntityConfig, type SmartPlusEntityType } from "./smart-plus
 /**
  * Canonical snapshots for Upgraded Smart+ entities.
  *
- * The legacy builder (`capture-snapshot.ts`) reads `status` with a
- * `CAMPAIGN_STATUS_ENABLE`-style suffix. The Smart+ create / get responses carry
+ * The legacy builder (`capture-snapshot.ts`) shares the status mapping. The
+ * Smart+ create / get responses carry
  * `operation_status` (`ENABLE` / `DISABLE` / `DELETE`; ads also `FROZEN`, "the ad
  * is terminated and cannot be enabled"), and a Smart+ campaign's default budget
  * mode is `BUDGET_MODE_DYNAMIC_DAILY_BUDGET` (an average daily budget), which the
  * legacy builder would not count as a daily budget.
  */
-
-function normalizeSmartPlusStatus(raw: unknown): {
-  canonical: CanonicalStatus;
-  platformRaw: string;
-} {
-  const platformRaw = typeof raw === "string" ? raw : "";
-  let canonical: CanonicalStatus = "unknown";
-  if (platformRaw === "ENABLE") canonical = "active";
-  else if (platformRaw === "DISABLE") canonical = "paused";
-  else if (platformRaw === "DELETE") canonical = "deleted";
-  return { canonical, platformRaw };
-}
 
 /** Pure builder: `current` overlaid with `patch`, normalized. */
 export function buildSmartPlusSnapshot(
@@ -74,7 +63,7 @@ export function buildSmartPlusSnapshot(
     platformEntityId: entityId,
     displayName,
     accountId: typeof merged.advertiser_id === "string" ? merged.advertiser_id : null,
-    status: normalizeSmartPlusStatus(merged.operation_status),
+    status: normalizeStatus(merged.operation_status),
     budget: {
       daily: isDaily ? money : null,
       lifetime: isLifetime ? money : null,

@@ -789,7 +789,7 @@ export class TikTokService {
     context: RequestContext | undefined
   ): Promise<Record<string, unknown>> {
     const isDisabled = (c: Record<string, unknown>) =>
-      typeof c.status === "string" ? c.status.endsWith("_DISABLE") : undefined;
+      typeof c.operation_status === "string" ? c.operation_status === "DISABLE" : undefined;
     let campaign: Record<string, unknown>;
     try {
       campaign = (await this.getEntity("campaign", campaignId, context)) as unknown as Record<
