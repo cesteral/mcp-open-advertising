@@ -217,16 +217,27 @@ export async function updateEntityLogic(
 
     // R3-U4: the TikTok update POST returns the updated entity — normalize it
     // directly, falling back to a re-read if the response shape is unexpected.
+    // The POST may leave out the ancestor ids; take only those (never a value the
+    // write could have changed) from the pre-read, so `after` keeps the account
+    // and parents `before` has.
+    const afterEntity: Record<string, unknown> = {
+      ...(updated as unknown as Record<string, unknown>),
+    };
+    // A campaign's own campaign_name is a field the write can change, so it is an
+    // ancestor only for ad groups and ads.
+    const ancestorKeys =
+      input.entityType === "campaign"
+        ? ["advertiser_id"]
+        : ["advertiser_id", "campaign_id", "campaign_name"];
+    for (const key of ancestorKeys) {
+      if (afterEntity[key] == null && pre?.entity[key] != null) afterEntity[key] = pre.entity[key];
+    }
     let after = snapshotFromTiktokEntity(
       input.entityType,
       input.entityId,
-      (updated as unknown as Record<string, unknown>) ?? {},
-      await resolveTiktokCurrency(
-        tiktokService,
-        input.entityType,
-        (updated as unknown as Record<string, unknown>) ?? {},
-        context
-      )
+      afterEntity,
+      await resolveTiktokCurrency(tiktokService, input.entityType, afterEntity, context),
+      tiktokService.advertiserId
     );
     if (!after) {
       after = await captureTiktokSnapshot(tiktokService, input.entityType, input.entityId, context);

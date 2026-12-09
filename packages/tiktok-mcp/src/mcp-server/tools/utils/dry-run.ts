@@ -198,7 +198,14 @@ export async function runTiktokCreateDryRun(
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
     const currency = await resolveTiktokCurrency(service, args.entityType, args.data, context);
-    const snapshot = buildTiktokSnapshot(args.entityType, "", {}, args.data, currency);
+    const snapshot = buildTiktokSnapshot(
+      args.entityType,
+      "",
+      {},
+      args.data,
+      currency,
+      service.advertiserId
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -265,7 +272,8 @@ export async function runTiktokUpdateDryRun(
         input.entityId,
         current,
         input.data,
-        currency
+        currency,
+        service.advertiserId
       );
       if (snapshot) {
         expectedPostState = snapshot;
@@ -340,7 +348,7 @@ export async function runTiktokDuplicateDryRun(
           field: "entityId",
         });
       }
-      const { campaign_id: _id, created_time: _c, modify_time: _m, ...rest } = source;
+      const { campaign_id: _id, create_time: _c, modify_time: _m, ...rest } = source;
       const projected: Record<string, unknown> = {
         ...rest,
         campaign_name:
@@ -348,11 +356,17 @@ export async function runTiktokDuplicateDryRun(
             ? args.options.campaign_name
             : `COPIED_${String(source.campaign_name ?? "")}`,
         ...(args.options?.budget !== undefined ? { budget: args.options.budget } : {}),
-        status: "CAMPAIGN_STATUS_DISABLE",
         operation_status: "DISABLE",
       };
       const currency = await resolveTiktokCurrency(service, args.entityType, projected, context);
-      const snapshot = buildTiktokSnapshot(args.entityType, "", projected, {}, currency);
+      const snapshot = buildTiktokSnapshot(
+        args.entityType,
+        "",
+        projected,
+        {},
+        currency,
+        service.advertiserId
+      );
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";

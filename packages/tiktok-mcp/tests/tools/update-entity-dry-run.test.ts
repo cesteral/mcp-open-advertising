@@ -27,7 +27,7 @@ function campaignEntity(overrides: Record<string, unknown> = {}) {
     campaign_id: "camp_1",
     campaign_name: "Sample Campaign",
     advertiser_id: "adv_1",
-    status: "CAMPAIGN_STATUS_ENABLE",
+    operation_status: "ENABLE",
     objective_type: "TRAFFIC",
     budget: 100,
     budget_mode: "BUDGET_MODE_DAY",
@@ -41,7 +41,7 @@ function adGroupEntity(overrides: Record<string, unknown> = {}) {
     adgroup_name: "Sample Ad Group",
     campaign_id: "camp_1",
     advertiser_id: "adv_1",
-    status: "ADGROUP_STATUS_ENABLE",
+    operation_status: "ENABLE",
     budget: 500,
     budget_mode: "BUDGET_MODE_TOTAL",
     ...overrides,
@@ -55,7 +55,7 @@ function adEntity(overrides: Record<string, unknown> = {}) {
     adgroup_id: "ag_1",
     campaign_id: "camp_1",
     advertiser_id: "adv_1",
-    status: "AD_STATUS_ENABLE",
+    operation_status: "ENABLE",
     creative_type: "SINGLE_VIDEO",
     ...overrides,
   };
@@ -83,11 +83,11 @@ describe("runTiktokUpdateDryRun", () => {
     expect(result.expectedPostState!.entityKind).toBe("campaign");
     expect(result.expectedPostState!.platformEntityId).toBe("camp_1");
     expect(result.expectedPostState!.accountId).toBe("adv_1");
-    // operation_status is a write field — the symbolic merge does not touch
-    // the read `status` field, so the snapshot status reflects pre-state.
+    // operation_status is both the read field and the write field, so the
+    // symbolic merge carries the pause into the expected post-state.
     expect(result.expectedPostState!.status).toEqual({
-      canonical: "active",
-      platformRaw: "CAMPAIGN_STATUS_ENABLE",
+      canonical: "paused",
+      platformRaw: "DISABLE",
     });
   });
 
@@ -274,8 +274,7 @@ describe("applyTiktokPatch", () => {
     const snapshot = applyTiktokPatch("campaign", "camp_1", campaignEntity(), {
       operation_status: "DISABLE",
     });
-    // operation_status does not touch the read `status` field.
-    expect(snapshot!.status.canonical).toBe("active");
+    expect(snapshot!.status.canonical).toBe("paused");
     expect(snapshot!.displayName).toBe("Sample Campaign");
   });
 });
@@ -293,19 +292,19 @@ describe("buildTiktokSnapshot / snapshotFromTiktokEntity", () => {
     const snapshot = snapshotFromTiktokEntity(
       "campaign",
       "camp_1",
-      campaignEntity({ status: "CAMPAIGN_STATUS_DISABLE" })
+      campaignEntity({ operation_status: "DISABLE" })
     );
     expect(snapshot!.status.canonical).toBe("paused");
   });
 
-  it("maps a _DELETE-suffixed status to canonical deleted", () => {
+  it("maps operation_status DELETE to canonical deleted", () => {
     const snapshot = buildTiktokSnapshot(
       "ad",
       "ad_1",
-      adEntity({ status: "AD_STATUS_DELETE" }),
+      adEntity({ operation_status: "DELETE" }),
       {}
     );
-    expect(snapshot!.status).toEqual({ canonical: "deleted", platformRaw: "AD_STATUS_DELETE" });
+    expect(snapshot!.status).toEqual({ canonical: "deleted", platformRaw: "DELETE" });
   });
 });
 

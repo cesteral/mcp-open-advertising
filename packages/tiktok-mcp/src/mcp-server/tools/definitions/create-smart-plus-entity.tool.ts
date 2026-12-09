@@ -159,7 +159,8 @@ export async function createSmartPlusEntityLogic(
       entityType,
       createdId,
       entity,
-      await resolveTiktokCurrency(tiktokService, entityType, entity, context)
+      await resolveTiktokCurrency(tiktokService, entityType, entity, context),
+      tiktokService.advertiserId
     );
 
     return {

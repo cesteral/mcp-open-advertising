@@ -253,6 +253,44 @@ describe("TikTokHttpClient", () => {
       }
     });
 
+    it("gives a parameter-oriented hint for 40002, even when the message names advertiser_id", async () => {
+      mockTikTokErrorResponse(
+        40002,
+        "fields.2: one or more value of the param is not acceptable. advertiser_id 123 error is status"
+      );
+
+      try {
+        await client.get("/open_api/v1.3/campaign/get/");
+        expect.fail("Should have thrown");
+      } catch (error: any) {
+        expect(error.data?.nextAction).toMatch(/rejected a request parameter/);
+        expect(error.data?.nextAction).not.toMatch(/tiktok_list_advertisers/);
+      }
+    });
+
+    it("gives the advertiser / permission hint only for the advertiser and permission codes", async () => {
+      for (const code of [40001, 40300, 40301, 40013]) {
+        mockTikTokErrorResponse(code, "No permission to operate advertiser");
+        try {
+          await client.get("/open_api/v1.3/campaign/get/");
+          expect.fail("Should have thrown");
+        } catch (error: any) {
+          expect(error.data?.nextAction, String(code)).toMatch(/tiktok_list_advertisers/);
+        }
+      }
+    });
+
+    it("gives no hint to an unlisted code whose message happens to mention an advertiser", async () => {
+      mockTikTokErrorResponse(40118, "Asynchronous report is not enabled for this advertiser");
+
+      try {
+        await client.get("/open_api/v1.3/campaign/get/");
+        expect.fail("Should have thrown");
+      } catch (error: any) {
+        expect(error.data?.nextAction).toBeUndefined();
+      }
+    });
+
     it("does not retry 40101 INVALID_PARTNER as a rate limit", async () => {
       mockTikTokErrorResponse(40101, "Invalid partner");
 

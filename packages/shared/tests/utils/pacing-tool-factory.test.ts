@@ -193,3 +193,35 @@ describe("createPacingTool", () => {
     }
   });
 });
+
+describe("createPacingTool currencyOptional", () => {
+  const tool = createPacingTool({
+    toolName: "tiktok_get_pacing_status",
+    accountId: { field: "advertiserId", schema: z.string().min(1) },
+    campaignIdSchema: z.string().min(1),
+    platformApi: "the TikTok API",
+    populateGuidance: "g",
+    currencyOptional: true,
+    exampleIds: [
+      { accountId: "1", campaignId: "11" },
+      { accountId: "2", campaignId: "22" },
+    ],
+  });
+
+  it("has no USD default and reports XXX when currency is omitted", async () => {
+    const input = tool.inputSchema.parse({ advertiserId: "1", ...baseInput });
+    expect(input.currency).toBeUndefined();
+    const result = await tool.logic(input, ctx);
+    expect(result.budget.currency).toBe("XXX");
+    expect(tool.responseFormatter(result)[0]!.text).not.toContain("USD");
+  });
+
+  it("keeps a given currency, and the legacy default is unchanged without the option", async () => {
+    const given = await tool.logic(
+      tool.inputSchema.parse({ advertiserId: "1", ...baseInput, currency: "SEK" }),
+      ctx
+    );
+    expect(given.budget.currency).toBe("SEK");
+    expect(tiktok.inputSchema.parse({ advertiserId: "1", ...baseInput }).currency).toBe("USD");
+  });
+});

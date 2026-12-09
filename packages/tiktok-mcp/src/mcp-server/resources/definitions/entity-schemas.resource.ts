@@ -30,7 +30,9 @@ const ENTITY_SCHEMA_CONTENT: Record<TikTokEntityType, string> = {
 | app_promotion_type | string | App-promotion mode for APP_PROMOTION campaigns |
 
 ## Read-Only Fields
-campaign_id, create_time, modify_time, advertiser_id
+campaign_id, create_time, modify_time, advertiser_id, secondary_status
+
+Reads (\`tiktok_get_entity\`, \`tiktok_list_entities\`) return the on/off switch as \`operation_status\` (ENABLE, DISABLE or DELETE) and the delivery state as \`secondary_status\` (for example \`CAMPAIGN_STATUS_DELIVERY_OK\`). TikTok v1.3 rejects \`status\` as a field name.
 `,
 
   adGroup: `# TikTok Ad Group Fields
@@ -64,7 +66,9 @@ campaign_id, create_time, modify_time, advertiser_id
 | operating_systems | array | IOS or ANDROID |
 
 ## Read-Only Fields
- adgroup_id, campaign_id (inherited), create_time, modify_time
+ adgroup_id, campaign_id (inherited), create_time, modify_time, secondary_status
+
+Reads (\`tiktok_get_entity\`, \`tiktok_list_entities\`) return the on/off switch as \`operation_status\` (ENABLE, DISABLE or DELETE) and the delivery state as \`secondary_status\` (for example \`CAMPAIGN_STATUS_DELIVERY_OK\`). TikTok v1.3 rejects \`status\` as a field name.
 `,
 
   ad: `# TikTok Ad Fields
@@ -94,7 +98,9 @@ campaign_id, create_time, modify_time, advertiser_id
 | patch_update | boolean | Optional partial-update behavior on update |
 
 ## Read-Only Fields
-ad_id, adgroup_id (inherited), create_time, modify_time
+ad_id, adgroup_id (inherited), create_time, modify_time, secondary_status
+
+Reads (\`tiktok_get_entity\`, \`tiktok_list_entities\`) return the on/off switch as \`operation_status\` (ENABLE, DISABLE or DELETE) and the delivery state as \`secondary_status\` (for example \`CAMPAIGN_STATUS_DELIVERY_OK\`). TikTok v1.3 rejects \`status\` as a field name.
 `,
 };
 

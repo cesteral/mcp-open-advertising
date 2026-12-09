@@ -105,6 +105,23 @@ describe("#30 get_pacing_status", () => {
     expect(text).toContain(`Total: ${(10000).toLocaleString()} EUR`);
   });
 
+  it("never defaults the currency to USD: omitted means unknown (XXX), printed without a code", async () => {
+    const input = GetPacingStatusInputSchema.parse({
+      advertiserId: "123",
+      campaignId: "c",
+      spendToDate: 2500,
+      budgetTotal: 10000,
+      flightStartDate: "2026-09-01",
+      flightEndDate: "2026-10-31",
+    });
+    expect(input.currency).toBeUndefined();
+    const result = await getPacingStatusLogic(input, ctx);
+    expect(result.budget.currency).toBe("XXX");
+    const text = getPacingStatusResponseFormatter(result, input)[0].text;
+    expect(text).not.toContain("USD");
+    expect(text).toContain(`Total: ${(10000).toLocaleString()}\n`);
+  });
+
   it("points at the ad groups for flight dates (AdgroupCreateBody has schedule_*; CampaignCreateBody does not)", () => {
     expect(getPacingStatusTool.description).toMatch(/ad groups/);
     expect(getPacingStatusTool.description).toMatch(/schedule_start_time/);

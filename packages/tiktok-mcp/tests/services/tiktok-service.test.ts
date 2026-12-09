@@ -245,7 +245,7 @@ describe("TikTokService", () => {
       expect(mockGet).toHaveBeenCalledWith(
         "/open_api/v1.3/campaign/get/",
         expect.objectContaining({
-          filtering: JSON.stringify({ campaign_ids: ["1800000001"] }),
+          filtering: JSON.stringify({ campaign_ids: ["1800000001"], primary_status: "STATUS_ALL" }),
         }),
         undefined
       );

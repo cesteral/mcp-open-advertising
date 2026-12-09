@@ -83,18 +83,23 @@ function mapTikTokErrorToJsonRpc(tiktokCode: number, httpStatus: number): JsonRp
   return mapHttpStatusToJsonRpc(httpStatus);
 }
 
-function buildTikTokEnvelopeNextAction(tiktokCode: number, message: string): string | undefined {
+function buildTikTokEnvelopeNextAction(tiktokCode: number): string | undefined {
   if (AUTH_ERROR_CODES.has(tiktokCode)) {
     return "Renew the TikTok access token. Regenerate it in TikTok Business Center and update TIKTOK_ACCESS_TOKEN.";
   }
   if (RATE_LIMIT_CODES.has(tiktokCode)) {
     return "Back off and retry with exponential delay. TikTok rate limits are per-app and per-advertiser; reduce concurrent requests.";
   }
-  if (ADVERTISER_ERROR_CODES.has(tiktokCode) || /advertiser/i.test(message)) {
+  // By code only. TikTok's message text names the advertiser in unrelated errors too
+  // (a bad `fields` value answers 40002 with a message that mentions advertiser_id).
+  if (ADVERTISER_ERROR_CODES.has(tiktokCode)) {
     return "Verify the advertiser_id with tiktok_list_advertisers; the authenticated user may not have access to this advertiser.";
   }
-  if (PERMISSION_ERROR_CODES.has(tiktokCode) || /permission/i.test(message)) {
-    return "Verify the token has Ads Management scopes and the user has manager-level access in TikTok Business Center.";
+  if (PERMISSION_ERROR_CODES.has(tiktokCode)) {
+    return "Verify the token has Ads Management scopes, the user has manager-level access in TikTok Business Center, and the advertiser_id (tiktok_list_advertisers) is one the user may operate.";
+  }
+  if (INVALID_PARAM_CODES.has(tiktokCode)) {
+    return "TikTok rejected a request parameter: read the error message for the field it names, and fix that value (for example an entity field name or enum) before retrying.";
   }
   return undefined;
 }
@@ -151,7 +156,7 @@ function validateTikTokEnvelope(body: unknown): unknown {
 
   const jsonRpcCode = mapTikTokErrorToJsonRpc(json.code, 200);
   const retryable = RATE_LIMIT_CODES.has(json.code);
-  const nextAction = buildTikTokEnvelopeNextAction(json.code, json.message ?? "");
+  const nextAction = buildTikTokEnvelopeNextAction(json.code);
 
   throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
     // The HTTP response was 200: the refusal is only in the envelope. Say so,
