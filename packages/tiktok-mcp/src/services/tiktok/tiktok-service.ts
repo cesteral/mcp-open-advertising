@@ -350,8 +350,12 @@ export class TikTokService {
     const params: Record<string, string> = {
       page_size: "1",
       fields: JSON.stringify(config.defaultFields),
+      // STATUS_ALL: without it a deleted entity drops out of an id-filtered get a
+      // few minutes after deletion (seen live 2026-12-09), so it reads as "not
+      // found" instead of reading back as deleted (secondary_status *_STATUS_DELETE).
       filtering: JSON.stringify({
         [config.idsField]: [entityId],
+        primary_status: "STATUS_ALL",
       }),
     };
 

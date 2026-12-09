@@ -386,7 +386,10 @@ describe("tiktok_update_entity → {campaign,adgroup,ad}/update/", () => {
     expect(pre!.method).toBe("GET");
     expect(pre!.path).toBe(`${V}/campaign/get/`);
     expect(pre!.query.advertiser_id).toBe(ADV);
-    expect(JSON.parse(pre!.query.filtering!)).toEqual({ campaign_ids: ["1800000000000001"] });
+    expect(JSON.parse(pre!.query.filtering!)).toEqual({
+      campaign_ids: ["1800000000000001"],
+      primary_status: "STATUS_ALL",
+    });
     // The pre-state read, one read of the advertiser's currency for its budget
     // (reused for `after`), then the write.
     expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
@@ -472,7 +475,10 @@ describe("tiktok_update_entity → {campaign,adgroup,ad}/update/", () => {
     // re-read fallback for `after` runs because this POST returns no entity.)
     const reads = apiRequests().filter((r) => r.method === "GET");
     expect(reads[0]!.path).toBe(`${V}/ad/get/`);
-    expect(JSON.parse(reads[0]!.query.filtering!)).toEqual({ ad_ids: [AD_ID] });
+    expect(JSON.parse(reads[0]!.query.filtering!)).toEqual({
+      ad_ids: [AD_ID],
+      primary_status: "STATUS_ALL",
+    });
     expect(apiRequests().map((r) => r.method)).toEqual(["GET", "POST", "GET"]);
   });
 
