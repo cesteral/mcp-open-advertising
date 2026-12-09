@@ -248,14 +248,6 @@ variable "mcp_secret_env_vars" {
         secret_name = "cesteral-jwt-secret-key"
         version     = "latest"
       }
-      TTD_PARTNER_ID = {
-        secret_name = "cesteral-ttd-partner-id"
-        version     = "latest"
-      }
-      TTD_API_SECRET = {
-        secret_name = "cesteral-ttd-api-secret"
-        version     = "latest"
-      }
 
     }
     "gads-mcp" = {

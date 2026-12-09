@@ -149,6 +149,18 @@ gcloud secrets versions list cesteral-jwt-secret-key
 
 The secret-to-env-var mapping is the `mcp_secret_env_vars` map in `variables.tf`, keyed by package. Each service's `secret_names` list is derived from it in `local.mcp_service_inputs` to avoid dual-maintenance.
 
+ttd-mcp maps only `MCP_AUTH_SECRET_KEY`. Callers send their own TTD token in the `TTD-Auth` header (`ttd-token` mode), so no TTD secret is mapped.
+
+### Removing a secret from the mapping
+
+Dropping an entry from `mcp_secret_env_vars` makes Terraform want to destroy the secret container, and `prevent_destroy` turns that into a plan error. Take the secret out of state first, which leaves it in Secret Manager untouched, then plan and apply:
+
+```bash
+terraform state rm 'module.mcp_service["<package>"].google_secret_manager_secret.secrets["<secret-name>"]'
+```
+
+The runtime accessor binding (`google_secret_manager_secret_iam_member.runtime_secret_accessor`) has no `prevent_destroy`; the plan removes it. Delete the orphaned secret by hand afterwards if nothing else uses it.
+
 ## Per-Service Resource Overrides
 
 By default, all services share the same Cloud Run scaling/resource config. Use `service_resource_overrides` to customize specific services:
