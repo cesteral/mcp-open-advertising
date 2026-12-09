@@ -17,14 +17,14 @@
     },
     "meta_create_entity": {
       "status": "declared",
-      "testedAt": "2026-12-02",
-      "note": "Live 2026-12-02: campaign, ad set and creative created on TEST. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account and never ran, so the tool is not promoted."
+      "testedAt": "2026-12-09",
+      "note": "Live 2026-12-09 at the current hash: two PAUSED campaigns (one with a campaign budget, one without) and a PAUSED ad set with a daily budget and bid cap created on TEST, each read back. Live 2026-12-02: campaign, ad set and creative. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account on 2026-12-02 and did not run on 2026-12-09, so the tool is not promoted."
     },
     "meta_update_entity": {
       "status": "live-verified",
-      "verifiedDefinitionHash": "bbb7f18df61647dd404f4e2925297d2316613b9e92e730ed6a7f30325b93db13",
-      "verifiedAt": "2026-12-02",
-      "evidence": "2026-12-02 live run: campaign rename and budget, ad set budget and bid on TEST. The results carry writeOutcome v1, so they came from the post-#424 definition."
+      "verifiedDefinitionHash": "f2ea287e503acecd6d8d0d715574650fcb36215eea763cc770cf68b75190883e",
+      "verifiedAt": "2026-12-09",
+      "evidence": "2026-12-09 supervised live re-run on the TEST ad account at v1.17.1 (1072703d), each write approved by the owner: campaign rename and daily budget (10000 to 12000 NOK minor units), ad set daily budget (10000 to 12000) and bid cap (500 to 600), on PAUSED objects created in the run and deleted after it. Every call returned writeOutcome v1 state applied and was read back from Graph. The hash moved from bbb7f18d only by the validate_only declaration (#456); the 2026-12-02 run covered the earlier hash."
     },
     "meta_adjust_bids": {
       "status": "live-verified",
@@ -64,9 +64,9 @@
     },
     "meta_delete_entity": {
       "status": "live-verified",
-      "verifiedDefinitionHash": "3846e4e5555d0da77c9469d0276f2163e2828c629af143b40b9ee157c8c672e5",
-      "verifiedAt": "2026-12-02",
-      "evidence": "2026-12-02 live run: TEST campaigns, ad sets and a creative deleted."
+      "verifiedDefinitionHash": "2e86f6713fc61f8db43603f3a6dac3b4575eb8c1ab925b66992285e9e3f93b8d",
+      "verifiedAt": "2026-12-09",
+      "evidence": "2026-12-09 supervised live run on the TEST ad account at v1.17.1 (1072703d), each write approved by the owner: the run's PAUSED ad set and two campaigns deleted, each after the connector's confirmation was accepted for that call; confirmed and success true, and a list read afterwards returned no campaigns. No creative was deleted in this run."
     },
     "meta_upload_video": {
       "status": "live-verified",
@@ -85,12 +85,16 @@
       "note": "Not run on 2026-12-02: it needs an ad, and the TEST account has no payment method to create one."
     },
     "meta_list_ad_accounts": {
-      "status": "declared",
-      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+      "status": "live-verified",
+      "verifiedDefinitionHash": "57dd73cbfa0aa5f61dac158acc6e617294cdecb463e202dfc12a05d6ced6803e",
+      "verifiedAt": "2026-12-09",
+      "evidence": "2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's 15 ad accounts, including TEST with its currency (NOK) and status."
     },
     "meta_list_entities": {
-      "status": "declared",
-      "note": "The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying."
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b0c1f716cc4e48834d58ec068a6ef8c313fc11e43804fc9d47980de452e5e00c",
+      "verifiedAt": "2026-12-09",
+      "evidence": "2026-12-09 live run at v1.17.1 (1072703d), read-only: listed TEST's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0)."
     },
     "meta_get_insights": {
       "status": "live-verified",
