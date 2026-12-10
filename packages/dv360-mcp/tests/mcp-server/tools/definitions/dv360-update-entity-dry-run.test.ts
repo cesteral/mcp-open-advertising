@@ -151,6 +151,26 @@ describe("dv360_update_entity dry_run", () => {
     expect(result.dryRun!.expectedStateSource).toBe("server_symbolic_apply");
   });
 
+  it("reports the current values of the masked fields as previousValues, as the real call does", async () => {
+    const result = await updateEntityLogic(
+      {
+        entityType: "lineItem",
+        advertiserId: "adv-1",
+        lineItemId: "li-1",
+        data: { displayName: "New Name", entityStatus: "ENTITY_STATUS_PAUSED" },
+        updateMask: "displayName,entityStatus",
+        dry_run: true,
+      } as any,
+      ctx(),
+      { sessionId: "s" } as any
+    );
+
+    expect(result.previousValues).toEqual({
+      displayName: "Old Name",
+      entityStatus: "ENTITY_STATUS_ACTIVE",
+    });
+  });
+
   it("symbolic apply produces a NormalizedEntitySnapshot for line items", async () => {
     const result = await updateEntityLogic(
       {

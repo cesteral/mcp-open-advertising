@@ -341,6 +341,24 @@ export interface Dv360DryRunArgs {
   updateMask: string;
 }
 
+/**
+ * The current value of each field path in `updateMask`, read from the entity
+ * as the platform returns it — the `previousValues` an update reports.
+ */
+export function previousValuesForMask(
+  current: Record<string, any> | undefined,
+  updateMask: string
+): Record<string, any> {
+  const previousValues: Record<string, any> = {};
+  for (const field of updateMask.split(",").map((f) => f.trim())) {
+    if (!field) continue;
+    let value: any = current;
+    for (const part of field.split(".")) value = value?.[part];
+    previousValues[field] = value;
+  }
+  return previousValues;
+}
+
 export async function runDv360UpdateDryRun(
   input: Dv360DryRunArgs,
   dv360Service: Dv360ServiceLike,
@@ -352,6 +370,23 @@ export async function runDv360UpdateDryRun(
     merged: Record<string, unknown>
   ) => DryRunValidationError[]
 ): Promise<DryRunResult> {
+  return (await runDv360UpdateDryRunDetailed(input, dv360Service, context, validateOperation))
+    .result;
+}
+
+/**
+ * {@link runDv360UpdateDryRun} that also returns what the read of the current
+ * entity yielded for the fields in `updateMask` (`previousValues`).
+ */
+export async function runDv360UpdateDryRunDetailed(
+  input: Dv360DryRunArgs,
+  dv360Service: Dv360ServiceLike,
+  context: RequestContext,
+  validateOperation?: (
+    entityType: string,
+    merged: Record<string, unknown>
+  ) => DryRunValidationError[]
+): Promise<{ result: DryRunResult; previousValues: Record<string, any> }> {
   let validationErrors: DryRunValidationError[] = [];
   let current: Record<string, any> | undefined;
 
@@ -423,7 +458,10 @@ export async function runDv360UpdateDryRun(
     expectedStateSource,
     ...(expectedPostState ? { expectedPostState } : {}),
   };
-  return inScope ? assertGovernedDryRunResult(result, "dv360_update_entity") : result;
+  return {
+    result: inScope ? assertGovernedDryRunResult(result, "dv360_update_entity") : result,
+    previousValues: previousValuesForMask(current, input.updateMask),
+  };
 }
 
 /**

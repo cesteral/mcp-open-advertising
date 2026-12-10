@@ -15,7 +15,11 @@ import {
   findMatchingExample,
 } from "../utils/entity-examples.js";
 import { addIdValidationIssues, mergeIdsIntoData } from "../utils/parent-id-validation.js";
-import { runDv360UpdateDryRun, resolveDv360DispatchedCapability } from "../utils/dry-run.js";
+import {
+  runDv360UpdateDryRunDetailed,
+  previousValuesForMask,
+  resolveDv360DispatchedCapability,
+} from "../utils/dry-run.js";
 import {
   snapshotFromDv360Entity,
   captureDv360Snapshot,
@@ -158,41 +162,42 @@ async function runUpdateEntity(
   );
 
   if (validatedInput.dry_run === true) {
-    const dryRun = await runDv360UpdateDryRun(
-      {
-        entityType: validatedInput.entityType,
-        ids: entityIds,
-        data: mergedData,
-        updateMask: validatedInput.updateMask,
-      },
-      dv360Service,
-      context,
-      (entityType, applied) => {
-        const errors: DryRunValidationError[] = [];
-        try {
-          const schema = getEntitySchemaForOperation(entityType, "update");
-          schema.parse(applied);
-        } catch (err: any) {
-          if (err?.issues && Array.isArray(err.issues)) {
-            for (const issue of err.issues) {
-              errors.push({
-                code: issue.code ?? "ZOD",
-                message: issue.message ?? String(err),
-                field: Array.isArray(issue.path) ? issue.path.join(".") : undefined,
-              });
+    const { result: dryRun, previousValues: dryRunPreviousValues } =
+      await runDv360UpdateDryRunDetailed(
+        {
+          entityType: validatedInput.entityType,
+          ids: entityIds,
+          data: mergedData,
+          updateMask: validatedInput.updateMask,
+        },
+        dv360Service,
+        context,
+        (entityType, applied) => {
+          const errors: DryRunValidationError[] = [];
+          try {
+            const schema = getEntitySchemaForOperation(entityType, "update");
+            schema.parse(applied);
+          } catch (err: any) {
+            if (err?.issues && Array.isArray(err.issues)) {
+              for (const issue of err.issues) {
+                errors.push({
+                  code: issue.code ?? "ZOD",
+                  message: issue.message ?? String(err),
+                  field: Array.isArray(issue.path) ? issue.path.join(".") : undefined,
+                });
+              }
+            } else {
+              errors.push({ code: "ZOD", message: err?.message ?? String(err) });
             }
-          } else {
-            errors.push({ code: "ZOD", message: err?.message ?? String(err) });
           }
+          return errors;
         }
-        return errors;
-      }
-    );
+      );
     return {
       entity: dryRun.expectedPostState
         ? (dryRun.expectedPostState as unknown as Record<string, any>)
         : {},
-      previousValues: {},
+      previousValues: dryRunPreviousValues,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -220,16 +225,7 @@ async function runUpdateEntity(
       entityIds,
       context
     )) as Record<string, any>;
-    const updateFields = validatedInput.updateMask.split(",").map((f) => f.trim());
-    const previousValues: Record<string, any> = {};
-    for (const field of updateFields) {
-      const parts = field.split(".");
-      let value: any = current;
-      for (const part of parts) {
-        value = value?.[part];
-      }
-      previousValues[field] = value;
-    }
+    const previousValues = previousValuesForMask(current, validatedInput.updateMask);
     // PR-D: normalize pre-state from the same `current` we already read for
     // previousValues — no extra round-trip.
     // The advertiser's currency denominates both snapshots' amounts; one read
