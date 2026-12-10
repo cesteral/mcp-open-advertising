@@ -13,8 +13,6 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
-  writeOutcomeUnknown,
-  attachWriteOutcome,
   attachWriteFailureOutcome,
   writeOutcomeOf,
 } from "@cesteral/shared";
@@ -261,14 +259,15 @@ async function runManageCustomBiddingRules(
           context
         );
       } catch (error) {
-        // The bytes are uploaded: whatever this request answered, the write is
-        // no longer shown not to have happened.
-        throw attachWriteOutcome(
-          error,
-          writeOutcomeUnknown(
-            "The rules bytes were uploaded, but creating the rules resource failed or was not confirmed"
-          )
-        );
+        // The rules bytes are uploaded, but that is only staged media: the write
+        // is the rules resource. DV360's definitive 4xx rejection of this
+        // request (Google's error format) shows the resource was not created, so
+        // it is `refused`; a timeout, a lost reply, a 5xx or anything else is
+        // `unknown` (the resource may exist).
+        throw attachWriteFailureOutcome(error, {
+          dispatched: true,
+          upstream: dv360WriteOutcomeOptions,
+        });
       }
 
       result.rules = {

@@ -1678,19 +1678,31 @@ describe("DV360 write tools state their write outcome (#444)", () => {
       expect(outcomeOf(await upload()).state).toBe("unknown");
     });
 
-    it("is unknown, not refused, when the bytes were uploaded and the resource create is rejected", async () => {
+    it("is refused, with Google's error as evidence, when the bytes were uploaded and DV360 definitively rejects the resource create", async () => {
       route({
         method: "POST",
         path: CREATE,
         status: 400,
-        response: googleError(400, "INVALID_ARGUMENT"),
+        response: googleError(400, "INVALID_ARGUMENT", "rejected content"),
       });
       const result = await upload();
       expect(result.isError).toBe(true);
       expect(posts()).toHaveLength(2);
       const outcome = outcomeOf(result);
-      expect(outcome.state).toBe("unknown");
-      expect(outcome.evidence).toBeUndefined();
+      expect(outcome.state).toBe("refused");
+      expect(outcome.evidence).toMatchObject({ kind: "upstream_rejection", httpStatus: 400 });
+    });
+
+    it("is unknown when the bytes were uploaded and the resource create is answered with a non-platform 4xx or a 5xx", async () => {
+      route({ method: "POST", path: CREATE, status: 400, rawBody: "x", contentType: "text/plain" });
+      expect(outcomeOf(await upload()).state).toBe("unknown");
+      route({
+        method: "POST",
+        path: CREATE,
+        status: 503,
+        response: googleError(503, "UNAVAILABLE"),
+      });
+      expect(outcomeOf(await upload()).state).toBe("unknown");
     });
 
     it("is unknown when the resource create times out or its 2xx is not readable", async () => {

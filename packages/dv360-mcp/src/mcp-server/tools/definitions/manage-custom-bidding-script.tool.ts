@@ -13,8 +13,6 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
-  writeOutcomeUnknown,
-  attachWriteOutcome,
   attachWriteFailureOutcome,
   writeOutcomeOf,
 } from "@cesteral/shared";
@@ -258,14 +256,15 @@ async function runManageCustomBiddingScript(
           context
         );
       } catch (error) {
-        // The bytes are uploaded: whatever this request answered, the write is
-        // no longer shown not to have happened.
-        throw attachWriteOutcome(
-          error,
-          writeOutcomeUnknown(
-            "The script bytes were uploaded, but creating the script resource failed or was not confirmed"
-          )
-        );
+        // The script bytes are uploaded, but that is only staged media: the write
+        // is the script resource. DV360's definitive 4xx rejection of this
+        // request (Google's error format) shows the resource was not created, so
+        // it is `refused`; a timeout, a lost reply, a 5xx or anything else is
+        // `unknown` (the resource may exist).
+        throw attachWriteFailureOutcome(error, {
+          dispatched: true,
+          upstream: dv360WriteOutcomeOptions,
+        });
       }
 
       result.script = {
