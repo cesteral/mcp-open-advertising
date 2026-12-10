@@ -13,7 +13,7 @@ Before configuring Claude Desktop, ensure you have:
    pnpm run build
    ```
 
-2. **DV360 Service Account credentials** - See [SERVICE_ACCOUNT_SETUP.md](./SERVICE_ACCOUNT_SETUP.md)
+2. **DV360 Service Account credentials** - See [SERVICE_ACCOUNT_SETUP.md](./SERVICE_ACCOUNT_SETUP.md). To use your own Google login instead, see [OAUTH_USER_SETUP.md](./OAUTH_USER_SETUP.md).
 
 ## Configuration File Location
 

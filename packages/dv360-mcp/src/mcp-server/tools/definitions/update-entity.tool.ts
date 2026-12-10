@@ -15,7 +15,11 @@ import {
   findMatchingExample,
 } from "../utils/entity-examples.js";
 import { addIdValidationIssues, mergeIdsIntoData } from "../utils/parent-id-validation.js";
-import { runDv360UpdateDryRun, resolveDv360DispatchedCapability } from "../utils/dry-run.js";
+import {
+  runDv360UpdateDryRunDetailed,
+  previousValuesForMask,
+  resolveDv360DispatchedCapability,
+} from "../utils/dry-run.js";
 import {
   snapshotFromDv360Entity,
   captureDv360Snapshot,
@@ -158,7 +162,11 @@ async function runUpdateEntity(
   );
 
   if (validatedInput.dry_run === true) {
-    const dryRun = await runDv360UpdateDryRun(
+    const {
+      result: dryRun,
+      previousValues: dryRunPreviousValues,
+      applied,
+    } = await runDv360UpdateDryRunDetailed(
       {
         entityType: validatedInput.entityType,
         ids: entityIds,
@@ -189,10 +197,13 @@ async function runUpdateEntity(
       }
     );
     return {
+      // An in-scope kind previews its canonical snapshot; an out-of-scope one
+      // (customBiddingAlgorithm, creative, ...) has none, so it echoes the
+      // entity as it would read after the change.
       entity: dryRun.expectedPostState
         ? (dryRun.expectedPostState as unknown as Record<string, any>)
-        : {},
-      previousValues: {},
+        : applied,
+      previousValues: dryRunPreviousValues,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -220,16 +231,7 @@ async function runUpdateEntity(
       entityIds,
       context
     )) as Record<string, any>;
-    const updateFields = validatedInput.updateMask.split(",").map((f) => f.trim());
-    const previousValues: Record<string, any> = {};
-    for (const field of updateFields) {
-      const parts = field.split(".");
-      let value: any = current;
-      for (const part of parts) {
-        value = value?.[part];
-      }
-      previousValues[field] = value;
-    }
+    const previousValues = previousValuesForMask(current, validatedInput.updateMask);
     // PR-D: normalize pre-state from the same `current` we already read for
     // previousValues — no extra round-trip.
     // The advertiser's currency denominates both snapshots' amounts; one read

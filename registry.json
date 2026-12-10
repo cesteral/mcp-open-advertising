@@ -229,6 +229,27 @@
               "secret": true,
               "group": "service-account",
               "description": "The service account JSON itself, instead of a file path."
+            },
+            {
+              "name": "DV360_CLIENT_ID",
+              "requirement": "alternative",
+              "secret": false,
+              "group": "oauth-user",
+              "description": "OAuth2 client ID (Desktop app), to run as your own Google user. Set with DV360_CLIENT_SECRET and DV360_REFRESH_TOKEN, and no service account."
+            },
+            {
+              "name": "DV360_CLIENT_SECRET",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 client secret."
+            },
+            {
+              "name": "DV360_REFRESH_TOKEN",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 refresh token for scope https://www.googleapis.com/auth/display-video."
             }
           ]
         },

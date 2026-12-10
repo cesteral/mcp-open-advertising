@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import {
   assertAccountScope,
+  assertMultiAccountReadAllowed,
   parseAllowedAccountsHeader,
 } from "../src/utils/mcp/assert-account-scope.js";
 import {
@@ -200,5 +201,20 @@ describe("transport wiring", () => {
       "utf8"
     );
     expect(src).toMatch(/reqCtx\.allowedAccounts\s*=\s*parseAllowedAccountsHeader\(/);
+  });
+});
+
+describe("assertMultiAccountReadAllowed", () => {
+  it("refuses a multi-account read when an allowlist is present, even an empty one", () => {
+    expect(() => inContext(["111"], () => assertMultiAccountReadAllowed("Listing x"))).toThrow(
+      /restricted to specific accounts/
+    );
+    expect(() => inContext([], () => assertMultiAccountReadAllowed("Listing x"))).toThrow();
+  });
+  it("does nothing without an allowlist", () => {
+    expect(() =>
+      inContext(undefined, () => assertMultiAccountReadAllowed("Listing x"))
+    ).not.toThrow();
+    expect(() => assertMultiAccountReadAllowed("Listing x")).not.toThrow();
   });
 });

@@ -225,3 +225,59 @@ describe("createPacingTool currencyOptional", () => {
     expect(tiktok.inputSchema.parse({ advertiserId: "1", ...baseInput }).currency).toBe("USD");
   });
 });
+
+describe("createPacingTool strictFlight", () => {
+  const strict = createPacingTool({
+    toolName: "x_get_pacing_status",
+    accountId: { field: "advertiserId", schema: z.string().min(1) },
+    campaignIdSchema: z.string().min(1),
+    platformApi: "the X API",
+    populateGuidance: "Guidance.",
+    strictFlight: true,
+    exampleIds: [
+      { accountId: "1", campaignId: "11" },
+      { accountId: "2", campaignId: "22" },
+    ],
+  });
+  const input = (over: Record<string, unknown>) =>
+    strict.inputSchema.parse({ advertiserId: "1", ...baseInput, ...over });
+
+  it("reports a flight that has not started as NOT_STARTED, not BEHIND", async () => {
+    const out = await strict.logic(
+      input({ flightStartDate: "2999-01-01", flightEndDate: "2999-01-31", spendToDate: 10 }),
+      ctx
+    );
+    expect(out.pacing.status).toBe("NOT_STARTED");
+    expect(out.flight.daysElapsed).toBe(0);
+    expect(out.flight.totalDays).toBe(31);
+    expect(strict.outputSchema.safeParse(out).success).toBe(true);
+    expect(strict.responseFormatter(out)[0].text).toContain("NOT STARTED");
+  });
+
+  it("rejects a flight that ends before it starts", async () => {
+    await expect(
+      strict.logic(input({ flightStartDate: "2026-03-31", flightEndDate: "2026-03-01" }), ctx)
+    ).rejects.toThrow(/before flightStartDate/);
+  });
+
+  it("keeps the other statuses for a started flight", async () => {
+    const out = await strict.logic(
+      input({ flightStartDate: "2000-01-01", flightEndDate: "2000-01-31" }),
+      ctx
+    );
+    expect(out.pacing.status).toBe("SEVERELY_BEHIND");
+  });
+
+  it("leaves the default tool's published statuses and behaviour unchanged", async () => {
+    const out = await tiktok.logic(
+      tiktok.inputSchema.parse({
+        advertiserId: "1",
+        ...baseInput,
+        flightStartDate: "2999-01-01",
+        flightEndDate: "2999-01-31",
+      }),
+      ctx
+    );
+    expect(out.pacing.status).toBe("BEHIND");
+  });
+});

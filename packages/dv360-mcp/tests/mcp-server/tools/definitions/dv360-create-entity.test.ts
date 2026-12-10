@@ -251,6 +251,85 @@ describe("dv360_create_entity", () => {
       expect(mockDv360Service.createEntity).not.toHaveBeenCalled();
     });
 
+    describe("containsEuPoliticalAds on line item create", () => {
+      const lineItemInput = (data: Record<string, unknown> = {}) => ({
+        entityType: "lineItem",
+        advertiserId: "adv-1",
+        insertionOrderId: "io-1",
+        data: { displayName: "LI", entityStatus: "ENTITY_STATUS_DRAFT", ...data },
+      });
+      const advertiserDeclares = (value: string | undefined) => {
+        (mockDv360Service as any).getEntity = vi
+          .fn()
+          .mockImplementation(async (entityType: string) =>
+            entityType === "advertiser"
+              ? { advertiserId: "adv-1", ...(value ? { containsEuPoliticalAds: value } : {}) }
+              : {}
+          );
+      };
+      const advertiserReads = () =>
+        ((mockDv360Service as any).getEntity as ReturnType<typeof vi.fn>).mock.calls.filter(
+          (c) => c[0] === "advertiser"
+        );
+
+      it("requires the field when the advertiser does not declare DOES_NOT_CONTAIN", async () => {
+        for (const advertiserValue of [undefined, "CONTAINS_EU_POLITICAL_ADVERTISING"]) {
+          advertiserDeclares(advertiserValue);
+          await expect(
+            createEntityLogic(lineItemInput() as any, createMockContext(), createMockSdkContext())
+          ).rejects.toThrow(/containsEuPoliticalAds.*advertiser/s);
+          expect(mockDv360Service.createEntity).not.toHaveBeenCalled();
+        }
+      });
+
+      it("reports the missing field as a failed dry run when the advertiser does not supply it", async () => {
+        advertiserDeclares(undefined);
+        const result = await createEntityLogic(
+          { ...lineItemInput(), dry_run: true } as any,
+          createMockContext(),
+          createMockSdkContext()
+        );
+        expect(result.dryRun?.wouldSucceed).toBe(false);
+        expect(result.dryRun?.validationErrors.map((e) => e.code)).toContain(
+          "EU_POLITICAL_ADS_REQUIRED"
+        );
+        expect(mockDv360Service.createEntity).not.toHaveBeenCalled();
+      });
+
+      it("lets the line item omit the field when the advertiser declares DOES_NOT_CONTAIN", async () => {
+        advertiserDeclares("DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING");
+        mockDv360Service.createEntity.mockResolvedValueOnce({ lineItemId: "li-new" });
+        await createEntityLogic(
+          lineItemInput() as any,
+          createMockContext(),
+          createMockSdkContext()
+        );
+        expect(mockDv360Service.createEntity).toHaveBeenCalledOnce();
+        const dry = await createEntityLogic(
+          { ...lineItemInput(), dry_run: true } as any,
+          createMockContext(),
+          createMockSdkContext()
+        );
+        expect(dry.dryRun?.validationErrors.map((e) => e.code)).not.toContain(
+          "EU_POLITICAL_ADS_REQUIRED"
+        );
+      });
+
+      it("does not read the advertiser when the line item sets the field itself", async () => {
+        advertiserDeclares(undefined);
+        mockDv360Service.createEntity.mockResolvedValueOnce({ lineItemId: "li-new" });
+        await createEntityLogic(
+          lineItemInput({
+            containsEuPoliticalAds: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+          }) as any,
+          createMockContext(),
+          createMockSdkContext()
+        );
+        expect(mockDv360Service.createEntity).toHaveBeenCalledOnce();
+        expect(advertiserReads()).toHaveLength(0);
+      });
+    });
+
     it("accepts insertion order creates with optimizationObjective", async () => {
       mockDv360Service.createEntity.mockResolvedValueOnce({
         displayName: "IO",

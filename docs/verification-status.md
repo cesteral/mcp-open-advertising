@@ -20,7 +20,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [amazon-dsp-mcp](#amazon-dsp-mcp) | 28 | 0 | 0 | 0 | 28 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 6 | 0 | 0 | 0 | 6 |
-| [dv360-mcp](#dv360-mcp) | 27 | 0 | 0 | 0 | 27 |
+| [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
 | [gads-mcp](#gads-mcp) | 20 | 0 | 0 | 0 | 20 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
 | [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 |
@@ -106,33 +106,33 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `dv360_adjust_line_item_bids` | Not verified |  |  |
-| `dv360_attach_creative` | Not verified |  |  |
-| `dv360_bulk_create_entities` | Not verified |  |  |
-| `dv360_bulk_update_entities` | Not verified |  |  |
-| `dv360_bulk_update_status` | Not verified |  |  |
-| `dv360_create_assigned_targeting` | Not verified |  |  |
-| `dv360_create_custom_bidding_algorithm` | Not verified |  |  |
-| `dv360_create_entity` | Not verified |  |  |
-| `dv360_delete_assigned_targeting` | Not verified |  |  |
-| `dv360_delete_entity` | Not verified |  |  |
-| `dv360_duplicate_entity` | Not verified |  |  |
-| `dv360_get_ad_preview` | Not verified |  |  |
-| `dv360_get_assigned_targeting` | Not verified |  |  |
-| `dv360_get_delivery_estimate` | Not verified |  |  |
-| `dv360_get_entity` | Not verified |  |  |
-| `dv360_get_pacing_status` | Not verified |  |  |
-| `dv360_list_assigned_targeting` | Not verified |  |  |
-| `dv360_list_custom_bidding_algorithms` | Not verified |  |  |
-| `dv360_list_entities` | Not verified |  |  |
-| `dv360_manage_custom_bidding_rules` | Not verified |  |  |
-| `dv360_manage_custom_bidding_script` | Not verified |  |  |
-| `dv360_search_tools` | Not verified |  |  |
-| `dv360_update_entity` | Not verified |  |  |
-| `dv360_upload_image` | Not verified |  |  |
-| `dv360_upload_video` | Not verified |  |  |
-| `dv360_validate_entity` | Not verified |  |  |
-| `dv360_validate_targeting_config` | Not verified |  |  |
+| `dv360_adjust_line_item_bids` | ✅ Live-verified | 2026-12-10 | On TEST: one line item fixed bid raised from 1.00 to 1.50 and read back; the dry run was fixed to project the previous and new bid and re-checked live. |
+| `dv360_attach_creative` | ✅ Live-verified | 2026-12-10 | On TEST: an uploaded image creative attached to a line item. The first call hit the client timeout with the creative already created; a retry with the existing creative attached it and the line item read back with it. The timeout fix was not re-run live. |
+| `dv360_bulk_create_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items created and listed. Line items only. |
+| `dv360_bulk_update_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items renamed and listed. The dry run wrongly validated partial items as creates; fixed and re-checked live. |
+| `dv360_bulk_update_status` | ✅ Live-verified | 2026-12-10 | On TEST: two line items moved draft to paused, then three archived. Previous and new status reported. |
+| `dv360_create_assigned_targeting` | ✅ Live-verified | 2026-12-10 | On TEST: one geo region option added to a line item and listed. |
+| `dv360_create_custom_bidding_algorithm` | ✅ Live-verified | 2026-12-10 | On TEST: one script-based algorithm created and read back. |
+| `dv360_create_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order and line item created and read back. Line item create needs containsEuPoliticalAds (the first call was refused; now required up front). Creative and other kinds not created. |
+| `dv360_delete_assigned_targeting` | ✅ Live-verified | 2026-12-10 | On TEST: the option added in the same run deleted and the list read back empty. The dry run was made consistent; re-checked live on the negative case only. |
+| `dv360_delete_entity` | ✅ Live-verified | 2026-12-10 | On TEST: three archived line items deleted, then read back as not found. The dry run now shows the entity that would be deleted. |
+| `dv360_duplicate_entity` | ✅ Live-verified | 2026-12-10 | On TEST: one line item duplicated; the copy landed as a draft with the bid copied and the parents correct. |
+| `dv360_get_ad_preview` | ✅ Live-verified | 2026-12-10 | One creative. The preview URL is null as documented; the third-party tag and review status returned. |
+| `dv360_get_assigned_targeting` | ✅ Live-verified | 2026-12-10 | One line item environment option. |
+| `dv360_get_delivery_estimate` | ✅ Live-verified | 2026-12-10 | One line item, re-run after the fix: the assigned targeting is now summarised by type with a sample instead of inlined. |
+| `dv360_get_entity` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, advertiser and custom bidding algorithm; test objects after writes. Campaign and insertion order budget and schedule snapshots were fixed and re-checked live. An archived custom bidding algorithm cannot be read (DV360 hides it). |
+| `dv360_get_pacing_status` | ✅ Live-verified | 2026-12-10 | Client-side calculator, re-run after the fix: an unstarted flight reports NOT_STARTED and an inverted flight is refused. |
+| `dv360_list_assigned_targeting` | ✅ Live-verified | 2026-12-10 | Line item geo (paged), environment and channel options, an empty list, and advertiser-level inherited channels. |
+| `dv360_list_custom_bidding_algorithms` | ✅ Live-verified | 2026-12-10 | Advertiser scope, re-run after the fix for model details without readinessState: two algorithms returned. Partner scope was not re-run. |
+| `dv360_list_entities` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, custom bidding algorithm, ad group, ad group ad, location list, inventory source group, advertiser, inventory source and partner, with paging cursors. |
+| `dv360_manage_custom_bidding_rules` | ◐ Partly tested | 2026-12-10 | Not verifiable on the test advertiser: DV360 refuses rules for a script-based algorithm, and a rule-based algorithm needs Google allowlisting. The upload was refused before dispatch. |
+| `dv360_manage_custom_bidding_script` | ✅ Live-verified | 2026-12-10 | On TEST: a minimal script accepted and listed in the PENDING state (not yet active). A script outside DV360's grammar was refused with a 400. |
+| `dv360_search_tools` | ✅ Live-verified | 2026-12-10 | Three queries. Ranking caveat: for a query about pausing a line item, update_entity is not in the top five. |
+| `dv360_update_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order, line item and custom bidding algorithm (archived). Dry-run previous values and echo for out-of-scope kinds were fixed and re-checked live; the dry run of an already archived custom bidding algorithm still fails with a 404. |
+| `dv360_upload_image` | ✅ Live-verified | 2026-12-10 | On TEST: one 300x250 PNG fetched from a public URL and uploaded; the resulting asset id was used by a creative. |
+| `dv360_upload_video` | ✅ Live-verified | 2026-12-10 | On TEST: one small MP4 fetched from a public URL and uploaded. Upload only: no video creative was created and no read tool exists for assets. |
+| `dv360_validate_entity` | ✅ Live-verified | 2026-12-10 | A campaign create payload and a line item update mask; client-side, no API call. |
+| `dv360_validate_targeting_config` | ◐ Partly tested | 2026-12-10 | Live run on 2026-12-10 counted only one page of 100 assigned options. Fixed to page through every option; the fix was not re-run live. |
 
 ## gads-mcp
 
