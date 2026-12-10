@@ -20,10 +20,12 @@
  * `create` / `update` (+ `updateMask`, format `google-fieldmask`) / `remove`
  * (a resource-name string).
  *
- * Request headers (`developer-token`, `login-customer-id`) are not described
- * by the Discovery document, and the Google Ads REST auth guide
- * (developers.google.com) is unreachable from this repo's egress policy, so
- * those assertions are `basis: unverified (code-only)`.
+ * The `login-customer-id` request header is not described by the Discovery
+ * document, so that assertion is `basis: unverified (code-only)`. No
+ * `developer-token` header is sent. basis: Google Ads API, "Developer token"
+ * (https://developers.google.com/google-ads/api/docs/api-policy/developer-token):
+ * developer tokens were sunset on 2026-09-09; sending one "is optional and
+ * ignored by the API servers", and a future major version will reject it.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -138,12 +140,12 @@ function searches(): WireRequest[] {
 
 /**
  * basis: Authorization is the OAuth2 bearer from the refresh exchange;
- * `developer-token` / `login-customer-id` header names — unverified (code-only),
- * see the file header.
+ * `login-customer-id` header name — unverified (code-only); no
+ * `developer-token` header (sunset 2026-09-09) — see the file header.
  */
 function expectGAdsHeaders(req: WireRequest) {
   expect(req.headers["authorization"]).toBe(`Bearer ${TEST_ACCESS_TOKEN}`);
-  expect(req.headers["developer-token"]).toBe(TEST_CREDENTIALS.developerToken);
+  expect(req.headers).not.toHaveProperty("developer-token");
   expect(req.headers["login-customer-id"]).toBe(TEST_CREDENTIALS.loginCustomerId);
   expect(req.headers["content-type"]).toBe("application/json");
 }

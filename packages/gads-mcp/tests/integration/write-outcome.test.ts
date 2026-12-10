@@ -73,7 +73,6 @@ async function call(app: any, name: string, args: Record<string, unknown>) {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": "2025-03-26",
-      "x-gads-developer-token": TEST_CREDENTIALS.developerToken,
       "x-gads-client-id": TEST_CREDENTIALS.clientId,
       "x-gads-client-secret": TEST_CREDENTIALS.clientSecret,
       "x-gads-refresh-token": TEST_CREDENTIALS.refreshToken,

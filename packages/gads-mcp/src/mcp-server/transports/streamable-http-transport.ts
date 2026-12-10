@@ -41,7 +41,6 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
       "Mcp-Session-Id",
       "MCP-Protocol-Version",
       "X-Cesteral-Decision-Token",
-      "X-GAds-Developer-Token",
       "X-GAds-Client-Id",
       "X-GAds-Client-Secret",
       "X-GAds-Refresh-Token",
@@ -49,7 +48,7 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     ],
     authErrorHint:
       config.mcpAuthMode === "gads-headers"
-        ? "Provide Google Ads credentials via X-GAds-Developer-Token, X-GAds-Client-Id, X-GAds-Client-Secret, and X-GAds-Refresh-Token headers."
+        ? "Provide Google Ads credentials via X-GAds-Client-Id, X-GAds-Client-Secret, and X-GAds-Refresh-Token headers."
         : "Provide a valid Bearer token in the Authorization header.",
     sessionServiceStore,
     rateLimiter,
@@ -70,7 +69,7 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
       buildServices: buildSessionServices,
       buildEnvAdapter: buildEnvAuthAdapter,
       credentialsRequiredMessage:
-        "Google Ads credentials required. Set GADS_DEVELOPER_TOKEN, GADS_CLIENT_ID, GADS_CLIENT_SECRET, and GADS_REFRESH_TOKEN env vars, or use MCP_AUTH_MODE=gads-headers.",
+        "Google Ads credentials required. Set GADS_CLIENT_ID, GADS_CLIENT_SECRET, and GADS_REFRESH_TOKEN env vars, or use MCP_AUTH_MODE=gads-headers.",
       unsupportedModeMessage: "Google Ads API credentials required for this server.",
     }),
     async createMcpServer(log, sessionId, gcsBucket) {

@@ -93,13 +93,20 @@ function buildGAdsNextAction(
   errorBody: string,
   defaultHint: string | undefined
 ): string | undefined {
+  // basis: Google Ads API reference, AuthorizationErrorEnum
+  // (https://developers.google.com/google-ads/api/reference/rpc/latest/AuthorizationErrorEnum.AuthorizationError):
+  // CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION — "The Google Cloud project is
+  // approved only for test accounts"; it supersedes the deprecated
+  // DEVELOPER_TOKEN_NOT_APPROVED now that developer tokens are sunset. Access
+  // levels: https://developers.google.com/google-ads/api/docs/api-policy/access-levels.
+  // Matched on the error code in the body, whatever the HTTP status.
+  if (/CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION/.test(errorBody)) {
+    return "The Google Cloud project that owns the OAuth client has Test access only (CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION), which reaches test accounts only. Apply for Explorer, Basic or Standard access to the Google Ads API on that project in the Cloud Console (Google Ads API overview: https://console.cloud.google.com/google/ads-apis/overview), or target a test account.";
+  }
   if (status === 401) {
     return "Renew the OAuth access token. Refresh tokens for Google Ads typically expire after extended inactivity — re-run the OAuth consent flow to obtain a new refresh token.";
   }
   if (status === 403) {
-    if (/developer.?token/i.test(errorBody)) {
-      return "The developer token is missing or not approved for production. Verify the token in the Google Ads UI (Tools & Settings → API Center) and ensure it has standard or basic access for the customer being targeted.";
-    }
     return "Verify the authenticated user has permission for this customer ID. Use gads_list_accounts to confirm accessible customer IDs and that the login-customer-id header reflects the manager account hierarchy.";
   }
   if (status === 404) {
@@ -115,8 +122,10 @@ function buildGAdsNextAction(
  * token caching, refresh, and mutex internally). Provides retry logic with
  * exponential backoff and consistent error handling.
  *
- * Automatically includes the required `developer-token` and optional
- * `login-customer-id` headers on every request.
+ * Includes the optional `login-customer-id` header on every request. No
+ * `developer-token` header is sent: Google sunset developer tokens on
+ * 2026-09-09 and ignores the header (basis:
+ * https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
  */
 export class GAdsHttpClient {
   constructor(
@@ -124,10 +133,6 @@ export class GAdsHttpClient {
     private baseUrl: string,
     private logger: Logger
   ) {}
-
-  get developerToken(): string {
-    return this.authAdapter.developerToken;
-  }
 
   get loginCustomerId(): string | undefined {
     return this.authAdapter.loginCustomerId;
@@ -137,7 +142,7 @@ export class GAdsHttpClient {
    * Make an authenticated request to the Google Ads API.
    *
    * - Prepends `baseUrl` to `path`.
-   * - Includes `developer-token` and optional `login-customer-id` headers.
+   * - Includes the optional `login-customer-id` header (never a `developer-token`).
    * - Retries on 429 and 5xx with exponential backoff (respects Retry-After).
    * - `retry.readOnly` marks a POST that carries no write (a GAQL search), re-sent like a GET.
    * - Parses JSON or returns `{}` for 204 No Content.
@@ -170,7 +175,6 @@ export class GAdsHttpClient {
           const headers: Record<string, string> = {
             "Content-Type": "application/json",
             Authorization: `Bearer ${accessToken}`,
-            "developer-token": this.authAdapter.developerToken,
           };
           if (this.authAdapter.loginCustomerId) {
             headers["login-customer-id"] = this.authAdapter.loginCustomerId;
