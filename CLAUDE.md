@@ -6,6 +6,16 @@ Guidance for Claude Code (claude.ai/code) when working in this repository. The p
 
 Cesteral is an AI-native programmatic advertising optimization platform built on independent MCP (Model Context Protocol) servers — one per ad platform — plus a shared workspace package. Each server is purpose-built around the platform's API client and auth model.
 
+## Public Repository: Name Only the Ad Platforms
+
+This repo is open source. Everything written for it is public: code, comments, docs, tests, fixtures, verification ledgers, commit messages, branch names, PR descriptions and issues. Name only the ad platforms and their documented APIs, never anyone else.
+
+- **No agencies, holding companies, clients or employers**, by name, abbreviation or brand, and no account, seat, partner or advertiser named after one.
+- **No details of real accounts used for testing**: no account, advertiser, partner, profile, campaign, creative or asset IDs, no account names, and no currency, country or account count that singles one out. In a ledger, PR or commit, write "the test account", "the test advertiser" or "a second advertiser".
+- **IDs in examples and tests** are either the platform's own documentation examples or obvious placeholders (`123456789`, `act_123`).
+- **Vendor specs** can carry third-party names in examples or enum values. Strip them in the generator, not by hand-editing generated output (`pinterest-mcp/scripts/generate-types.ts`, `amazon-dsp-mcp/scripts/generate-schemas.ts`).
+- **Before you push or open a PR**, check your diff, commit message and PR body for any of the above. Rewriting public history afterwards is costly and never complete.
+
 ## Essential Commands
 
 ```bash
