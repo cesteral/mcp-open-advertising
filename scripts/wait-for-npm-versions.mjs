@@ -43,9 +43,11 @@ const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
  * "not there" for a while.
  *
  * The probe is killed when its time is up and counts as "not there", so a hung
- * npm cannot carry the wait past its deadline (review of #523). It resolves on
- * the child's `exit`, not `close`: a grandchild that inherited the pipes could
- * otherwise hold the answer open after the kill.
+ * npm cannot carry the wait past its deadline (review of #523). An answer is
+ * read on `close`, once stdout has drained: on `exit` the last chunk may not
+ * have arrived, and a version npm does serve would read as missing. A probe
+ * whose pipes stay open after the kill (a grandchild holding them) is already
+ * settled by the timer and its streams are destroyed.
  */
 export function npmHasVersion(name, version, timeoutMs) {
   return new Promise((resolve) => {
@@ -71,10 +73,7 @@ export function npmHasVersion(name, version, timeoutMs) {
     );
     child.stdout.on("data", (chunk) => (out += chunk));
     child.on("error", () => done(false));
-    child.on("exit", (code) => {
-      // let the last stdout chunk land; the timer still bounds this
-      setImmediate(() => done(code === 0 && out.trim().split(/\s+/).includes(version)));
-    });
+    child.on("close", (code) => done(code === 0 && out.trim().split(/\s+/).includes(version)));
   });
 }
 

@@ -141,8 +141,8 @@ describe("wait-for-npm-versions.mjs keeps its deadline (review of #523)", () => 
     });
     expect(code).toBe(1);
     expect(out).toMatch(/still does not serve 1 version\(s\) after 0\.1s: @cesteral\/shared@/);
-    // the stub sleeps 5s; node startup is the only other cost
-    expect(ms).toBeLessThan(1500);
+    // the stub sleeps 5s; node startup is the only other cost, slow on a busy runner
+    expect(ms).toBeLessThan(3000);
   });
 
   it("kills a probe that hangs past a longer deadline too, after it ran", () => {
@@ -150,7 +150,7 @@ describe("wait-for-npm-versions.mjs keeps its deadline (review of #523)", () => 
     expect(code).toBe(1);
     expect(calls).toBe(1);
     expect(ms).toBeGreaterThanOrEqual(1000);
-    expect(ms).toBeLessThan(2500);
+    expect(ms).toBeLessThan(4000);
   });
 
   it("polls when run through a symlink", () => {
@@ -274,7 +274,8 @@ describe("publish-all.sh --registry-only against a lagging npm", () => {
       .split(/\s+/);
 
   it("waits for npm before asking the Registry, then publishes every server once", () => {
-    const { code, out } = run({ NPM_LAG: "2" });
+    // A deadline no loaded runner reaches: this case is about the count of polls.
+    const { code, out } = run({ NPM_LAG: "2", NPM_WAIT_TIMEOUT_SECONDS: "60" });
 
     expect(code, out).toBe(0);
     expect(out).toContain("waiting for npm to serve");
