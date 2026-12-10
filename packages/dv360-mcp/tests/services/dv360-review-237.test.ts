@@ -82,6 +82,12 @@ describe("dv360 review #12: Discovery's high-latency writes get the long timeout
     expect(timeoutOf(httpClient, "DELETE")).toEqual({ timeoutMs: DV360_HIGH_LATENCY_TIMEOUT_MS });
   });
 
+  it("creatives.create (hosted creatives process their asset; seen past 10s live, 2026-12-10)", async () => {
+    const { service, httpClient } = makeService();
+    await service.createEntity("creative", { advertiserId: "1" }, { displayName: "c" });
+    expect(timeoutOf(httpClient, "POST")).toEqual({ timeoutMs: DV360_HIGH_LATENCY_TIMEOUT_MS });
+  });
+
   it("does not stretch a write Discovery does not flag (creatives.delete)", async () => {
     const { service, httpClient } = makeService();
     await service.deleteEntity("creative", { advertiserId: "1", creativeId: "2" });
