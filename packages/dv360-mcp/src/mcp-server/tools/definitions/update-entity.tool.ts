@@ -162,41 +162,47 @@ async function runUpdateEntity(
   );
 
   if (validatedInput.dry_run === true) {
-    const { result: dryRun, previousValues: dryRunPreviousValues } =
-      await runDv360UpdateDryRunDetailed(
-        {
-          entityType: validatedInput.entityType,
-          ids: entityIds,
-          data: mergedData,
-          updateMask: validatedInput.updateMask,
-        },
-        dv360Service,
-        context,
-        (entityType, applied) => {
-          const errors: DryRunValidationError[] = [];
-          try {
-            const schema = getEntitySchemaForOperation(entityType, "update");
-            schema.parse(applied);
-          } catch (err: any) {
-            if (err?.issues && Array.isArray(err.issues)) {
-              for (const issue of err.issues) {
-                errors.push({
-                  code: issue.code ?? "ZOD",
-                  message: issue.message ?? String(err),
-                  field: Array.isArray(issue.path) ? issue.path.join(".") : undefined,
-                });
-              }
-            } else {
-              errors.push({ code: "ZOD", message: err?.message ?? String(err) });
+    const {
+      result: dryRun,
+      previousValues: dryRunPreviousValues,
+      applied,
+    } = await runDv360UpdateDryRunDetailed(
+      {
+        entityType: validatedInput.entityType,
+        ids: entityIds,
+        data: mergedData,
+        updateMask: validatedInput.updateMask,
+      },
+      dv360Service,
+      context,
+      (entityType, applied) => {
+        const errors: DryRunValidationError[] = [];
+        try {
+          const schema = getEntitySchemaForOperation(entityType, "update");
+          schema.parse(applied);
+        } catch (err: any) {
+          if (err?.issues && Array.isArray(err.issues)) {
+            for (const issue of err.issues) {
+              errors.push({
+                code: issue.code ?? "ZOD",
+                message: issue.message ?? String(err),
+                field: Array.isArray(issue.path) ? issue.path.join(".") : undefined,
+              });
             }
+          } else {
+            errors.push({ code: "ZOD", message: err?.message ?? String(err) });
           }
-          return errors;
         }
-      );
+        return errors;
+      }
+    );
     return {
+      // An in-scope kind previews its canonical snapshot; an out-of-scope one
+      // (customBiddingAlgorithm, creative, ...) has none, so it echoes the
+      // entity as it would read after the change.
       entity: dryRun.expectedPostState
         ? (dryRun.expectedPostState as unknown as Record<string, any>)
-        : {},
+        : applied,
       previousValues: dryRunPreviousValues,
       timestamp: new Date().toISOString(),
       dryRun,

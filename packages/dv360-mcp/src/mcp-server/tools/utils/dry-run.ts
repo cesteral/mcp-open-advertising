@@ -386,7 +386,12 @@ export async function runDv360UpdateDryRunDetailed(
     entityType: string,
     merged: Record<string, unknown>
   ) => DryRunValidationError[]
-): Promise<{ result: DryRunResult; previousValues: Record<string, any> }> {
+): Promise<{
+  result: DryRunResult;
+  previousValues: Record<string, any>;
+  /** The entity with the update's masked fields overlaid (the symbolic apply). */
+  applied: Record<string, any>;
+}> {
   let validationErrors: DryRunValidationError[] = [];
   let current: Record<string, any> | undefined;
 
@@ -461,6 +466,7 @@ export async function runDv360UpdateDryRunDetailed(
   return {
     result: inScope ? assertGovernedDryRunResult(result, "dv360_update_entity") : result,
     previousValues: previousValuesForMask(current, input.updateMask),
+    applied,
   };
 }
 
