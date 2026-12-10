@@ -162,7 +162,7 @@ async function runBulkCreateEntities(
     const dryRun = buildBulkEffectDryRun(input, bulkCapacityDryRunErrors(capacityChecks));
     return {
       entityType: input.entityType,
-      totalRequested: 0,
+      totalRequested: input.items.length,
       successCount: 0,
       failureCount: 0,
       results: [],

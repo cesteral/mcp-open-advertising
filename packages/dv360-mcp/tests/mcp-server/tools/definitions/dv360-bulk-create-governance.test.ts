@@ -61,6 +61,7 @@ describe("dv360_bulk_create_entities governance contract (effect class)", () => 
   it("dry_run returns a symbolic effect preview, no API call", async () => {
     const result = await bulkCreateEntitiesLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(svc.bulkCreateEntities).not.toHaveBeenCalled();
+    expect(result.totalRequested).toBe(baseInput.items.length);
     expect(result.results).toEqual([]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entities_created",

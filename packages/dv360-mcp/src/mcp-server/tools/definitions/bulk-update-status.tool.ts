@@ -218,7 +218,7 @@ async function runBulkUpdateStatus(
       results: [],
       successful: [],
       failed: [],
-      totalRequested: 0,
+      totalRequested: input.entityIds.length,
       successCount: 0,
       failureCount: 0,
       timestamp: new Date().toISOString(),

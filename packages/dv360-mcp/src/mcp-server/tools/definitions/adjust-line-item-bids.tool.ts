@@ -213,20 +213,23 @@ async function runAdjustLineItemBids(
   );
 
   if (input.dry_run === true) {
-    const dryRun = buildAdjustBidsEffectDryRun(
+    const projection = await projectAdjustBids(
       input.adjustments,
-      bulkCapacityDryRunErrors(capacityChecks)
+      bulkCapacityDryRunErrors(capacityChecks),
+      dv360Service,
+      context
     );
     return {
       confirmed: true,
-      successful: [],
-      failed: [],
+      successful: projection.successful,
+      failed: projection.failed,
       results: [],
       totalRequested: input.adjustments.length,
-      successCount: 0,
-      failureCount: 0,
+      // The projection, not an outcome: nothing was written.
+      successCount: projection.successful.length,
+      failureCount: projection.failed.length,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: projection.dryRun,
       dispatchedCapability,
     };
   }
@@ -477,31 +480,85 @@ async function runAdjustLineItemBids(
 
 /**
  * Symbolic effect dry-run for `adjust_bids`. Validates the batch (each
- * `newBidMicros` is a positive integer) and projects the would-be effect — a bid
- * adjustment over N line items. DV360 has no native bid validate/preview wired
- * here, so both axes are symbolic. Pure (no I/O).
+ * `newBidMicros` is a positive integer), reads each line item the way the
+ * execute path does and projects what it would do: `successful` carries
+ * previous -> new bid, `failed` the line items the real call would refuse (no
+ * fixed bid, unreadable), each also a validation error. DV360 has no native bid
+ * validate/preview, so both axes are symbolic. A batch the limiter already
+ * refuses is not read (the reads are the calls the refusal prevents), and an
+ * adjustment whose ids are still to be elicited cannot be read.
  */
-function buildAdjustBidsEffectDryRun(
+async function projectAdjustBids(
   adjustments: AdjustLineItemBidsInput["adjustments"],
-  capacityErrors: DryRunValidationError[] = []
-): EffectDryRunResult {
+  capacityErrors: DryRunValidationError[],
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<{
+  dryRun: EffectDryRunResult;
+  successful: AdjustLineItemBidsOutput["successful"];
+  failed: AdjustLineItemBidsOutput["failed"];
+}> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  adjustments.forEach((a, i) => {
+  const successful: AdjustLineItemBidsOutput["successful"] = [];
+  const failed: AdjustLineItemBidsOutput["failed"] = [];
+
+  for (const [i, a] of adjustments.entries()) {
     if (!Number.isInteger(a.newBidMicros) || a.newBidMicros <= 0) {
       validationErrors.push({
         code: "INVALID_BID_MICROS",
         message: `newBidMicros must be a positive integer (micros) — got ${String(a.newBidMicros)}`,
         field: `adjustments.${i}.newBidMicros`,
       });
+      continue;
     }
-  });
+    const advertiserId = a.advertiserId?.trim();
+    const lineItemId = a.lineItemId?.trim();
+    if (capacityErrors.length > 0 || !advertiserId || !lineItemId) continue;
+
+    const refuse = (code: string, message: string, extra?: { lineItemName?: string }) => {
+      validationErrors.push({ code, message, field: `adjustments.${i}.lineItemId` });
+      failed.push({ advertiserId, lineItemId, ...extra, error: message });
+    };
+    try {
+      const current = (await dv360Service.getEntity(
+        "lineItem",
+        { advertiserId, lineItemId },
+        context
+      )) as any;
+      const fixedBid = current?.bidStrategy?.fixedBid;
+      if (!fixedBid) {
+        const strategy = Object.keys(current?.bidStrategy ?? {}).join(", ") || "none";
+        refuse(
+          "NOT_FIXED_BID",
+          `Line item ${lineItemId} does not use a fixed bid (bidStrategy: ${strategy}); ` +
+            "dv360_adjust_line_item_bids only changes bidStrategy.fixedBid.bidAmountMicros.",
+          { lineItemName: current?.displayName }
+        );
+        continue;
+      }
+      successful.push({
+        advertiserId,
+        lineItemId,
+        lineItemName: current.displayName as string | undefined,
+        campaignId: current.campaignId as string | undefined,
+        insertionOrderId: current.insertionOrderId as string | undefined,
+        previousBidMicros: Number(fixedBid.bidAmountMicros ?? 0),
+        newBidMicros: a.newBidMicros,
+      });
+    } catch (err: any) {
+      refuse(
+        "LINE_ITEM_READ_FAILED",
+        `Could not read line item ${lineItemId}: ${err?.message ?? String(err)}`
+      );
+    }
+  }
 
   const expectedEffect: EffectResult = {
     effectKind: "bids_adjusted",
     summary: { entity_label: "line_item", requested: adjustments.length },
   };
 
-  return assertGovernedEffectDryRun(
+  const dryRun = assertGovernedEffectDryRun(
     {
       wouldSucceed: validationErrors.length === 0,
       validationErrors,
@@ -512,6 +569,7 @@ function buildAdjustBidsEffectDryRun(
     "dv360_adjust_line_item_bids",
     { requiresValidation: true, requiresSimulation: true }
   );
+  return { dryRun, successful, failed };
 }
 
 /**
