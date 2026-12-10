@@ -816,7 +816,8 @@ export class GAdsService {
       };
     } catch (error: unknown) {
       const errorMessage = (error as { message?: string })?.message ?? String(error);
-      const outcome = gadsRowFailureOutcome(error);
+      // Sent with `partialFailure: true`: an error answer is never a refusal.
+      const outcome = gadsRowFailureOutcome(error, true, true);
       return {
         results: entityIds.map((entityId) => ({
           entityId,

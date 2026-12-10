@@ -111,7 +111,12 @@ const mutateOk = (...resourceNames: string[]) => ({
 });
 
 /** Google's own error format (`error.status`, `GoogleAdsFailure` details). */
-const googleError = (status: string, code: number, message = "The request is invalid.") => ({
+const googleError = (
+  status: string,
+  code: number,
+  message = "The request is invalid.",
+  errorCode: Record<string, string> = { requestError: "BAD_RESOURCE_ID" }
+) => ({
   error: {
     code,
     message,
@@ -119,12 +124,27 @@ const googleError = (status: string, code: number, message = "The request is inv
     details: [
       {
         "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
-        errors: [{ errorCode: { requestError: "BAD_RESOURCE_ID" }, message }],
+        errors: [{ errorCode, message }],
         requestId: REQUEST_ID,
       },
     ],
   },
 });
+
+/**
+ * GADS_DEFINITIVE_REJECTION_STATUSES with their documented HTTP status.
+ * UNAUTHENTICATED (401) is pinned in tests/services/gads-write-outcome.test.ts:
+ * through the transport a 401 drops the session (`onAuthError`), which is not
+ * what these tests drive.
+ */
+const DEFINITIVE: Array<[string, number]> = [
+  ["INVALID_ARGUMENT", 400],
+  ["FAILED_PRECONDITION", 400],
+  ["OUT_OF_RANGE", 400],
+  ["PERMISSION_DENIED", 403],
+  ["NOT_FOUND", 404],
+  ["ALREADY_EXISTS", 409],
+];
 
 const partialFailure = (...failed: Array<{ index: number; message: string }>) => ({
   code: 3,
@@ -282,21 +302,131 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
       expect(outcome.operationId).toBe(REQUEST_ID);
     });
 
-    it("is unknown, not refused, for a 4xx in Google's own error format (no grounded definitive set)", async () => {
-      route({
-        status: 400,
-        response: googleError("INVALID_ARGUMENT", 400),
-        headers: { "request-id": REQUEST_ID },
-      });
+    it.each(DEFINITIVE)(
+      "is refused, with Google's evidence, for a %s %i in Google Ads' own error format (#493)",
+      async (status, code) => {
+        route({
+          status: code,
+          response: googleError(status, code),
+          headers: { "request-id": REQUEST_ID },
+        });
+
+        const result = await call(app, "gads_update_entity", args());
+
+        expect(result.isError).toBe(true);
+        expect(writes(stub)).toHaveLength(1);
+        const outcome = outcomeOf(result);
+        expect(outcome.state).toBe("refused");
+        expect(outcome.evidence).toMatchObject({
+          kind: "upstream_rejection",
+          httpStatus: code,
+          platformCode: status,
+        });
+        expect((outcome.evidence as { body?: string }).body).toContain("GoogleAdsFailure");
+        expect(outcome.operationId).toBe(REQUEST_ID);
+      }
+    );
+
+    it.each([
+      ["ABORTED", 409],
+      ["CANCELLED", 499],
+      ["UNKNOWN_STATUS", 400],
+    ])("stays unknown for %s %i, a status outside the set", async (status, code) => {
+      route({ status: code, response: googleError(status, code) });
 
       const result = await call(app, "gads_update_entity", args());
 
-      expect(result.isError).toBe(true);
       expect(writes(stub)).toHaveLength(1);
       const outcome = outcomeOf(result);
       expect(outcome.state).toBe("unknown");
       expect(outcome.evidence).toBeUndefined();
-      expect(outcome.operationId).toBe(REQUEST_ID);
+    });
+
+    it.each([
+      ["INTERNAL", 500],
+      ["UNAVAILABLE", 503],
+      ["DEADLINE_EXCEEDED", 504],
+    ])("stays unknown for %s %i, a server error, sent once", async (status, code) => {
+      route({ status: code, response: googleError(status, code) });
+
+      const result = await call(app, "gads_update_entity", args());
+
+      expect(writes(stub)).toHaveLength(1);
+      expect(outcomeOf(result).state).toBe("unknown");
+    });
+
+    it("is refused for a RESOURCE_EXHAUSTED 429 whose only error is the documented rate-limit rejection", async () => {
+      route({
+        status: 429,
+        response: googleError("RESOURCE_EXHAUSTED", 429, "Too many requests.", {
+          quotaError: "RESOURCE_TEMPORARILY_EXHAUSTED",
+        }),
+      });
+
+      const result = await call(app, "gads_update_entity", args());
+
+      expect(writes(stub)).toHaveLength(1);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("refused");
+      expect(outcome.evidence).toMatchObject({
+        httpStatus: 429,
+        platformCode: "RESOURCE_EXHAUSTED",
+      });
+    });
+
+    it("stays unknown for a RESOURCE_EXHAUSTED 429 with any other quota error", async () => {
+      route({
+        status: 429,
+        response: googleError("RESOURCE_EXHAUSTED", 429, "Quota exhausted.", {
+          quotaError: "RESOURCE_EXHAUSTED",
+        }),
+      });
+
+      const result = await call(app, "gads_update_entity", args());
+
+      expect(writes(stub)).toHaveLength(1);
+      expect(outcomeOf(result).state).toBe("unknown");
+    });
+
+    it("stays unknown for a Google error envelope with no GoogleAdsFailure (a Google front end's error)", async () => {
+      route({
+        status: 403,
+        response: { error: { code: 403, message: "Forbidden", status: "PERMISSION_DENIED" } },
+      });
+
+      const result = await call(app, "gads_update_entity", args());
+
+      expect(outcomeOf(result).state).toBe("unknown");
+    });
+
+    it.each([
+      ["NOT_FOUND", 429],
+      ["INVALID_ARGUMENT", 404],
+      ["PERMISSION_DENIED", 400],
+    ])(
+      "stays unknown for %s on HTTP %i (code matches, but not the documented pair), sent once",
+      async (status, code) => {
+        route({
+          status: code,
+          response: googleError(status, code),
+          headers: { "Retry-After": "0" },
+        });
+
+        const result = await call(app, "gads_update_entity", args());
+
+        expect(writes(stub)).toHaveLength(1);
+        const outcome = outcomeOf(result);
+        expect(outcome.state).toBe("unknown");
+        expect(outcome.evidence).toBeUndefined();
+      }
+    );
+
+    it("stays unknown when the envelope's code disagrees with the HTTP status", async () => {
+      route({ status: 400, response: googleError("NOT_FOUND", 404) });
+
+      const result = await call(app, "gads_update_entity", args());
+
+      expect(outcomeOf(result).state).toBe("unknown");
     });
 
     it("is unknown for a 4xx that is not Google's format (a proxy's plain-text 400)", async () => {
@@ -722,7 +852,7 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
 
-    it("bulk_update_status: a 4xx in Google's format is unknown per row, sent once", async () => {
+    it("bulk_update_status: a 4xx in Google's format is unknown per row, sent once (partialFailure is always on)", async () => {
       campaignsRoute({ status: 400, response: googleError("INVALID_ARGUMENT", 400) });
       const result = await call(app, "gads_bulk_update_status", status);
       expect(writes(stub)).toHaveLength(1);
@@ -894,10 +1024,40 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
       expect(outcomeOf(await call(app, "gads_bulk_mutate", bulk())).state).toBe("unknown");
       campaignsRoute({ status: 502, response: googleError("UNAVAILABLE", 502) });
       expect(outcomeOf(await call(app, "gads_bulk_mutate", bulk())).state).toBe("unknown");
-      campaignsRoute({ status: 400, response: googleError("INVALID_ARGUMENT", 400) });
+      campaignsRoute({ status: 400, response: googleError("UNKNOWN_STATUS", 400) });
       const result = await call(app, "gads_bulk_mutate", bulk());
       expect(outcomeOf(result).state).toBe("unknown");
       expect(writes(stub)).toHaveLength(3);
+    });
+
+    it("bulk_mutate: an atomic request (no partialFailure) rejected with INVALID_ARGUMENT is refused: nothing applied", async () => {
+      campaignsRoute({ status: 400, response: googleError("INVALID_ARGUMENT", 400) });
+      const result = await call(app, "gads_bulk_mutate", bulk());
+      expect(writes(stub)).toHaveLength(1);
+      expect(outcomeOf(result)).toMatchObject({
+        state: "refused",
+        evidence: { kind: "upstream_rejection", httpStatus: 400, platformCode: "INVALID_ARGUMENT" },
+      });
+    });
+
+    it("bulk_mutate: with partialFailure, a 4xx in the set is unknown, never refused", async () => {
+      campaignsRoute({ status: 400, response: googleError("INVALID_ARGUMENT", 400) });
+      const result = await call(app, "gads_bulk_mutate", bulk({ partialFailure: true }));
+      expect(writes(stub)).toHaveLength(1);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("unknown");
+      expect(outcome.evidence).toBeUndefined();
+    });
+
+    it("bulk_create_entities (always partialFailure): a 4xx in the set is unknown, never refused", async () => {
+      mutate({ status: 404, response: googleError("NOT_FOUND", 404) }, "campaignBudgets");
+      const result = await call(app, "gads_bulk_create_entities", {
+        entityType: "campaignBudget",
+        customerId: CID,
+        items: [{ name: "a" }],
+      });
+      expect(writes(stub)).toHaveLength(1);
+      expect(outcomeOf(result).state).toBe("unknown");
     });
 
     it("bulk_mutate: a missing required argument is refused before any request", async () => {
@@ -972,6 +1132,18 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
         expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
           "unknown",
           "unknown",
+        ]);
+        expect(outcomeOf(result).state).toBe("unknown");
+      });
+
+      it("an update Google Ads rejects with NOT_FOUND is a refused row; the batch stays unknown", async () => {
+        search({ results: [{ adGroup: { id: "1", name: "AG", cpcBidMicros: "1000000" } }] });
+        agRoute({ status: 404, response: googleError("NOT_FOUND", 404) });
+        const result = await call(app, "gads_adjust_bids", adjust);
+        expect(writes(stub)).toHaveLength(2);
+        expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
+          "refused",
+          "refused",
         ]);
         expect(outcomeOf(result).state).toBe("unknown");
       });
