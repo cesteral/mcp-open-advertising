@@ -482,19 +482,48 @@ describe("a line item's budget unit is output-only, so it is not read from the p
       });
     });
 
-    it("reads no parent when the budget sets no fixed amount or the entity is not a line item", async () => {
+    it("names the campaign of the parent insertion order beside the insertion order, as the real create does", async () => {
+      const svc = createService({ ...parent("BUDGET_UNIT_CURRENCY"), campaignId: "camp-1" });
+      const result = await runDv360CreateDryRun(createArgs(noUnit("1500000000")), svc, {} as any);
+      expect(parentCalls(svc)).toHaveLength(1);
+      expect(result.expectedPostState!.parents).toEqual([
+        { kind: "campaign", id: "camp-1" },
+        { kind: "insertion_order", id: "io-1" },
+      ]);
+    });
+
+    it("keeps a campaign the payload already names, and omits it when the parent does not say", async () => {
+      const named = await runDv360CreateDryRun(
+        createArgs(noUnit("1500000000"), { campaignId: "camp-9" }),
+        createService({ ...parent("BUDGET_UNIT_CURRENCY"), campaignId: "camp-1" }),
+        {} as any
+      );
+      expect(named.expectedPostState!.parents).toEqual([
+        { kind: "campaign", id: "camp-9" },
+        { kind: "insertion_order", id: "io-1" },
+      ]);
+      const unknown = await runDv360CreateDryRun(
+        createArgs(noUnit("1500000000")),
+        createService(parent("BUDGET_UNIT_CURRENCY")),
+        {} as any
+      );
+      expect(unknown.expectedPostState!.parents).toEqual([{ kind: "insertion_order", id: "io-1" }]);
+    });
+
+    it("reads no parent for a campaign, and reads it once (for its campaign) when the budget sets no fixed amount", async () => {
       const svc = createService(parent("BUDGET_UNIT_CURRENCY"));
       await runDv360CreateDryRun(
         createArgs({ budgetAllocationType: "LINE_ITEM_BUDGET_ALLOCATION_TYPE_UNLIMITED" }),
         svc,
         {} as any
       );
+      expect(parentCalls(svc)).toHaveLength(1);
       await runDv360CreateDryRun(
         { entityType: "campaign", ids: { advertiserId: "adv-1" }, data: { displayName: "C" } },
         svc,
         {} as any
       );
-      expect(parentCalls(svc)).toHaveLength(0);
+      expect(parentCalls(svc)).toHaveLength(1);
     });
 
     describe("a unit the caller supplied that the platform state contradicts (#300 re-review P1)", () => {

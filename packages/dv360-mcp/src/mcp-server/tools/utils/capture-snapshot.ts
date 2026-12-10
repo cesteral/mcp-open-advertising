@@ -247,7 +247,9 @@ export async function readParentBudgetUnit(
   entityType: string,
   ids: Record<string, string>,
   data: Record<string, unknown>,
-  context?: RequestContext
+  context?: RequestContext,
+  /** The parent insertion order when the caller already read it (saves a read). */
+  prefetchedParent?: Record<string, any>
 ): Promise<LineItemBudgetUnit | undefined> {
   const budget = data.budget as Record<string, unknown> | undefined;
   const advertiserId = ids.advertiserId ?? data.advertiserId;
@@ -262,12 +264,44 @@ export async function readParentBudgetUnit(
   ) {
     return undefined;
   }
-  const parent = (await service.getEntity(
+  const parent =
+    prefetchedParent ??
+    ((await service.getEntity("insertionOrder", { advertiserId, insertionOrderId }, context)) as
+      | Record<string, any>
+      | undefined);
+  return knownBudgetUnit(parent?.budget?.budgetUnit);
+}
+
+/**
+ * The insertion order a line item about to be created sits under
+ * (`data.insertionOrderId`), read from the platform. Its `campaignId` is the
+ * line item's other ancestor, which the create payload does not carry. A read
+ * failure propagates, like an unreadable pre-state does for an update dry run.
+ * `undefined` when there is no parent to read.
+ */
+export async function readParentInsertionOrder(
+  service: Dv360ServiceLike,
+  entityType: string,
+  ids: Record<string, string>,
+  data: Record<string, unknown>,
+  context?: RequestContext
+): Promise<Record<string, any> | undefined> {
+  const advertiserId = ids.advertiserId ?? data.advertiserId;
+  const insertionOrderId = data.insertionOrderId;
+  if (
+    entityType !== "lineItem" ||
+    typeof advertiserId !== "string" ||
+    typeof insertionOrderId !== "string" ||
+    !service.getEntity
+  ) {
+    return undefined;
+  }
+  const parent = await service.getEntity(
     "insertionOrder",
     { advertiserId, insertionOrderId },
     context
-  )) as Record<string, any> | undefined;
-  return knownBudgetUnit(parent?.budget?.budgetUnit);
+  );
+  return parent && typeof parent === "object" ? (parent as Record<string, any>) : undefined;
 }
 
 /**

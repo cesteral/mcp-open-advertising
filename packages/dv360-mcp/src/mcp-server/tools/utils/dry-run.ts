@@ -37,6 +37,7 @@ import {
   lineItemBudgetUnitUndetermined,
   pinLineItemBudgetUnit,
   readParentBudgetUnit,
+  readParentInsertionOrder,
   resolveDv360Currency,
   type Dv360ServiceLike,
 } from "./capture-snapshot.js";
@@ -205,12 +206,26 @@ export async function runDv360CreateDryRun(
     // `budget.budgetUnit` is output-only: the new line item inherits it from its
     // parent insertion order, so that is the unit, whatever the payload claims.
     const data = deepClone(args.data);
-    const parentUnit = await readParentBudgetUnit(
+    // One read of the parent insertion order serves both: its unit, and its
+    // campaign, which the line item's `parents` names beside the insertion
+    // order (the real create returns `campaignId`; the payload does not).
+    const parentIo = await readParentInsertionOrder(
       dv360Service,
       args.entityType,
       args.ids,
       data,
       context
+    );
+    if (data.campaignId == null && typeof parentIo?.campaignId === "string") {
+      data.campaignId = parentIo.campaignId;
+    }
+    const parentUnit = await readParentBudgetUnit(
+      dv360Service,
+      args.entityType,
+      args.ids,
+      data,
+      context,
+      parentIo
     );
     const conflict = pinLineItemBudgetUnit(args.entityType, data, parentUnit);
     if (conflict) validationErrors.push(conflict);
