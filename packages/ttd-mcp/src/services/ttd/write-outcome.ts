@@ -30,13 +30,16 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  * message describing the cause".
  *
  * TTD documents no body for the 429, only the status and a message, so the
- * envelope matched is the status plus the host: the request URL must be https
- * on `thetradedesk.com` or a subdomain (api., desk., the ext-*.sb. sandbox), so
- * a 429 can only come from TTD's own endpoint. Everything else stays `unknown`:
- * every other 4xx (TTD's docs state no "not executed" for them), a GraphQL
- * error on HTTP 200 (`RESOURCE_LIMIT_EXCEEDED` included; it is not a 4xx), a
- * 429 on a re-sent request (`earlierAttemptMayHaveApplied`), a 429 that is not
- * from a TTD host, and a 429 on a later step of a video upload (marked with
+ * envelope matched is the status plus where the answer came from: the response
+ * must not have been redirected, and its final URL must be on one of the
+ * {@link TTD_API_ORIGINS} (#493 review: the client follows redirects, so the
+ * request URL alone does not show who answered). Everything else stays
+ * `unknown`: every other 4xx (TTD's docs state no "not executed" for them), a
+ * GraphQL error on HTTP 200 (`RESOURCE_LIMIT_EXCEEDED` included; it is not a
+ * 4xx), a redirected answer, an answer from any other origin, a 429 on a
+ * re-sent request (`earlierAttemptMayHaveApplied`; the retry loop marks a
+ * re-send after any 429 that {@link isTtdRejectedWithoutProcessing} does not
+ * confirm), and a 429 on a later step of a video upload (marked with
  * {@link markLaterUploadStep}, because the earlier steps already ran).
  *
  * TTD answers no request or trace id this client reads, so no outcome carries an
@@ -44,30 +47,59 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  */
 export const TTD_DEFINITIVE_REJECTION_STATUSES: ReadonlySet<number> = new Set([429]);
 
+/**
+ * The TTD API origins whose 429 is TTD's documented refusal: production REST
+ * (`ttdApiBaseUrl`), production GraphQL (`ttdGraphqlUrl`), and the sandbox, which
+ * serves both REST and GraphQL (`TTD_USE_SANDBOX`, src/config/index.ts). The one
+ * place this list lives; an origin not on it is never a refusal.
+ */
+export const TTD_API_ORIGINS: ReadonlySet<string> = new Set([
+  "https://api.thetradedesk.com",
+  "https://desk.thetradedesk.com",
+  "https://ext-api.sb.thetradedesk.com",
+]);
+
 /** `McpError.data` marker: this failure came after an earlier request of the same upload ran. */
 export const TTD_LATER_UPLOAD_STEP = "ttdLaterUploadStep";
 
-/** True when `url` (the redacted request URL on the error) is https on TTD's own domain. */
-export function isTtdApiUrl(url: unknown): boolean {
-  if (typeof url !== "string") return false;
+/** True when `url` is on one of the {@link TTD_API_ORIGINS}. */
+export function isTtdApiOrigin(url: unknown): boolean {
+  if (typeof url !== "string" || url === "") return false;
   try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase();
-    return (
-      parsed.protocol === "https:" &&
-      (host === "thetradedesk.com" || host.endsWith(".thetradedesk.com"))
-    );
+    return TTD_API_ORIGINS.has(new URL(url).origin);
   } catch {
     return false;
   }
 }
 
-/** The rule of {@link TTD_DEFINITIVE_REJECTION_STATUSES}, on an upstream error's data. */
+/**
+ * The retry loop's hook (`isRejectedWithoutProcessing`): a 429 that was not
+ * redirected and came from a TTD API origin. Only such a 429 leaves a re-sent
+ * write unmarked.
+ */
+export function isTtdRejectedWithoutProcessing(
+  status: number,
+  _errorBody: string,
+  response: Response
+): boolean {
+  return (
+    TTD_DEFINITIVE_REJECTION_STATUSES.has(status) &&
+    response.redirected !== true &&
+    isTtdApiOrigin(response.url)
+  );
+}
+
+/**
+ * The rule of {@link TTD_DEFINITIVE_REJECTION_STATUSES}, on an upstream error's
+ * data: the status, no redirect, and the final response URL (`responseUrl`, not
+ * the request's `url`) on a TTD API origin.
+ */
 export function isTtdDefinitiveRejection(data: Record<string, unknown>): boolean {
   return (
     typeof data.httpStatus === "number" &&
     TTD_DEFINITIVE_REJECTION_STATUSES.has(data.httpStatus) &&
-    isTtdApiUrl(data.url) &&
+    data.responseRedirected !== true &&
+    isTtdApiOrigin(data.responseUrl) &&
     data[TTD_LATER_UPLOAD_STEP] !== true
   );
 }

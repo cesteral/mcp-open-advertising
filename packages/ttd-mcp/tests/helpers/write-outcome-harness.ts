@@ -152,7 +152,12 @@ export function useHarness(options: HarnessOptions = {}): Harness {
         return r.match ? r.match(req) : true;
       });
       if (!route) return json(200, {});
-      return route.respond(req);
+      // A real fetch sets `url` to where the answer came from (#493: the TTD
+      // 429 rule reads it). An answer a responder already gave a URL, such as
+      // `redirectedTo`, keeps it.
+      const response = await route.respond(req);
+      if (!response.url) Object.defineProperty(response, "url", { value: url });
+      return response;
     });
     const server = createMcpHttpServer(
       {
@@ -247,3 +252,25 @@ export const sequence = (...responders: Respond[]): Respond => {
 /** A route predicate: the GraphQL document names `operation`. */
 export const gql = (operation: string) => (req: Wire) =>
   new RegExp(`\\b${operation}\\s*[({]`).test(String((req.body as any)?.query ?? ""));
+
+/** A 429 that asks for no wait (`Retry-After: 0`), so the client re-sends a PUT. */
+export const throttledNow =
+  (body: unknown = { Message: "Rate limit exceeded" }): Respond =>
+  () =>
+    new Response(JSON.stringify(body), {
+      status: 429,
+      headers: { "content-type": "application/json", "Retry-After": "0" },
+    });
+
+/**
+ * The answer a fetch gives after following a redirect to `finalUrl` (#493):
+ * `redirected` is true and `url` is the final URL, not the one requested.
+ */
+export const redirectedTo =
+  (finalUrl: string, respond: Respond): Respond =>
+  async (req) => {
+    const response = await respond(req);
+    Object.defineProperty(response, "redirected", { value: true });
+    Object.defineProperty(response, "url", { value: finalUrl });
+    return response;
+  };

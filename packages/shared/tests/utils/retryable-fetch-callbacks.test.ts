@@ -625,15 +625,77 @@ describe("executeWithRetry — earlier attempt may have applied", () => {
     });
   });
 
-  it("does not mark a 404 on a first attempt, a read, or after a 429", async () => {
+  it("does not mark a 404 on a first attempt or a read", async () => {
     expect(((await run("DELETE", seq(404))) as McpError).data).not.toHaveProperty(
       "earlierAttemptMayHaveApplied"
     );
     expect(((await run("GET", seq(503, 404))) as McpError).data).not.toHaveProperty(
       "earlierAttemptMayHaveApplied"
     );
-    expect(((await run("DELETE", seq(429, 404))) as McpError).data).not.toHaveProperty(
-      "earlierAttemptMayHaveApplied"
+  });
+
+  // #493: an unconfirmed 429 (a proxy's, a redirect target's) does not show the
+  // first attempt never ran, so the re-send is marked like any ambiguous answer.
+  it("marks a write re-sent after a 429 that no hook confirms", async () => {
+    expect(((await run("DELETE", seq(429, 404))) as McpError).data).toMatchObject({
+      earlierAttemptMayHaveApplied: true,
+      earlierAttemptStatus: 429,
+    });
+    expect(((await run("PUT", seq(429, 429))) as McpError).data).toMatchObject({
+      httpStatus: 429,
+      earlierAttemptMayHaveApplied: true,
+    });
+  });
+
+  const runWith = (
+    method: string,
+    fetchFn: FetchWithTimeoutFn,
+    hook: (status: number, body: string, response: Response) => boolean
+  ) =>
+    executeWithRetry(
+      { ...baseConfig, maxRetries: 2 },
+      {
+        url: "https://api.example.com/x",
+        fetchOptions: { method },
+        logger,
+        getHeaders: async () => ({}),
+        fetchFn,
+        isRejectedWithoutProcessing: hook,
+      }
+    ).catch((e: McpError) => e);
+
+  it("does not mark a write re-sent after a 429 the isRejectedWithoutProcessing hook confirms", async () => {
+    const e = (await runWith("PUT", seq(429, 429), () => true)) as McpError;
+    expect(e.data).toMatchObject({ httpStatus: 429 });
+    expect(e.data).not.toHaveProperty("earlierAttemptMayHaveApplied");
+  });
+
+  it("marks the re-send when only the later 429 is confirmed (unconfirmed, then confirmed)", async () => {
+    let calls = 0;
+    const e = (await runWith("PUT", seq(429, 429), () => ++calls > 1)) as McpError;
+    expect(e.data).toMatchObject({ earlierAttemptMayHaveApplied: true, earlierAttemptStatus: 429 });
+  });
+
+  it("passes the Response to the hook, and records a redirect on the error", async () => {
+    const seen: Response[] = [];
+    const redirected: FetchWithTimeoutFn = async () => {
+      const r = new Response("{}", { status: 429 });
+      Object.defineProperty(r, "redirected", { value: true });
+      Object.defineProperty(r, "url", { value: "https://elsewhere.example/x?token=s3cret" });
+      return r;
+    };
+    const e = (await runWith("PUT", redirected, (_s, _b, r) => {
+      seen.push(r);
+      return false;
+    })) as McpError;
+    expect(seen[0]?.redirected).toBe(true);
+    expect(e.data).toMatchObject({
+      url: "https://api.example.com/x",
+      responseRedirected: true,
+      earlierAttemptMayHaveApplied: true,
+    });
+    expect(String((e.data as Record<string, unknown>).responseUrl)).toMatch(
+      /^https:\/\/elsewhere\.example\/x/
     );
   });
 });
