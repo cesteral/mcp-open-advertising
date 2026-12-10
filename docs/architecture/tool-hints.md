@@ -35,7 +35,7 @@ A new write tool must be added to `WRITE_SUFFIX_CLASS`: the ratchet fails naming
 - **`adjust_bids` is idempotent.** Every variant takes absolute bid values, so a retry leaves the same state. Percentage adjustments, if ever added, would make it `false`.
 - **`msads_{create,delete}_report_schedule`** are stubs. They keep their suffix class (a real implementation would be additive and remove) and are `openWorld: false` because they make no call today.
 - **`ttd_bulk_manage_bid_lists`** (batch get or batch update) is classed `overwrite`: its writes set values.
-- **`pinterest_get_ad_preview`** is a write (`WRITE_TOOL_CLASS`, additive), although every other `get_ad_preview` is a read: Pinterest previews through `POST ad_previews`, which creates a preview page and which Pinterest classes `ads_write`. As a write it needs `mcp:write`, so a read-scoped token cannot create pages (#493).
+- **`pinterest_get_ad_preview`** is a write (`WRITE_TOOL_CLASS`, additive), although every other `get_ad_preview` is a read: Pinterest previews through `POST ad_previews`, which creates a preview page and which Pinterest classes `ads_write`. As a write it needs `mcp:write`, so a read-scoped token gets 403 before the preview POST (#493). It is also the one ungoverned write the owner approved (`ungoverned-writes-allowlist.json`, #516): the preview page changes no ad, campaign or spend, so it carries no decision-token contract, read partner or dry run. The exception covers this tool and its current behaviour only. If the tool ever publishes a creative, alters delivery or affects spend, remove the allowlist entry and govern that operation.
 
 ## Effect on the destructive-op confirmation prompt (#244, #396)
 
