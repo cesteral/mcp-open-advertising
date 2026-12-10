@@ -28,7 +28,7 @@ const targetingCriteria = {
 };
 
 const valid = {
-  adAccountUrn: "urn:li:sponsoredAccount:507001111",
+  adAccountUrn: "urn:li:sponsoredAccount:500000002",
   campaignType: "SPONSORED_UPDATES",
   startTime: "2030-01-01T00:00:00.000Z",
   endTime: "2030-01-31T00:00:00.000Z",
@@ -130,7 +130,7 @@ describe("linkedin_get_delivery_forecast tool", () => {
       await getDeliveryForecastLogic(valid as any, mockContext as any);
       expect(mockLinkedInService.getAdSupplyForecast).toHaveBeenCalledWith(
         expect.objectContaining({
-          account: "urn:li:sponsoredAccount:507001111",
+          account: "urn:li:sponsoredAccount:500000002",
           campaignType: "SPONSORED_UPDATES",
           timeRange: { start: Date.parse(valid.startTime), end: Date.parse(valid.endTime) },
           dailyBudget: { amount: "300", currencyCode: "USD" },
