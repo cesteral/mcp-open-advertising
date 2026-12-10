@@ -10,18 +10,6 @@ import {
 } from "@cesteral/shared";
 import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@cesteral/shared";
 
-/**
- * How a Google Ads write reads for the write outcome (#422, #444). The rules and
- * their sources are in packages/gads-mcp/docs/write-outcome.md.
- *
- * Google Ads has NO definitive-rejection set here. The package carries no
- * platform-facts entry, `// basis:` comment or client logic that grounds an
- * error code as "the write did not happen", so every upstream 4xx is `unknown`
- * and the only refusals are checks that ran before any request left
- * (`pre_dispatch`). That is deliberate (owner rule 2, 7 Dec 2026): do not add a
- * `definitiveRejection` without a citable basis next to it.
- */
-
 /** Response header Google Ads sets on every API answer: the request id. */
 // basis: unverified (from memory of the Google Ads API's response headers, not
 // read from a vendor page in this change). It only names the write in the
@@ -29,13 +17,168 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
 // wrong outcome, and `sanitizeOperationId` bounds what is carried.
 export const GADS_REQUEST_ID_HEADER = "request-id";
 
-export function gadsWriteOutcomeOptions(sinceRecord: number): UpstreamWriteErrorOptions {
+/**
+ * How a Google Ads write reads for the write outcome (#422, #444, #493). The
+ * rules and their sources are in packages/gads-mcp/docs/write-outcome.md.
+ *
+ * Google Ads answers a failed request with a google.rpc.Status whose details
+ * carry a `GoogleAdsFailure`; over REST it is the Google JSON error envelope
+ * `{ "error": { "code": <http status>, "message", "status": "<google.rpc.Code>",
+ * "details": [{ "@type": "…/google.ads.googleads.vNN.errors.GoogleAdsFailure",
+ * "errors": [{ "errorCode": { "<category>": "<value>" }, … }], "requestId" }] } }`
+ * (`parseGAdsErrors` in gads-http-client.ts reads the same envelope). Only that
+ * envelope, with a `status` in {@link GADS_DEFINITIVE_REJECTION_STATUSES}, on a
+ * request that was not sent with `partialFailure: true`, is a refusal.
+ */
+
+/**
+ * The google.rpc.Code values that mean Google Ads examined the request and
+ * rejected it without applying any of it.
+ *
+ * basis: Google Ads API, "Understand API errors"
+ * (https://developers.google.com/google-ads/api/docs/best-practices/understand-api-errors):
+ * the error model is "based on gRPC Status codes", returned as a Status object
+ * whose details carry a `GoogleAdsFailure`. Its canonical code table labels
+ * INVALID_ARGUMENT, FAILED_PRECONDITION and OUT_OF_RANGE (HTTP 400),
+ * UNAUTHENTICATED (401), PERMISSION_DENIED (403), NOT_FOUND (404) and
+ * ALREADY_EXISTS (409) as client errors ("These require changes to the request
+ * or your application's state/credentials"; "Don't retry without fixing the
+ * request").
+ * basis: Google Ads API reference, `partial_failure` of every Mutate*Request
+ * (MutateCampaignsRequest, MutateAdGroupAdsRequest, MutateAssetsRequest, …;
+ * https://developers.google.com/google-ads/api/reference/rpc/latest/MutateCampaignsRequest):
+ * "If false, all operations will be carried out in one transaction if and only
+ * if they are all valid." "Default is false." So a request sent without
+ * `partialFailure` that is answered with one of these codes applied nothing.
+ * With `partialFailure: true` "successful operations will be carried out and
+ * invalid operations will return errors", and the docs do not say an error
+ * answer to such a request applied nothing, so it is never `refused` here
+ * ({@link gadsWriteOutcomeOptions}).
+ *
+ * RESOURCE_EXHAUSTED (429) is deliberately NOT in this set: the same table
+ * calls it a "Client/Server error" (quota exhausted OR a system overloaded).
+ * It counts only through {@link GADS_RATE_LIMIT_REJECTION}.
+ *
+ * Also NOT in the set, so they stay `unknown`: ABORTED (409; the table calls
+ * it a concurrency conflict and puts it on the retry list), CANCELLED (499),
+ * UNKNOWN, INTERNAL, DATA_LOSS, UNIMPLEMENTED, UNAVAILABLE, DEADLINE_EXCEEDED
+ * (5xx; "transient server errors" the page says to retry), and any status this
+ * list does not name.
+ */
+export const GADS_DEFINITIVE_REJECTION_STATUSES: ReadonlySet<string> = new Set([
+  "INVALID_ARGUMENT",
+  "FAILED_PRECONDITION",
+  "OUT_OF_RANGE",
+  "UNAUTHENTICATED",
+  "PERMISSION_DENIED",
+  "NOT_FOUND",
+  "ALREADY_EXISTS",
+]);
+
+/**
+ * The one `GoogleAdsFailure` error code that makes a RESOURCE_EXHAUSTED answer
+ * a refusal: every error in the failure must be this rate-limit code.
+ *
+ * basis: Google Ads API, "Rate limits"
+ * (https://developers.google.com/google-ads/api/docs/best-practices/rate-limits):
+ * "Requests that violate rate limits are rejected with the error:"
+ * QuotaError.RESOURCE_TEMPORARILY_EXHAUSTED. A RESOURCE_EXHAUSTED carrying any
+ * other code (QuotaError.RESOURCE_EXHAUSTED, a system overload, no code) is
+ * `unknown`. The client never re-sends a `:mutate` POST after a 429 (no
+ * `isPlatformThrottle` hook), so the answer is the write's only attempt.
+ */
+export const GADS_RATE_LIMIT_REJECTION = "quotaError.RESOURCE_TEMPORARILY_EXHAUSTED";
+
+const GOOGLE_ADS_FAILURE_TYPE = /\/google\.ads\.googleads\.v\d+\.errors\.GoogleAdsFailure$/;
+
+/**
+ * The Google Ads error envelope's own fields in a raw error body, for
+ * `McpError.data` (the client's `buildErrorData`). Empty unless the body is a
+ * Google error object whose `error.status` is an upper-case code, whose
+ * `error.code` is the HTTP status, and whose `details` carry a
+ * `GoogleAdsFailure` (so a Google front end's or a proxy's error is not taken
+ * for the Ads API's own). Parsed from the whole body: `data.errorBody` is cut
+ * at 500 characters.
+ */
+export function googleAdsErrorFields(
+  httpStatus: number,
+  rawBody: string
+): { googleStatus?: string; googleCode?: number; googleAdsErrorCodes?: string[] } {
+  try {
+    const parsed = JSON.parse(rawBody) as {
+      error?: { code?: unknown; status?: unknown; details?: unknown };
+    } | null;
+    const error = parsed?.error;
+    if (
+      !error ||
+      typeof error !== "object" ||
+      typeof error.status !== "string" ||
+      !/^[A-Z_]{3,40}$/.test(error.status) ||
+      error.code !== httpStatus ||
+      !Array.isArray(error.details)
+    ) {
+      return {};
+    }
+    const failures = error.details.filter(
+      (d): d is Record<string, unknown> =>
+        isObject(d) && typeof d["@type"] === "string" && GOOGLE_ADS_FAILURE_TYPE.test(d["@type"])
+    );
+    if (failures.length === 0) return {};
+    const codes: string[] = [];
+    for (const failure of failures) {
+      const errors = Array.isArray(failure.errors) ? failure.errors : [];
+      for (const err of errors) {
+        const errorCode = isObject(err) && isObject(err.errorCode) ? err.errorCode : {};
+        const entries = Object.entries(errorCode);
+        const [only] = entries;
+        // One error, one code: anything else is unreadable and stays out.
+        codes.push(
+          entries.length === 1 && only && typeof only[1] === "string" ? `${only[0]}.${only[1]}` : ""
+        );
+      }
+    }
+    return { googleStatus: error.status, googleCode: error.code, googleAdsErrorCodes: codes };
+  } catch {
+    // not JSON: not the platform's envelope
+  }
+  return {};
+}
+
+/** Whether `data` (an upstream error's fields) is a Google Ads definitive rejection. */
+export function isGadsDefinitiveRejection(data: Record<string, unknown>): boolean {
+  const status = data.googleStatus;
+  if (typeof status !== "string") return false;
+  if (GADS_DEFINITIVE_REJECTION_STATUSES.has(status)) return true;
+  if (status !== "RESOURCE_EXHAUSTED") return false;
+  const codes = data.googleAdsErrorCodes;
+  return (
+    Array.isArray(codes) &&
+    codes.length > 0 &&
+    codes.every((code) => code === GADS_RATE_LIMIT_REJECTION)
+  );
+}
+
+/**
+ * The classifier options for a Google Ads write. `partialFailure` says the
+ * request was sent with `partialFailure: true`: an error answer to it is never
+ * a refusal (see {@link GADS_DEFINITIVE_REJECTION_STATUSES}).
+ */
+export function gadsWriteOutcomeOptions(
+  sinceRecord: number,
+  partialFailure = false
+): UpstreamWriteErrorOptions {
   return {
+    ...(partialFailure ? {} : { definitiveRejection: isGadsDefinitiveRejection }),
+    platformCode: (data) => (typeof data.googleStatus === "string" ? data.googleStatus : undefined),
     operationId: (data) => requestIdOfErrorBody(data.errorBody),
     operationIdHeader: GADS_REQUEST_ID_HEADER,
     sinceRecord,
   };
 }
+
+/** {@link gadsWriteOutcomeOptions} for a request sent with `partialFailure: true`. */
+export const gadsPartialFailureWriteOutcomeOptions = (sinceRecord: number) =>
+  gadsWriteOutcomeOptions(sinceRecord, true);
 
 function requestIdOfErrorBody(body: unknown): string | undefined {
   if (typeof body !== "string") return undefined;
@@ -45,17 +188,19 @@ function requestIdOfErrorBody(body: unknown): string | undefined {
 
 /**
  * The outcome of one failed row of a bulk write whose request was dispatched.
- * Rows of one batch share one request, so no row claims a request id.
+ * Rows of one batch share one request, so no row claims a request id. Pass
+ * `partialFailure` when the request was sent with `partialFailure: true`.
  */
 export function gadsRowFailureOutcome(
   error: unknown,
-  dispatched = true
+  dispatched = true,
+  partialFailure = false
 ): Exclude<BulkRowOutcome, "applied"> {
   const {
     operationIdHeader: _header,
     sinceRecord: _since,
     ...options
-  } = gadsWriteOutcomeOptions(0);
+  } = gadsWriteOutcomeOptions(0, partialFailure);
   return bulkRowOutcomeOfFailure(error, { dispatched, upstream: options });
 }
 

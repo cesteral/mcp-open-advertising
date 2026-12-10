@@ -4,21 +4,52 @@ Every CM360 write tool declares `writeOutcomeVersion` and states one of `applied
 
 Declared: `cm360_create_entity`, `cm360_update_entity`, `cm360_delete_entity`, `cm360_bulk_create_entities`, `cm360_bulk_update_entities`, `cm360_bulk_update_status`, `cm360_create_report_schedule`, `cm360_delete_report_schedule`, `cm360_submit_report`. None is left in the exceptions list.
 
-## What is a definitive rejection
+## What is a definitive rejection (#493)
 
-**There is none.** `cm360WriteOutcomeOptions` sets no `definitiveRejection`, so no upstream 4xx is ever `refused`.
+dfareporting answers errors in the Google JSON error envelope that CM360's error reference documents, "Standard Error Responses" (https://developers.google.com/doubleclick-advertisers/core_errors):
 
-dfareporting answers errors in the Google error envelope (`{ "error": { "code", "message", "status", "errors": [...] } }`), but nothing this package cites grounds a code as "the platform examined the request and rejected it without applying it":
+```json
+{
+  "error": {
+    "errors": [{ "domain": "global", "reason": "invalidParameter", "message": "…" }],
+    "code": 400,
+    "message": "…"
+  }
+}
+```
 
-- The package cites no vendor error-model document. `src/generated/types.ts` only names `INVALID_ARGUMENT` and similar as values of one field of one schema, which says nothing about the error envelope.
-- `platform-facts.json` has two `cm360` entries. `cm360.api_version` is about the base URL. `cm360.rate_limit_default` is marked `unverified`, and the owner rule is that an `unverified` fact grounds no code.
-- The client's retry logic is the shared generic one (below). Its re-sending of a 429 is no basis on its own.
+`cm360ErrorFields` (the client's `buildErrorData`) reads `error.errors[].reason` only when `error.code` equals the HTTP status and every error carries a string `reason`. It puts `cm360Reasons` and `googleCode` on `McpError.data`. That page documents no `error.status` (google.rpc.Code), so the set is keyed on (HTTP status, reason), not on a status.
 
-So every 4xx, in the Google envelope or not, is `unknown`. The only refusals are checks that ran before any request left (`pre_dispatch`). Add a set only together with a citation next to it, in `write-outcome.ts` and in this file.
+A 4xx is `refused` with `upstream_rejection` evidence (`platformCode` is the reason) only when **every** reason is in `CM360_DEFINITIVE_REJECTION_REASONS` for its status. Those are the rows whose own description says the request failed or cannot be completed:
+
+| HTTP | reason                  | The vendor's description says                                            |
+| ---- | ----------------------- | ------------------------------------------------------------------------ |
+| 400  | `invalid`               | the request failed because it contained an invalid value                 |
+| 400  | `invalidParameter`      | the request failed because it contained an invalid parameter             |
+| 403  | `forbidden`             | the operation is forbidden and cannot be completed                       |
+| 403  | `userRateLimitExceeded` | the request failed because a per-user rate limit has been reached        |
+| 404  | `notFound`              | the operation failed because a resource associated with it was not found |
+| 409  | `conflict`              | the request cannot be completed because the operation would conflict     |
+| 409  | `duplicate`             | the operation failed because it tried to create a resource that exists   |
+
+Every CM360 write is one request for one resource (an insert, update, patch or delete). So a request that failed applied nothing.
+
+Not in the set, so `unknown`:
+
+- Documented rows whose description states a condition but does not say the request failed: 400 `badRequest`, `required` and `parseError`; 401 `authError`, `unauthorized`, `expired` and `required`; 403 `insufficientPermissions`, `rateLimitExceeded`, `quotaExceeded` and `dailyLimitExceeded`; 429 `rateLimitExceeded`. A credential error is almost certainly a rejection too, but adding one needs a vendor statement, not an inference.
+- Every 5xx.
+- A reason the list does not name.
+- A mix of reasons with one outside the set.
+- A Google error object with no `errors[]` reasons.
+- A reason in the set but on a status it is not listed for.
+- A 4xx not in the envelope: a proxy's plain text, an HTML page, or a code that disagrees with the HTTP status.
+- A re-sent write (`earlierAttemptMayHaveApplied`).
+
+`cm360_submit_report` sends two requests: it creates the report, then runs it. The create's own answer is classified like any write. Once the report exists, a failure of the run is `unknown` whatever its status (`cm360AfterFirstWriteOptions`), because the create was written.
 
 ## What is `unknown`
 
-- A timeout, a lost reply, a network error, a 5xx, a 408, and every 4xx (see above).
+- A timeout, a lost reply, a network error, a 5xx, a 408, and every 4xx outside the set (see above).
 - A 2xx whose body is not readable JSON.
 - A 2xx that does not confirm the write:
   - `cm360_create_entity`, `cm360_update_entity`, and each row of the three bulk tools: the answer is the written resource and has no `id`. The documented success of an insert, patch or update is the resource (dfareporting v5 Discovery, `ads.insert`, `creatives.patch` and the rest answer their schema).
@@ -38,10 +69,10 @@ A `dry_run` states no outcome.
 
 ## Bulk tools
 
-Each `results[]` row states `outcome`, and the batch states one `writeOutcome`, `applied` only when every row applied. A mixed batch is `unknown`, and so is a batch whose every row was rejected by a 4xx (the contract says so, and here no row can be `refused` by a 4xx anyway).
+Each `results[]` row states `outcome`, and the batch states one `writeOutcome`, `applied` only when every row applied. A mixed batch is `unknown`, and so is a batch whose every row was rejected by a 4xx (the contract says so: the evidence is per row). A row whose request CM360 rejects with a reason in the set is `refused`.
 
 - `cm360_bulk_create_entities` and `cm360_bulk_update_entities`: one POST or PATCH per row. A row that gets a 2xx without the resource's `id` is a failed row with outcome `unknown`, so `applied` stays exactly `success`. (Before this change such a row read as a success.)
-- `cm360_bulk_update_status`: each row is a GET of the entity and a PUT of the whole entity. A row whose GET (or status mapping) failed sent no write, so it is `refused` (`pre_dispatch`); a row whose PUT failed is `unknown`; a row whose PUT answers 2xx without the entity's `id` is `unknown`.
+- `cm360_bulk_update_status`: each row is a GET of the entity and a PUT of the whole entity. A row whose GET (or status mapping) failed sent no write, so it is `refused` (`pre_dispatch`); a row whose PUT failed is classified like any write (`refused` for a reason in the set, else `unknown`); a row whose PUT answers 2xx without the entity's `id` is `unknown`.
 
 ## operationId
 

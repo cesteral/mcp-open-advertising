@@ -109,6 +109,49 @@ const googleError = (code: number, status: string, message = "Request is invalid
   error: { code, message, status },
 });
 
+/**
+ * CM360's documented error envelope (core_errors): `error.code` is the HTTP
+ * status and `error.errors[]` carries a `reason` per error.
+ */
+const cm360Error = (code: number, ...reasons: string[]) => ({
+  error: {
+    code,
+    message: `CM360 rejected the request (${reasons.join(", ")})`,
+    errors: reasons.map((reason) => ({
+      domain: "global",
+      reason,
+      message: `reason ${reason}`,
+    })),
+  },
+});
+
+/** Every (status, reason) pair in CM360_DEFINITIVE_REJECTION_REASONS. */
+const DEFINITIVE: Array<[number, string]> = [
+  [400, "invalid"],
+  [400, "invalidParameter"],
+  [403, "forbidden"],
+  [403, "userRateLimitExceeded"],
+  [404, "notFound"],
+  [409, "conflict"],
+  [409, "duplicate"],
+];
+
+/** Documented reasons left out of the set: their description says no failure. */
+const EXCLUDED: Array<[number, string]> = [
+  [400, "badRequest"],
+  [400, "required"],
+  [400, "parseError"],
+  [401, "authError"],
+  [401, "unauthorized"],
+  [403, "insufficientPermissions"],
+  [403, "rateLimitExceeded"],
+  [403, "quotaExceeded"],
+  [403, "dailyLimitExceeded"],
+  // 429 rateLimitExceeded is excluded too; it is pinned in
+  // tests/services/cm360-write-outcome.test.ts, because the client re-sends a
+  // 429 for PUT, PATCH and DELETE, which is not this one-request pattern.
+];
+
 const timeout = () => {
   throw new DOMException("The operation was aborted", "AbortError");
 };
@@ -348,7 +391,7 @@ describe("CM360 write tools state their write outcome (#444)", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
 
-    it("is unknown for a Google-envelope 4xx: CM360 has no grounded definitive set", async () => {
+    it("is unknown for a Google error object with no errors[] reasons (not CM360's documented envelope)", async () => {
       route({
         method: w.method,
         path: w.path,
@@ -363,6 +406,63 @@ describe("CM360 write tools state their write outcome (#444)", () => {
       const outcome = outcomeOf(result);
       expect(outcome.state).toBe("unknown");
       expect(outcome.evidence).toBeUndefined();
+    });
+
+    it.each(DEFINITIVE)(
+      "is refused, with the platform's evidence, for a %i %s in CM360's envelope (#493)",
+      async (status, reason) => {
+        route({ method: w.method, path: w.path, status, response: cm360Error(status, reason) });
+
+        const result = await run();
+
+        expect(result.isError).toBe(true);
+        expect(writes()).toHaveLength(1);
+        const outcome = outcomeOf(result);
+        expect(outcome.state).toBe("refused");
+        expect(outcome.evidence).toMatchObject({
+          kind: "upstream_rejection",
+          httpStatus: status,
+          platformCode: reason,
+        });
+        expect((outcome.evidence as { body?: string }).body).toContain(reason);
+      }
+    );
+
+    it.each(EXCLUDED)(
+      "stays unknown for a %i %s, a reason the vendor does not describe as a failed request",
+      async (status, reason) => {
+        route({ method: w.method, path: w.path, status, response: cm360Error(status, reason) });
+
+        const result = await run();
+
+        expect(writes()).toHaveLength(1);
+        const outcome = outcomeOf(result);
+        expect(outcome.state).toBe("unknown");
+        expect(outcome.evidence).toBeUndefined();
+      }
+    );
+
+    it("stays unknown when one of several reasons is outside the set", async () => {
+      route({
+        method: w.method,
+        path: w.path,
+        status: 400,
+        response: cm360Error(400, "invalid", "badRequest"),
+      });
+
+      expect(outcomeOf(await run()).state).toBe("unknown");
+    });
+
+    it("stays unknown when the envelope's code disagrees with the HTTP status", async () => {
+      route({ method: w.method, path: w.path, status: 400, response: cm360Error(404, "notFound") });
+
+      expect(outcomeOf(await run()).state).toBe("unknown");
+    });
+
+    it("stays unknown for a set reason on a status it is not documented for", async () => {
+      route({ method: w.method, path: w.path, status: 400, response: cm360Error(400, "notFound") });
+
+      expect(outcomeOf(await run()).state).toBe("unknown");
     });
 
     it("is unknown for a 4xx that is not in the platform's format", async () => {
@@ -589,6 +689,30 @@ describe("CM360 write tools state their write outcome (#444)", () => {
       expect(outcome.evidence).toBeUndefined();
     });
 
+    it.each(DEFINITIVE)(
+      "is unknown when the run gets a %i %s in CM360's envelope: the report was created",
+      async (status, reason) => {
+        route({
+          method: "POST",
+          path: new RegExp(`${COLLECTION}/reports$`),
+          response: { id: "9002" },
+        });
+        route({
+          method: "POST",
+          path: new RegExp(`${COLLECTION}/reports/9002/run$`),
+          status,
+          response: cm360Error(status, reason),
+        });
+
+        const result = await call(app, "cm360_submit_report", args);
+
+        expect(writes()).toHaveLength(2);
+        const outcome = outcomeOf(result);
+        expect(outcome.state).toBe("unknown");
+        expect(outcome.evidence).toBeUndefined();
+      }
+    );
+
     it("is applied only when both the report and its run answer with an id", async () => {
       route({
         method: "POST",
@@ -658,7 +782,19 @@ describe("CM360 write tools state their write outcome (#444)", () => {
       expect(writes()).toHaveLength(2); // the timed-out create is not re-sent
     });
 
-    it("keeps every row unknown, and the batch unknown, when each create gets a Google 4xx", async () => {
+    it("refuses each create CM360 rejects with a 409 duplicate; the batch stays unknown", async () => {
+      route({ method: "POST", path: PATH, status: 409, response: cm360Error(409, "duplicate") });
+
+      const result = await bulk();
+
+      expect(outcomeOf(result).state).toBe("unknown");
+      expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
+        "refused",
+        "refused",
+      ]);
+    });
+
+    it("keeps every row unknown, and the batch unknown, when each create gets a Google 4xx without errors[] reasons", async () => {
       route({
         method: "POST",
         path: PATH,
@@ -790,7 +926,42 @@ describe("CM360 write tools state their write outcome (#444)", () => {
       );
     });
 
-    it("keeps rows unknown on Google 4xx answers: nothing is grounded as refused", async () => {
+    it("is unknown for a row answered 5xx then a definitive 404 notFound on the re-sent PATCH", async () => {
+      let attempt = 0;
+      route({
+        method: "PATCH",
+        path: PATH,
+        headers: { "Retry-After": "0" },
+        status: (req) => (req.query.id === "12" ? (++attempt === 1 ? 503 : 404) : 200),
+        response: (req) =>
+          req.query.id === "12"
+            ? attempt === 1
+              ? googleError(503, "UNAVAILABLE")
+              : cm360Error(404, "notFound")
+            : { id: "11" },
+      });
+
+      const result = await bulk();
+
+      // The 404 may be the first attempt's own effect: never a refusal.
+      expect(result.structuredContent?.results.find((r: any) => r.entityId === "12")).toMatchObject(
+        { success: false, outcome: "unknown" }
+      );
+    });
+
+    it("refuses each row CM360 rejects in its envelope; the batch stays unknown", async () => {
+      route({ method: "PATCH", path: PATH, status: 400, response: cm360Error(400, "invalid") });
+
+      const result = await bulk();
+
+      expect(outcomeOf(result).state).toBe("unknown");
+      expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
+        "refused",
+        "refused",
+      ]);
+    });
+
+    it("keeps rows unknown on a Google error object with no errors[] reasons", async () => {
       route({
         method: "PATCH",
         path: PATH,
@@ -909,7 +1080,19 @@ describe("CM360 write tools state their write outcome (#444)", () => {
       expect(writes()).toHaveLength(1); // only row 1's PUT left
     });
 
-    it("keeps rows unknown when the PUT is answered with a Google 4xx", async () => {
+    it("refuses a row whose PUT CM360 rejects with a 404 notFound; the batch stays unknown", async () => {
+      route({ method: "PUT", path: PUT_PATH, status: 404, response: cm360Error(404, "notFound") });
+
+      const result = await bulk();
+
+      expect(outcomeOf(result).state).toBe("unknown");
+      expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
+        "refused",
+        "refused",
+      ]);
+    });
+
+    it("keeps rows unknown when the PUT is answered with a Google 4xx without errors[] reasons", async () => {
       route({
         method: "PUT",
         path: PUT_PATH,

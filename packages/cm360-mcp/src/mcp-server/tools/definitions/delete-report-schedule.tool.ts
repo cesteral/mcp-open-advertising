@@ -75,7 +75,7 @@ export const DeleteReportScheduleOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the write did: `applied` (CM360 answered the DELETE 2xx with an empty body or `{}`, its documented success), `refused` (a check before any CM360 request, such as a declined confirmation; CM360's own 4xx answers are never stated refused, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 4xx or 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+        "What the write did: `applied` (CM360 answered the DELETE 2xx with an empty body or `{}`, its documented success), `refused` (a check before any CM360 request, such as a declined confirmation, or a 4xx whose CM360 error reason the vendor documents as a failed request, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, any other 4xx, a 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
       ),
   })
   .describe("Deletion confirmation");

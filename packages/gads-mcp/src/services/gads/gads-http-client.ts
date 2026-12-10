@@ -11,6 +11,7 @@ import {
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withGAdsApiSpan } from "../../utils/platform.js";
+import { googleAdsErrorFields } from "./write-outcome.js";
 
 export const GADS_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -178,6 +179,7 @@ export class GAdsHttpClient {
         },
         mapStatusCode: (status) => mapGAdsStatusCode(status),
         parseErrorBody: parseGAdsErrors,
+        buildErrorData: (status, errorBody) => googleAdsErrorFields(status, errorBody),
         buildNextAction: buildGAdsNextAction,
         ...(retry?.readOnly ? { readOnly: true } : {}),
       });
