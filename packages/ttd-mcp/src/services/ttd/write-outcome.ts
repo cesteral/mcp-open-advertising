@@ -31,7 +31,7 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  *
  * TTD documents no body for the 429, only the status and a message, so the
  * envelope matched is the status plus where the answer came from: the response
- * must not have been redirected, and its final URL must be on one of the
+ * must not have been redirected, and its final URL's origin must be one of the
  * {@link TTD_API_ORIGINS} (#493 review: the client follows redirects, so the
  * request URL alone does not show who answered). Everything else stays
  * `unknown`: every other 4xx (TTD's docs state no "not executed" for them), a
@@ -91,15 +91,16 @@ export function isTtdRejectedWithoutProcessing(
 
 /**
  * The rule of {@link TTD_DEFINITIVE_REJECTION_STATUSES}, on an upstream error's
- * data: the status, no redirect, and the final response URL (`responseUrl`, not
- * the request's `url`) on a TTD API origin.
+ * data: the status, no redirect, and the final response's origin
+ * (`responseOrigin`, not the request's `url`) on a TTD API origin.
  */
 export function isTtdDefinitiveRejection(data: Record<string, unknown>): boolean {
   return (
     typeof data.httpStatus === "number" &&
     TTD_DEFINITIVE_REJECTION_STATUSES.has(data.httpStatus) &&
     data.responseRedirected !== true &&
-    isTtdApiOrigin(data.responseUrl) &&
+    typeof data.responseOrigin === "string" &&
+    TTD_API_ORIGINS.has(data.responseOrigin) &&
     data[TTD_LATER_UPLOAD_STEP] !== true
   );
 }

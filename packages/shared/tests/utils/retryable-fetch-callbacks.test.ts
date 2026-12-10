@@ -681,7 +681,9 @@ describe("executeWithRetry — earlier attempt may have applied", () => {
     const redirected: FetchWithTimeoutFn = async () => {
       const r = new Response("{}", { status: 429 });
       Object.defineProperty(r, "redirected", { value: true });
-      Object.defineProperty(r, "url", { value: "https://elsewhere.example/x?token=s3cret" });
+      Object.defineProperty(r, "url", {
+        value: "https://elsewhere.example/signed/path?sig=s3cretSig&token=s3cret",
+      });
       return r;
     };
     const e = (await runWith("PUT", redirected, (_s, _b, r) => {
@@ -694,9 +696,28 @@ describe("executeWithRetry — earlier attempt may have applied", () => {
       responseRedirected: true,
       earlierAttemptMayHaveApplied: true,
     });
-    expect(String((e.data as Record<string, unknown>).responseUrl)).toMatch(
-      /^https:\/\/elsewhere\.example\/x/
-    );
+    // Only the origin of the final URL is kept: its path and query can carry a
+    // signature that `redactUrl` leaves intact, and this data reaches tool
+    // responses and failure logs.
+    expect((e.data as Record<string, unknown>).responseOrigin).toBe("https://elsewhere.example");
+    expect(e.data).not.toHaveProperty("responseUrl");
+    const serialized = JSON.stringify(e.data);
+    for (const leaked of ["s3cretSig", "s3cret", "sig=", "/signed/path"]) {
+      expect(serialized).not.toContain(leaked);
+    }
+  });
+
+  it("records no response origin when the final URL is empty or opaque", async () => {
+    for (const finalUrl of ["", "data:text/plain,x"]) {
+      const fetchFn: FetchWithTimeoutFn = async () => {
+        const r = new Response("{}", { status: 429 });
+        Object.defineProperty(r, "url", { value: finalUrl });
+        return r;
+      };
+      const e = (await runWith("PUT", fetchFn, () => false)) as McpError;
+      expect(e.data).not.toHaveProperty("responseOrigin");
+      expect(e.data).not.toHaveProperty("responseUrl");
+    }
   });
 });
 

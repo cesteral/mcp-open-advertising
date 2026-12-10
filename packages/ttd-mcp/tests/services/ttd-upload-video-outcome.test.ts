@@ -24,7 +24,7 @@ const throttled = (path: string) =>
   new McpError(JsonRpcErrorCode.RateLimited, "TTD API error 429", {
     httpStatus: 429,
     url: `https://api.thetradedesk.com/v3${path}`,
-    responseUrl: `https://api.thetradedesk.com/v3${path}`,
+    responseOrigin: "https://api.thetradedesk.com",
     errorBody: "Rate limit exceeded",
   });
 

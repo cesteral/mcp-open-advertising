@@ -39,30 +39,35 @@ import {
 const PREFIX = new URL(TTD_API).pathname;
 const base = { entityType: "campaign", advertiserId: "adv1" };
 const REQUEST = "https://api.thetradedesk.com/v3/campaign";
+const TTD_ORIGIN = "https://api.thetradedesk.com";
 
 describe("the TTD definitive-rejection rule", () => {
-  it("is a 429 whose final response URL is on a TTD API origin, not redirected", () => {
-    for (const responseUrl of [
-      REQUEST,
-      "https://ext-api.sb.thetradedesk.com/v3/campaign",
-      "https://desk.thetradedesk.com/graphql",
+  it("is a 429 whose final response origin is a TTD API origin, not redirected", () => {
+    for (const responseOrigin of [
+      "https://api.thetradedesk.com",
+      "https://ext-api.sb.thetradedesk.com",
+      "https://desk.thetradedesk.com",
     ]) {
-      expect(isTtdDefinitiveRejection({ httpStatus: 429, url: responseUrl, responseUrl })).toBe(
+      expect(isTtdDefinitiveRejection({ httpStatus: 429, url: REQUEST, responseOrigin })).toBe(
         true
       );
     }
   });
 
-  it("reads the response URL, never the request URL", () => {
+  it("reads the response origin, never the request URL", () => {
     // The request went to TTD; the answer came from somewhere else.
     expect(
       isTtdDefinitiveRejection({
         httpStatus: 429,
         url: REQUEST,
-        responseUrl: "https://proxy.example.test/v3/campaign",
+        responseOrigin: "https://proxy.example.test",
       })
     ).toBe(false);
-    // No response URL recorded: nothing shows who answered.
+    // No response origin recorded: nothing shows who answered.  A full URL in
+    // place of an origin is not one either.
+    expect(
+      isTtdDefinitiveRejection({ httpStatus: 429, url: REQUEST, responseOrigin: REQUEST })
+    ).toBe(false);
     expect(isTtdDefinitiveRejection({ httpStatus: 429, url: REQUEST })).toBe(false);
   });
 
@@ -71,7 +76,7 @@ describe("the TTD definitive-rejection rule", () => {
       isTtdDefinitiveRejection({
         httpStatus: 429,
         url: REQUEST,
-        responseUrl: REQUEST,
+        responseOrigin: TTD_ORIGIN,
         responseRedirected: true,
       })
     ).toBe(false);
@@ -79,11 +84,11 @@ describe("the TTD definitive-rejection rule", () => {
 
   it("is not any other status, origin or scheme", () => {
     for (const httpStatus of [400, 401, 403, 404, 409, 410, 408, 500, 503]) {
-      expect(isTtdDefinitiveRejection({ httpStatus, url: REQUEST, responseUrl: REQUEST })).toBe(
-        false
-      );
+      expect(
+        isTtdDefinitiveRejection({ httpStatus, url: REQUEST, responseOrigin: TTD_ORIGIN })
+      ).toBe(false);
     }
-    for (const responseUrl of [
+    for (const finalUrl of [
       "https://api.example.test/v3",
       "https://thetradedesk.com.evil.test/v3",
       "http://api.thetradedesk.com/v3",
@@ -91,7 +96,10 @@ describe("the TTD definitive-rejection rule", () => {
       "https://reports.thetradedesk.com/x",
       "https://api.thetradedesk.com:8443/v3",
     ]) {
-      expect(isTtdDefinitiveRejection({ httpStatus: 429, url: REQUEST, responseUrl })).toBe(false);
+      const responseOrigin = new URL(finalUrl).origin;
+      expect(isTtdDefinitiveRejection({ httpStatus: 429, url: REQUEST, responseOrigin })).toBe(
+        false
+      );
     }
     expect(isTtdApiOrigin("not a url")).toBe(false);
     expect(isTtdApiOrigin("")).toBe(false);
@@ -102,7 +110,7 @@ describe("the TTD definitive-rejection rule", () => {
       isTtdDefinitiveRejection({
         httpStatus: 429,
         url: REQUEST,
-        responseUrl: REQUEST,
+        responseOrigin: TTD_ORIGIN,
         [TTD_LATER_UPLOAD_STEP]: true,
       })
     ).toBe(false);
@@ -232,10 +240,20 @@ describe("ttd writes answered 429 by TTD's own host", () => {
     at(
       "/campaign",
       "POST",
-      redirectedTo("https://cdn.example.test/blocked", plain(429, "Too Many Requests"))
+      redirectedTo(
+        "https://cdn.example.test/blocked/path?sig=s3cretSig",
+        plain(429, "Too Many Requests")
+      )
     );
     const result = await h.call("ttd_create_entity", { ...base, data: { CampaignName: "A" } });
     expect(outcomeOf(result).state).toBe("unknown");
+    // The tool answer names where the 429 came from by origin only: the
+    // redirect target's path and query (a signature here) never reach it.
+    const answer = JSON.stringify(result);
+    expect(answer).toContain("https://cdn.example.test");
+    for (const leaked of ["s3cretSig", "sig=", "/blocked/path"]) {
+      expect(answer).not.toContain(leaked);
+    }
   });
 
   describe("ttd_duplicate_entity", () => {

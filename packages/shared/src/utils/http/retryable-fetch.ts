@@ -444,6 +444,20 @@ function calculateBackoff(
   return applyBackoffJitter(Math.min(initialBackoffMs * Math.pow(2, attempt), maxBackoffMs));
 }
 
+/**
+ * The origin of a response's final URL, as error data (#493). Never the path or
+ * query, where a signed redirect target can carry a credential.
+ */
+function responseOriginOf(url: string): { responseOrigin?: string } {
+  if (!url) return {};
+  try {
+    const origin = new URL(url).origin;
+    return origin && origin !== "null" ? { responseOrigin: origin } : {};
+  } catch {
+    return {};
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Core retry loop
 // ---------------------------------------------------------------------------
@@ -729,9 +743,12 @@ export async function executeWithRetry(
       url: redactUrl(url),
       // Where the answer actually came from (#493): a fetch that followed a
       // redirect answers from another URL than `url`, so a classifier that
-      // trusts a host must read these, not `url`.
+      // trusts a host must read these, not `url`. Only the origin is kept: the
+      // final URL's path and query can carry a signature (`sig`) that
+      // `redactUrl` leaves intact, and this data reaches tool responses and
+      // failure logs.
       ...(response.redirected ? { responseRedirected: true } : {}),
-      ...(response.url ? { responseUrl: redactUrl(response.url) } : {}),
+      ...responseOriginOf(response.url),
       method: fetchOptions?.method ?? "GET",
       errorBody: redactSecretsInText(errorBody.substring(0, 500)),
       attempt,

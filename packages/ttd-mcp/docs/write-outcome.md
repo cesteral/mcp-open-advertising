@@ -15,7 +15,7 @@ Basis, read 2026-12-10:
 TTD documents no body for the 429, so the envelope is the status plus where the answer came from. The client follows redirects, so the request URL alone does not show who answered. The answer counts only when:
 
 - it was not redirected (`response.redirected`, kept as `responseRedirected` on the error);
-- its final URL (`response.url`, kept as `responseUrl`) is on one of `TTD_API_ORIGINS`: `https://api.thetradedesk.com`, `https://desk.thetradedesk.com` and the sandbox `https://ext-api.sb.thetradedesk.com`.
+- its final URL's origin (from `response.url`, kept as `responseOrigin`; the path and query are never stored, since a signed redirect target can carry a credential there) is one of `TTD_API_ORIGINS`: `https://api.thetradedesk.com`, `https://desk.thetradedesk.com` and the sandbox `https://ext-api.sb.thetradedesk.com`.
 
 That list is defined in one place, `src/services/ttd/write-outcome.ts`. A plain-text 429 from TTD counts.
 

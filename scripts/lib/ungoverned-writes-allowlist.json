@@ -1,5 +1,5 @@
 {
-  "_comment": "Write tools (annotations.readOnlyHint === false) that do NOT yet carry a cesteral governance contract. This is the coverage RATCHET: the write-coverage test fails if any non-allowlisted write tool is ungoverned (no new ungoverned writes) AND if any allowlisted tool is no longer an ungoverned write (stale entry). As tools are migrated to the entity/effect contract (PRs 3-N), remove them from this list. Goal: empty.",
+  "_comment": "Write tools (annotations.readOnlyHint === false) that do NOT yet carry a cesteral governance contract. This is the coverage RATCHET: the write-coverage test fails if any non-allowlisted write tool is ungoverned (no new ungoverned writes) AND if any allowlisted tool is no longer an ungoverned write (stale entry). As tools are migrated to the entity/effect contract (PRs 3-N), remove them from this list. Goal: empty. pinterest_get_ad_preview (#493): a write only because Pinterest's preview POST creates a preview page (ads_write); it changes no ad, campaign or spend, so it carries no governance contract.",
   "ungoverned": {
     "amazon-dsp-mcp": [],
     "cm360-mcp": [],
@@ -8,7 +8,7 @@
     "linkedin-mcp": [],
     "meta-mcp": [],
     "msads-mcp": [],
-    "pinterest-mcp": [],
+    "pinterest-mcp": ["pinterest_get_ad_preview"],
     "sa360-mcp": [],
     "snapchat-mcp": [],
     "tiktok-mcp": [],
