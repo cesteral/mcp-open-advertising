@@ -128,7 +128,7 @@ export const GraphqlQueryBulkOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the submission did: `applied` (TTD answered 200 with the new job's id and status and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without the job). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+        "What the submission did: `applied` (TTD answered 200 with the new job's id and status and no errors), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or mutation errors, a 200 without the job). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
       ),
     timestamp: z.string().datetime(),
   })

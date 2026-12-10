@@ -4,7 +4,27 @@ Every write tool in this package states what its write did (#422, #444): `applie
 
 ## Definitive rejections: none
 
-TTD has no definitive-rejection set. `platform-facts.json` carries no error-code fact, the repository cites no TTD error-format document, and the shared 429/5xx retry rule is not a basis. So every upstream 4xx is `unknown`, and `refused` appears only for a check that ran before any request (validation, capacity, a declined confirmation, the production gate on `ttd_graphql_mutation_bulk`, an unreadable duplicate source).
+TTD's definitive-rejection set is one answer (#493): **HTTP 429 from TTD's own API host is `refused`** (`upstream_rejection` evidence). Code: `TTD_DEFINITIVE_REJECTION_STATUSES` and `isTtdDefinitiveRejection` in `src/services/ttd/write-outcome.ts`.
+
+Basis, read 2026-12-10:
+
+- TTD "GraphQL API rate limits" (https://open.thetradedesk.com/advertiser/docsApp/Foundations/resources/doc/GqlApiRateLimits#error), "429 error code": "When your API usage rate limit is exceeded, the response returns an HTTP 429 error code and the API blocks further execution of the request."
+- The same page's FAQ: "API rate limits are enforced in the same manner for GraphQL and REST".
+- "GraphQL API errors and complexity limits" (`.../doc/GqlApiErrors`): "All errors are returned with an HTTP 200 status code". The one exception is an API gateway error, where "you receive a 429 status code with a message describing the cause".
+
+TTD documents no body for the 429, so the envelope is the status plus the host. The request URL must be https on `thetradedesk.com` or one of its subdomains (`api.`, `desk.`, the `ext-*.sb.` sandbox). A 429 can then only come from TTD's own endpoint, and a plain-text 429 from TTD counts.
+
+These stay `unknown`:
+
+- **Any other 4xx.** TTD documents no "not executed" for any other status.
+- **A GraphQL error on HTTP 200, `RESOURCE_LIMIT_EXCEEDED` included.** It is not a 4xx, and GraphQL can return partial data beside it.
+- **A 429 to a re-sent request.** A PUT or DELETE re-sent after a 5xx carries `earlierAttemptMayHaveApplied`.
+- **A 429 from any other host.**
+- **A 429 on the creative POST of `ttd_upload_video`.** That is step 3: TTD already issued the upload URL and the bytes are stored, so `markLaterUploadStep` keeps it `unknown`. A 429 on step 1 is refused.
+
+An audit for #493 found that every other governed TTD write sends one upstream write per dispatched region (or per bulk row). Any read after the write is caught inside the tool. So a 429 there answers the write itself.
+
+Besides the 429, `refused` appears for a check that ran before any request: validation, capacity, a declined confirmation, the production gate on `ttd_graphql_mutation_bulk`, or an unreadable duplicate source. `platform-facts.json` still carries no TTD error-code fact. The basis is the vendor doc cited beside the set.
 
 ## What `applied` means
 

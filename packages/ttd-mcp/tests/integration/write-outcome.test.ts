@@ -4,8 +4,9 @@
 /**
  * The single-entity TTD writes state what their write did (#422, #444): applied,
  * refused with evidence, or unknown. See write-outcome-harness.ts for the
- * transport. TTD has no definitive-rejection set (docs/write-outcome.md), so no
- * upstream 4xx is a refusal; only a check before any request is.
+ * transport. This harness talks to a host that is not TTD's, so no upstream 4xx
+ * here is a refusal; only a check before any request is. TTD's one definitive
+ * rejection, a 429 from its own host (#493), is in write-outcome-429.test.ts.
  */
 
 import { vi, describe, expect, it } from "vitest";
@@ -119,7 +120,7 @@ describe("ttd single-entity write outcomes", () => {
         expect(outcomeOf(result).state).toBe("unknown");
       });
 
-      it("is unknown for a 4xx in TTD's own body: no definitive set is grounded", async () => {
+      it("is unknown for a 4xx in TTD's own body other than a 429", async () => {
         at(w.path, w.method, status(400, { Message: "Validation failed", ErrorCode: "X" }));
         const result = await h.call(w.tool, w.args);
         expect(result.isError).toBe(true);
@@ -218,7 +219,7 @@ describe("ttd single-entity write outcomes", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
 
-    it("create answers a throttle once (a 429 with a documented wait is not re-sent early), as unknown", async () => {
+    it("create answers a throttle once (a 429 with a documented wait is not re-sent early); from a host that is not TTD's it is unknown", async () => {
       at("/campaign", "POST", status(429));
       const result = await h.call("ttd_create_entity", { ...base, data: { CampaignName: "A" } });
       expect(h.writes()).toHaveLength(1);

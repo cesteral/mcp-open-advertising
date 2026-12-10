@@ -84,7 +84,7 @@ export const CancelReportExecutionOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the cancel did: `applied` (TTD answered 200 with `isCancelled: true` and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 with `isCancelled` false or absent). Present on every answer of a real cancel, error answers included; absent on a dry run, which cancels nothing."
+        "What the cancel did: `applied` (TTD answered 200 with `isCancelled: true` and no errors), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or mutation errors, a 200 with `isCancelled` false or absent). Present on every answer of a real cancel, error answers included; absent on a dry run, which cancels nothing."
       ),
   })
   .describe("Result of report execution cancellation");

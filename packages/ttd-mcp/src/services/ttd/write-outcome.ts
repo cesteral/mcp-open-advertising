@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import {
+  McpError,
   attachWriteOutcome,
   bulkRowOutcomeOfFailure,
   refusedBeforeDispatch,
@@ -12,25 +13,81 @@ import {
 import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@cesteral/shared";
 
 /**
- * How a failed TTD write reads for the write outcome (#422, #444), shared by
+ * How a failed TTD write reads for the write outcome (#422, #444, #493), shared by
  * every TTD write tool that declares `writeOutcomeVersion`.
  * See `docs/write-outcome.md`.
  *
- * There is NO definitive-rejection set. A 4xx is `refused` only when it is in the
- * platform's own error format with a code in a set grounded in the client's
- * retry logic, `platform-facts.json` or a cited vendor doc, and none of those
- * names TTD's REST or GraphQL error codes: the client's only status logic is the
- * shared generic one (429 and 5xx are transient), `platform-facts.json` holds no
- * TTD error-code fact, and the repo cites no TTD error-format doc. So every
- * upstream 4xx is `unknown`, and the only refusals are the checks that ran before
- * any request left (`pre_dispatch`).
+ * The definitive-rejection set is ONE answer: HTTP 429 from TTD's own API host.
+ *
+ * basis: TTD "GraphQL API rate limits"
+ * (https://open.thetradedesk.com/advertiser/docsApp/Foundations/resources/doc/GqlApiRateLimits#error,
+ * read 2026-12-10), "429 error code": "When your API usage rate limit is
+ * exceeded, the response returns an HTTP 429 error code and the API blocks
+ * further execution of the request." Its FAQ: "API rate limits are enforced in
+ * the same manner for GraphQL and REST". "GraphQL API errors and complexity
+ * limits" (…/doc/GqlApiErrors): "All errors are returned with an HTTP 200 status
+ * code", except API gateway errors, where "you receive a 429 status code with a
+ * message describing the cause".
+ *
+ * TTD documents no body for the 429, only the status and a message, so the
+ * envelope matched is the status plus the host: the request URL must be https
+ * on `thetradedesk.com` or a subdomain (api., desk., the ext-*.sb. sandbox), so
+ * a 429 can only come from TTD's own endpoint. Everything else stays `unknown`:
+ * every other 4xx (TTD's docs state no "not executed" for them), a GraphQL
+ * error on HTTP 200 (`RESOURCE_LIMIT_EXCEEDED` included; it is not a 4xx), a
+ * 429 on a re-sent request (`earlierAttemptMayHaveApplied`), a 429 that is not
+ * from a TTD host, and a 429 on a later step of a video upload (marked with
+ * {@link markLaterUploadStep}, because the earlier steps already ran).
  *
  * TTD answers no request or trace id this client reads, so no outcome carries an
  * `operationId`.
  */
+export const TTD_DEFINITIVE_REJECTION_STATUSES: ReadonlySet<number> = new Set([429]);
+
+/** `McpError.data` marker: this failure came after an earlier request of the same upload ran. */
+export const TTD_LATER_UPLOAD_STEP = "ttdLaterUploadStep";
+
+/** True when `url` (the redacted request URL on the error) is https on TTD's own domain. */
+export function isTtdApiUrl(url: unknown): boolean {
+  if (typeof url !== "string") return false;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      parsed.protocol === "https:" &&
+      (host === "thetradedesk.com" || host.endsWith(".thetradedesk.com"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The rule of {@link TTD_DEFINITIVE_REJECTION_STATUSES}, on an upstream error's data. */
+export function isTtdDefinitiveRejection(data: Record<string, unknown>): boolean {
+  return (
+    typeof data.httpStatus === "number" &&
+    TTD_DEFINITIVE_REJECTION_STATUSES.has(data.httpStatus) &&
+    isTtdApiUrl(data.url) &&
+    data[TTD_LATER_UPLOAD_STEP] !== true
+  );
+}
+
 export const ttdWriteOutcomeOptions: UpstreamWriteErrorOptions = {
-  definitiveRejection: () => false,
+  definitiveRejection: isTtdDefinitiveRejection,
 };
+
+/**
+ * Mark a failure of a later step of a multi-step upload: an earlier request of
+ * the same upload already ran, so nothing this step answers shows the upload did
+ * not happen. The marker makes the classifier read it as `unknown`.
+ */
+export function markLaterUploadStep<E>(error: E): E {
+  if (error instanceof McpError && error.data && typeof error.data === "object") {
+    Object.assign(error.data as Record<string, unknown>, { [TTD_LATER_UPLOAD_STEP]: true });
+  }
+  // No data means no HTTP status to classify, so the failure is already unknown.
+  return error;
+}
 
 function isPresentId(value: unknown): boolean {
   return (typeof value === "string" && value.trim() !== "") || typeof value === "number";
@@ -70,7 +127,7 @@ export function outcomeOfEntityAnswer(
  * The outcome of a bulk row (or batch item) that failed. A failure carrying an
  * outcome the row attached itself (a check before its request: `refused`) keeps
  * it; anything else was a request that may have been applied, classified by the
- * same rules as a whole write (an empty definitive set: `unknown`).
+ * same rules as a whole write (a TTD 429 is `refused`, anything else `unknown`).
  */
 export function ttdRowFailureOutcome(error: unknown): Exclude<BulkRowOutcome, "applied"> {
   const attached = writeOutcomeOf(error);

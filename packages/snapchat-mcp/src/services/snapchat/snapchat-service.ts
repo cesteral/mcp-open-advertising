@@ -1266,7 +1266,13 @@ export class SnapchatService {
       `/v1/adaccounts/${effectiveAdAccountId}/audience_size_v2`,
       targetingConfig,
       context,
-      // An audience size estimate; it writes nothing.
+      // An audience size estimate; it writes nothing (#493).
+      // basis: Snap Marketing API "Audience Size"
+      // (https://developers.snap.com/marketing-api/Ads-API/audience-size, read
+      // 2026-12-10): "The Audience Size API returns an estimated range of
+      // potential reach for a given targeting spec"; this POST
+      // (#by-ad-squad-spec) answers only `audience_size_minimum` and
+      // `audience_size_maximum`, and the per-ad-squad variant is a GET.
       { readOnly: true }
     );
   }

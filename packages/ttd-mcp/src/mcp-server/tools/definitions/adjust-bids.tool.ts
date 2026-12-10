@@ -123,7 +123,7 @@ export const AdjustBidsOutputSchema = z
         entity: AdjustedAdGroupEntitySchema.optional(),
         error: z.string().optional(),
         outcome: bulkRowOutcomeSchema.describe(
-          "What this row's bid change did: `applied` exactly when `success` is true; a failed row is `refused` (the ad group's currency lookup failed, so no write was sent) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the ad group). Treat `unknown` as possibly applied."
+          "What this row's bid change did: `applied` exactly when `success` is true; a failed row is `refused` (the ad group's currency lookup failed, so no write was sent, or TTD answered the update with an HTTP 429, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 2xx that does not confirm the ad group). Treat `unknown` as possibly applied."
         ),
       })
     ),

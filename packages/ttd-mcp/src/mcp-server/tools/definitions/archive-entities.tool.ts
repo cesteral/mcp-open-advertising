@@ -75,7 +75,7 @@ export const ArchiveEntitiesOutputSchema = z
         success: z.boolean(),
         error: z.string().optional(),
         outcome: bulkRowOutcomeSchema.describe(
-          "What this row's archive did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the entity). Treat `unknown` as possibly applied."
+          "What this row's archive did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened, such as an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 2xx that does not confirm the entity). Treat `unknown` as possibly applied."
         ),
       })
     ),

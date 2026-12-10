@@ -111,7 +111,7 @@ export const GraphqlCancelBulkJobOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the cancel did: `applied` (TTD answered 200 with the cancelled job and no errors, and a status read afterwards, when it succeeded, did not show a finished job), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or mutation errors, a 200 without the job, a job that reads as already finished). Present on every answer of a real cancel, error answers included; absent on a dry run, which cancels nothing."
+        "What the cancel did: `applied` (TTD answered 200 with the cancelled job and no errors, and a status read afterwards, when it succeeded, did not show a finished job), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or mutation errors, a 200 without the job, a job that reads as already finished). Present on every answer of a real cancel, error answers included; absent on a dry run, which cancels nothing."
       ),
     timestamp: z.string().datetime(),
   })

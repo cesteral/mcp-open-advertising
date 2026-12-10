@@ -91,9 +91,17 @@ export interface Harness {
 
 export interface HarnessOptions {
   graphqlUrl?: string;
+  /** The REST base URL (default {@link API}); a TTD host makes a TTD 429 a refusal (#493). */
+  apiUrl?: string;
 }
 
+/** A REST base URL on TTD's own domain, for the definitive 429 (#493). */
+export const TTD_API = "https://api.thetradedesk.com/v3";
+export const TTD_API_HOST = new URL(TTD_API).host;
+
 export function useHarness(options: HarnessOptions = {}): Harness {
+  const apiHost = new URL(options.apiUrl ?? API).host;
+  const gqlHost = new URL(options.graphqlUrl ?? GQL).host;
   const routes: Route[] = [];
   const requests: Wire[] = [];
   let app: any;
@@ -147,7 +155,11 @@ export function useHarness(options: HarnessOptions = {}): Harness {
       return route.respond(req);
     });
     const server = createMcpHttpServer(
-      { ...baseConfig, ttdGraphqlUrl: options.graphqlUrl ?? GQL },
+      {
+        ...baseConfig,
+        ttdApiBaseUrl: options.apiUrl ?? API,
+        ttdGraphqlUrl: options.graphqlUrl ?? GQL,
+      },
       logger
     );
     app = server.app;
@@ -166,7 +178,7 @@ export function useHarness(options: HarnessOptions = {}): Harness {
     writes: () =>
       requests.filter(
         (r) =>
-          (r.host === API_HOST || r.host === GQL_HOST) &&
+          (r.host === apiHost || r.host === gqlHost) &&
           r.method !== "GET" &&
           (r.body as any)?.query !== "{ __typename }"
       ),
