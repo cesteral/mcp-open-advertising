@@ -767,8 +767,14 @@ describe("dv360_adjust_line_item_bids → lineItems.get then lineItems.patch", (
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await adjustLineItemBidsLogic(
+  it("dry_run only reads the line item and projects previous -> new", async () => {
+    // basis: `advertisers.lineItems.get`; no PATCH is sent.
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/lineItems/222`,
+      response: lineItem("222"),
+    });
+    const out = await adjustLineItemBidsLogic(
       AdjustLineItemBidsInputSchema.parse({
         adjustments: [{ advertiserId: ADV, lineItemId: "222", newBidMicros: 2_000_000 }],
         dry_run: true,
@@ -776,7 +782,12 @@ describe("dv360_adjust_line_item_bids → lineItems.get then lineItems.patch", (
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    expect(apiRequests().every((r) => r.method === "GET")).toBe(true);
+    expect(out.successful[0]).toMatchObject({
+      lineItemId: "222",
+      previousBidMicros: 1_500_000,
+      newBidMicros: 2_000_000,
+    });
   });
 });
 
@@ -999,8 +1010,14 @@ describe("dv360_bulk_update_entities → <collection>.get then <collection>.patc
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("dry_run only reads each entity, and validates the partial item as an update", async () => {
+    // basis: `advertisers.lineItems.get`; no PATCH is sent.
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/lineItems/222`,
+      response: lineItem("222"),
+    });
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         entityType: "lineItem",
         advertiserId: ADV,
@@ -1010,7 +1027,10 @@ describe("dv360_bulk_update_entities → <collection>.get then <collection>.patc
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // the line item and the advertiser (its currency): reads only
+    expect(apiRequests().every((r) => r.method === "GET")).toBe(true);
+    expect(out.dryRun?.validationErrors).toEqual([]);
+    expect(out.dryRun?.wouldSucceed).toBe(true);
   });
 });
 

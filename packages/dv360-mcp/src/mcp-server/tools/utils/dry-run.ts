@@ -275,6 +275,19 @@ export async function runDv360DeleteDryRun(
   dv360Service: Dv360ServiceLike,
   context: RequestContext
 ): Promise<DryRunResult> {
+  return (await runDv360DeleteDryRunDetailed(args, dv360Service, context)).result;
+}
+
+/**
+ * {@link runDv360DeleteDryRun} that also returns the entity it read: the one
+ * that would be deleted (`undefined` when delete is unsupported for the type).
+ */
+export async function runDv360DeleteDryRunDetailed(
+  args: Dv360DeleteDryRunArgs,
+  dv360Service: Dv360ServiceLike,
+  context: RequestContext
+): Promise<{ result: DryRunResult; current?: Record<string, any> }> {
+  let entity: Record<string, any> | undefined;
   const validationErrors: DryRunValidationError[] = [];
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
@@ -288,12 +301,13 @@ export async function runDv360DeleteDryRun(
       message: `DV360 has no delete method for ${args.entityType}`,
       field: "entityType",
     });
-  } else if ((inScope || archiveRequired) && dv360Service.getEntity) {
+  } else if (dv360Service.getEntity) {
     const current = (await dv360Service.getEntity(args.entityType, args.ids, context)) as Record<
       string,
       any
     >;
     if (current && typeof current === "object") {
+      entity = current;
       if (archiveRequired && current.entityStatus !== "ENTITY_STATUS_ARCHIVED") {
         validationErrors.push({
           // e.g. LINE_ITEM_NOT_ARCHIVED, INSERTION_ORDER_NOT_ARCHIVED
@@ -331,7 +345,10 @@ export async function runDv360DeleteDryRun(
     expectedStateSource,
     ...(expectedPostState ? { expectedPostState } : {}),
   };
-  return inScope ? assertGovernedDryRunResult(result, "dv360_delete_entity") : result;
+  return {
+    result: inScope ? assertGovernedDryRunResult(result, "dv360_delete_entity") : result,
+    ...(entity ? { current: entity } : {}),
+  };
 }
 
 export interface Dv360DryRunArgs {
