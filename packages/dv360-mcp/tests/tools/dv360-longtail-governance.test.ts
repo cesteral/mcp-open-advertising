@@ -170,6 +170,7 @@ describe("DV360 long-tail governance contracts (effect class)", () => {
     expect(targetingService.getAssignedTargetingOption).toHaveBeenCalled();
     expect(dry.dryRun?.expectedEffect?.effectKind).toBe("assigned_targeting_deleted");
     expect(dry.dryRun?.wouldSucceed).toBe(true);
+    expect(dry.success).toBe(true);
     expect(() => DeleteAssignedTargetingOutputSchema.parse(dry)).not.toThrow();
 
     const exec = await deleteAssignedTargetingLogic(
@@ -205,6 +206,7 @@ describe("DV360 long-tail governance contracts (effect class)", () => {
     );
     expect(targetingService.deleteAssignedTargetingOption).not.toHaveBeenCalled();
     expect(dry.dryRun?.wouldSucceed).toBe(false);
+    expect(dry.success).toBe(false);
     expect(dry.dryRun?.validationErrors[0]?.code).toBe("TARGETING_OPTION_NOT_FOUND");
     expect(() => DeleteAssignedTargetingOutputSchema.parse(dry)).not.toThrow();
   });
