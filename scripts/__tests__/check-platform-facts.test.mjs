@@ -72,6 +72,7 @@ describe("the shipped ledger", () => {
     ["tiktok.async_report_download_endpoint", "2026-09-30"],
     ["tiktok.async_task_statuses", "2026-09-30"],
     ["tiktok.async_report_create_options", "2026-09-30"],
+    ["dv360.line_item_eu_political_ads_declaration", "2026-12-10"],
     ["tiktok.legacy_create_cutoff_2027", "2026-11-13"],
     ["tiktok.smart_plus_objectives", "2026-11-13"],
     ["tiktok.smart_plus_legacy_compat", "2026-11-13"],

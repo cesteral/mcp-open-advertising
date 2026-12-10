@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   WRITE_OUTCOME_VERSION,
   bulkRowOutcomeFieldsSchema,
+  writeOutcomeReaderSchema,
   writeOutcomeSchema,
 } from "../src/index.js";
 
@@ -67,6 +68,70 @@ describe("writeOutcomeSchema", () => {
   it("rejects an unknown version and an unknown state", () => {
     expect(writeOutcomeSchema.safeParse({ version: 2, state: "applied" }).success).toBe(false);
     expect(writeOutcomeSchema.safeParse({ version: V, state: "failed" }).success).toBe(false);
+  });
+});
+
+describe("writeOutcomeReaderSchema (2.8.0, #493)", () => {
+  const envelope = (evidence: Record<string, unknown>) => ({
+    version: V,
+    state: "refused",
+    evidence: {
+      kind: "upstream_envelope_rejection",
+      httpStatus: 200,
+      platformCode: 40105,
+      message: "Invalid access token",
+      ...evidence,
+    },
+    operationId: "202612071234567890ABCDEF",
+  });
+
+  it("accepts an envelope rejection: a 2xx carrying the platform's error code", () => {
+    expect(writeOutcomeReaderSchema.safeParse(envelope({})).success).toBe(true);
+    expect(writeOutcomeReaderSchema.safeParse(envelope({ body: "{}" })).success).toBe(true);
+    expect(writeOutcomeReaderSchema.safeParse(envelope({ platformCode: "E1" })).success).toBe(true);
+  });
+
+  it("requires the platform code, and a 2xx status", () => {
+    expect(writeOutcomeReaderSchema.safeParse(envelope({ platformCode: undefined })).success).toBe(
+      false
+    );
+    expect(writeOutcomeReaderSchema.safeParse(envelope({ platformCode: "" })).success).toBe(false);
+    for (const httpStatus of [199, 302, 400, 500]) {
+      expect(writeOutcomeReaderSchema.safeParse(envelope({ httpStatus })).success).toBe(false);
+    }
+  });
+
+  it("is only evidence for a refused outcome", () => {
+    const { evidence } = envelope({});
+    for (const state of ["applied", "unknown"] as const) {
+      expect(writeOutcomeReaderSchema.safeParse({ version: V, state, evidence }).success).toBe(
+        false
+      );
+    }
+  });
+
+  it("is not in writeOutcomeSchema: a reader on it fails safe (reads the outcome as malformed)", () => {
+    expect(writeOutcomeSchema.safeParse(envelope({})).success).toBe(false);
+  });
+
+  it("accepts everything writeOutcomeSchema accepts", () => {
+    const outcomes = [
+      { version: V, state: "applied" },
+      { version: V, state: "unknown", reason: "timeout", operationId: "x" },
+      { version: V, state: "refused", evidence: { kind: "pre_dispatch", message: "m" } },
+      {
+        version: V,
+        state: "refused",
+        evidence: { kind: "upstream_rejection", httpStatus: 429, message: "m", platformCode: 4 },
+      },
+    ];
+    for (const o of outcomes) {
+      expect(writeOutcomeSchema.safeParse(o).success).toBe(true);
+      expect(writeOutcomeReaderSchema.safeParse(o).success).toBe(true);
+    }
+    expect(writeOutcomeReaderSchema.safeParse({ version: V, state: "refused" }).success).toBe(
+      false
+    );
   });
 });
 

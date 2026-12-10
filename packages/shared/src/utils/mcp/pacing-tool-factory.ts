@@ -21,6 +21,7 @@
 
 import { z } from "zod";
 import { calculatePacingStatus } from "../reporting/pacing.js";
+import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
 import { UNKNOWN_CURRENCY } from "../money/minor-units.js";
 import { NO_UNTRUSTED_CONTENT } from "./untrusted-content.js";
 import type { SdkContext, ToolDefinition } from "../../types/tool-types.js";
@@ -32,6 +33,7 @@ const TOOL_TITLE = "Calculate Campaign Pacing (Client-Side)";
 const DATE_FORMAT_MESSAGE = "Date must be in YYYY-MM-DD format";
 
 const PACING_STATUSES = ["ON_PACE", "AHEAD", "BEHIND", "SEVERELY_BEHIND"] as const;
+const STRICT_PACING_STATUSES = [...PACING_STATUSES, "NOT_STARTED"] as const;
 
 /** The fields every pacing tool takes, besides its platform's account-id field. */
 interface PacingInputFields {
@@ -58,7 +60,7 @@ interface PacingOutputFields {
     expectedSpendPercent: number;
     actualSpendPercent: number;
     pacingRatio: number;
-    status: (typeof PACING_STATUSES)[number];
+    status: (typeof STRICT_PACING_STATUSES)[number];
     projectedEndSpend: number;
   };
   timestamp: string;
@@ -108,6 +110,14 @@ export interface PacingToolOptions<K extends string> {
    * legacy `USD` default.
    */
   currencyOptional?: boolean;
+  /**
+   * Strict flight handling. Off (the default) keeps the legacy behaviour: a flight that has not
+   * started reports `BEHIND` with ratio 0, and a flight ending before it starts is computed
+   * with negative day counts. On: a flight ending before it starts is rejected as invalid
+   * params, and a flight that has not started reports the extra status `NOT_STARTED` (which
+   * widens the published `status` enum, so it moves the tool's definition hash).
+   */
+  strictFlight?: boolean;
   /** Account and campaign ids for the two published input examples. */
   exampleIds: readonly [
     { accountId: string; campaignId: string },
@@ -188,7 +198,7 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         expectedSpendPercent: z.number(),
         actualSpendPercent: z.number(),
         pacingRatio: z.number().describe("actual / expected (1.0 = on pace)"),
-        status: z.enum(PACING_STATUSES),
+        status: z.enum(opts.strictFlight ? STRICT_PACING_STATUSES : PACING_STATUSES),
         projectedEndSpend: z.number(),
       }),
       timestamp: z.string().datetime(),
@@ -200,6 +210,14 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
     _context: RequestContext,
     _sdkContext?: SdkContext
   ): Promise<PacingToolOutput<K>> {
+    if (opts.strictFlight && input.flightEndDate < input.flightStartDate) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `flightEndDate (${input.flightEndDate}) is before flightStartDate (${input.flightStartDate}).`,
+        { flightStartDate: input.flightStartDate, flightEndDate: input.flightEndDate }
+      );
+    }
+
     const pacingStatus = calculatePacingStatus({
       spendToDate: input.spendToDate,
       budgetTotal: input.budgetTotal,
@@ -227,7 +245,9 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         expectedSpendPercent: pacingStatus.expectedSpendPercent,
         actualSpendPercent: pacingStatus.actualSpendPercent,
         pacingRatio: pacingStatus.pacingRatio,
-        status: pacingStatus.status,
+        // Only a flight that has not started has zero elapsed days.
+        status:
+          opts.strictFlight && pacingStatus.daysElapsed === 0 ? "NOT_STARTED" : pacingStatus.status,
         projectedEndSpend: pacingStatus.projectedEndSpend,
       },
       timestamp: new Date().toISOString(),
@@ -298,7 +318,9 @@ function formatPacingStatus(result: PacingToolOutput<string>): McpTextContent[] 
         ? "[AHEAD]"
         : result.pacing.status === "BEHIND"
           ? "[BEHIND]"
-          : "[CRITICAL]";
+          : result.pacing.status === "NOT_STARTED"
+            ? "[NOT STARTED]"
+            : "[CRITICAL]";
 
   return [
     {

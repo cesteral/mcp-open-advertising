@@ -219,6 +219,17 @@ const READ_ONLY_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"
  */
 export const EARLIER_ATTEMPT_MAY_HAVE_APPLIED = "earlierAttemptMayHaveApplied";
 
+/**
+ * `McpError.data` marker an envelope validator sets on a retryable 2xx envelope
+ * error whose code the platform documents as a throttle that rejects the call
+ * without running it (TikTok's 40100 and 40132). Re-sending a write after such
+ * an answer does not make the earlier attempt ambiguous, just as re-sending
+ * after a 429 does not, so the re-send is not marked
+ * {@link EARLIER_ATTEMPT_MAY_HAVE_APPLIED}. A package sets it only with a cited
+ * vendor basis; without it every retried envelope error marks the re-send.
+ */
+export const REJECTED_WITHOUT_PROCESSING = "rejectedWithoutProcessing";
+
 function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
@@ -615,7 +626,9 @@ export async function executeWithRetry(
             attempt < maxRetries
           ) {
             lastError = envelopeError;
-            if (isWrite) earlierAmbiguousStatus ??= response.status;
+            const rejectedWithoutProcessing =
+              (envelopeError.data as Record<string, unknown>)[REJECTED_WITHOUT_PROCESSING] === true;
+            if (isWrite && !rejectedWithoutProcessing) earlierAmbiguousStatus ??= response.status;
             const delayMs = calculateBackoff(attempt, initialBackoffMs, maxBackoffMs, response);
             logger.warn(
               {

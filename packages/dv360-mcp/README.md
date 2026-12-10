@@ -144,7 +144,7 @@ pnpm run build
 
 ### Stdio (Claude Desktop and other local clients)
 
-In stdio mode the server reads a service account from the environment:
+In stdio mode the server reads a service account (or, for a developer's own login, an OAuth2 user refresh token) from the environment:
 
 ```json
 {
@@ -161,6 +161,8 @@ In stdio mode the server reads a service account from the environment:
 ```
 
 `DV360_SERVICE_ACCOUNT_JSON` (base64-encoded JSON) can be used instead of the file path. See [CLAUDE_DESKTOP_SETUP.md](./docs/CLAUDE_DESKTOP_SETUP.md).
+
+To run as your own DV360 user instead, set `DV360_CLIENT_ID`, `DV360_CLIENT_SECRET` and `DV360_REFRESH_TOKEN` (all three, and no service account); see [OAUTH_USER_SETUP.md](./docs/OAUTH_USER_SETUP.md).
 
 ### HTTP
 
@@ -183,6 +185,9 @@ In HTTP mode each client sends its own Google credentials in the `X-Cesteral-Goo
 | `DV360_RATE_LIMIT_PER_MINUTE` | `6`                                      | Requests per minute per advertiser/partner    |
 | `DV360_SERVICE_ACCOUNT_FILE`  | —                                        | Service account path (stdio)                  |
 | `DV360_SERVICE_ACCOUNT_JSON`  | —                                        | Base64 service account JSON (stdio)           |
+| `DV360_CLIENT_ID`             | —                                        | OAuth client ID (stdio, user login)           |
+| `DV360_CLIENT_SECRET`         | —                                        | OAuth client secret (stdio, user login)       |
+| `DV360_REFRESH_TOKEN`         | —                                        | OAuth refresh token (stdio, user login)       |
 
 Shared variables (`LOG_LEVEL`, `OTEL_*`, `MCP_ALLOWED_HOSTS`, …) are described in [ENV-VARIABLES-GUIDE.md](../../docs/guides/ENV-VARIABLES-GUIDE.md).
 

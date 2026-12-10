@@ -61,6 +61,7 @@ describe("dv360_bulk_create_entities governance contract (effect class)", () => 
   it("dry_run returns a symbolic effect preview, no API call", async () => {
     const result = await bulkCreateEntitiesLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(svc.bulkCreateEntities).not.toHaveBeenCalled();
+    expect(result.totalRequested).toBe(baseInput.items.length);
     expect(result.results).toEqual([]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entities_created",
@@ -100,6 +101,100 @@ describe("dv360_bulk_create_entities governance contract (effect class)", () => 
     expect(result.dryRun?.wouldSucceed).toBe(false);
     expect(result.dryRun?.validationErrors.length).toBeGreaterThan(0);
     expect(result.dryRun?.validationErrors.every((e) => e.field?.startsWith("items.0"))).toBe(true);
+  });
+
+  describe("containsEuPoliticalAds on line items (advertiser-level inheritance)", () => {
+    const EU = "EU_POLITICAL_ADS_REQUIRED";
+    const euErrors = (result: any) =>
+      result.dryRun.validationErrors.filter((e: any) => e.code === EU);
+    const withAdvertiser = (value: string | undefined) => {
+      (svc as any).getEntity = vi
+        .fn()
+        .mockResolvedValue({ advertiserId: "1234567", containsEuPoliticalAds: value });
+    };
+
+    it("flags each item that omits the field when the advertiser does not declare it", async () => {
+      withAdvertiser(undefined);
+      const result = await bulkCreateEntitiesLogic(
+        {
+          ...baseInput,
+          items: [
+            { displayName: "A" },
+            {
+              displayName: "B",
+              containsEuPoliticalAds: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+            },
+            { displayName: "C" },
+          ],
+          dry_run: true,
+        } as any,
+        ctx,
+        sdk
+      );
+      expect(result.dryRun?.wouldSucceed).toBe(false);
+      expect(euErrors(result).map((e: any) => e.field)).toEqual([
+        "items.0.containsEuPoliticalAds",
+        "items.2.containsEuPoliticalAds",
+      ]);
+    });
+
+    it("reads the advertiser once per call, not once per item", async () => {
+      withAdvertiser(undefined);
+      await bulkCreateEntitiesLogic(
+        { ...baseInput, items: [{ displayName: "A" }, { displayName: "B" }], dry_run: true } as any,
+        ctx,
+        sdk
+      );
+      expect((svc as any).getEntity).toHaveBeenCalledTimes(1);
+      expect((svc as any).getEntity.mock.calls[0][0]).toBe("advertiser");
+    });
+
+    it("does not flag items when the advertiser declares DOES_NOT_CONTAIN", async () => {
+      withAdvertiser("DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING");
+      const result = await bulkCreateEntitiesLogic(
+        { ...baseInput, dry_run: true } as any,
+        ctx,
+        sdk
+      );
+      expect(euErrors(result)).toEqual([]);
+    });
+
+    it("still requires the field when the advertiser declares CONTAINS", async () => {
+      withAdvertiser("CONTAINS_EU_POLITICAL_ADVERTISING");
+      const result = await bulkCreateEntitiesLogic(
+        { ...baseInput, dry_run: true } as any,
+        ctx,
+        sdk
+      );
+      expect(euErrors(result)).toHaveLength(baseInput.items.length);
+    });
+
+    it("does not read the advertiser when every item sets the field", async () => {
+      withAdvertiser(undefined);
+      await bulkCreateEntitiesLogic(
+        {
+          ...baseInput,
+          items: [
+            { displayName: "A", containsEuPoliticalAds: "CONTAINS_EU_POLITICAL_ADVERTISING" },
+          ],
+          dry_run: true,
+        } as any,
+        ctx,
+        sdk
+      );
+      expect((svc as any).getEntity).not.toHaveBeenCalled();
+    });
+
+    it("applies only to line items", async () => {
+      withAdvertiser(undefined);
+      const result = await bulkCreateEntitiesLogic(
+        { ...baseInput, entityType: "campaign", dry_run: true } as any,
+        ctx,
+        sdk
+      );
+      expect(euErrors(result)).toEqual([]);
+      expect((svc as any).getEntity).not.toHaveBeenCalled();
+    });
   });
 
   it("execute rejects an empty item before any API call (M4 regression)", async () => {

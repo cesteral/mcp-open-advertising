@@ -89,6 +89,7 @@ export {
 export {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
+  writeOutcomeReaderSchema,
   BULK_ROW_OUTCOMES,
   bulkRowOutcomeSchema,
   bulkRowOutcomeFieldsSchema,

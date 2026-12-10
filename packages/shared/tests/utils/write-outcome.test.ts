@@ -19,6 +19,7 @@ import {
   writeOutcomeApplied,
   writeOutcomeOf,
   writeOutcomeSchema,
+  writeOutcomeReaderSchema,
   writeOutcomeUnknown,
 } from "../../src/index.js";
 import { ConfirmationRequired } from "../../src/utils/mcp/confirmation-rounds.js";
@@ -268,5 +269,91 @@ describe("bulkWriteOutcome", () => {
     );
     expect(bulkWriteOutcome([]).state).toBe("unknown");
     expect(bulkWriteOutcome([{}]).state).toBe("unknown");
+  });
+});
+
+describe("classifyUpstreamWriteError — a 2xx envelope rejection (#493)", () => {
+  // An error a platform answers as HTTP 200 with its own error code (TikTok).
+  const envelope = (code: number, extra: Record<string, unknown> = {}) =>
+    new McpError(JsonRpcErrorCode.Unauthorized, "Invalid access token", {
+      httpStatus: 200,
+      tiktokCode: code,
+      tiktokRequestId: "req-1",
+      ...extra,
+    });
+  const options = {
+    envelopeRejection: (d: Record<string, unknown>) => d.tiktokCode === 40105,
+    platformCode: (d: Record<string, unknown>) =>
+      typeof d.tiktokCode === "number" ? d.tiktokCode : undefined,
+    operationId: (d: Record<string, unknown>) =>
+      typeof d.tiktokRequestId === "string" ? d.tiktokRequestId : undefined,
+  };
+
+  it("refuses, with envelope evidence, a code the package marks as a rejection", () => {
+    const outcome = classifyUpstreamWriteError(envelope(40105), options);
+    expect(outcome).toEqual({
+      version: 1,
+      state: "refused",
+      evidence: {
+        kind: "upstream_envelope_rejection",
+        httpStatus: 200,
+        platformCode: 40105,
+        message: "Invalid access token",
+      },
+      operationId: "req-1",
+    });
+    expect(writeOutcomeReaderSchema.safeParse(outcome).success).toBe(true);
+    // The outcome a tool advertises in its outputSchema does not carry the form,
+    // so a reader still on it reads the refusal as malformed, which is unknown.
+    expect(writeOutcomeSchema.safeParse(outcome).success).toBe(false);
+  });
+
+  it("carries the bounded error body when there is one", () => {
+    const outcome = classifyUpstreamWriteError(envelope(40105, { errorBody: "{...}" }), options);
+    expect(outcome.evidence).toMatchObject({ body: "{...}" });
+  });
+
+  it("is unknown for a code the package does not mark, or without the option", () => {
+    expect(classifyUpstreamWriteError(envelope(40002), options).state).toBe("unknown");
+    expect(
+      classifyUpstreamWriteError(envelope(40105), { platformCode: options.platformCode }).state
+    ).toBe("unknown");
+  });
+
+  it("is unknown without a platform code, or when the code is ambiguous", () => {
+    expect(
+      classifyUpstreamWriteError(envelope(40105), {
+        envelopeRejection: () => true,
+      }).state
+    ).toBe("unknown");
+    expect(
+      classifyUpstreamWriteError(envelope(40105), { ...options, ambiguous: () => true }).state
+    ).toBe("unknown");
+  });
+
+  it("is unknown for a 3xx, and never takes a 4xx as an envelope rejection", () => {
+    expect(classifyUpstreamWriteError(envelope(40105, { httpStatus: 304 }), options).state).toBe(
+      "unknown"
+    );
+    // A 4xx is judged by `definitiveRejection` only.
+    expect(classifyUpstreamWriteError(envelope(40105, { httpStatus: 401 }), options).state).toBe(
+      "unknown"
+    );
+  });
+
+  it("is unknown when an earlier attempt may have applied", () => {
+    const outcome = classifyUpstreamWriteError(
+      envelope(40105, { earlierAttemptMayHaveApplied: true, earlierAttemptStatus: 200 }),
+      options
+    );
+    expect(outcome.state).toBe("unknown");
+  });
+
+  it("is read back from an error it is attached to", () => {
+    const error = attachWriteFailureOutcome(envelope(40105), {
+      dispatched: true,
+      upstream: options,
+    });
+    expect(writeOutcomeOf(error)?.evidence).toMatchObject({ kind: "upstream_envelope_rejection" });
   });
 });
