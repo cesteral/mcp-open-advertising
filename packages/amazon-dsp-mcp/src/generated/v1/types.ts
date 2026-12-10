@@ -3120,17 +3120,8 @@ export interface components {
       | "ALLOW_ALL"
       | "BRAND_SAFETY_EXCLUDE_HIGH_AND_MODERATE_RISK"
       | "BRAND_SAFETY_EXCLUDE_HIGH_RISK";
-    /**
-     * @description The viewability standard.
-     *     | IASViewabilityStandardType | Description |
-     *     | --- | --- |
-     *     | `NONE` |  |
-     *     | `MRC` |  |
-     *     | `GROUPM` |  |
-     *     | `PUBLICIS` |  |
-     * @enum {string}
-     */
-    DSPIASViewabilityStandardType: "GROUPM" | "MRC" | "NONE" | "PUBLICIS";
+    /** @description The viewability standard. */
+    DSPIASViewabilityStandardType: string;
     /**
      * @description The type of viewability tier.
      *     | ViewabilityTierType | Description |

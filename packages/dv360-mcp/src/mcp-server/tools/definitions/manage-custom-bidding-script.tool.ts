@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { checkCustomBiddingAlgorithmType } from "../utils/dry-run.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -13,8 +14,6 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
-  writeOutcomeUnknown,
-  attachWriteOutcome,
   attachWriteFailureOutcome,
   writeOutcomeOf,
 } from "@cesteral/shared";
@@ -192,7 +191,11 @@ async function runManageCustomBiddingScript(
       action: input.action,
       customBiddingAlgorithmId: input.customBiddingAlgorithmId ?? "",
       timestamp: new Date().toISOString(),
-      dryRun: buildScriptEffectDryRun(input),
+      dryRun: await buildScriptEffectDryRun(
+        input,
+        resolveSessionServices(sdkContext).dv360Service,
+        context
+      ),
       dispatchedCapability,
     };
   }
@@ -258,14 +261,15 @@ async function runManageCustomBiddingScript(
           context
         );
       } catch (error) {
-        // The bytes are uploaded: whatever this request answered, the write is
-        // no longer shown not to have happened.
-        throw attachWriteOutcome(
-          error,
-          writeOutcomeUnknown(
-            "The script bytes were uploaded, but creating the script resource failed or was not confirmed"
-          )
-        );
+        // The script bytes are uploaded, but that is only staged media: the write
+        // is the script resource. DV360's definitive 4xx rejection of this
+        // request (Google's error format) shows the resource was not created, so
+        // it is `refused`; a timeout, a lost reply, a 5xx or anything else is
+        // `unknown` (the resource may exist).
+        throw attachWriteFailureOutcome(error, {
+          dispatched: true,
+          upstream: dv360WriteOutcomeOptions,
+        });
       }
 
       result.script = {
@@ -372,9 +376,13 @@ async function runManageCustomBiddingScript(
  * Symbolic effect dry-run for `dv360_manage_custom_bidding_script`. A preview
  * cannot elicit interactively, so action-specific required fields (algorithm id
  * always; scriptContent for upload; script id for get; owner scope) surface as
- * validation errors when absent. Pure (no I/O); never includes scriptContent.
+ * validation errors when absent. Reads the algorithm (one GET) to check its type; never includes scriptContent.
  */
-function buildScriptEffectDryRun(input: ManageCustomBiddingScriptInput): EffectDryRunResult {
+async function buildScriptEffectDryRun(
+  input: ManageCustomBiddingScriptInput,
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<EffectDryRunResult> {
   const errors = [] as { code: string; message: string; field?: string }[];
   if (!input.customBiddingAlgorithmId)
     errors.push({
@@ -400,6 +408,22 @@ function buildScriptEffectDryRun(input: ManageCustomBiddingScriptInput): EffectD
       message: "customBiddingScriptId is required for the get action",
       field: "customBiddingScriptId",
     });
+
+  // The algorithm must be of the type this tool works on; checked only once the
+  // ids are there to read it with.
+  if (errors.length === 0 && input.customBiddingAlgorithmId) {
+    const mismatch = await checkCustomBiddingAlgorithmType(
+      dv360Service,
+      {
+        customBiddingAlgorithmId: input.customBiddingAlgorithmId,
+        advertiserId: input.advertiserId,
+        partnerId: input.partnerId,
+      },
+      "SCRIPT_BASED",
+      context
+    );
+    if (mismatch) errors.push(mismatch);
+  }
 
   return assertGovernedEffectDryRun(
     {

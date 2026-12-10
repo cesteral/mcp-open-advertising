@@ -1142,12 +1142,7 @@ export const DSPIntegralAdScienceBrandSafety: z.ZodTypeAny = z
   })
   .partial()
   .passthrough();
-export const DSPIASViewabilityStandardType: z.ZodTypeAny = z.enum([
-  "GROUPM",
-  "MRC",
-  "NONE",
-  "PUBLICIS",
-]);
+export const DSPIASViewabilityStandardType: z.ZodTypeAny = z.string();
 export const DSPViewabilityTierType: z.ZodTypeAny = z.enum([
   "ALLOW_ALL",
   "VIEWABILITY_TIER_GT_40",

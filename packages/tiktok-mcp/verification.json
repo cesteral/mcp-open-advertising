@@ -1,31 +1,31 @@
 {
   "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the release manifest; the others are listed for docs/verification-status.md.",
   "package": "tiktok-mcp",
-  "$evidence": "A supervised live run on 2026-12-09 against TikTok Marketing API v1.3, using an approved developer app and a long-term advertiser token. Reads ran against a client account on which the authorizing user holds the Analyst role, and against a test advertiser. Writes went only to that test advertiser, which was still under TikTok's account review: every object was created disabled and only objects created in the run were changed or deleted. Each write ran as a dry run first. Fixes found during the run are in the same PR; a tool whose definition changed afterwards is bound to the hash it ran with.",
+  "$evidence": "A supervised live run on 2026-12-09 against TikTok Marketing API v1.3, using an approved developer app and a long-term advertiser token. Reads ran against a second advertiser on which the authorizing user holds the Analyst role, and against a test advertiser. Writes went only to that test advertiser, which was still under TikTok's account review: every object was created disabled and only objects created in the run were changed or deleted. Each write ran as a dry run first. Fixes found during the run are in the same PR; a tool whose definition changed afterwards is bound to the hash it ran with.",
   "tools": {
     "tiktok_adjust_bids": {
       "status": "live-verified",
       "verifiedDefinitionHash": "13cb0ebfff6846bf066de15b592bbf3b5412d8a08345cd21d7e9ea73b34ec3d6",
       "verifiedAt": "2026-12-09",
-      "evidence": "On TEST: one ad group bid raised twice, with the previous bid reported."
+      "evidence": "On the test advertiser: one ad group bid raised twice, with the previous bid reported."
     },
     "tiktok_bulk_create_entities": {
       "status": "live-verified",
       "verifiedDefinitionHash": "cd4341b7598b70b839e3aaf9591b3de37eb937a6b02c9c4168ae6bb3add77f12",
       "verifiedAt": "2026-12-09",
-      "evidence": "On TEST: two ad groups created disabled. Ad groups only."
+      "evidence": "On the test advertiser: two ad groups created disabled. Ad groups only."
     },
     "tiktok_bulk_update_entities": {
       "status": "live-verified",
       "verifiedDefinitionHash": "7819858304adff7ab7cba15913aa5e566e74a712a044ab98baf47aa1d83d7c76",
       "verifiedAt": "2026-12-09",
-      "evidence": "On TEST: two ad groups renamed. Ad groups only."
+      "evidence": "On the test advertiser: two ad groups renamed. Ad groups only."
     },
     "tiktok_bulk_update_status": {
       "status": "live-verified",
       "verifiedDefinitionHash": "c2519dfc16169ad079de0db8263e65e7bb55476170e402dacdc770bb907566f4",
       "verifiedAt": "2026-12-09",
-      "evidence": "On TEST: one ad group set ENABLE, then DISABLE."
+      "evidence": "On the test advertiser: one ad group set ENABLE, then DISABLE."
     },
     "tiktok_check_report_status": {
       "status": "declared",
@@ -34,7 +34,7 @@
     "tiktok_create_entity": {
       "status": "declared",
       "testedAt": "2026-12-09",
-      "note": "Live 2026-12-09: campaign and ad group created disabled on TEST. Ad creation never ran (no creative or identity on the account), so the tool is not promoted."
+      "note": "Live 2026-12-09: campaign and ad group created disabled on the test advertiser. Ad creation never ran (no creative or identity on the account), so the tool is not promoted."
     },
     "tiktok_create_smart_plus_entity": {
       "status": "declared",
@@ -44,7 +44,7 @@
       "status": "live-verified",
       "verifiedDefinitionHash": "70427328eaa6e3e36b305f0c8d4a17db69c63b87978ac7147acf981cbd311a1f",
       "verifiedAt": "2026-12-09",
-      "evidence": "On TEST: two ad groups deleted, then read back as deleted."
+      "evidence": "On the test advertiser: two ad groups deleted, then read back as deleted."
     },
     "tiktok_download_report": {
       "status": "declared",
@@ -69,7 +69,7 @@
       "status": "live-verified",
       "verifiedDefinitionHash": "9e482a70865a4e68a634f9d7f5c89da5fa478a20ae45247d24bf075c70e4070a",
       "verifiedAt": "2026-12-09",
-      "evidence": "Campaigns and ad groups, including the snapshot of each TEST object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only."
+      "evidence": "Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only."
     },
     "tiktok_get_pacing_status": {
       "status": "live-verified",
@@ -132,7 +132,7 @@
       "status": "live-verified",
       "verifiedDefinitionHash": "50e898c581c5eea9d8590e702dc12c83864727fbdf3ccc00898bb99e7ecf4b4a",
       "verifiedAt": "2026-12-09",
-      "evidence": "On TEST: campaign rename and budget; ad group schedule and budget. Ads not updated."
+      "evidence": "On the test advertiser: campaign rename and budget; ad group schedule and budget. Ads not updated."
     },
     "tiktok_update_smart_plus_entity": {
       "status": "declared",

@@ -9,34 +9,45 @@ import {
 import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@cesteral/shared";
 
 /**
- * How a failed TikTok write reads for the write outcome (#422, #444). The rules
- * are written out in `docs/write-outcome.md`.
+ * How a failed TikTok write reads for the write outcome (#422, #444, #493). The
+ * rules are written out in `docs/write-outcome.md`.
  *
  * TikTok answers most errors as HTTP 200 with a non-zero `code` in its
- * `{ code, message, data, request_id }` envelope. The write outcome schema
- * states a refusal's upstream evidence as a 4xx (`httpStatus` 400-499), and the
- * shared classifier reads an answer below 400 as "did not confirm the write", so
- * every envelope error answered with HTTP 200 is `unknown`. Only an answer with a
- * real 4xx status, whose body is TikTok's own envelope (the client copies its
- * `code` to `tiktokCode`), can be a refusal, and only for a code in this set.
+ * `{ code, message, data, request_id }` envelope; the client copies the code to
+ * `tiktokCode`. TikTok's "Return codes" appendix says the return code, not the
+ * HTTP status, decides whether a call succeeded ("a response with an HTTP status
+ * code of 200 along with the return code 40002 indicates an unsuccessful call").
+ * A real 4xx whose code is in TIKTOK_DEFINITIVE_REJECTION_CODES is a refusal
+ * with `upstream_rejection` evidence. A 200 envelope is a refusal, with
+ * `upstream_envelope_rejection` evidence (contract-schema 2.8.0), only for the
+ * narrower TIKTOK_ENVELOPE_REJECTION_CODES: the two documented throttle codes.
+ * Any other code stays `unknown`.
  */
 
 /**
  * The codes that settle that TikTok did not process the request. Each is named in
  * the vendor's own table (the official SDK's `tiktok_code.py`
  * `NumericErrorCodes`), which the client already cites for its error mapping
- * (`tiktok-http-client.ts`):
+ * (`tiktok-http-client.ts`), and described in TikTok's "Return codes" appendix
+ * under "Return codes for unsuccessful calls".
  *
- * - 40100 REQUEST_TOO_FREQUENT and 40132 REQUEST_FREQUENCY_LIMITED: throttling.
- *   The client's own retry logic re-sends a write after them (RATE_LIMIT_CODES),
- *   which is only safe because the platform rejected the call without running
- *   it, and platform-facts `tiktok.rate_limit_default` names them as the
- *   throttle codes.
- * - 40102 ACCESS_TOKEN_EXPIRE, 40104 EMPTY_ACCESS_TOKEN and 40105
- *   INVALID_ACCESS_TOKEN: the request carried no usable credential, so it was not
- *   authenticated and cannot have run (the client's AUTH_ERROR_CODES).
+ * basis: TikTok API for Business, "Return codes" (Marketing API v1.3 appendix,
+ * https://business-api.tiktok.com/portal/docs?id=1737172488964097) and "Rate
+ * limits" (https://business-api.tiktok.com/portal/docs?id=1740029171730433),
+ * read 2026-12-10:
  *
- * basis: the codes above, as the client already groups them. Not in the set, so
+ * - 40100 REQUEST_TOO_FREQUENT ("Rate limit or quota related"): "your request is
+ *   throttled"; the Rate limits page: the server returns 40100, "which means your
+ *   request was throttled".
+ * - 40132 REQUEST_FREQUENCY_LIMITED ("Rate limit or quota related"): the request
+ *   "has been denied" under a QPS limit on a field value.
+ * - 40102 ACCESS_TOKEN_EXPIRE, 40104 EMPTY_ACCESS_TOKEN, 40105
+ *   INVALID_ACCESS_TOKEN ("Authentication related"): the access token has
+ *   expired, is empty, or is invalid; "use a valid access token and try again".
+ *   The call carried no usable credential, so it was not authenticated and had
+ *   no account to act on (the client's AUTH_ERROR_CODES).
+ *
+ * Not in the set, so
  * `unknown`: the invalid-parameter codes (40000, 40002), the permission codes
  * (40001, 40003, 40130) and the advertiser codes (40013, 40300, 40301). Their
  * names say the request was invalid or not allowed, but nothing the repo cites
@@ -50,10 +61,31 @@ export function isTikTokDefinitiveRejectionCode(code: unknown): boolean {
   return typeof code === "number" && TIKTOK_DEFINITIVE_REJECTION_CODES.has(code);
 }
 
+/**
+ * The codes refused when TikTok answers them as HTTP 200 (#493): only the two
+ * documented throttle codes, 40100 and 40132 (basis above: TikTok's "Rate
+ * limits" page and the "Rate limit or quota related" return codes say the
+ * request was throttled or denied, i.e. not served).
+ *
+ * The access-token codes 40102, 40104 and 40105 are deliberately NOT here, so a
+ * 200 envelope carrying one is `unknown`. The docs class them as unsuccessful
+ * calls but do not show that the endpoint rejected the whole write; they stay
+ * `unknown` on this path until there is evidence that it did (owner decision on
+ * #508). On a real 4xx they keep the #444 basis above.
+ */
+export const TIKTOK_ENVELOPE_REJECTION_CODES: ReadonlySet<number> = new Set([40100, 40132]);
+
+export function isTikTokEnvelopeRejectionCode(code: unknown): boolean {
+  return typeof code === "number" && TIKTOK_ENVELOPE_REJECTION_CODES.has(code);
+}
+
 /** `UpstreamWriteErrorOptions` for a TikTok write whose request left after `sinceRecord`. */
 export function tiktokWriteOutcomeOptions(sinceRecord = 0): UpstreamWriteErrorOptions {
   return {
     definitiveRejection: (data) => isTikTokDefinitiveRejectionCode(data.tiktokCode),
+    // The client sets `tiktokCode` only from TikTok's own envelope, so a 2xx with
+    // one of these codes is TikTok's rejection, not a proxy's. Throttle codes only.
+    envelopeRejection: (data) => isTikTokEnvelopeRejectionCode(data.tiktokCode),
     platformCode: (data) => (typeof data.tiktokCode === "number" ? data.tiktokCode : undefined),
     operationId: (data) =>
       typeof data.tiktokRequestId === "string" ? data.tiktokRequestId : undefined,

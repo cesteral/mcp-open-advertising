@@ -9,7 +9,7 @@ import {
 } from "../utils/entity-mapping-dynamic.js";
 import { extractEntityIds, EntityIdFieldsSchema } from "../utils/entity-id-extraction.js";
 import { addIdValidationIssues } from "../utils/parent-id-validation.js";
-import { runDv360DeleteDryRun, resolveDv360DeleteCapability } from "../utils/dry-run.js";
+import { runDv360DeleteDryRunDetailed, resolveDv360DeleteCapability } from "../utils/dry-run.js";
 import {
   snapshotFromDv360Entity,
   buildDv360Snapshot,
@@ -120,7 +120,7 @@ async function runDeleteEntity(
 
   // Dry-run never mutates and never prompts for confirmation.
   if (input.dry_run === true) {
-    const dryRun = await runDv360DeleteDryRun(
+    const { result: dryRun, current } = await runDv360DeleteDryRunDetailed(
       { entityType: input.entityType, ids: entityIds },
       dv360Service,
       context
@@ -128,7 +128,8 @@ async function runDeleteEntity(
     return {
       confirmed: true,
       success: dryRun.wouldSucceed,
-      deletedEntity: {},
+      // The entity as it stands, which is what the delete would remove.
+      deletedEntity: current ?? {},
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,

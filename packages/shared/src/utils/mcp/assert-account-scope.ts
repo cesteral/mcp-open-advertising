@@ -111,6 +111,26 @@ export function assertAccountAllowed(account: string | undefined, paramName: str
 }
 
 /**
+ * Refuse a read that spans more than one account (a partner-wide or
+ * organisation-wide listing) when the connection's allowlist
+ * (`X-Cesteral-Allowed-Accounts`) is present. Such a listing returns other
+ * accounts' data, which the allowlist exists to keep out of this connection.
+ * Header absent: no restriction, nothing happens. Raised before any upstream
+ * request.
+ *
+ * @param what What is being listed, named in the message (for example
+ *             "listing 'advertiser' entities by partnerId").
+ */
+export function assertMultiAccountReadAllowed(what: string): void {
+  if (currentAllowedAccounts() === undefined) return;
+  throw new McpError(
+    JsonRpcErrorCode.InvalidParams,
+    `${what} spans every account under the partner, but this connection is restricted to specific accounts (${ALLOWED_ACCOUNTS_HEADER}). ` +
+      "List one permitted account instead (pass its advertiserId). Nothing was sent."
+  );
+}
+
+/**
  * Fail-fast guard for single-account session binding.
  *
  * Several platform tools declare a REQUIRED account-scoping parameter in their

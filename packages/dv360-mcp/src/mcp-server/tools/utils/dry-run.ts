@@ -37,6 +37,7 @@ import {
   lineItemBudgetUnitUndetermined,
   pinLineItemBudgetUnit,
   readParentBudgetUnit,
+  readParentInsertionOrder,
   resolveDv360Currency,
   type Dv360ServiceLike,
 } from "./capture-snapshot.js";
@@ -205,12 +206,26 @@ export async function runDv360CreateDryRun(
     // `budget.budgetUnit` is output-only: the new line item inherits it from its
     // parent insertion order, so that is the unit, whatever the payload claims.
     const data = deepClone(args.data);
-    const parentUnit = await readParentBudgetUnit(
+    // One read of the parent insertion order serves both: its unit, and its
+    // campaign, which the line item's `parents` names beside the insertion
+    // order (the real create returns `campaignId`; the payload does not).
+    const parentIo = await readParentInsertionOrder(
       dv360Service,
       args.entityType,
       args.ids,
       data,
       context
+    );
+    if (data.campaignId == null && typeof parentIo?.campaignId === "string") {
+      data.campaignId = parentIo.campaignId;
+    }
+    const parentUnit = await readParentBudgetUnit(
+      dv360Service,
+      args.entityType,
+      args.ids,
+      data,
+      context,
+      parentIo
     );
     const conflict = pinLineItemBudgetUnit(args.entityType, data, parentUnit);
     if (conflict) validationErrors.push(conflict);
@@ -260,6 +275,19 @@ export async function runDv360DeleteDryRun(
   dv360Service: Dv360ServiceLike,
   context: RequestContext
 ): Promise<DryRunResult> {
+  return (await runDv360DeleteDryRunDetailed(args, dv360Service, context)).result;
+}
+
+/**
+ * {@link runDv360DeleteDryRun} that also returns the entity it read: the one
+ * that would be deleted (`undefined` when delete is unsupported for the type).
+ */
+export async function runDv360DeleteDryRunDetailed(
+  args: Dv360DeleteDryRunArgs,
+  dv360Service: Dv360ServiceLike,
+  context: RequestContext
+): Promise<{ result: DryRunResult; current?: Record<string, any> }> {
+  let entity: Record<string, any> | undefined;
   const validationErrors: DryRunValidationError[] = [];
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
@@ -273,12 +301,13 @@ export async function runDv360DeleteDryRun(
       message: `DV360 has no delete method for ${args.entityType}`,
       field: "entityType",
     });
-  } else if ((inScope || archiveRequired) && dv360Service.getEntity) {
+  } else if (dv360Service.getEntity) {
     const current = (await dv360Service.getEntity(args.entityType, args.ids, context)) as Record<
       string,
       any
     >;
     if (current && typeof current === "object") {
+      entity = current;
       if (archiveRequired && current.entityStatus !== "ENTITY_STATUS_ARCHIVED") {
         validationErrors.push({
           // e.g. LINE_ITEM_NOT_ARCHIVED, INSERTION_ORDER_NOT_ARCHIVED
@@ -316,7 +345,10 @@ export async function runDv360DeleteDryRun(
     expectedStateSource,
     ...(expectedPostState ? { expectedPostState } : {}),
   };
-  return inScope ? assertGovernedDryRunResult(result, "dv360_delete_entity") : result;
+  return {
+    result: inScope ? assertGovernedDryRunResult(result, "dv360_delete_entity") : result,
+    ...(entity ? { current: entity } : {}),
+  };
 }
 
 export interface Dv360DryRunArgs {
@@ -324,6 +356,24 @@ export interface Dv360DryRunArgs {
   ids: Record<string, string>;
   data: Record<string, unknown>;
   updateMask: string;
+}
+
+/**
+ * The current value of each field path in `updateMask`, read from the entity
+ * as the platform returns it — the `previousValues` an update reports.
+ */
+export function previousValuesForMask(
+  current: Record<string, any> | undefined,
+  updateMask: string
+): Record<string, any> {
+  const previousValues: Record<string, any> = {};
+  for (const field of updateMask.split(",").map((f) => f.trim())) {
+    if (!field) continue;
+    let value: any = current;
+    for (const part of field.split(".")) value = value?.[part];
+    previousValues[field] = value;
+  }
+  return previousValues;
 }
 
 export async function runDv360UpdateDryRun(
@@ -337,6 +387,28 @@ export async function runDv360UpdateDryRun(
     merged: Record<string, unknown>
   ) => DryRunValidationError[]
 ): Promise<DryRunResult> {
+  return (await runDv360UpdateDryRunDetailed(input, dv360Service, context, validateOperation))
+    .result;
+}
+
+/**
+ * {@link runDv360UpdateDryRun} that also returns what the read of the current
+ * entity yielded for the fields in `updateMask` (`previousValues`).
+ */
+export async function runDv360UpdateDryRunDetailed(
+  input: Dv360DryRunArgs,
+  dv360Service: Dv360ServiceLike,
+  context: RequestContext,
+  validateOperation?: (
+    entityType: string,
+    merged: Record<string, unknown>
+  ) => DryRunValidationError[]
+): Promise<{
+  result: DryRunResult;
+  previousValues: Record<string, any>;
+  /** The entity with the update's masked fields overlaid (the symbolic apply). */
+  applied: Record<string, any>;
+}> {
   let validationErrors: DryRunValidationError[] = [];
   let current: Record<string, any> | undefined;
 
@@ -408,7 +480,11 @@ export async function runDv360UpdateDryRun(
     expectedStateSource,
     ...(expectedPostState ? { expectedPostState } : {}),
   };
-  return inScope ? assertGovernedDryRunResult(result, "dv360_update_entity") : result;
+  return {
+    result: inScope ? assertGovernedDryRunResult(result, "dv360_update_entity") : result,
+    previousValues: previousValuesForMask(current, input.updateMask),
+    applied,
+  };
 }
 
 /**
@@ -497,4 +573,41 @@ export async function runDv360DuplicateDryRun(
     ...(expectedPostState ? { expectedPostState } : {}),
   };
   return inScope ? assertGovernedDryRunResult(result, "dv360_duplicate_entity") : result;
+}
+
+/**
+ * Dry-run check shared by `dv360_manage_custom_bidding_script` (SCRIPT_BASED
+ * algorithms) and `_rules` (RULE_BASED): read the algorithm and refuse one of
+ * the other type, which DV360 would reject at execute ("SCRIPT_BASED not
+ * supported via API"). An unreadable algorithm is an error too, since the call
+ * could not succeed against it. Returns the error, or undefined when it fits.
+ */
+export async function checkCustomBiddingAlgorithmType(
+  dv360Service: Dv360ServiceLike,
+  ids: { customBiddingAlgorithmId: string; advertiserId?: string; partnerId?: string },
+  expected: "SCRIPT_BASED" | "RULE_BASED",
+  context: RequestContext
+): Promise<DryRunValidationError | undefined> {
+  try {
+    const algorithm = (await dv360Service.getEntity?.(
+      "customBiddingAlgorithm",
+      Object.fromEntries(Object.entries(ids).filter(([, v]) => v)) as Record<string, string>,
+      context
+    )) as { customBiddingAlgorithmType?: string } | undefined;
+    const actual = algorithm?.customBiddingAlgorithmType;
+    if (actual !== expected) {
+      return {
+        code: "ALGORITHM_TYPE_MISMATCH",
+        message: `Algorithm ${ids.customBiddingAlgorithmId} is ${actual ?? "of unknown type"}; this tool works on ${expected} algorithms only`,
+        field: "customBiddingAlgorithmId",
+      };
+    }
+  } catch (error) {
+    return {
+      code: "ENTITY_READ_FAILED",
+      message: `Could not read algorithm ${ids.customBiddingAlgorithmId}: ${error instanceof Error ? error.message : String(error)}`,
+      field: "customBiddingAlgorithmId",
+    };
+  }
+  return undefined;
 }

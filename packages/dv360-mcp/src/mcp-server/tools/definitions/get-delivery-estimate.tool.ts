@@ -11,9 +11,10 @@ const TOOL_NAME = "dv360_get_delivery_estimate";
 const TOOL_TITLE = "Get DV360 Delivery Estimate";
 const TOOL_DESCRIPTION = `Get delivery and targeting information for an existing DV360 line item, for campaign planning.
 
-Fetches the line item's configuration (budget, pacing, bid strategy, flight) and all of its
-assigned targeting options, giving a complete picture of its current delivery settings and
-targeting scope. This is configuration context, not a volume forecast — DV360's API exposes no
+Fetches the line item's configuration (budget, pacing, bid strategy, flight) and a summary of its
+assigned targeting: the total count and, per targeting type, a count plus up to 3 sample options.
+A line item can carry hundreds of options, so they are not all inlined; use
+dv360_list_assigned_targeting for the full list of one type. This is configuration context, not a volume forecast — DV360's API exposes no
 advertiser-level default line item or delivery forecast to read here.`;
 
 export const GetDeliveryEstimateInputSchema = z
@@ -50,6 +51,35 @@ export const GetDeliveryEstimateOutputSchema = z
 type GetDeliveryEstimateInput = z.infer<typeof GetDeliveryEstimateInputSchema>;
 type GetDeliveryEstimateOutput = z.infer<typeof GetDeliveryEstimateOutputSchema>;
 
+/** Sample options kept per targeting type in the summary. */
+const TARGETING_SAMPLE_SIZE = 3;
+
+/**
+ * Bounds the raw `lineItems:bulkListAssignedTargetingOptions` response (one entry per assigned
+ * option, 147 options measured at 63 KB) to a per-targeting-type summary.
+ * Entries are `{ lineItemId, assignedTargetingOption }`; a bare option is accepted too.
+ */
+export function summarizeAssignedTargeting(raw: unknown): Record<string, unknown> {
+  const response = (raw ?? {}) as Record<string, unknown>;
+  const entries = Array.isArray(response.lineItemAssignedTargetingOptions)
+    ? (response.lineItemAssignedTargetingOptions as Array<Record<string, unknown>>)
+    : [];
+  const byTargetingType: Record<string, { count: number; sample: unknown[] }> = {};
+  for (const entry of entries) {
+    const option = (entry?.assignedTargetingOption ?? entry) as Record<string, unknown>;
+    const type = typeof option?.targetingType === "string" ? option.targetingType : "UNKNOWN";
+    const group = (byTargetingType[type] ??= { count: 0, sample: [] });
+    group.count++;
+    if (group.sample.length < TARGETING_SAMPLE_SIZE) group.sample.push(option);
+  }
+  return {
+    totalCount: entries.length,
+    hasMore: typeof response.nextPageToken === "string" && response.nextPageToken !== "",
+    sampleSize: TARGETING_SAMPLE_SIZE,
+    byTargetingType,
+  };
+}
+
 export async function getDeliveryEstimateLogic(
   input: GetDeliveryEstimateInput,
   context: RequestContext,
@@ -57,11 +87,15 @@ export async function getDeliveryEstimateLogic(
 ): Promise<GetDeliveryEstimateOutput> {
   const { dv360Service } = resolveSessionServices(sdkContext);
 
-  const estimate = await dv360Service.getDeliveryEstimate(
+  const rawEstimate = await dv360Service.getDeliveryEstimate(
     input.advertiserId,
     input.lineItemId,
     context
   );
+  const estimate: Record<string, unknown> = {
+    ...rawEstimate,
+    assignedTargetingOptions: summarizeAssignedTargeting(rawEstimate.assignedTargetingOptions),
+  };
 
   const lineItem = (estimate.lineItem ?? {}) as Record<string, unknown>;
   const parents = buildSnapshotParents([

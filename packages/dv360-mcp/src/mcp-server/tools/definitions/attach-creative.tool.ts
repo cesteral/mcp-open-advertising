@@ -218,7 +218,11 @@ async function runAttachCreative(
     return {
       lineItemId: input.lineItemId,
       attachedAt: new Date().toISOString(),
-      dryRun: buildAttachEffectDryRun(input),
+      dryRun: await buildAttachEffectDryRun(
+        input,
+        resolveSessionServices(sdkContext).dv360Service,
+        context
+      ),
       dispatchedCapability,
     };
   }
@@ -331,9 +335,13 @@ async function runAttachCreative(
  * Symbolic effect dry-run: checks what Zod cannot (numeric ids, an http(s)
  * landing URL, positive dimensions) and projects the would-be effect. DV360
  * has no validate-only mode for creatives.create or lineItems.patch, and an
- * effect dry run is symbolic by contract, so nothing is sent. Pure (no I/O).
+ * effect dry run is symbolic by contract: no write is sent, only reads.
  */
-function buildAttachEffectDryRun(input: AttachCreativeInput): EffectDryRunResult {
+async function buildAttachEffectDryRun(
+  input: AttachCreativeInput,
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<EffectDryRunResult> {
   const validationErrors: DryRunValidationError[] = [];
   for (const field of ["advertiserId", "lineItemId", "assetId", "existingCreativeId"] as const) {
     const value = input[field];
@@ -360,6 +368,47 @@ function buildAttachEffectDryRun(input: AttachCreativeInput): EffectDryRunResult
         message: `${field} must be a positive number of pixels — got ${value}`,
         field,
       });
+    }
+  }
+
+  // DV360 has no read for an uploaded asset, so `assetId` is checked for shape
+  // only (media ids are positive int64s: "0" is never one). The line item and
+  // an existing creative are read, as the real call reads them, so a missing
+  // one fails the dry run instead of the write.
+  if (input.assetId !== undefined && NUMERIC_ID.test(input.assetId) && /^0+$/.test(input.assetId)) {
+    validationErrors.push({
+      code: "INVALID_ID",
+      message: `assetId must be a positive DV360 media id — got "${input.assetId}"`,
+      field: "assetId",
+    });
+  }
+  if (validationErrors.length === 0) {
+    const reads: Array<[string, string, Record<string, string>, string]> = [
+      [
+        "lineItem",
+        "lineItemId",
+        { advertiserId: input.advertiserId, lineItemId: input.lineItemId },
+        "line item",
+      ],
+    ];
+    if (input.existingCreativeId !== undefined) {
+      reads.push([
+        "creative",
+        "existingCreativeId",
+        { advertiserId: input.advertiserId, creativeId: input.existingCreativeId },
+        "creative",
+      ]);
+    }
+    for (const [entityType, field, ids, label] of reads) {
+      try {
+        await dv360Service.getEntity(entityType, ids, context);
+      } catch (error) {
+        validationErrors.push({
+          code: "ENTITY_READ_FAILED",
+          message: `Could not read the ${label} ${ids[field] ?? ""}: ${errorMessage(error)}`,
+          field,
+        });
+      }
     }
   }
 
