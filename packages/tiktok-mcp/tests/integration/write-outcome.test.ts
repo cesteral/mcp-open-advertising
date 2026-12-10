@@ -191,6 +191,41 @@ describe("tiktok_update_entity write outcome (#422)", () => {
     }
   );
 
+  it.each([
+    [40001, "No permission to operate advertiser", "advertiser_role_insufficient"],
+    [
+      40001,
+      "Advertiser does not grant you the permission for /open_api/v1.3/campaign/update/",
+      "app_scope_not_granted",
+    ],
+    [40130, "Scope not authorized", "app_scope_not_granted"],
+  ])(
+    "types %i %j as %s, sends the write once, and leaves its outcome unknown (#502)",
+    async (code, message, errorType) => {
+      // The typed error changes the error's type, message and retry, not the
+      // outcome: nothing cited says TikTok rejected the whole write (#508).
+      updateRoute(envelopeError(code, message));
+
+      const result = await update({ budget: 200 });
+
+      expect(result.isError).toBe(true);
+      expect(h.writes()).toHaveLength(1);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("unknown");
+      expect(outcome.operationId).toBe(REQUEST_ID);
+      expect(outcome.evidence).toBeUndefined();
+
+      const payload = JSON.parse(result.content[0].text);
+      expect(payload.code).toBe(-32005);
+      expect(payload.data).toMatchObject({
+        tiktokErrorType: errorType,
+        tiktokCode: code,
+        retryable: false,
+      });
+      expect(payload.data.nextAction).toContain("marketing-api-authorization-faqs");
+    }
+  );
+
   it("is refused, with TikTok's error body as evidence, on a real 4xx in its own envelope", async () => {
     updateRoute(httpEnvelopeError(401, 40105, "Invalid access token"));
 

@@ -12,6 +12,11 @@ import {
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withTikTokApiSpan } from "../../utils/platform.js";
+import {
+  classifyTikTokAccessError,
+  tiktokAccessErrorData,
+  tiktokAccessErrorFromEnvelope,
+} from "./access-errors.js";
 
 export const TIKTOK_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -57,7 +62,11 @@ interface TikTokApiResponse {
 /** Access-token failures: 40102 ACCESS_TOKEN_EXPIRE, 40104 EMPTY_ACCESS_TOKEN, 40105 INVALID_ACCESS_TOKEN. */
 const AUTH_ERROR_CODES = new Set([40102, 40104, 40105]);
 
-/** Authenticated but not allowed: 40001 PERMISSION_ERROR, 40003 FORBIDDEN, 40130 SCOPE_NOT_AUTHORIZED. */
+/**
+ * Authenticated but not allowed: 40001 PERMISSION_ERROR, 40003 FORBIDDEN, 40130 SCOPE_NOT_AUTHORIZED.
+ * A 40001 with the authorization FAQ's advertiser-role message, a 40001 with its
+ * app-scope message, and every 40130 are typed instead (`access-errors.ts`, #502).
+ */
 const PERMISSION_ERROR_CODES = new Set([40001, 40003, 40130]);
 
 /** Request rejected as invalid: 40000 INVALID_PARAMS, 40002 PARAM_ERROR. */
@@ -120,11 +129,42 @@ function buildTikTokEnvelopeNextAction(tiktokCode: number): string | undefined {
   return undefined;
 }
 
+/** TikTok's `code` and `message` from an error body in its envelope, if it is one. */
+function parseTikTokEnvelope(
+  errorBody: string
+): { code: number; message?: string; requestId?: string } | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(errorBody);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const {
+    code,
+    message,
+    request_id: requestId,
+  } = parsed as {
+    code?: unknown;
+    message?: unknown;
+    request_id?: unknown;
+  };
+  if (typeof code !== "number" || !Number.isInteger(code) || code === 0) return undefined;
+  return {
+    code,
+    ...(typeof message === "string" ? { message } : {}),
+    ...(typeof requestId === "string" ? { requestId } : {}),
+  };
+}
+
 function buildTikTokHttpNextAction(
   status: number,
-  _errorBody: string,
+  errorBody: string,
   defaultHint: string | undefined
 ): string | undefined {
+  const envelope = parseTikTokEnvelope(errorBody);
+  const accessError = envelope && classifyTikTokAccessError(envelope.code, envelope.message);
+  if (accessError) return tiktokAccessErrorData(accessError).nextAction;
   if (status === 401) {
     return "Renew the TikTok access token. Regenerate it in TikTok Business Center and update TIKTOK_ACCESS_TOKEN.";
   }
@@ -144,18 +184,15 @@ function buildTikTokHttpNextAction(
  * `tiktokCode` and `tiktokRequestId` are the names the 200-envelope errors use.
  */
 function tiktokEnvelopeErrorData(_status: number, errorBody: string): Record<string, unknown> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(errorBody);
-  } catch {
-    return {};
-  }
-  if (typeof parsed !== "object" || parsed === null) return {};
-  const { code, request_id: requestId } = parsed as { code?: unknown; request_id?: unknown };
-  if (typeof code !== "number" || !Number.isInteger(code) || code === 0) return {};
+  const envelope = parseTikTokEnvelope(errorBody);
+  if (!envelope) return {};
+  // An access error on a real 4xx carries the same type and hint as on HTTP 200
+  // (#502). The shared client throws it, so the type is in `data`, not the class.
+  const accessError = classifyTikTokAccessError(envelope.code, envelope.message);
   return {
-    tiktokCode: code,
-    ...(typeof requestId === "string" ? { tiktokRequestId: requestId } : {}),
+    tiktokCode: envelope.code,
+    ...(envelope.requestId !== undefined ? { tiktokRequestId: envelope.requestId } : {}),
+    ...(accessError ? tiktokAccessErrorData(accessError) : {}),
   };
 }
 
@@ -170,16 +207,25 @@ function validateTikTokEnvelope(body: unknown): unknown {
     return json.data;
   }
 
+  // The HTTP response was 200: the refusal is only in the envelope. Say so,
+  // so a consumer does not read the mapped JSON-RPC code as a clean 4xx.
+  const envelopeData = {
+    httpStatus: 200,
+    tiktokCode: json.code,
+    tiktokRequestId: json.request_id,
+  };
+
+  // The authorizing user's role is too low, or the app lacks the scope (#502):
+  // a typed Forbidden that is never retried.
+  const accessError = tiktokAccessErrorFromEnvelope(json.code, json.message, envelopeData);
+  if (accessError) throw accessError;
+
   const jsonRpcCode = mapTikTokErrorToJsonRpc(json.code, 200);
   const retryable = RATE_LIMIT_CODES.has(json.code);
   const nextAction = buildTikTokEnvelopeNextAction(json.code);
 
   throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
-    // The HTTP response was 200: the refusal is only in the envelope. Say so,
-    // so a consumer does not read the mapped JSON-RPC code as a clean 4xx.
-    httpStatus: 200,
-    tiktokCode: json.code,
-    tiktokRequestId: json.request_id,
+    ...envelopeData,
     retryable,
     ...(retryable ? { [REJECTED_WITHOUT_PROCESSING]: true } : {}),
     ...(nextAction ? { nextAction } : {}),
