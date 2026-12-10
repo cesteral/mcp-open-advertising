@@ -17,10 +17,11 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  * `tiktokCode`. TikTok's "Return codes" appendix says the return code, not the
  * HTTP status, decides whether a call succeeded ("a response with an HTTP status
  * code of 200 along with the return code 40002 indicates an unsuccessful call").
- * So an answer whose code is in the set below is a refusal whatever its status:
- * a real 4xx is `upstream_rejection` evidence, a 200 envelope is
- * `upstream_envelope_rejection` evidence (contract-schema 2.8.0). Any other code
- * stays `unknown`.
+ * A real 4xx whose code is in TIKTOK_DEFINITIVE_REJECTION_CODES is a refusal
+ * with `upstream_rejection` evidence. A 200 envelope is a refusal, with
+ * `upstream_envelope_rejection` evidence (contract-schema 2.8.0), only for the
+ * narrower TIKTOK_ENVELOPE_REJECTION_CODES: the two documented throttle codes.
+ * Any other code stays `unknown`.
  */
 
 /**
@@ -60,13 +61,31 @@ export function isTikTokDefinitiveRejectionCode(code: unknown): boolean {
   return typeof code === "number" && TIKTOK_DEFINITIVE_REJECTION_CODES.has(code);
 }
 
+/**
+ * The codes refused when TikTok answers them as HTTP 200 (#493): only the two
+ * documented throttle codes, 40100 and 40132 (basis above: TikTok's "Rate
+ * limits" page and the "Rate limit or quota related" return codes say the
+ * request was throttled or denied, i.e. not served).
+ *
+ * The access-token codes 40102, 40104 and 40105 are deliberately NOT here, so a
+ * 200 envelope carrying one is `unknown`. The docs class them as unsuccessful
+ * calls but do not show that the endpoint rejected the whole write; they stay
+ * `unknown` on this path until there is evidence that it did (owner decision on
+ * #508). On a real 4xx they keep the #444 basis above.
+ */
+export const TIKTOK_ENVELOPE_REJECTION_CODES: ReadonlySet<number> = new Set([40100, 40132]);
+
+export function isTikTokEnvelopeRejectionCode(code: unknown): boolean {
+  return typeof code === "number" && TIKTOK_ENVELOPE_REJECTION_CODES.has(code);
+}
+
 /** `UpstreamWriteErrorOptions` for a TikTok write whose request left after `sinceRecord`. */
 export function tiktokWriteOutcomeOptions(sinceRecord = 0): UpstreamWriteErrorOptions {
   return {
     definitiveRejection: (data) => isTikTokDefinitiveRejectionCode(data.tiktokCode),
     // The client sets `tiktokCode` only from TikTok's own envelope, so a 2xx with
-    // one of these codes is TikTok's rejection, not a proxy's.
-    envelopeRejection: (data) => isTikTokDefinitiveRejectionCode(data.tiktokCode),
+    // one of these codes is TikTok's rejection, not a proxy's. Throttle codes only.
+    envelopeRejection: (data) => isTikTokEnvelopeRejectionCode(data.tiktokCode),
     platformCode: (data) => (typeof data.tiktokCode === "number" ? data.tiktokCode : undefined),
     operationId: (data) =>
       typeof data.tiktokRequestId === "string" ? data.tiktokRequestId : undefined,

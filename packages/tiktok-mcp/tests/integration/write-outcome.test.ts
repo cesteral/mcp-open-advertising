@@ -127,15 +127,12 @@ describe("tiktok_update_entity write outcome (#422)", () => {
   it.each([
     [40100, "Too frequent"],
     [40132, "Request QPS is limited by pixel_code's value"],
-    [40102, "Access token has expired"],
-    [40104, "Access token is empty"],
-    [40105, "Invalid access token"],
   ])(
-    "is refused, with envelope evidence, for code %i TikTok answers as HTTP 200 (#493)",
+    "is refused, with envelope evidence, for throttle code %i TikTok answers as HTTP 200 (#493)",
     async (code, message) => {
       // TikTok answers most errors as HTTP 200 with a non-zero envelope code, and
-      // its docs make the code decide the call failed. A documented throttle or
-      // token code is a refusal whatever the HTTP status.
+      // its docs say a throttled request was not served. Every attempt here is
+      // throttled, so no attempt ran.
       updateRoute(envelopeError(code, message));
 
       const result = await update({ budget: 200 });
@@ -153,6 +150,28 @@ describe("tiktok_update_entity write outcome (#422)", () => {
       // The evidence carries TikTok's own text: the error result marks it untrusted.
       const marker = (result._meta as any)?.[UNTRUSTED_RESULT_META_KEY];
       expect(marker.structuredPaths).toContain("$.writeOutcome.evidence");
+    }
+  );
+
+  it.each([
+    [40102, "Access token has expired"],
+    [40104, "Access token is empty"],
+    [40105, "Invalid access token"],
+  ])(
+    "is unknown for token code %i TikTok answers as HTTP 200: refused on a real 4xx only (#508)",
+    async (code, message) => {
+      // The docs class these as unsuccessful calls but do not show the endpoint
+      // rejected the whole write, so the HTTP-200 path leaves them unknown.
+      updateRoute(envelopeError(code, message));
+
+      const result = await update({ budget: 200 });
+
+      expect(result.isError).toBe(true);
+      expect(h.writes()).toHaveLength(1);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("unknown");
+      expect(outcome.operationId).toBe(REQUEST_ID);
+      expect(outcome.evidence).toBeUndefined();
     }
   );
 
