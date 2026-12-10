@@ -167,7 +167,7 @@ const LINE_ITEM_EXAMPLES: EntityExample[] = [
     },
     updateMask: "",
     notes:
-      "Pass as `data` to dv360_create_entity with advertiserId and insertionOrderId. DV360 refuses a create without `containsEuPoliticalAds` (HTTP 400); the tool rejects it up front, dry run included. Create accepts only ENTITY_STATUS_DRAFT. `budget.budgetUnit` is output-only and inherited from the insertion order.",
+      "Pass as `data` to dv360_create_entity with advertiserId and insertionOrderId. DV360 refuses a create without `containsEuPoliticalAds` (HTTP 400) unless the advertiser sets it to DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING, which the line item then inherits; the tool reads the advertiser when the field is omitted and rejects it up front otherwise, dry run included. Create accepts only ENTITY_STATUS_DRAFT. `budget.budgetUnit` is output-only and inherited from the insertion order.",
   },
 ];
 

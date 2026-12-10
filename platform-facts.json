@@ -334,6 +334,24 @@
       "codeRefs": ["packages/dv360-mcp/CLAUDE.md:5"]
     },
     {
+      "id": "dv360.line_item_eu_political_ads_declaration",
+      "package": "dv360-mcp",
+      "class": "behavioral-constraint",
+      "claim": "A DV360 line item must be created with `containsEuPoliticalAds` unless its advertiser sets that field to DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING. The lineItems resource says: \"If containsEuPoliticalAds has been set to DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING in the parent advertiser, then this field will be assigned DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING if not otherwise specified. [...] This field must be assigned when creating a new line item. Otherwise, the advertisers.lineItems.create request will fail.\" The advertiser resource says the same from its side: with DOES_NOT_CONTAIN set, new line items are assigned DOES_NOT_CONTAIN if not otherwise specified. An advertiser value of CONTAINS_EU_POLITICAL_ADVERTISING, or none, supplies nothing. dv360_create_entity and the dv360_bulk_create_entities dry run read the advertiser (once per call, and only when a line item omits the field) and require the field on the line item unless the advertiser supplies it. Read from the v4 REST reference pages (advertisers.lineItems and advertisers), 2026-12-10.",
+      "value": null,
+      "sourceUrl": "https://developers.google.com/display-video/api/reference/rest/v4/advertisers.lineItems",
+      "status": "verified",
+      "verifiedAt": "2026-12-10",
+      "verifyBy": "2027-06-08",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": [
+        "packages/dv360-mcp/src/mcp-server/tools/utils/eu-political-ads.ts:46",
+        "packages/dv360-mcp/src/mcp-server/tools/definitions/create-entity.tool.ts:254",
+        "packages/dv360-mcp/src/mcp-server/tools/definitions/bulk-create-entities.tool.ts:350"
+      ]
+    },
+    {
       "id": "amazon_dsp.refresh_token_expires_at_365_days",
       "package": "amazon-dsp-mcp",
       "class": "behavioral-constraint",

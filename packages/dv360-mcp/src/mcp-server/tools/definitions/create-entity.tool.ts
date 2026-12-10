@@ -14,6 +14,11 @@ import {
 import { extractParentIds } from "../utils/entity-id-extraction.js";
 import { createSimplifiedCreateEntityInputSchema } from "../utils/simplified-schemas.js";
 import { addIdValidationIssues, mergeIdsIntoData } from "../utils/parent-id-validation.js";
+import {
+  advertiserSuppliesEuPoliticalAds,
+  declaresEuPoliticalAds,
+  euPoliticalAdsRequiredError,
+} from "../utils/eu-political-ads.js";
 import { runDv360CreateDryRun, resolveDv360CreateCapability } from "../utils/dry-run.js";
 import { snapshotFromDv360Entity, resolveDv360Currency } from "../utils/capture-snapshot.js";
 import {
@@ -161,20 +166,6 @@ function createInputSchema(): z.ZodType<any> {
           path: ["data", "optimizationObjective"],
         });
       }
-
-      // DV360 refuses a line item create that does not state whether it serves
-      // EU political ads (HTTP 400, seen live 2026-12-10). The generated schema
-      // has the field optional (the same field is optional on update), so
-      // enforce it for create here, dry run included.
-      if (input.entityType === "lineItem" && mergedData.containsEuPoliticalAds == null) {
-        ctx.addIssue({
-          code: "custom",
-          message:
-            "DV360 requires `containsEuPoliticalAds` when creating line items. " +
-            "Set CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING.",
-          path: ["data", "containsEuPoliticalAds"],
-        });
-      }
     })
     .describe("Parameters for creating a DV360 entity");
 }
@@ -257,6 +248,16 @@ async function runCreateEntity(
   // governed response.
   const dispatchedCapability = resolveDv360CreateCapability(validatedInput.entityType);
 
+  // A line item must state `containsEuPoliticalAds` unless its advertiser
+  // supplies it (see utils/eu-political-ads.ts). The advertiser is read only
+  // when the line item omits the field.
+  const euDeclarationError =
+    validatedInput.entityType === "lineItem" &&
+    !declaresEuPoliticalAds(mergedData) &&
+    !(await advertiserSuppliesEuPoliticalAds(dv360Service, parentIds.advertiserId, context))
+      ? euPoliticalAdsRequiredError(parentIds.advertiserId)
+      : undefined;
+
   if (input.dry_run === true) {
     const dryRun = await runDv360CreateDryRun(
       { entityType: validatedInput.entityType, ids: parentIds, data: mergedData },
@@ -279,6 +280,7 @@ async function runCreateEntity(
             errors.push({ code: "ZOD", message: err?.message ?? String(err) });
           }
         }
+        if (euDeclarationError) errors.push(euDeclarationError);
         return errors;
       }
     );
@@ -290,6 +292,10 @@ async function runCreateEntity(
       dryRun,
       dispatchedCapability,
     };
+  }
+
+  if (euDeclarationError) {
+    throw new McpError(JsonRpcErrorCode.InvalidParams, euDeclarationError.message);
   }
 
   // Create entity

@@ -3,6 +3,11 @@
 
 import { z } from "zod";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import {
+  advertiserSuppliesEuPoliticalAds,
+  declaresEuPoliticalAds,
+  euPoliticalAdsRequiredError,
+} from "../utils/eu-political-ads.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import {
@@ -159,7 +164,11 @@ async function runBulkCreateEntities(
 
   // Symbolic dry-run: validate the batch and project the would-be effect. No API call.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input, bulkCapacityDryRunErrors(capacityChecks));
+    const dryRun = buildBulkEffectDryRun(
+      input,
+      bulkCapacityDryRunErrors(capacityChecks),
+      await euPoliticalAdsErrors(input, dv360Service, context)
+    );
     return {
       entityType: input.entityType,
       totalRequested: input.items.length,
@@ -334,6 +343,31 @@ function validateBulkItem(
 }
 
 /**
+ * Line items that omit `containsEuPoliticalAds`, when the advertiser does not
+ * supply it (utils/eu-political-ads.ts). The advertiser is read once per call,
+ * and only when some item omits the field.
+ */
+async function euPoliticalAdsErrors(
+  input: BulkCreateEntitiesInput,
+  dv360Service: Parameters<typeof advertiserSuppliesEuPoliticalAds>[0],
+  context: RequestContext
+): Promise<DryRunValidationError[]> {
+  if (input.entityType !== "lineItem") return [];
+  const omitting = input.items
+    .map((item, index) => ({ item: item as Record<string, unknown>, index }))
+    .filter(
+      ({ item }) =>
+        item &&
+        typeof item === "object" &&
+        Object.keys(item).length > 0 &&
+        !declaresEuPoliticalAds(item)
+    );
+  if (omitting.length === 0) return [];
+  if (await advertiserSuppliesEuPoliticalAds(dv360Service, input.advertiserId, context)) return [];
+  return omitting.map(({ index }) => euPoliticalAdsRequiredError(input.advertiserId, { index }));
+}
+
+/**
  * Symbolic effect dry-run for `bulk_create_entities`. Validates each item
  * against the per-entity create schema (finding M5 — previously only the
  * empty-object case was checked, so the "would succeed" verdict did not reflect
@@ -344,12 +378,14 @@ function validateBulkItem(
  */
 function buildBulkEffectDryRun(
   input: BulkCreateEntitiesInput,
-  capacityErrors: DryRunValidationError[] = []
+  capacityErrors: DryRunValidationError[] = [],
+  euDeclarationErrors: DryRunValidationError[] = []
 ): EffectDryRunResult {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
   input.items.forEach((item, i) => {
     validationErrors.push(...validateBulkItem(input, item as Record<string, unknown>, i));
   });
+  validationErrors.push(...euDeclarationErrors);
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
