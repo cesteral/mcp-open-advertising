@@ -106,7 +106,7 @@ export const UpdateEntityOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the update did: `applied` (TTD answered 2xx with the updated entity's id), `refused` (with evidence: a check before any TTD request, such as an empty or invalid payload or a declined irreversible change) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx without the updated entity's id, a re-sent PUT). Present on every answer of a real update, error answers included; absent on a dry run, which writes nothing."
+        "What the update did: `applied` (TTD answered 2xx with the updated entity's id), `refused` (with evidence: a check before any TTD request, such as an empty or invalid payload or a declined irreversible change; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 2xx without the updated entity's id, a re-sent PUT). Present on every answer of a real update, error answers included; absent on a dry run, which writes nothing."
       ),
   })
   .describe("Entity update result");

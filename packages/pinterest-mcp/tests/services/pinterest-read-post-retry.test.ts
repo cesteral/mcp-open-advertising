@@ -44,6 +44,17 @@ describe("Pinterest POST reads are re-sent after a 429 (readOnly)", () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
+  it("does not re-send the ad preview POST after a 429 (ads_write, #493)", async () => {
+    const service = new PinterestService(new RateLimiter(), client(), logger);
+    mockFetch
+      .mockResolvedValueOnce(answer(200, { id: "1600", pin_id: "7389" }))
+      .mockResolvedValue(answer(429, "slow down"));
+
+    await expect(service.getAdPreviews({ adAccountId: "123" }, "1600")).rejects.toThrow();
+    // The ad read, then one preview POST: not re-sent.
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("does not re-send a create POST after the same 429", async () => {
     mockFetch.mockResolvedValue(answer(429, "slow down"));
 

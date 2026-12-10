@@ -124,7 +124,7 @@ export class PinterestHttpClient {
   /**
    * Make an authenticated POST request with JSON body.
    * Body can be an object or an array (Pinterest v5 create/update use array bodies).
-   * `retry.readOnly` marks a POST that carries no write (audience sizing, ad preview).
+   * `retry.readOnly` marks a POST that carries no write (audience sizing).
    */
   async post(
     path: string,

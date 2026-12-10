@@ -21,6 +21,14 @@ There is **no** definitive-rejection set, so no upstream 4xx is ever `refused`. 
 
 With `definitiveRejection` absent, `classifyUpstreamWriteError` reads every 4xx as `unknown`.
 
+**Vendor docs checked for #493 (2026-12-10), still no set.** Amazon's own pages, read as raw markdown from the docs CDN linked by the portal's `llms.txt`:
+
+- "Errors" (`reference/concepts/errors`): 401 "Request failed because user is not authenticated.", 403 "Request failed because user does not have access to a specified resource.", 429 "Request was rate-limited. Retry later."
+- "Rate limiting" (`reference/concepts/rate-limiting`): a throttled request gets a 429 with a `Retry-After` header.
+- The Unified DSP campaigns OpenAPI (`AmazonAdsAPIDSPCampaignsContract`): 400/401/403/404/413/429 answer a flat `{code, message}` (`TOO_MANY_REQUESTS`, `UNAUTHORIZED`, `FORBIDDEN`).
+
+None of these says that the request was not processed or that nothing was applied. "Developer notes" says batch create and update "are non-atomic". The only all-or-nothing statement found is for the legacy `/dsp/v1/targets` endpoint, which this package does not call. A code would need a vendor statement that nothing was applied, so none is added.
+
 ## What is `unknown`
 
 - Any upstream 4xx, in Amazon's format or not (a proxy's plain text, HTML).
