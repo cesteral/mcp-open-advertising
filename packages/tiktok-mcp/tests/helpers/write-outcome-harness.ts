@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach } from "vitest";
-import { writeOutcomeSchema } from "@cesteral/contract-schema";
+import { writeOutcomeReaderSchema } from "@cesteral/contract-schema";
 import { mcpConfig } from "../../src/config/index.js";
 import { rateLimiter } from "../../src/utils/platform.js";
 import { TIKTOK_RETRY_CONFIG } from "../../src/services/tiktok/tiktok-http-client.js";
@@ -153,7 +153,7 @@ export function useHarness(): Harness {
 }
 
 export const outcomeOf = (result: { structuredContent?: Record<string, any> }) =>
-  writeOutcomeSchema.parse(result.structuredContent?.writeOutcome);
+  writeOutcomeReaderSchema.parse(result.structuredContent?.writeOutcome);
 
 // ─── Answers ─────────────────────────────────────────────────────────
 

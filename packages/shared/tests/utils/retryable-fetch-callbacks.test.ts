@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { executeWithRetry } from "../../src/utils/http/retryable-fetch.js";
+import {
+  executeWithRetry,
+  REJECTED_WITHOUT_PROCESSING,
+} from "../../src/utils/http/retryable-fetch.js";
 import type { RetryConfig, FetchWithTimeoutFn } from "../../src/utils/http/retryable-fetch.js";
 import { McpError } from "../../src/utils/mcp-errors.js";
 import pino from "pino";
@@ -632,5 +635,53 @@ describe("executeWithRetry — earlier attempt may have applied", () => {
     expect(((await run("DELETE", seq(429, 404))) as McpError).data).not.toHaveProperty(
       "earlierAttemptMayHaveApplied"
     );
+  });
+});
+
+describe("executeWithRetry — a retried envelope error marked rejected without processing (#493)", () => {
+  // A 2xx envelope error the validator marks retryable: TikTok's throttle codes.
+  const envelopeSeq = (...codes: number[]): FetchWithTimeoutFn => {
+    let i = 0;
+    return async () =>
+      new Response(JSON.stringify({ code: codes[Math.min(i++, codes.length - 1)] }), {
+        status: 200,
+      });
+  };
+  const run = (fetchFn: FetchWithTimeoutFn, markThrottle: boolean) =>
+    executeWithRetry(
+      { ...baseConfig, maxRetries: 2 },
+      {
+        url: "https://api.example.com/x",
+        fetchOptions: { method: "POST" },
+        logger,
+        getHeaders: async () => ({}),
+        fetchFn,
+        validateResponseBody: (body) => {
+          const code = (body as { code: number }).code;
+          if (code === 0) return body;
+          const throttle = code === 40100;
+          throw new McpError(-32000, `code ${code}`, {
+            httpStatus: 200,
+            code,
+            retryable: throttle,
+            ...(throttle && markThrottle ? { [REJECTED_WITHOUT_PROCESSING]: true } : {}),
+          });
+        },
+      }
+    ).catch((e: McpError) => e);
+
+  it("does not mark a write re-sent after an envelope error marked rejected without processing", async () => {
+    const e = (await run(envelopeSeq(40100, 40100, 40105), true)) as McpError;
+    expect(e.data).toMatchObject({ code: 40105 });
+    expect(e.data).not.toHaveProperty("earlierAttemptMayHaveApplied");
+  });
+
+  it("still marks a write re-sent after a retryable envelope error without the marker", async () => {
+    const e = (await run(envelopeSeq(40100, 40105), false)) as McpError;
+    expect(e.data).toMatchObject({
+      code: 40105,
+      earlierAttemptMayHaveApplied: true,
+      earlierAttemptStatus: 200,
+    });
   });
 });

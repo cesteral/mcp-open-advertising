@@ -4,13 +4,21 @@ A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation 
 
 ## The field
 
-`writeOutcome`, shaped by `writeOutcomeSchema` in `@cesteral/contract-schema` (`src/write-outcome.ts`, contract 2.4.0):
+`writeOutcome`, shaped by `writeOutcomeSchema` in `@cesteral/contract-schema` (`src/write-outcome.ts`, contract 2.4.0), read with `writeOutcomeReaderSchema` (contract 2.8.0):
 
-| state     | meaning                                                                              | carries                                                       |
-| --------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| `applied` | the upstream write happened                                                          | `operationId` when the platform gave one                      |
-| `refused` | the write did **not** happen, and the evidence shows it                              | `evidence` (required): `pre_dispatch` or `upstream_rejection` |
-| `unknown` | anything else: a timeout, a lost reply, a 5xx, a 2xx that does not confirm the write | `reason`, and `operationId` when the platform gave one        |
+| state     | meaning                                                                              | carries                                                                                      |
+| --------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `applied` | the upstream write happened                                                          | `operationId` when the platform gave one                                                     |
+| `refused` | the write did **not** happen, and the evidence shows it                              | `evidence` (required): `pre_dispatch`, `upstream_rejection` or `upstream_envelope_rejection` |
+| `unknown` | anything else: a timeout, a lost reply, a 5xx, a 2xx that does not confirm the write | `reason`, and `operationId` when the platform gave one                                       |
+
+### Evidence forms
+
+- `pre_dispatch` (`message`): a check that ran before any upstream request.
+- `upstream_rejection` (`httpStatus` 400-499, `message`, optional `body` and `platformCode`): the platform answered with a 4xx in its own error format.
+- `upstream_envelope_rejection` (`httpStatus` 200-299, required `platformCode`, `message`, optional `body`; contract 2.8.0, #493): the platform answered with a 2xx whose body is its own error envelope, and the code is one the package cites a vendor basis for as a rejection. TikTok answers most errors this way, and its docs make the return code, not the HTTP status, decide whether a call succeeded.
+
+**Two schemas, one shape.** `writeOutcomeSchema` is what a tool embeds in its `outputSchema`, the shape of a success answer's outcome. It is unchanged since 2.4.0 and does not list the envelope form: a `refused` outcome only appears on an error answer, which `outputSchema` does not describe, and widening it would move every governed tool's `definitionHash`. `writeOutcomeReaderSchema` is `writeOutcomeSchema` plus the envelope form; the server parses with it and a consumer should too. A consumer still parsing with `writeOutcomeSchema` (or on 2.7.0) reads an envelope refusal as malformed, so as `unknown`: it fails safe.
 
 `version` is 1. A reader that does not know the version falls back to its own inference, never to a more permissive reading. The schema rejects a `refused` without evidence and evidence on any other state: **a refusal without evidence is `unknown`.** An `unknown` keeps the caller's holds.
 
@@ -29,9 +37,10 @@ A write tool that declares `writeOutcomeVersion` on its `cesteral.*` annotation 
 The rules live in `classifyUpstreamWriteError` (`packages/shared/src/utils/mcp/write-outcome.ts`):
 
 - A 4xx **in the platform's own error format** (`definitiveRejection`) is `refused` with the status, the platform's error code and its bounded, redacted error body as evidence (429 included: the platform did not process the request). A 4xx that is not in that format (a proxy's plain-text 400, an HTML page, a truncated body) does not show the platform processed and rejected the write, so it is `unknown`.
+- A 2xx that is the platform's own error envelope with a code the package marks (`envelopeRejection`, and `platformCode` names the code) is `refused` with `upstream_envelope_rejection` evidence. Any other 2xx that ended in an error is `unknown`.
 - No answer (a timeout or network error, which `executeWithRetry` rethrows as a plain `Error`), a 5xx, a 408, or a code the tool marks ambiguous is `unknown`.
 - The operation id comes from the attempt that decided the write: the error body's id if it is id-shaped, else the header of the LAST upstream answer recorded after `markUpstreamRecords` (taken just before the request). An earlier read in the same call, or an earlier retried attempt, never names it, and an attempt that sent no id leaves none. `executeWithRetry` records a 2xx answer's status and headers before decoding its body, so an unreadable body keeps the write's request id; the record holds a fixed `responseBodyError` string, never text from the body.
-- A re-sent write: when `executeWithRetry` re-sends a PUT, PATCH or DELETE after an attempt the platform did not clearly reject (a 5xx, a body-level retry, anything but a 429; a PUT, PATCH or DELETE re-sent after a 429 is not marked, and a POST is re-sent only after a 429 its client's `isPlatformThrottle` hook confirms), the error that ends the call carries `earlierAttemptMayHaveApplied` and `earlierAttemptStatus`. Its status (a 404 on a re-sent DELETE, a 409) may be the first attempt's own effect, so the outcome is `unknown` whatever the status.
+- A re-sent write: when `executeWithRetry` re-sends a PUT, PATCH or DELETE after an attempt the platform did not clearly reject (a 5xx, a body-level retry not marked `rejectedWithoutProcessing` (`REJECTED_WITHOUT_PROCESSING`, set by a client only for a throttle code it cites), anything but a 429; a PUT, PATCH or DELETE re-sent after a 429 is not marked, and a POST is re-sent only after a 429 its client's `isPlatformThrottle` hook confirms), the error that ends the call carries `earlierAttemptMayHaveApplied` and `earlierAttemptStatus`. Its status (a 404 on a re-sent DELETE, a 409) may be the first attempt's own effect, so the outcome is `unknown` whatever the status.
 - Any failure of this code after the request left is `unknown`.
 
 Before the request, a check that refuses (input validation, an unconfirmed irreversible change) is `refused` with `pre_dispatch` evidence. `ConfirmationRequired` is the factory's signal to ask the client a question, not a failure, and is never marked.
@@ -52,7 +61,7 @@ Each package writes its own rules in `packages/<pkg>/docs/write-outcome.md`. A d
 | Package                                                                                            | Definitive upstream rejections                                                                                                                                                                                                                              |
 | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | dv360-mcp                                                                                          | A 4xx in Google's error format with `error.status` INVALID_ARGUMENT, FAILED_PRECONDITION, OUT_OF_RANGE, UNAUTHENTICATED, PERMISSION_DENIED, NOT_FOUND, ALREADY_EXISTS or RESOURCE_EXHAUSTED (Google's API error model, cited by the vendored `Status` type) |
-| tiktok-mcp                                                                                         | A real 4xx in TikTok's envelope with code 40100, 40132, 40102, 40104 or 40105 (the vendor code table the client cites). An HTTP 200 envelope error is `unknown`                                                                                             |
+| tiktok-mcp                                                                                         | TikTok's envelope with code 40100, 40132, 40102, 40104 or 40105 (TikTok's "Return codes" and "Rate limits" pages), as a real 4xx (`upstream_rejection`) or as HTTP 200 (`upstream_envelope_rejection`, #493)                                                |
 | msads-mcp                                                                                          | Throttle codes 117 and 4204 in the platform's error format with a `TrackingId` (`MSADS_THROTTLE_WAITS`, citing MicrosoftDocs "Handle Throttling"). A write is re-sent after a 429 only for those codes                                                      |
 | amazon-dsp-mcp, cm360-mcp, gads-mcp, linkedin-mcp, pinterest-mcp, sa360-mcp, snapchat-mcp, ttd-mcp | None                                                                                                                                                                                                                                                        |
 

@@ -124,21 +124,53 @@ describe("tiktok_update_entity write outcome (#422)", () => {
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
-  it("is unknown for an error TikTok answers as HTTP 200, even for a throttle or token code", async () => {
-    // TikTok answers most errors as HTTP 200 with a non-zero envelope code. The
-    // outcome schema states upstream refusal evidence as a 4xx, so none is a refusal.
-    for (const code of [40002, 40105]) {
-      updateRoute(envelopeError(code));
+  it.each([
+    [40100, "Too frequent"],
+    [40132, "Request QPS is limited by pixel_code's value"],
+    [40102, "Access token has expired"],
+    [40104, "Access token is empty"],
+    [40105, "Invalid access token"],
+  ])(
+    "is refused, with envelope evidence, for code %i TikTok answers as HTTP 200 (#493)",
+    async (code, message) => {
+      // TikTok answers most errors as HTTP 200 with a non-zero envelope code, and
+      // its docs make the code decide the call failed. A documented throttle or
+      // token code is a refusal whatever the HTTP status.
+      updateRoute(envelopeError(code, message));
 
       const result = await update({ budget: 200 });
 
       expect(result.isError).toBe(true);
       const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("refused");
+      expect(outcome.operationId).toBe(REQUEST_ID);
+      expect(outcome.evidence).toEqual({
+        kind: "upstream_envelope_rejection",
+        httpStatus: 200,
+        platformCode: code,
+        message,
+      });
+      // The evidence carries TikTok's own text: the error result marks it untrusted.
+      const marker = (result._meta as any)?.[UNTRUSTED_RESULT_META_KEY];
+      expect(marker.structuredPaths).toContain("$.writeOutcome.evidence");
+    }
+  );
+
+  it.each([40000, 40001, 40002, 40003, 40013, 40101, 40130, 40300, 40301, 50000, 51065])(
+    "is unknown for code %i TikTok answers as HTTP 200: no cited basis says it changed nothing",
+    async (code) => {
+      updateRoute(envelopeError(code));
+
+      const result = await update({ budget: 200 });
+
+      expect(result.isError).toBe(true);
+      expect(h.writes()).toHaveLength(1);
+      const outcome = outcomeOf(result);
       expect(outcome.state).toBe("unknown");
       expect(outcome.operationId).toBe(REQUEST_ID);
       expect(outcome.evidence).toBeUndefined();
     }
-  });
+  );
 
   it("is refused, with TikTok's error body as evidence, on a real 4xx in its own envelope", async () => {
     updateRoute(httpEnvelopeError(401, 40105, "Invalid access token"));
@@ -179,15 +211,42 @@ describe("tiktok_update_entity write outcome (#422)", () => {
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
-  it("is unknown when the throttle envelope that would be re-sent keeps coming", async () => {
+  it("is refused when every attempt of a re-sent write is throttled (#493)", async () => {
     // The client re-sends a write only after a throttle (40100), which TikTok
-    // answers without running the call. A re-sent write that fails is unknown.
+    // documents as a throttled call, so no attempt ran.
     updateRoute(envelopeError(40100, "Too frequent"));
 
     const result = await update({ budget: 200 });
 
     expect(h.writes().length).toBeGreaterThan(1);
     expect(h.writes().length).toBeLessThanOrEqual(4);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.evidence).toMatchObject({
+      kind: "upstream_envelope_rejection",
+      httpStatus: 200,
+      platformCode: 40100,
+    });
+  });
+
+  it("is unknown when a write re-sent after a throttle ends in a code with no basis", async () => {
+    let n = 0;
+    updateRoute(() =>
+      n++ === 0 ? envelopeError(40100, "Too frequent")() : envelopeError(40002)()
+    );
+
+    const result = await update({ budget: 200 });
+
+    expect(h.writes()).toHaveLength(2);
+    expect(outcomeOf(result).state).toBe("unknown");
+  });
+
+  it("is unknown when a write re-sent after a throttle times out", async () => {
+    let n = 0;
+    updateRoute(() => (n++ === 0 ? envelopeError(40100, "Too frequent")() : timeout()));
+
+    const result = await update({ budget: 200 });
+
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
