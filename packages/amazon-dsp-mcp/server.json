@@ -7,7 +7,7 @@
     "url": "https://github.com/cesteral/mcp-open-advertising",
     "source": "github"
   },
-  "version": "5.2.0",
+  "version": "5.2.1",
   "remotes": [
     {
       "type": "streamable-http",
@@ -24,7 +24,7 @@
     {
       "registryType": "npm",
       "identifier": "@cesteral/amazon-dsp-mcp",
-      "version": "5.2.0",
+      "version": "5.2.1",
       "transport": {
         "type": "stdio"
       }
