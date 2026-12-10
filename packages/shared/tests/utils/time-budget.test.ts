@@ -422,6 +422,264 @@ async function fetchWithTimeoutStub(): Promise<void> {
   }
 }
 
+/**
+ * The retry rules #493 added (a 429 confirmed as the platform's refusal leaves a
+ * re-sent write unmarked; an unconfirmed or redirected 429 marks it; a 2xx
+ * envelope throttle can say the same) under a time budget. The budget only ever
+ * shortens the loop: it never turns a stop into `refused` once a write left, and
+ * it leaves the #493 outcomes alone when it does not stop the call.
+ */
+describe("the #493 retry rules under a budget", () => {
+  /** A classifier that would refuse any 429, the strongest #493 rule (TTD's). */
+  const refuses429 = {
+    definitiveRejection: (data: Record<string, unknown>) => data.httpStatus === 429,
+  };
+
+  /** An answer whose final URL and redirect flag a hook can read. */
+  function answerFrom(
+    status: number,
+    finalUrl: string,
+    redirected = false,
+    headers: Record<string, string> = {}
+  ): Response {
+    const response = answer(status, { error: "x" }, headers);
+    Object.defineProperty(response, "url", { value: finalUrl });
+    Object.defineProperty(response, "redirected", { value: redirected });
+    return response;
+  }
+
+  const fromOwnOrigin = (_s: number, _b: string, r: Response) =>
+    r.redirected !== true && r.url.startsWith("https://x.test/");
+
+  it("429 then 429: with the budget never reached, the last 429 is still refused", async () => {
+    const timeouts: number[] = [];
+    const error = await withBudget(60_000, () =>
+      executeWithRetry(
+        { ...config, maxRetries: 1, initialBackoffMs: 1, maxBackoffMs: 1 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "PUT", body: "{}" },
+          logger,
+          getHeaders: async () => noop(),
+          isRejectedWithoutProcessing: fromOwnOrigin,
+          fetchFn: async (_u, timeoutMs) => {
+            timeouts.push(timeoutMs);
+            return answerFrom(429, "https://x.test/a");
+          },
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(timeouts).toHaveLength(2);
+    expect(isTimeBudgetStop(error)).toBe(false);
+    expect((error as McpError).data?.earlierAttemptMayHaveApplied).toBeUndefined();
+    expect(classifyUpstreamWriteError(error, refuses429)).toMatchObject({ state: "refused" });
+  });
+
+  it("429 then a stop before the re-send: unknown, though the 429 alone would be refused", async () => {
+    const fetchFn = vi.fn<FetchWithTimeoutFn>(async () => answerFrom(429, "https://x.test/a"));
+    const error = await withBudget(2_500, (clock) =>
+      executeWithRetry(
+        { ...config, initialBackoffMs: 1, maxBackoffMs: 1 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "POST", body: "{}" },
+          logger,
+          getHeaders: async () => noop(),
+          isPlatformThrottle: () => true,
+          isRejectedWithoutProcessing: fromOwnOrigin,
+          fetchFn: async (...args) => {
+            clock.advance(600);
+            return fetchFn(...args);
+          },
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect((error as McpError).data).toMatchObject({
+      reason: DEADLINE_AFTER_DISPATCH,
+      stage: "backoff",
+      lastHttpStatus: 429,
+    });
+    expect(classifyUpstreamWriteError(error, refuses429)).toMatchObject({ state: "unknown" });
+  });
+
+  it("429 then 429 then a stop: the confirmed 429s do not make the stop refused", async () => {
+    let calls = 0;
+    const error = await withBudget(4_000, (clock) =>
+      executeWithRetry(
+        { ...config, initialBackoffMs: 1, maxBackoffMs: 1 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "PATCH", body: "{}" },
+          logger,
+          getHeaders: async () => noop(),
+          isRejectedWithoutProcessing: fromOwnOrigin,
+          fetchFn: async () => {
+            calls++;
+            clock.advance(1_000);
+            return answerFrom(429, "https://x.test/a");
+          },
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(calls).toBe(2);
+    expect((error as McpError).data?.reason).toBe(DEADLINE_AFTER_DISPATCH);
+    expect(classifyUpstreamWriteError(error, refuses429)).toMatchObject({ state: "unknown" });
+  });
+
+  it("a redirected 429 then a 4xx: the re-send is still marked, and stays unknown", async () => {
+    let calls = 0;
+    const error = await withBudget(60_000, () =>
+      executeWithRetry(
+        { ...config, initialBackoffMs: 1, maxBackoffMs: 1 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "PUT", body: "{}" },
+          logger,
+          getHeaders: async () => noop(),
+          isRejectedWithoutProcessing: fromOwnOrigin,
+          fetchFn: async () =>
+            ++calls === 1
+              ? answerFrom(429, "https://elsewhere.test/a", true)
+              : answerFrom(400, "https://x.test/a"),
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(calls).toBe(2);
+    expect(isTimeBudgetStop(error)).toBe(false);
+    expect((error as McpError).data).toMatchObject({
+      httpStatus: 400,
+      earlierAttemptMayHaveApplied: true,
+      earlierAttemptStatus: 429,
+    });
+    expect(classifyUpstreamWriteError(error, { definitiveRejection: () => true })).toMatchObject({
+      state: "unknown",
+    });
+  });
+
+  it("a redirected 429 then a stop before the re-send: unknown", async () => {
+    const fetchFn = vi.fn<FetchWithTimeoutFn>(async () =>
+      answerFrom(429, "https://elsewhere.test/a", true)
+    );
+    const error = await withBudget(2_500, (clock) =>
+      executeWithRetry(
+        { ...config, initialBackoffMs: 1, maxBackoffMs: 1 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "PUT", body: "{}" },
+          logger,
+          getHeaders: async () => noop(),
+          isRejectedWithoutProcessing: fromOwnOrigin,
+          fetchFn: async (...args) => {
+            clock.advance(600);
+            return fetchFn(...args);
+          },
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect((error as McpError).data?.reason).toBe(DEADLINE_AFTER_DISPATCH);
+    expect(classifyUpstreamWriteError(error, refuses429)).toMatchObject({ state: "unknown" });
+  });
+
+  it("a Retry-After the budget cannot cover stops without sleeping, carrying the wait", async () => {
+    const started = Date.now();
+    const fetchFn = vi.fn<FetchWithTimeoutFn>(async () =>
+      answerFrom(429, "https://x.test/a", false, { "Retry-After": "5" })
+    );
+    const error = await withBudget(4_000, () =>
+      executeWithRetry(
+        { ...config, maxBackoffMs: 10_000 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "PUT", body: "{}" },
+          logger,
+          getHeaders: async () => noop(),
+          isRejectedWithoutProcessing: fromOwnOrigin,
+          fetchFn,
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect((error as McpError).data).toMatchObject({
+      reason: DEADLINE_AFTER_DISPATCH,
+      stage: "backoff",
+      lastHttpStatus: 429,
+      retryAfterMs: 5_000,
+    });
+    expect(classifyUpstreamWriteError(error, refuses429)).toMatchObject({ state: "unknown" });
+  });
+
+  it("a retry whose backoff fit does not start once the time left cannot cover it", async () => {
+    let headerCalls = 0;
+    const fetchFn = vi.fn<FetchWithTimeoutFn>(async () => answerFrom(429, "https://x.test/a"));
+    const error = await withBudget(10_000, (clock) =>
+      executeWithRetry(
+        { ...config, initialBackoffMs: 1, maxBackoffMs: 1 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "PUT", body: "{}" },
+          logger,
+          // The token refresh before the re-send eats the time the backoff left
+          // (it finishes inside its own bounded wait, so the stop is the retry's).
+          getHeaders: async () => {
+            if (++headerCalls === 2) {
+              await Promise.resolve();
+              clock.advance(8_500);
+            }
+            return noop();
+          },
+          isRejectedWithoutProcessing: fromOwnOrigin,
+          fetchFn,
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect((error as McpError).data).toMatchObject({
+      reason: DEADLINE_AFTER_DISPATCH,
+      stage: "retry",
+      lastHttpStatus: 429,
+    });
+    expect(classifyUpstreamWriteError(error, refuses429)).toMatchObject({ state: "unknown" });
+  });
+
+  it("a 2xx envelope throttle the platform documents as not run, then a stop: unknown", async () => {
+    const fetchFn = vi.fn<FetchWithTimeoutFn>(async () => answer(200, { code: 40100 }));
+    const error = await withBudget(2_500, (clock) =>
+      executeWithRetry(
+        { ...config, initialBackoffMs: 1, maxBackoffMs: 1 },
+        {
+          url: "https://x.test/a",
+          fetchOptions: { method: "POST", body: "{}" },
+          logger,
+          getHeaders: async () => noop(),
+          validateResponseBody: () => {
+            throw new McpError(JsonRpcErrorCode.RateLimited, "throttled", {
+              httpStatus: 200,
+              retryable: true,
+              rejectedWithoutProcessing: true,
+              platformCode: 40100,
+            });
+          },
+          fetchFn: async (...args) => {
+            clock.advance(600);
+            return fetchFn(...args);
+          },
+        }
+      ).catch((e: unknown) => e)
+    );
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect((error as McpError).data?.reason).toBe(DEADLINE_AFTER_DISPATCH);
+    expect(
+      classifyUpstreamWriteError(error, {
+        envelopeRejection: () => true,
+        platformCode: (d) => d.platformCode as number | undefined,
+      })
+    ).toMatchObject({ state: "unknown" });
+  });
+});
+
 describe("classifier", () => {
   it("never reads a deadline stop as applied, and refuses only before dispatch", () => {
     let now = 0;

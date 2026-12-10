@@ -86,7 +86,12 @@ export interface Harness {
   /** Requests that wrote: every non-GET to the TTD hosts (GraphQL counts: it is a POST). */
   writes(): Wire[];
   route(route: Route): void;
-  call(name: string, args: Record<string, unknown>): Promise<ToolResult>;
+  /** `meta` is sent as the request's `params._meta` (the time budget, say). */
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    meta?: Record<string, unknown>
+  ): Promise<ToolResult>;
 }
 
 export interface HarnessOptions {
@@ -188,7 +193,7 @@ export function useHarness(options: HarnessOptions = {}): Harness {
           (r.body as any)?.query !== "{ __typename }"
       ),
     route: (r) => routes.push(r),
-    async call(name, args) {
+    async call(name, args, meta) {
       const response = await app.request("http://localhost/mcp", {
         method: "POST",
         headers: {
@@ -201,7 +206,7 @@ export function useHarness(options: HarnessOptions = {}): Harness {
           jsonrpc: "2.0",
           id: ++id,
           method: "tools/call",
-          params: { name, arguments: args },
+          params: { name, arguments: args, ...(meta ? { _meta: meta } : {}) },
         }),
       });
       return rpc(await response.text()).result as ToolResult;
