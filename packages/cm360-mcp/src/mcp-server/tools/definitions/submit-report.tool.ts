@@ -15,7 +15,10 @@ import {
   writeOutcomeUnknown,
   withWriteFailureOutcome,
 } from "@cesteral/shared";
-import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
+import {
+  cm360AfterFirstWriteOptions,
+  cm360WriteOutcomeOptions,
+} from "../../../services/cm360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -103,7 +106,7 @@ export const SubmitReportOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the write did: `applied` (both the report create and its run answered 2xx with an id), `refused` (a check before any CM360 request, such as a declined confirmation; CM360's own 4xx answers are never stated refused, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 4xx or 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+        "What the write did: `applied` (both the report create and its run answered 2xx with an id), `refused` (a check before any CM360 request, such as a declined confirmation, or a 4xx to the report create whose CM360 error reason the vendor documents as a failed request, see docs/write-outcome.md; a failed run is always `unknown`) or `unknown` (a timeout, a lost reply, any other 4xx, a 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
       ),
   })
   .describe("Report submission result");
@@ -116,14 +119,27 @@ export async function submitReportLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<SubmitReportOutput> {
-  // The write outcome (#422): a failure before the first request (the report
-  // create) is a refusal with evidence; once it has left, a failure of either
-  // request (the create or the run) is `unknown` (no grounded
-  // definitive-rejection set, see services/cm360/write-outcome.ts); a dry run
-  // states none.
-  if (input.dry_run === true) return runSubmitReport(input, context, sdkContext, () => {});
-  return withWriteFailureOutcome(cm360WriteOutcomeOptions, (markDispatched) =>
-    runSubmitReport(input, context, sdkContext, markDispatched)
+  // The write outcome (#422, #493): a failure before the first request (the
+  // report create) is a refusal with evidence; the create's own answer is
+  // classified like any CM360 write (services/cm360/write-outcome.ts); once the
+  // report exists, a failure of its run is `unknown`, whatever the status,
+  // because the create was written. A dry run states none.
+  if (input.dry_run === true) {
+    return runSubmitReport(
+      input,
+      context,
+      sdkContext,
+      () => {},
+      () => {}
+    );
+  }
+  let reportCreated = false;
+  return withWriteFailureOutcome(
+    () => (reportCreated ? cm360AfterFirstWriteOptions : cm360WriteOutcomeOptions),
+    (markDispatched) =>
+      runSubmitReport(input, context, sdkContext, markDispatched, () => {
+        reportCreated = true;
+      })
   );
 }
 
@@ -131,7 +147,8 @@ async function runSubmitReport(
   input: SubmitReportInput,
   context: RequestContext,
   sdkContext: SdkContext | undefined,
-  markDispatched: () => void
+  markDispatched: () => void,
+  markReportCreated: () => void
 ): Promise<SubmitReportOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `submit_report` with a null entity kind on every response.
@@ -161,7 +178,8 @@ async function runSubmitReport(
     context,
     () => {
       markDispatched();
-    }
+    },
+    markReportCreated
   )) as Record<string, string>;
 
   // The report was created (POST /reports) and its run started (POST

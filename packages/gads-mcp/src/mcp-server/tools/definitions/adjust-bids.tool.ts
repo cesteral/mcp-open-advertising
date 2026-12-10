@@ -105,7 +105,7 @@ export const AdjustBidsOutputSchema = z
         adGroupName: z.string().optional(),
         success: z.boolean(),
         outcome: bulkRowOutcomeSchema.describe(
-          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (nothing was sent for it) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the update). Treat `unknown` as possibly applied."
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (nothing was sent for it, or Google Ads rejected its update with a 4xx it documents as rejecting the whole request) or `unknown` (a timeout, a lost reply, a 5xx, any other 4xx, a 2xx that does not confirm the update). Treat `unknown` as possibly applied."
         ),
         previousCpcBidMicros: z.string().optional(),
         previousCpmBidMicros: z.string().optional(),

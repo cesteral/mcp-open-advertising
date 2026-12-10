@@ -73,7 +73,7 @@ export const CreateEntityOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the write did: `applied` (CM360 answered 2xx with the created entity, which carries its `id`), `refused` (a check before any CM360 request; CM360's own 4xx answers are never stated refused, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 4xx or 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+        "What the write did: `applied` (CM360 answered 2xx with the created entity, which carries its `id`), `refused` (a check before any CM360 request, or a 4xx whose CM360 error reason the vendor documents as a failed request, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, any other 4xx, a 5xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
       ),
   })
   .describe("Entity creation result");

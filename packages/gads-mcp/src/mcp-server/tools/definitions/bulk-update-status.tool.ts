@@ -21,7 +21,7 @@ import {
   refusedBeforeDispatch,
   withWriteFailureOutcome,
 } from "@cesteral/shared";
-import { gadsWriteOutcomeOptions } from "../../../services/gads/write-outcome.js";
+import { gadsPartialFailureWriteOutcomeOptions } from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -156,7 +156,9 @@ export async function bulkUpdateStatusLogic(
   // The write outcome (#444): a decline or a failure before the :mutate request
   // is a refusal with evidence; each row states its own outcome and the batch's
   // follows from its rows (`bulkWriteOutcome`).
-  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+  // The :mutate is sent with `partialFailure: true`, so an error answer to it is
+  // never a refusal (docs/write-outcome.md).
+  return withWriteFailureOutcome(gadsPartialFailureWriteOutcomeOptions, async (markDispatched) => {
     const confirmed = await elicitBulkStatusChangeConfirmation({
       count: input.entityIds.length,
       entityLabel: input.entityType,
