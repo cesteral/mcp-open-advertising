@@ -769,6 +769,9 @@ export class PinterestService {
 
     const path = `/v5/ad_accounts/${encodeURIComponent(filters.adAccountId)}/ad_groups/audience_sizing`;
     // Audience sizing estimates; it writes nothing.
+    // basis: pinterest/api-description v5 openapi.json (info.version 5.32.0),
+    // operationId `ad_groups/audience_sizing`: `x-ratelimit-category: ads_read`,
+    // "Get potential audience size for an ad group with given targeting criteria".
     return this.httpClient.post(path, { targeting_spec: targetingSpec }, context, {
       readOnly: true,
     });
@@ -782,6 +785,13 @@ export class PinterestService {
    * scope `ads:write`) previews a Pin. So the ad is read first for its
    * `pin_id`, and the preview is created from that Pin. The response is
    * `{ url }` — a preview page that expires after 7 days.
+   *
+   * Not marked `readOnly` (#493): Pinterest classes this operation as a write.
+   * basis: pinterest/api-description v5 openapi.json (info.version 5.32.0),
+   * operationId `ad_previews/create`: `x-ratelimit-category: ads_write`, summary
+   * "Create ad preview with pin or image". Nothing the vendor publishes says it
+   * writes nothing, so it spends write tokens and its POST is not re-sent after a
+   * 429 (the shared rule for a POST without a throttle hook).
    */
   async getAdPreviews(
     filters: { adAccountId: string },
@@ -803,16 +813,14 @@ export class PinterestService {
       this.rateLimiter,
       this.httpClient,
       filters.adAccountId,
-      PINTEREST_READ_TOKENS
+      PINTEREST_WRITE_TOKENS
     );
 
     const path = `/v5/ad_accounts/${encodeURIComponent(filters.adAccountId)}/ad_previews`;
     const preview = await this.httpClient.post(
       path,
       { pin_id: String(pinId), ...(creativeType ? { creative_type: creativeType } : {}) },
-      context,
-      // An ad preview renders; it writes nothing.
-      { readOnly: true }
+      context
     );
     return { pinId: String(pinId), preview };
   }

@@ -74,7 +74,7 @@ export const DuplicateEntityOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the duplicate did: `applied` (TTD answered 2xx for the copy's create with the new campaign's id), `refused` (with evidence: a check before any TTD write; reading the source is not a write) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx on the create, a 2xx without the new campaign's id). Present on every answer of a real duplicate, error answers included; absent on a dry run, which creates nothing."
+        "What the duplicate did: `applied` (TTD answered 2xx for the copy's create with the new campaign's id), `refused` (with evidence: a check before any TTD write; reading the source is not a write; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429 on the create, a 2xx without the new campaign's id). Present on every answer of a real duplicate, error answers included; absent on a dry run, which creates nothing."
       ),
   })
   .describe("Entity duplication result");

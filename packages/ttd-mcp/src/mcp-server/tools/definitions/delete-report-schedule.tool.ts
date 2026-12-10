@@ -72,7 +72,7 @@ export const DeleteReportScheduleOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the delete did: `applied` (TTD answered 2xx to the DELETE), `refused` (with evidence: a declined confirmation or another check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a re-sent DELETE). Present on every answer of a real delete, error answers included; absent on a dry run, which deletes nothing."
+        "What the delete did: `applied` (TTD answered 2xx to the DELETE), `refused` (with evidence: a declined confirmation or another check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a re-sent DELETE). Present on every answer of a real delete, error answers included; absent on a dry run, which deletes nothing."
       ),
   })
   .describe("Deletion confirmation");

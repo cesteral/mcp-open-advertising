@@ -145,7 +145,7 @@ export const CreateReportScheduleOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the create did: `applied` (TTD answered 2xx with a ReportScheduleId), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx without a ReportScheduleId). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+        "What the create did: `applied` (TTD answered 2xx with a ReportScheduleId), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 2xx without a ReportScheduleId). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
       ),
   })
   .describe("Created report schedule");

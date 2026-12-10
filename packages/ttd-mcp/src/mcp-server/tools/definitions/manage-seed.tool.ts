@@ -192,7 +192,7 @@ export const ManageSeedOutputSchema = z.object({
   writeOutcome: writeOutcomeSchema
     .optional()
     .describe(
-      "What a create, update, set_default_advertiser or attach_to_campaign did: `applied` (TTD answered 200 with the written object and no errors), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or without the written object). Absent on `get` and on a dry run, which write nothing."
+      "What a create, update, set_default_advertiser or attach_to_campaign did: `applied` (TTD answered 200 with the written object and no errors), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or without the written object). Absent on `get` and on a dry run, which write nothing."
     ),
 });
 

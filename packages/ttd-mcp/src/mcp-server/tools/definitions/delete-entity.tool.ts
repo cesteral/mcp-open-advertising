@@ -101,7 +101,7 @@ export const DeleteEntityOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the delete (an archive: TTD has no REST delete) did: `applied` (TTD answered 2xx with the entity), `refused` (with evidence: a declined confirmation or another check before any TTD write; the pre-delete read is not a write) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a re-sent PUT, a 2xx without the entity). Present on every answer of a real delete, error answers included; absent on a dry run, which archives nothing."
+        "What the delete (an archive: TTD has no REST delete) did: `applied` (TTD answered 2xx with the entity), `refused` (with evidence: a declined confirmation or another check before any TTD write; the pre-delete read is not a write; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a re-sent PUT, a 2xx without the entity). Present on every answer of a real delete, error answers included; absent on a dry run, which archives nothing."
       ),
   })
   .describe("Entity deletion result");

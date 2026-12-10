@@ -12,6 +12,15 @@ There is **no definitive-rejection set**. A 4xx is `refused` only when the answe
 - `platform-facts.json` has no Snapchat error code. Its Snapchat entries are the API base, the rate limit default (`snapchat.rate_limit_default`, `unverified`, corroboration only), the stats parameters, the ad-account currency and the campaign objective.
 - The client's shared retry logic re-sends a 429 for idempotent methods only, and never a POST unless an `isPlatformThrottle` hook confirms it. There is no hook here, and a 429 does not qualify as a refusal, because without Snap's error format a Snap 429 cannot be told from a proxy's.
 
+**Vendor docs checked for #493 (2026-12-10), still no set.** Snap now publishes Ads API pages at developers.snap.com/marketing-api/Ads-API, but none of them grounds a code:
+
+- "Errors" (`/errors`) is the unedited documentation-template placeholder. Its 429 entry reads "You're requesting too many kittens! Slow down!".
+- "Rate limits" (`/rate-limits`) says only "If you reach the rate limit, you will start receiving an HTTP 429 Too Many Requests response."
+- "API patterns" (`/api-patterns#restrictions`) says of a PATCH that violates validation that "the request fails and no changes are persisted". It gives no HTTP status, and its example is a `request_status: "ERROR"` envelope, so it does not name a 4xx.
+- "Media" (`/media#copy-media`) documents a request that "is not atomic" and answers `PARTIAL`.
+
+So no HTTP status or error code is documented as "rejected, nothing applied".
+
 So every upstream 4xx is `unknown`, and the only refusals are the checks that ran before any request left (`pre_dispatch`). To add a definitive set later: cite the vendor's error table in a `basis:` comment, parse the error body in the client (`buildErrorData`), and pass `definitiveRejection` to `snapchatWriteOutcomeOptions`.
 
 ## What is refused
