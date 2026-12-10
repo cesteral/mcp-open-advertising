@@ -59,7 +59,7 @@ const setupStdioCredentials = createStdioSessionSetup({
   },
   buildServices: (adapter) => buildSessionServices(mcpConfig, adapter, logger),
   missingCredentialsWarning:
-    "No DV360 credentials found in env vars. For stdio mode set DV360_SERVICE_ACCOUNT_FILE or DV360_SERVICE_ACCOUNT_JSON, or DV360_CLIENT_ID, DV360_CLIENT_SECRET and DV360_REFRESH_TOKEN.",
+    "No DV360 credentials found in env vars. Set DV360_SERVICE_ACCOUNT_FILE or DV360_SERVICE_ACCOUNT_JSON, or DV360_CLIENT_ID, DV360_CLIENT_SECRET and DV360_REFRESH_TOKEN for stdio mode.",
 });
 
 bootstrapMcpServer({
