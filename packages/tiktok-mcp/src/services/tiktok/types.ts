@@ -8,15 +8,7 @@
 
 // ─── Enums ──────────────────────────────────────────────────────────────────
 
-export type TikTokCampaignStatus =
-  | "CAMPAIGN_STATUS_ENABLE"
-  | "CAMPAIGN_STATUS_DISABLE"
-  | "CAMPAIGN_STATUS_DELETE"
-  | "CAMPAIGN_STATUS_BUDGET_EXCEED"
-  | "CAMPAIGN_STATUS_TIME_DONE"
-  | "CAMPAIGN_STATUS_ALL_DONE"
-  | "CAMPAIGN_STATUS_IN_PROCESS"
-  | "CAMPAIGN_STATUS_NOT_START";
+export type TikTokOperationStatus = "ENABLE" | "DISABLE" | "DELETE";
 
 export type TikTokObjectiveType =
   | "REACH"
@@ -30,17 +22,6 @@ export type TikTokObjectiveType =
   | "RF_REACH";
 
 export type TikTokBudgetMode = "BUDGET_MODE_DAY" | "BUDGET_MODE_TOTAL" | "BUDGET_MODE_INFINITE";
-
-export type TikTokAdGroupStatus =
-  | "ADGROUP_STATUS_ENABLE"
-  | "ADGROUP_STATUS_DISABLE"
-  | "ADGROUP_STATUS_DELETE"
-  | "ADGROUP_STATUS_BUDGET_EXCEED"
-  | "ADGROUP_STATUS_TIME_DONE"
-  | "ADGROUP_STATUS_ADGROUP_EXCEED"
-  | "ADGROUP_STATUS_BALANCE_EXCEED"
-  | "ADGROUP_STATUS_NOT_START"
-  | "ADGROUP_STATUS_IN_PROCESS";
 
 export type TikTokOptimizationGoal =
   | "SHOW"
@@ -56,8 +37,6 @@ export type TikTokOptimizationGoal =
   | "PAGE_EVENT";
 
 export type TikTokBillingEvent = "CPC" | "CPM" | "CPV" | "OCPC" | "OCPM";
-
-export type TikTokAdStatus = "AD_STATUS_ENABLE" | "AD_STATUS_DISABLE" | "AD_STATUS_DELETE";
 
 // ─── Entity Interfaces ───────────────────────────────────────────────────────
 
@@ -80,7 +59,9 @@ export interface TikTokCampaign {
   campaign_id: string;
   campaign_name: string;
   advertiser_id: string;
-  status: TikTokCampaignStatus;
+  operation_status: TikTokOperationStatus;
+  /** Delivery state, e.g. CAMPAIGN_STATUS_DELIVERY_OK / CAMPAIGN_STATUS_DISABLE. */
+  secondary_status?: string;
   objective_type: TikTokObjectiveType;
   budget?: number;
   budget_mode?: TikTokBudgetMode;
@@ -93,7 +74,8 @@ export interface TikTokAdGroup {
   adgroup_name: string;
   campaign_id: string;
   advertiser_id: string;
-  status: TikTokAdGroupStatus;
+  operation_status: TikTokOperationStatus;
+  secondary_status?: string;
   budget?: number;
   budget_mode?: TikTokBudgetMode;
   schedule_start_time?: string;
@@ -112,7 +94,8 @@ export interface TikTokAd {
   adgroup_id: string;
   campaign_id: string;
   advertiser_id: string;
-  status: TikTokAdStatus;
+  operation_status: TikTokOperationStatus;
+  secondary_status?: string;
   creative_type?: string;
   call_to_action?: string;
   create_time?: string;

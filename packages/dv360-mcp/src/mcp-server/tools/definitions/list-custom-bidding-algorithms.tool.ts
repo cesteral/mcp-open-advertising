@@ -90,8 +90,10 @@ export const ListCustomBiddingAlgorithmsOutputSchema = z
           modelDetails: z
             .array(
               z.object({
-                advertiserId: z.string(),
-                readinessState: z.string(),
+                // All three fields are optional in the v4 CustomBiddingModelDetails schema,
+                // and the live API omits readinessState.
+                advertiserId: z.string().optional(),
+                readinessState: z.string().optional(),
                 suspensionState: z.string().optional(),
               })
             )
@@ -197,8 +199,9 @@ export function listCustomBiddingAlgorithmsResponseFormatter(
       if (alg.modelDetails?.length) {
         message += `  - Model States:\n`;
         for (const md of alg.modelDetails) {
+          const readiness = md.readinessState ?? "readiness not reported";
           const suspension = md.suspensionState ? ` (${md.suspensionState})` : "";
-          message += `    - Advertiser ${md.advertiserId}: ${md.readinessState}${suspension}\n`;
+          message += `    - Advertiser ${md.advertiserId ?? "unknown"}: ${readiness}${suspension}\n`;
         }
       }
 

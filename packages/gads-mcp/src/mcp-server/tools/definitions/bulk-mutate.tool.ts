@@ -131,7 +131,7 @@ export const BulkMutateOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Google Ads request stopped it (validation, a declined confirmation), otherwise `unknown`: read each row's `outcome`. A row Google Ads reports as failed in a 2xx partial-failure answer is `unknown`, never `applied`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Google Ads request stopped it (validation, a declined confirmation) or, without `partialFailure`, Google Ads rejected the whole request with a 4xx it documents as such (see docs/write-outcome.md), otherwise `unknown`: read each row's `outcome`. A row Google Ads reports as failed in a 2xx partial-failure answer is `unknown`, never `applied`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
       ),
   })
   .describe("Bulk mutate result");
@@ -170,73 +170,78 @@ export async function bulkMutateLogic(
   // The write outcome (#444): a failure or a declined confirmation before the
   // :mutate request is a refusal with evidence; each operation states its own
   // outcome and the batch's follows from its rows (`bulkWriteOutcome`).
-  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
-    const { gadsService } = resolveSessionServices(sdkContext);
+  // An error answer to a request sent with `partialFailure: true` is never a
+  // refusal; an atomic request's is, for the codes in the set (docs/write-outcome.md).
+  return withWriteFailureOutcome(
+    (since) => gadsWriteOutcomeOptions(since, input.partialFailure === true),
+    async (markDispatched) => {
+      const { gadsService } = resolveSessionServices(sdkContext);
 
-    // A `remove`, or an `update` whose mask sets status REMOVED, cannot be undone.
-    // Ask once for the whole batch, before the single :mutate call, listing those
-    // operations. A batch of creates and ordinary updates does not prompt.
-    await assertTerminalTransitionsConfirmed({
-      count: input.operations.length,
-      entityLabel: `${input.entityType} operation`,
-      terminalItems: terminalOperationsOf(input.operations),
-      sdkContext,
-    });
+      // A `remove`, or an `update` whose mask sets status REMOVED, cannot be undone.
+      // Ask once for the whole batch, before the single :mutate call, listing those
+      // operations. A batch of creates and ordinary updates does not prompt.
+      await assertTerminalTransitionsConfirmed({
+        count: input.operations.length,
+        entityLabel: `${input.entityType} operation`,
+        terminalItems: terminalOperationsOf(input.operations),
+        sdkContext,
+      });
 
-    markDispatched();
-    const result = await gadsService.bulkMutate(
-      input.entityType as GAdsEntityType,
-      input.customerId,
-      input.operations,
-      input.partialFailure,
-      context
-    );
+      markDispatched();
+      const result = await gadsService.bulkMutate(
+        input.entityType as GAdsEntityType,
+        input.customerId,
+        input.operations,
+        input.partialFailure,
+        context
+      );
 
-    // One row per operation; applied only on a resource name for it and no error
-    // named against it (a partialFailure answer is a 2xx, so a failed operation
-    // is `unknown` here, never `applied`).
-    const partial = partialFailureErrors(result);
-    const rows = input.operations.map((_op, index) => {
-      const row = mutateRowOutcome(result, index, partial);
-      return {
-        index,
-        success: row.outcome === "applied",
-        outcome: row.outcome,
-        ...(row.resourceName ? { resourceName: row.resourceName } : {}),
-        ...(row.error ? { error: row.error } : {}),
+      // One row per operation; applied only on a resource name for it and no error
+      // named against it (a partialFailure answer is a 2xx, so a failed operation
+      // is `unknown` here, never `applied`).
+      const partial = partialFailureErrors(result);
+      const rows = input.operations.map((_op, index) => {
+        const row = mutateRowOutcome(result, index, partial);
+        return {
+          index,
+          success: row.outcome === "applied",
+          outcome: row.outcome,
+          ...(row.resourceName ? { resourceName: row.resourceName } : {}),
+          ...(row.error ? { error: row.error } : {}),
+        };
+      });
+
+      // Google Ads can return HTTP 200 with per-operation failures, especially
+      // under partialFailure:true, so the effect summary counts the rows the answer
+      // confirms, never the operations merely sent.
+      const succeeded = rows.filter((r) => r.outcome === "applied").length;
+      const failed = rows.length - succeeded;
+
+      const effect: EffectResult = {
+        effectKind: EFFECT_KIND,
+        summary: {
+          entity_kind: input.entityType,
+          requested: input.operations.length,
+          succeeded,
+          failed,
+          partial_success: succeeded > 0 && failed > 0,
+          partial_failure: input.partialFailure,
+        },
       };
-    });
 
-    // Google Ads can return HTTP 200 with per-operation failures, especially
-    // under partialFailure:true, so the effect summary counts the rows the answer
-    // confirms, never the operations merely sent.
-    const succeeded = rows.filter((r) => r.outcome === "applied").length;
-    const failed = rows.length - succeeded;
-
-    const effect: EffectResult = {
-      effectKind: EFFECT_KIND,
-      summary: {
-        entity_kind: input.entityType,
-        requested: input.operations.length,
-        succeeded,
-        failed,
-        partial_success: succeeded > 0 && failed > 0,
-        partial_failure: input.partialFailure,
-      },
-    };
-
-    return {
-      mutateResult: result as Record<string, any>,
-      operationCount: input.operations.length,
-      successCount: succeeded,
-      failureCount: failed,
-      results: rows,
-      timestamp: new Date().toISOString(),
-      effect,
-      dispatchedCapability,
-      writeOutcome: bulkWriteOutcome(rows),
-    };
-  });
+      return {
+        mutateResult: result as Record<string, any>,
+        operationCount: input.operations.length,
+        successCount: succeeded,
+        failureCount: failed,
+        results: rows,
+        timestamp: new Date().toISOString(),
+        effect,
+        dispatchedCapability,
+        writeOutcome: bulkWriteOutcome(rows),
+      };
+    }
+  );
 }
 
 /**

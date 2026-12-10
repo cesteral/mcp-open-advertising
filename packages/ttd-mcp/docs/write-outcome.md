@@ -4,7 +4,32 @@ Every write tool in this package states what its write did (#422, #444): `applie
 
 ## Definitive rejections: none
 
-TTD has no definitive-rejection set. `platform-facts.json` carries no error-code fact, the repository cites no TTD error-format document, and the shared 429/5xx retry rule is not a basis. So every upstream 4xx is `unknown`, and `refused` appears only for a check that ran before any request (validation, capacity, a declined confirmation, the production gate on `ttd_graphql_mutation_bulk`, an unreadable duplicate source).
+TTD's definitive-rejection set is one answer (#493): **an HTTP 429 answered, without a redirect, from a TTD API origin is `refused`** (`upstream_rejection` evidence). Code: `TTD_DEFINITIVE_REJECTION_STATUSES` and `isTtdDefinitiveRejection` in `src/services/ttd/write-outcome.ts`.
+
+Basis, read 2026-12-10:
+
+- TTD "GraphQL API rate limits" (https://open.thetradedesk.com/advertiser/docsApp/Foundations/resources/doc/GqlApiRateLimits#error), "429 error code": "When your API usage rate limit is exceeded, the response returns an HTTP 429 error code and the API blocks further execution of the request."
+- The same page's FAQ: "API rate limits are enforced in the same manner for GraphQL and REST".
+- "GraphQL API errors and complexity limits" (`.../doc/GqlApiErrors`): "All errors are returned with an HTTP 200 status code". The one exception is an API gateway error, where "you receive a 429 status code with a message describing the cause".
+
+TTD documents no body for the 429, so the envelope is the status plus where the answer came from. The client follows redirects, so the request URL alone does not show who answered. The answer counts only when:
+
+- it was not redirected (`response.redirected`, kept as `responseRedirected` on the error);
+- its final URL's origin (from `response.url`, kept as `responseOrigin`; the path and query are never stored, since a signed redirect target can carry a credential there) is one of `TTD_API_ORIGINS`: `https://api.thetradedesk.com`, `https://desk.thetradedesk.com` and the sandbox `https://ext-api.sb.thetradedesk.com`.
+
+That list is defined in one place, `src/services/ttd/write-outcome.ts`. A plain-text 429 from TTD counts.
+
+These stay `unknown`:
+
+- **Any other 4xx.** TTD documents no "not executed" for any other status.
+- **A GraphQL error on HTTP 200, `RESOURCE_LIMIT_EXCEEDED` included.** It is not a 4xx, and GraphQL can return partial data beside it.
+- **A redirected 429**, even one that ends on a TTD origin, and **a 429 from any origin not on the list**.
+- **A 429 to a re-sent request whose earlier attempt is not shown to be refused.** The client passes `isTtdRejectedWithoutProcessing` (the same origin and redirect rule) to the retry loop as `isRejectedWithoutProcessing`. A write re-sent after a 5xx, or after a 429 that this hook does not confirm, carries `earlierAttemptMayHaveApplied`. So 429 then 429 is refused only when both are TTD's own.
+- **A 429 on the creative POST of `ttd_upload_video`.** That is step 3: TTD already issued the upload URL and the bytes are stored, so `markLaterUploadStep` keeps it `unknown`. A 429 on step 1 is refused.
+
+An audit for #493 found that every other governed TTD write sends one upstream write per dispatched region (or per bulk row). Any read after the write is caught inside the tool. So a 429 there answers the write itself.
+
+Besides the 429, `refused` appears for a check that ran before any request: validation, capacity, a declined confirmation, the production gate on `ttd_graphql_mutation_bulk`, or an unreadable duplicate source. `platform-facts.json` still carries no TTD error-code fact. The basis is the vendor doc cited beside the set.
 
 ## What `applied` means
 

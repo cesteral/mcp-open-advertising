@@ -6,6 +6,7 @@ import type { TtdAuthAdapter } from "../../auth/ttd-auth-adapter.js";
 import { executeWithRetry, fetchWithTimeout } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withTtdApiSpan } from "../../utils/platform.js";
+import { isTtdRejectedWithoutProcessing } from "./write-outcome.js";
 
 export const TTD_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -82,6 +83,7 @@ export class TtdHttpClient {
         logger: this.logger,
         fetchFn: fetchWithTimeout,
         throttleDelayMs: ttdThrottleDelayMs,
+        isRejectedWithoutProcessing: isTtdRejectedWithoutProcessing,
         ...(retry?.readOnly ? { readOnly: true } : {}),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();
@@ -124,6 +126,7 @@ export class TtdHttpClient {
         logger: this.logger,
         fetchFn: fetchWithTimeout,
         throttleDelayMs: ttdThrottleDelayMs,
+        isRejectedWithoutProcessing: isTtdRejectedWithoutProcessing,
         ...(retry?.readOnly ? { readOnly: true } : {}),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();

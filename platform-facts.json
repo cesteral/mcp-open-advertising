@@ -334,6 +334,24 @@
       "codeRefs": ["packages/dv360-mcp/CLAUDE.md:5"]
     },
     {
+      "id": "dv360.line_item_eu_political_ads_declaration",
+      "package": "dv360-mcp",
+      "class": "behavioral-constraint",
+      "claim": "A DV360 line item must be created with `containsEuPoliticalAds` unless its advertiser sets that field to DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING. The lineItems resource says: \"If containsEuPoliticalAds has been set to DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING in the parent advertiser, then this field will be assigned DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING if not otherwise specified. [...] This field must be assigned when creating a new line item. Otherwise, the advertisers.lineItems.create request will fail.\" The advertiser resource says the same from its side: with DOES_NOT_CONTAIN set, new line items are assigned DOES_NOT_CONTAIN if not otherwise specified. An advertiser value of CONTAINS_EU_POLITICAL_ADVERTISING, or none, supplies nothing. dv360_create_entity and the dv360_bulk_create_entities dry run read the advertiser (once per call, and only when a line item omits the field) and require the field on the line item unless the advertiser supplies it. Read from the v4 REST reference pages (advertisers.lineItems and advertisers), 2026-12-10.",
+      "value": null,
+      "sourceUrl": "https://developers.google.com/display-video/api/reference/rest/v4/advertisers.lineItems",
+      "status": "verified",
+      "verifiedAt": "2026-12-10",
+      "verifyBy": "2027-06-08",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": [
+        "packages/dv360-mcp/src/mcp-server/tools/utils/eu-political-ads.ts:46",
+        "packages/dv360-mcp/src/mcp-server/tools/definitions/create-entity.tool.ts:254",
+        "packages/dv360-mcp/src/mcp-server/tools/definitions/bulk-create-entities.tool.ts:350"
+      ]
+    },
+    {
       "id": "amazon_dsp.refresh_token_expires_at_365_days",
       "package": "amazon-dsp-mcp",
       "class": "behavioral-constraint",
@@ -1096,7 +1114,7 @@
       "verifyBy": "2027-06-05",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:690"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:699"]
     },
     {
       "id": "ttd.rate_limit_default",
@@ -1171,6 +1189,22 @@
       "codeRefs": ["packages/meta-mcp/src/mcp-server/tools/utils/capture-snapshot.ts:82"]
     },
     {
+      "id": "meta.execution_options_validate_only",
+      "package": "meta-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Marketing API v27.0 creates (POST /act_{id}/campaigns, /adsets, /ads, /adcreatives) and updates (POST /{campaign-id}, /{ad-set-id}, /{ad-id}) take execution_options, a list whose enum holds validate_only: 'when this option is specified, the API call will not perform the mutation but will run through the validation rules against values of each field.' meta_create_entity, meta_update_entity, meta_bulk_create_entities and meta_bulk_update_entities pass their free-form payloads to those calls unchanged, so each declares the switch in validationOnlyControls (contract-schema 2.5.0) at the path it sends it, and the governance layer refuses a governed call that turns it on (cesteral-governance-layer owner ruling, 5 Dec 2026).",
+      "value": "validate_only",
+      "sourceUrl": "https://developers.facebook.com/docs/marketing-api/reference/ad-campaign-group/v27.0",
+      "status": "verified",
+      "verifiedAt": "2026-12-05",
+      "verifyBy": "2027-06-03",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/meta-mcp/src/mcp-server/tools/utils/validation-only-controls.ts:29"],
+      "verificationBasis": "vendor-docs",
+      "note": "Read 2026-12-05 with curl (server-rendered) from Meta's version-pinned v27.0 reference pages: /docs/marketing-api/reference/ad-campaign-group/v27.0 (create and update), /adgroup/v27.0 (update), /ad-account/campaigns/v27.0, /ad-account/adsets/v27.0, /ad-account/ads/v27.0 and /ad-account/adcreatives/v27.0 each list execution_options with validate_only. The ad-set node page (/ad-campaign/v27.0) did not render the parameter; for the ad-set update, facebook-business-sdk-codegen 5c1fa8a1 api_specs/specs/AdSet.json apis[POST — #update] lists execution_options (adcampaign_execution_options: include_recommendations, validate_only). No validate_only call has been made with a live account."
+    },
+    {
       "id": "tiktok.advertiser_currency",
       "package": "tiktok-mcp",
       "class": "behavioral-constraint",
@@ -1182,7 +1216,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:613"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:617"]
     },
     {
       "id": "snapchat.ad_account_currency",

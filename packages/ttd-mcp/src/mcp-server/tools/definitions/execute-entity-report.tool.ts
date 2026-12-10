@@ -92,7 +92,7 @@ export const ExecuteEntityReportOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the execution did: `applied` (TTD answered 200 with no errors and a report id or download URL), `refused` (with evidence: a check before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or `userErrors`, a 200 that produced no report). Present on every answer of a real execution, error answers included; absent on a dry run, which executes nothing."
+        "What the execution did: `applied` (TTD answered 200 with no errors and a report id or download URL), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or `userErrors`, a 200 that produced no report). Present on every answer of a real execution, error answers included; absent on a dry run, which executes nothing."
       ),
   })
   .describe("Entity report execution result");

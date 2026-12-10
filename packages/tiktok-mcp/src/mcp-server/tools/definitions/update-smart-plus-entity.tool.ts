@@ -167,7 +167,8 @@ export async function updateSmartPlusEntityLogic(
       entityType,
       input.entityId,
       updated ?? {},
-      await resolveTiktokCurrency(tiktokService, entityType, updated ?? {}, context)
+      await resolveTiktokCurrency(tiktokService, entityType, updated ?? {}, context),
+      tiktokService.advertiserId
     );
     if (!after) {
       after = (await captureSmartPlusEntity(tiktokService, entityType, input.entityId, context))

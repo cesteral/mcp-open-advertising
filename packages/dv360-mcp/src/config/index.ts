@@ -40,6 +40,10 @@ const ConfigSchema = BaseConfigSchema.extend({
   // Used only in stdio transport mode (e.g., Claude Desktop local)
   dv360ServiceAccountJson: z.string().optional(),
   dv360ServiceAccountFile: z.string().optional(),
+  // Stdio alternative: a Google OAuth2 user refresh token (a developer's own DV360 login)
+  dv360ClientId: z.string().optional(),
+  dv360ClientSecret: z.string().optional(),
+  dv360RefreshToken: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
@@ -67,6 +71,9 @@ export function parseConfig(): AppConfig {
     // Stdio fallback credentials
     dv360ServiceAccountJson: process.env.DV360_SERVICE_ACCOUNT_JSON,
     dv360ServiceAccountFile: process.env.DV360_SERVICE_ACCOUNT_FILE,
+    dv360ClientId: process.env.DV360_CLIENT_ID,
+    dv360ClientSecret: process.env.DV360_CLIENT_SECRET,
+    dv360RefreshToken: process.env.DV360_REFRESH_TOKEN,
   };
 
   return parseConfigWithSchema(ConfigSchema, rawConfig);

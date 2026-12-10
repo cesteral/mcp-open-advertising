@@ -72,6 +72,7 @@ describe("the shipped ledger", () => {
     ["tiktok.async_report_download_endpoint", "2026-09-30"],
     ["tiktok.async_task_statuses", "2026-09-30"],
     ["tiktok.async_report_create_options", "2026-09-30"],
+    ["dv360.line_item_eu_political_ads_declaration", "2026-12-10"],
     ["tiktok.legacy_create_cutoff_2027", "2026-11-13"],
     ["tiktok.smart_plus_objectives", "2026-11-13"],
     ["tiktok.smart_plus_legacy_compat", "2026-11-13"],
@@ -125,6 +126,8 @@ describe("the shipped ledger", () => {
     ["pinterest.api_base", "2026-11-18"],
     ["tiktok.api_base", "2026-11-18"],
     ["amazon_dsp.api_base", "2026-11-18"],
+    // Read with curl from Meta's v27.0 reference pages (see the fact's note).
+    ["meta.execution_options_validate_only", "2026-12-05"],
   ]);
 
   it("records a fact as verified only when it is in the reviewed set, with the date it was read", () => {

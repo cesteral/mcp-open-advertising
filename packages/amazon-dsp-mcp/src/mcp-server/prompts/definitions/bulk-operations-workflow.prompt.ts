@@ -114,7 +114,7 @@ amazon_dsp_adjust_bids({
 ## Tips for Bulk Operations
 
 1. **List first**: \`amazon_dsp_list_entities\` (cursor pagination via \`nextToken\`) to collect IDs
-2. **Validate first**: \`amazon_dsp_validate_entity\`, or pass \`dry_run: true\` to any bulk tool
+2. **Validate first**: \`amazon_dsp_validate_entity\`, or Preview change on any bulk tool
 3. **Max 50 items** per bulk create/update call
 4. **Partial failures are reported** per item — Amazon's 207 \`error[]\` codes appear in each failed item's error
 

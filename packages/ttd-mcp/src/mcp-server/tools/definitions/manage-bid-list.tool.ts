@@ -111,7 +111,7 @@ export const BidListOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What a create, update, set or delete did: `applied` (TTD answered 200 with the written bid list, or `wasDeleted: true`, and no errors), `refused` (with evidence: a check before any TTD request, such as a missing `data` or a declined delete) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with GraphQL errors or without the written bid list). Absent on `get` and on a dry run, which write nothing."
+        "What a create, update, set or delete did: `applied` (TTD answered 200 with the written bid list, or `wasDeleted: true`, and no errors), `refused` (with evidence: a check before any TTD request, such as a missing `data` or a declined delete; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or without the written bid list). Absent on `get` and on a dry run, which write nothing."
       ),
   })
   .describe("Bid list operation result");

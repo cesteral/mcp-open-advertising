@@ -29,6 +29,7 @@ export type {
   CesteralEffectWriteToolAnnotations,
   CesteralReadToolAnnotations,
   CesteralWriteOperation,
+  ValidationOnlyControl,
 } from "./types/cesteral-annotations.js";
 export {
   isEntityWrite,
@@ -52,6 +53,7 @@ export { buildSnapshotParents } from "./utils/mcp/snapshot-parents.js";
 export {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
+  writeOutcomeReaderSchema,
   writeOutcomeApplied,
   writeOutcomeUnknown,
   refusedBeforeDispatch,

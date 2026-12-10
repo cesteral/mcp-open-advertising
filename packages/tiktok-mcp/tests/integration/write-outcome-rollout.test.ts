@@ -238,8 +238,39 @@ describe.each(SINGLE_WRITES)("$tool write outcome (#444)", (w) => {
     expect(outcome.operationId).toBe(REQUEST_ID);
   });
 
-  it("is unknown for an error TikTok answers as HTTP 200", async () => {
-    post(envelopeError(40105, "Invalid access token"));
+  it("is refused, with envelope evidence, for a throttle code TikTok answers as HTTP 200 (#493)", async () => {
+    post(envelopeError(40100, "Too frequent"));
+
+    const result = await run();
+
+    expect(result.isError).toBe(true);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.evidence).toEqual({
+      kind: "upstream_envelope_rejection",
+      httpStatus: 200,
+      platformCode: 40100,
+      message: "Too frequent",
+    });
+  });
+
+  it.each([40102, 40104, 40105])(
+    "is unknown for token code %i TikTok answers as HTTP 200 (#508)",
+    async (code) => {
+      post(envelopeError(code, "Access token problem"));
+
+      const result = await run();
+
+      expect(result.isError).toBe(true);
+      expect(h.writes()).toHaveLength(1);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("unknown");
+      expect(outcome.evidence).toBeUndefined();
+    }
+  );
+
+  it("is unknown for a code with no cited basis that TikTok answers as HTTP 200", async () => {
+    post(envelopeError(40002, "Parameter error"));
 
     const result = await run();
 
@@ -364,12 +395,31 @@ describe("a throttle TikTok answers as a 200 envelope", () => {
     expect(outcomeOf(result).state).toBe("applied");
   });
 
-  it("is unknown when the re-sent write still fails", async () => {
+  it("is refused when every attempt is throttled: TikTok documents a throttled call as not run (#493)", async () => {
     h.route({ method: "POST", path: `${V}/campaign/create/`, respond: envelopeError(40100) });
 
     const result = await create();
 
     expect(h.writes().length).toBeGreaterThan(1);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.evidence).toMatchObject({
+      kind: "upstream_envelope_rejection",
+      platformCode: 40100,
+    });
+  });
+
+  it("is unknown when the re-sent write fails with a code that has no basis", async () => {
+    let n = 0;
+    h.route({
+      method: "POST",
+      path: `${V}/campaign/create/`,
+      respond: () => (n++ === 0 ? envelopeError(40100)() : envelopeError(40002)()),
+    });
+
+    const result = await create();
+
+    expect(h.writes()).toHaveLength(2);
     expect(outcomeOf(result).state).toBe("unknown");
   });
 });
@@ -437,17 +487,23 @@ describe("tiktok_bulk_update_status write outcome (#444)", () => {
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
-  it("states refused on the rows after a real 4xx, and unknown for the batch (evidence is per row)", async () => {
-    h.route({ method: "POST", path: PATH, respond: httpEnvelopeError(401, 40105) });
+  it.each([
+    ["a real 4xx", httpEnvelopeError(401, 40105)],
+    ["a throttle code answered as HTTP 200 on every attempt (#493)", envelopeError(40100)],
+  ])(
+    "states refused on the rows after %s, and unknown for the batch (evidence is per row)",
+    async (_label, respond) => {
+      h.route({ method: "POST", path: PATH, respond });
 
-    const result = await run();
+      const result = await run();
 
-    expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
-      "refused",
-      "refused",
-    ]);
-    expect(outcomeOf(result).state).toBe("unknown");
-  });
+      expect(result.structuredContent?.results.map((r: any) => r.outcome)).toEqual([
+        "refused",
+        "refused",
+      ]);
+      expect(outcomeOf(result).state).toBe("unknown");
+    }
+  );
 
   it("is unknown when TikTok answers code 0 without a data object", async () => {
     h.route({
@@ -947,6 +1003,31 @@ describe("tiktok_duplicate_entity write outcome (#444, #470)", () => {
     const outcome = outcomeOf(result);
     expect(outcome.state).toBe("refused");
     expect(outcome.evidence).toMatchObject({ kind: "upstream_rejection", httpStatus: 401 });
+  });
+
+  it("is refused, with envelope evidence, when the create request is throttled as HTTP 200 (#493)", async () => {
+    h.route({ method: "POST", path: CREATE, respond: envelopeError(40100, "Too frequent") });
+
+    const result = await run();
+
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.operationId).toBe(REQUEST_ID);
+    expect(outcome.evidence).toEqual({
+      kind: "upstream_envelope_rejection",
+      httpStatus: 200,
+      platformCode: 40100,
+      message: "Too frequent",
+    });
+  });
+
+  it("is unknown when the create request gets a token code as HTTP 200 (#508)", async () => {
+    h.route({ method: "POST", path: CREATE, respond: envelopeError(40105) });
+
+    const result = await run();
+
+    expect(h.writes()).toHaveLength(1);
+    expect(outcomeOf(result).state).toBe("unknown");
   });
 
   it("is unknown when TikTok starts no task (ad group errors): no copy is shown to exist or not", async () => {

@@ -49,7 +49,7 @@ Runs one mutation once per entry of \`inputs\` as an async bulk job, and returns
 \`mutation\` must be **one** mutation operation that declares **exactly one variable**, for example \`$input\`. Each \`inputs\` entry is that variable's value: the tool sends it to TTD as one element of \`mutationVariables\`, a JSON string of \`{ "<variable name>": <entry> }\`. Pass the input object itself, not the wrapper.
 
 ### ⚠️ Sandbox only by default
-TTD documents \`createMutationBulk\`, but this server has never submitted one to TTD, and a submitted job cannot be cancelled. So this tool **runs against the TTD sandbox only** (\`TTD_USE_SANDBOX=true\`). Against production it refuses, and its dry run reports \`wouldSucceed: false\`, unless the operator sets \`${MUTATION_BULK_PRODUCTION_OPT_IN}=true\`. It is capped at ${MAX_MUTATION_BULK_INPUTS} inputs per call (TTD allows 1000) for the same reason: split larger sets into several calls.
+TTD documents \`createMutationBulk\`, but this server has never submitted one to TTD, and a submitted job cannot be cancelled. So this tool **runs against the TTD sandbox only** (\`TTD_USE_SANDBOX=true\`). Against production it refuses, and Preview change reports \`wouldSucceed: false\`, unless the operator sets \`${MUTATION_BULK_PRODUCTION_OPT_IN}=true\`. It is capped at ${MAX_MUTATION_BULK_INPUTS} inputs per call (TTD allows 1000) for the same reason: split larger sets into several calls.
 
 ### ⚠️ Not cancellable, no rollback
 A mutation job cannot be cancelled once it starts (\`cancelBulkJob\` is for query jobs). A job can end **PARTIAL_SUCCESS**: some inputs were applied and some failed, and applied writes are not rolled back, so re-submitting the full input set applies them again. Before retrying, read \`mutationGqlErrors\` from \`ttd_graphql_bulk_job\`: each entry names the failed input by \`index\`. Re-submit only those.
@@ -174,7 +174,7 @@ export const GraphqlMutationBulkOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the submission did. Never `applied`: a submitted job has not yet run its mutations, and it cannot be cancelled, so anything short of a confirmed result from `ttd_graphql_bulk_job` is `unknown` (a submitted job carries its id as `operationId`). `refused` (with evidence) when a check before any TTD request stopped it (the production gate, a declined confirmation). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+        "What the submission did. Never `applied`: a submitted job has not yet run its mutations, and it cannot be cancelled, so anything short of a confirmed result from `ttd_graphql_bulk_job` is `unknown` (a submitted job carries its id as `operationId`). `refused` (with evidence) when a check before any TTD request stopped it (the production gate, a declined confirmation), or when TTD answered the submission with an HTTP 429, which TTD documents blocks the request. Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
       ),
     timestamp: z.string().datetime(),
   })

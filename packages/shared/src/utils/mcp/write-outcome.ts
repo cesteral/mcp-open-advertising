@@ -10,7 +10,8 @@
  * honest:
  *
  * - a refusal needs evidence, so the only refusals are a check that ran before
- *   any upstream request ({@link refusedBeforeDispatch}) and an upstream 4xx
+ *   any upstream request ({@link refusedBeforeDispatch}), an upstream 4xx, and a
+ *   2xx carrying a platform error code the platform documents as a rejection
  *   ({@link classifyUpstreamWriteError});
  * - everything else, a timeout, a network error, a 5xx, a failure of this code
  *   after the request left, is `unknown`.
@@ -25,6 +26,7 @@
 import {
   WRITE_OUTCOME_VERSION,
   bulkRowOutcomeSchema,
+  writeOutcomeReaderSchema,
   writeOutcomeSchema,
 } from "@cesteral/contract-schema";
 import type { BulkRowOutcome, WriteOutcome } from "@cesteral/contract-schema";
@@ -38,7 +40,12 @@ import {
   isTimeBudgetStop,
 } from "../http/time-budget.js";
 
-export { WRITE_OUTCOME_VERSION, writeOutcomeSchema, bulkRowOutcomeSchema };
+export {
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeReaderSchema,
+  bulkRowOutcomeSchema,
+};
 export type { WriteOutcome, BulkRowOutcome };
 
 export function writeOutcomeApplied(operationId?: string): WriteOutcome {
@@ -82,6 +89,17 @@ export interface UpstreamWriteErrorOptions {
    * Absent means no 4xx is recognized.
    */
   definitiveRejection?: (data: Record<string, unknown>) => boolean;
+  /**
+   * Whether a 2xx answer is the platform's own error envelope carrying a code
+   * the platform documents as rejecting the request (TikTok answers most errors
+   * as HTTP 200 with a non-zero `code`, and its docs make that code, not the
+   * HTTP status, decide whether the call succeeded). Such an answer is
+   * `refused` with `upstream_envelope_rejection` evidence, and only when
+   * `platformCode` names the code. Absent means no 2xx is a rejection: a 2xx
+   * error stays `unknown`. A package sets it only for codes it cites a vendor
+   * basis for.
+   */
+  envelopeRejection?: (data: Record<string, unknown>) => boolean;
   /**
    * Platform error codes that can answer a request which was nevertheless
    * applied (a generic "unknown error" the platform documents as ambiguous).
@@ -142,6 +160,10 @@ export function sanitizeOperationId(value: unknown): string | undefined {
  *   a plain `Error`), a 5xx, a 408, an `ambiguous` platform code, or a 4xx that
  *   is not a recognized `definitiveRejection` (a proxy's plain-text 400, an HTML
  *   page): the request may have been applied. `unknown`.
+ * - A 2xx whose body is the platform's error envelope (`envelopeRejection`)
+ *   with a code it documents as a rejection: `refused`, with
+ *   `upstream_envelope_rejection` evidence (contract-schema 2.8.0). Any other
+ *   2xx that ended in an error did not confirm the write: `unknown`.
  */
 export function classifyUpstreamWriteError(
   error: unknown,
@@ -196,6 +218,28 @@ export function classifyUpstreamWriteError(
       `Upstream answered ${httpStatus}: the request may have been applied`,
       operationId
     );
+  }
+  if (httpStatus >= 200 && httpStatus < 300 && options.envelopeRejection?.(data)) {
+    const envelopeCode = options.platformCode?.(data);
+    if (envelopeCode !== undefined && envelopeCode !== "" && !options.ambiguous?.(data)) {
+      const body =
+        typeof data.errorBody === "string" && data.errorBody ? data.errorBody : undefined;
+      return {
+        version: WRITE_OUTCOME_VERSION,
+        state: "refused",
+        evidence: {
+          kind: "upstream_envelope_rejection",
+          httpStatus,
+          platformCode: envelopeCode,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : `Upstream answered ${httpStatus} with error code ${String(envelopeCode)}`,
+          ...(body ? { body } : {}),
+        },
+        ...(operationId ? { operationId } : {}),
+      };
+    }
   }
   if (httpStatus < 400) {
     return writeOutcomeUnknown(
@@ -265,7 +309,7 @@ export function writeOutcomeOf(error: unknown): WriteOutcome | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const attached = outcomeByError.get(error);
   if (attached === undefined) return undefined;
-  const parsed = writeOutcomeSchema.safeParse(attached);
+  const parsed = writeOutcomeReaderSchema.safeParse(attached);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -416,7 +460,8 @@ export function installWriteOutcomeBackstop(
       | undefined;
     if (!r || r.isError !== true || !declared.has(name)) return result;
     if ((params?.arguments as Record<string, unknown> | undefined)?.dry_run === true) return result;
-    if (writeOutcomeSchema.safeParse(r.structuredContent?.writeOutcome).success) return result;
+    if (writeOutcomeReaderSchema.safeParse(r.structuredContent?.writeOutcome).success)
+      return result;
 
     const text = textOf(result);
     const writeOutcome = /^input validation error/i.test(text)

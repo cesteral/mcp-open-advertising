@@ -127,6 +127,17 @@ export interface RetryableRequestOptions {
    */
   isPlatformThrottle?: (status: number, errorBody: string) => boolean;
   /**
+   * Whether a 429 answer carries the platform's documented evidence that it was
+   * rejected without being processed (#493). Asked for every 429 to a write,
+   * whatever its method, together with {@link isPlatformThrottle}. A write re-sent
+   * after a 429 that neither hook confirms is marked
+   * `earlierAttemptMayHaveApplied`, because an unconfirmed 429 (a proxy's, a
+   * redirect target's) does not show the first attempt never ran. The `Response`
+   * is passed so a hook can check `redirected` and the final `url`. It does not
+   * make a 429 retryable or a POST re-sendable; it only decides that marking.
+   */
+  isRejectedWithoutProcessing?: (status: number, errorBody: string, response: Response) => boolean;
+  /**
    * The request cannot change anything upstream although its method is POST
    * (a GraphQL query, a search or report-read endpoint, a batch GET). It is
    * treated like a GET for retry: a 429 and a 5xx are both re-sent, and a
@@ -227,6 +238,17 @@ const READ_ONLY_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"
  * reports `unknown` (see `classifyUpstreamWriteError`).
  */
 export const EARLIER_ATTEMPT_MAY_HAVE_APPLIED = "earlierAttemptMayHaveApplied";
+
+/**
+ * `McpError.data` marker an envelope validator sets on a retryable 2xx envelope
+ * error whose code the platform documents as a throttle that rejects the call
+ * without running it (TikTok's 40100 and 40132). Re-sending a write after such
+ * an answer does not make the earlier attempt ambiguous, just as re-sending
+ * after a 429 its client's hook confirms does not, so the re-send is not marked
+ * {@link EARLIER_ATTEMPT_MAY_HAVE_APPLIED}. A package sets it only with a cited
+ * vendor basis; without it every retried envelope error marks the re-send.
+ */
+export const REJECTED_WITHOUT_PROCESSING = "rejectedWithoutProcessing";
 
 function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
@@ -431,6 +453,20 @@ function calculateBackoff(
   return applyBackoffJitter(Math.min(initialBackoffMs * Math.pow(2, attempt), maxBackoffMs));
 }
 
+/**
+ * The origin of a response's final URL, as error data (#493). Never the path or
+ * query, where a signed redirect target can carry a credential.
+ */
+function responseOriginOf(url: string): { responseOrigin?: string } {
+  if (!url) return {};
+  try {
+    const origin = new URL(url).origin;
+    return origin && origin !== "null" ? { responseOrigin: origin } : {};
+  } catch {
+    return {};
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Core retry loop
 // ---------------------------------------------------------------------------
@@ -489,6 +525,7 @@ export async function executeWithRetry(
     buildNextAction,
     throttleDelayMs,
     isPlatformThrottle,
+    isRejectedWithoutProcessing,
   } = options;
   const doFetch = options.fetchFn ?? fetchWithTimeout;
 
@@ -511,8 +548,9 @@ export async function executeWithRetry(
   const requestBodyRedacted = truncateBody(fetchOptions?.body as unknown);
   const isWrite = !READ_ONLY_METHODS.has(method.toUpperCase()) && options.readOnly !== true;
   // Status of the first attempt of a write that was re-sent although the
-  // platform did not clearly reject it (anything but a 429, which the platform
-  // answers without processing). Absent until such a re-send is decided.
+  // platform did not clearly reject it: anything but a 429 that a hook confirms
+  // the platform answered without processing (#493). Absent until such a
+  // re-send is decided.
   let earlierAmbiguousStatus: number | undefined;
   const markEarlier = (error: McpError): void => {
     if (earlierAmbiguousStatus === undefined || !error.data) return;
@@ -666,7 +704,9 @@ export async function executeWithRetry(
             attempt < maxRetries
           ) {
             lastError = envelopeError;
-            if (isWrite) earlierAmbiguousStatus ??= response.status;
+            const rejectedWithoutProcessing =
+              (envelopeError.data as Record<string, unknown>)[REJECTED_WITHOUT_PROCESSING] === true;
+            if (isWrite && !rejectedWithoutProcessing) earlierAmbiguousStatus ??= response.status;
             const delayMs = calculateBackoff(attempt, initialBackoffMs, maxBackoffMs, response);
             logger.warn(
               {
@@ -759,6 +799,14 @@ export async function executeWithRetry(
       // upstream response — the field most likely to hold a `refresh_token` on
       // a 401 — and `url` can carry a credential in a query param.
       url: redactUrl(url),
+      // Where the answer actually came from (#493): a fetch that followed a
+      // redirect answers from another URL than `url`, so a classifier that
+      // trusts a host must read these, not `url`. Only the origin is kept: the
+      // final URL's path and query can carry a signature (`sig`) that
+      // `redactUrl` leaves intact, and this data reaches tool responses and
+      // failure logs.
+      ...(response.redirected ? { responseRedirected: true } : {}),
+      ...responseOriginOf(response.url),
       method: fetchOptions?.method ?? "GET",
       errorBody: redactSecretsInText(errorBody.substring(0, 500)),
       attempt,
@@ -779,10 +827,22 @@ export async function executeWithRetry(
       ? isRetryable(response.status, errorBody)
       : isRetryableStatus(response.status);
     // Asked only for a 429 on a method that is not idempotent, the one case it decides.
-    const platformThrottleConfirmed =
+    // The throttle hook is asked once per 429 to a write (#493: also for an
+    // idempotent method, where it decides only the marking below).
+    const throttleHookConfirmed =
       response.status === 429 &&
-      !IDEMPOTENT_RETRY_METHODS.has(method.toUpperCase()) &&
+      isWrite &&
       isPlatformThrottle?.(response.status, errorBody) === true;
+    const platformThrottleConfirmed =
+      throttleHookConfirmed && !IDEMPOTENT_RETRY_METHODS.has(method.toUpperCase());
+    // A 429 shown to be the platform's own refusal-without-processing (#493).
+    // Only that 429 leaves a re-sent write unmarked; any other 429 is as
+    // ambiguous as a 5xx.
+    const rejectedWithoutProcessing =
+      response.status === 429 &&
+      isWrite &&
+      (throttleHookConfirmed ||
+        isRejectedWithoutProcessing?.(response.status, errorBody, response) === true);
     const retryable =
       statusRetryable &&
       (options.retryNonIdempotent === true ||
@@ -803,7 +863,7 @@ export async function executeWithRetry(
     }
 
     lastError = mcpError;
-    if (isWrite && response.status !== 429) earlierAmbiguousStatus ??= response.status;
+    if (isWrite && !rejectedWithoutProcessing) earlierAmbiguousStatus ??= response.status;
 
     const delayMs =
       requiredDelayMs !== undefined

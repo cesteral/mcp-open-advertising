@@ -1,0 +1,160 @@
+{
+  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the release manifest; the others are listed for docs/verification-status.md.",
+  "package": "tiktok-mcp",
+  "$evidence": "A supervised live run on 2026-12-09 against TikTok Marketing API v1.3, using an approved developer app and a long-term advertiser token. Reads ran against a second advertiser on which the authorizing user holds the Analyst role, and against a test advertiser. Writes went only to that test advertiser, which was still under TikTok's account review: every object was created disabled and only objects created in the run were changed or deleted. Each write ran as a dry run first. Fixes found during the run are in the same PR; a tool whose definition changed afterwards is bound to the hash it ran with.",
+  "tools": {
+    "tiktok_adjust_bids": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "13cb0ebfff6846bf066de15b592bbf3b5412d8a08345cd21d7e9ea73b34ec3d6",
+      "verifiedAt": "2026-12-09",
+      "evidence": "On the test advertiser: one ad group bid raised twice, with the previous bid reported."
+    },
+    "tiktok_bulk_create_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "cd4341b7598b70b839e3aaf9591b3de37eb937a6b02c9c4168ae6bb3add77f12",
+      "verifiedAt": "2026-12-09",
+      "evidence": "On the test advertiser: two ad groups created disabled. Ad groups only."
+    },
+    "tiktok_bulk_update_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "7819858304adff7ab7cba15913aa5e566e74a712a044ab98baf47aa1d83d7c76",
+      "verifiedAt": "2026-12-09",
+      "evidence": "On the test advertiser: two ad groups renamed. Ad groups only."
+    },
+    "tiktok_bulk_update_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "c2519dfc16169ad079de0db8263e65e7bb55476170e402dacdc770bb907566f4",
+      "verifiedAt": "2026-12-09",
+      "evidence": "On the test advertiser: one ad group set ENABLE, then DISABLE."
+    },
+    "tiktok_check_report_status": {
+      "status": "declared",
+      "note": "Never run: needs a task from tiktok_submit_report, which is allowlist-only."
+    },
+    "tiktok_create_entity": {
+      "status": "declared",
+      "testedAt": "2026-12-09",
+      "note": "Live 2026-12-09: campaign and ad group created disabled on the test advertiser. Ad creation never ran (no creative or identity on the account), so the tool is not promoted."
+    },
+    "tiktok_create_smart_plus_entity": {
+      "status": "declared",
+      "note": "Never run. Upgraded Smart+ campaign management is allowlist-only."
+    },
+    "tiktok_delete_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "70427328eaa6e3e36b305f0c8d4a17db69c63b87978ac7147acf981cbd311a1f",
+      "verifiedAt": "2026-12-09",
+      "evidence": "On the test advertiser: two ad groups deleted, then read back as deleted."
+    },
+    "tiktok_download_report": {
+      "status": "declared",
+      "note": "Never run: needs a task from tiktok_submit_report, which is allowlist-only."
+    },
+    "tiktok_duplicate_entity": {
+      "status": "declared",
+      "note": "Never run. TikTok limits the campaign copy task to allowlisted apps."
+    },
+    "tiktok_get_ad_preview": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "2930bc9c7c597960fa884a9572597710f0046fe75d01b5ab8ce86e96a190cbd2",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Returned its documented refusal: TikTok's v1.3 API has no ad-preview endpoint."
+    },
+    "tiktok_get_audience_estimate": {
+      "status": "declared",
+      "testedAt": "2026-12-09",
+      "note": "Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No estimate has been returned."
+    },
+    "tiktok_get_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "9e482a70865a4e68a634f9d7f5c89da5fa478a20ae45247d24bf075c70e4070a",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only."
+    },
+    "tiktok_get_pacing_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "07b4b82b3481d1890510f10e5f22aae74259afc2195c0a5ffaa92cea204521e5",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Campaign pacing against a supplied spend and budget, before the definition gained the optional currency."
+    },
+    "tiktok_get_report": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "a6d34b1190139e01d49ace82d360a71ec5c21650321851785f282eb4d2411199",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Synchronous report at campaign and ad group level, with truncation and nextOffset."
+    },
+    "tiktok_get_report_breakdowns": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "64ab4c119017093bedf829929730a42f82589e3c5de454e5e91f4f2a7efbd966",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Campaign level, broken down by gender and age."
+    },
+    "tiktok_get_smart_plus_entity": {
+      "status": "declared",
+      "testedAt": "2026-12-09",
+      "note": "Live 2026-12-09: only the not-found path ran; neither account has an Upgraded Smart+ campaign."
+    },
+    "tiktok_get_targeting_options": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "73d886007c0211958d254959bdbc95f3650b8f0ad841e93510ddb5b8fd7bf2dd",
+      "verifiedAt": "2026-12-09",
+      "evidence": "LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added."
+    },
+    "tiktok_list_advertisers": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "3e24364ee3cd553a7c3d35763449882f192ca0ede9a094a3236f7bf5802d1c3e",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them."
+    },
+    "tiktok_list_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "146f2e9cda181c0e4066e45fa65b9ee4e9c8884a417262f547ad015ad8ff72f7",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL."
+    },
+    "tiktok_search_targeting": {
+      "status": "declared",
+      "testedAt": "2026-12-09",
+      "note": "Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No result has been returned."
+    },
+    "tiktok_search_tools": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "bee458e4c7f1ec6179e9f7641b6bdd5a2f368b687e8acc5b9135d6e0f007d0c5",
+      "verifiedAt": "2026-12-09",
+      "evidence": "One search by intent."
+    },
+    "tiktok_submit_report": {
+      "status": "declared",
+      "testedAt": "2026-12-09",
+      "note": "Live 2026-12-09: TikTok refused it (40118): asynchronous reports are allowlist-only and the app is not allowlisted."
+    },
+    "tiktok_update_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "50e898c581c5eea9d8590e702dc12c83864727fbdf3ccc00898bb99e7ecf4b4a",
+      "verifiedAt": "2026-12-09",
+      "evidence": "On the test advertiser: campaign rename and budget; ad group schedule and budget. Ads not updated."
+    },
+    "tiktok_update_smart_plus_entity": {
+      "status": "declared",
+      "note": "Never run. Upgraded Smart+ campaign management is allowlist-only."
+    },
+    "tiktok_update_smart_plus_status": {
+      "status": "declared",
+      "note": "Never run. Upgraded Smart+ campaign management is allowlist-only."
+    },
+    "tiktok_upload_image": {
+      "status": "declared",
+      "note": "Never run."
+    },
+    "tiktok_upload_video": {
+      "status": "declared",
+      "note": "Never run."
+    },
+    "tiktok_validate_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "a2b96ff50239d997bc41bf43e909ef2544420fa5467e9e8f9c1cf2769bd658df",
+      "verifiedAt": "2026-12-09",
+      "evidence": "Campaign create payload."
+    }
+  }
+}

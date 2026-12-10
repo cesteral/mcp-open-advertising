@@ -450,8 +450,7 @@ describe("PinterestService", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/v5/ad_accounts/549755813599/ad_previews",
         { pin_id: "7389", creative_type: "MAX_VIDEO" },
-        undefined,
-        { readOnly: true }
+        undefined
       );
       expect(result).toEqual({
         pinId: "7389",

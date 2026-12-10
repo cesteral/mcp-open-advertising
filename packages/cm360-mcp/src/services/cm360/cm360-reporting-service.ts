@@ -93,7 +93,8 @@ export class CM360ReportingService {
     profileId: string,
     config: CM360ReportConfig,
     context?: RequestContext,
-    onDispatch?: () => void
+    onDispatch?: () => void,
+    onReportCreated?: () => void
   ): Promise<{ reportId: string; fileId: string }> {
     // The first request of the write is about to be drawn; a failure from here
     // on is no longer shown not to have sent it (#422).
@@ -107,6 +108,9 @@ export class CM360ReportingService {
     })) as Record<string, unknown>;
 
     const reportId = report.id as string;
+    // The report exists now: a failure of the run cannot show that nothing
+    // was written (#493).
+    onReportCreated?.();
 
     // Run it (non-blocking — don't poll)
     await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);

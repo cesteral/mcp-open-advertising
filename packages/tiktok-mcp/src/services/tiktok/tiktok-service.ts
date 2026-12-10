@@ -350,8 +350,12 @@ export class TikTokService {
     const params: Record<string, string> = {
       page_size: "1",
       fields: JSON.stringify(config.defaultFields),
+      // STATUS_ALL: without it a deleted entity drops out of an id-filtered get a
+      // few minutes after deletion (seen live 2026-12-09), so it reads as "not
+      // found" instead of reading back as deleted (secondary_status *_STATUS_DELETE).
       filtering: JSON.stringify({
         [config.idsField]: [entityId],
+        primary_status: "STATUS_ALL",
       }),
     };
 
@@ -637,6 +641,11 @@ export class TikTokService {
     ) as Promise<TikTokAdvertiserListData>;
   }
 
+  /** The session's advertiser id: the `accountId` of a snapshot whose entity names none. */
+  get advertiserId(): string {
+    return this.httpClient.advertiserId;
+  }
+
   /**
    * The session advertiser's ISO 4217 currency (`advertiser/info/`), read once
    * per session. Every budget this connector returns is in it.
@@ -793,7 +802,7 @@ export class TikTokService {
     context: RequestContext | undefined
   ): Promise<Record<string, unknown>> {
     const isDisabled = (c: Record<string, unknown>) =>
-      typeof c.status === "string" ? c.status.endsWith("_DISABLE") : undefined;
+      typeof c.operation_status === "string" ? c.operation_status === "DISABLE" : undefined;
     let campaign: Record<string, unknown>;
     try {
       campaign = (await this.getEntity("campaign", campaignId, context)) as unknown as Record<

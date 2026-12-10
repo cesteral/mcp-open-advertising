@@ -91,9 +91,17 @@ export interface Harness {
 
 export interface HarnessOptions {
   graphqlUrl?: string;
+  /** The REST base URL (default {@link API}); a TTD host makes a TTD 429 a refusal (#493). */
+  apiUrl?: string;
 }
 
+/** A REST base URL on TTD's own domain, for the definitive 429 (#493). */
+export const TTD_API = "https://api.thetradedesk.com/v3";
+export const TTD_API_HOST = new URL(TTD_API).host;
+
 export function useHarness(options: HarnessOptions = {}): Harness {
+  const apiHost = new URL(options.apiUrl ?? API).host;
+  const gqlHost = new URL(options.graphqlUrl ?? GQL).host;
   const routes: Route[] = [];
   const requests: Wire[] = [];
   let app: any;
@@ -144,10 +152,19 @@ export function useHarness(options: HarnessOptions = {}): Harness {
         return r.match ? r.match(req) : true;
       });
       if (!route) return json(200, {});
-      return route.respond(req);
+      // A real fetch sets `url` to where the answer came from (#493: the TTD
+      // 429 rule reads it). An answer a responder already gave a URL, such as
+      // `redirectedTo`, keeps it.
+      const response = await route.respond(req);
+      if (!response.url) Object.defineProperty(response, "url", { value: url });
+      return response;
     });
     const server = createMcpHttpServer(
-      { ...baseConfig, ttdGraphqlUrl: options.graphqlUrl ?? GQL },
+      {
+        ...baseConfig,
+        ttdApiBaseUrl: options.apiUrl ?? API,
+        ttdGraphqlUrl: options.graphqlUrl ?? GQL,
+      },
       logger
     );
     app = server.app;
@@ -166,7 +183,7 @@ export function useHarness(options: HarnessOptions = {}): Harness {
     writes: () =>
       requests.filter(
         (r) =>
-          (r.host === API_HOST || r.host === GQL_HOST) &&
+          (r.host === apiHost || r.host === gqlHost) &&
           r.method !== "GET" &&
           (r.body as any)?.query !== "{ __typename }"
       ),
@@ -235,3 +252,25 @@ export const sequence = (...responders: Respond[]): Respond => {
 /** A route predicate: the GraphQL document names `operation`. */
 export const gql = (operation: string) => (req: Wire) =>
   new RegExp(`\\b${operation}\\s*[({]`).test(String((req.body as any)?.query ?? ""));
+
+/** A 429 that asks for no wait (`Retry-After: 0`), so the client re-sends a PUT. */
+export const throttledNow =
+  (body: unknown = { Message: "Rate limit exceeded" }): Respond =>
+  () =>
+    new Response(JSON.stringify(body), {
+      status: 429,
+      headers: { "content-type": "application/json", "Retry-After": "0" },
+    });
+
+/**
+ * The answer a fetch gives after following a redirect to `finalUrl` (#493):
+ * `redirected` is true and `url` is the final URL, not the one requested.
+ */
+export const redirectedTo =
+  (finalUrl: string, respond: Respond): Respond =>
+  async (req) => {
+    const response = await respond(req);
+    Object.defineProperty(response, "redirected", { value: true });
+    Object.defineProperty(response, "url", { value: finalUrl });
+    return response;
+  };

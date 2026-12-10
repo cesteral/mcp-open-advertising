@@ -187,7 +187,8 @@ export async function duplicateEntityLogic(
       input.entityType,
       newId,
       campaign,
-      await resolveTiktokCurrency(tiktokService, input.entityType, campaign, context)
+      await resolveTiktokCurrency(tiktokService, input.entityType, campaign, context),
+      tiktokService.advertiserId
     );
 
     return {

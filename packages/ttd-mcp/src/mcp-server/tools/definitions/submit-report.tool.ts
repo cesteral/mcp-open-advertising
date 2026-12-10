@@ -130,7 +130,7 @@ export const SubmitReportOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the submission did: `applied` (TTD answered 2xx to the schedule POST with a ReportScheduleId), `refused` (with evidence: a check before any TTD request, such as a missing advertiser scope) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx without a ReportScheduleId). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+        "What the submission did: `applied` (TTD answered 2xx to the schedule POST with a ReportScheduleId), `refused` (with evidence: a check before any TTD request, such as a missing advertiser scope; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 2xx without a ReportScheduleId). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
       ),
   })
   .describe("Report submission result");

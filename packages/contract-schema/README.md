@@ -15,6 +15,12 @@ package owns _the shape of what gets governed_:
     — the loose shape governance parses untrusted tool lists with, so it can
     apply contract-promise checks (`requiresValidation`, …) as specific
     admission reason codes rather than a generic parse failure.
+- **Validation-only controls** — `validationOnlyControls` on a write annotation
+  (2.7.0): switches the tool passes through to the platform that ask it to check
+  the write and not make it (Meta's `execution_options: ["validate_only"]`),
+  each by its path in the arguments (`"*"` = every array element) and, for a
+  list, the value that turns it on. `validationOnlyControlIsOn` is the reference
+  reading; a governance consumer refuses a call that turns one on.
 - **Canonical enums** — `CESTERAL_WRITE_OPERATIONS` / `writeOperationSchema`
   and `canonicalEntityKindSchema` / `CanonicalEntityKind`.
 - **`contractId` derivation** — `deriveContractId`, `safeDeriveContractId`,
@@ -23,7 +29,12 @@ package owns _the shape of what gets governed_:
   `normalizedEntitySnapshotSchema`, `dispatchedCapabilitySchema`,
   `effectDryRunResultSchema`, and their TS mirrors.
 - **Write outcome** — `writeOutcomeSchema` / `WRITE_OUTCOME_VERSION`: whether a
-  write was applied, refused with evidence, or is unknown.
+  write was applied, refused with evidence, or is unknown. `writeOutcomeSchema` is
+  the shape a tool advertises in its `outputSchema` (unchanged since 2.4.0);
+  `writeOutcomeReaderSchema` (2.8.0) is what a reader parses an outcome with. It
+  adds `upstream_envelope_rejection` evidence: a 2xx answer carrying the
+  platform's own error code (TikTok answers most errors as HTTP 200). A reader
+  still on `writeOutcomeSchema` reads that form as malformed, so as `unknown`.
 - **Release attestation manifest** — `cesteralManifestSchema`. An entry may carry an
   optional `hashAlg` naming the canonicalization its `definitionHash` was computed under
   (`HASH_ALGS` / `hashAlgSchema`; absent means `cesteral-c14n-v1`). The algorithms live in

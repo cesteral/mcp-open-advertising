@@ -19,7 +19,7 @@ import {
   DispatchedCapabilitySchema,
 } from "@cesteral/shared";
 import {
-  gadsWriteOutcomeOptions,
+  gadsPartialFailureWriteOutcomeOptions,
   mutateRowOutcome,
   partialFailureErrors,
   resourceNameOfMutateResult,
@@ -135,7 +135,9 @@ export async function bulkCreateEntitiesLogic(
   // The write outcome (#444): a failure before the :mutate request is a refusal
   // with evidence; each row states its own outcome and the batch's follows from
   // its rows (`bulkWriteOutcome`).
-  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+  // The :mutate is sent with `partialFailure: true`, so an error answer to it is
+  // never a refusal (docs/write-outcome.md).
+  return withWriteFailureOutcome(gadsPartialFailureWriteOutcomeOptions, async (markDispatched) => {
     // Reuse the symbolic batch validator on the execute path: the dry-run
     // branch is opt-in, so without this an empty/degenerate item (Zod's
     // z.record admits {}) would otherwise reach the platform API.

@@ -137,6 +137,8 @@ Set these in `packages/dv360-mcp/.env`:
 
 (`DV360_SERVICE_ACCOUNT_JSON`, the base64-encoded key, works instead of the file path.)
 
+To use your own DV360 login instead of a service account, set `DV360_CLIENT_ID`, `DV360_CLIENT_SECRET` and `DV360_REFRESH_TOKEN` (and no service account); see [OAuth user login setup](../../packages/dv360-mcp/docs/OAUTH_USER_SETUP.md).
+
 ### 4. Start and connect
 
 ```bash

@@ -123,9 +123,15 @@ export const DV360_HIGH_LATENCY_TIMEOUT_MS = 120_000;
  * `advertisers.lineItems.patch` and `advertisers.campaigns.delete`. The 10s
  * default could abort one of these while it is still committing, and the
  * caller would then re-issue a write that already landed.
+ *
+ * `creatives.create` is not flagged by Discovery, but a hosted creative
+ * processes its uploaded asset: a live attach exceeded the 10s default while
+ * DV360 went on to create the creative (2026-12-10), so the write was reported
+ * `unknown` for a creative that existed. It takes the same 120s the asset
+ * upload itself uses.
  */
 const HIGH_LATENCY_WRITES: Readonly<Record<"create" | "patch" | "delete", ReadonlySet<string>>> = {
-  create: new Set(["advertiser"]),
+  create: new Set(["advertiser", "creative"]),
   patch: new Set(["lineItem"]),
   delete: new Set(["campaign"]),
 };

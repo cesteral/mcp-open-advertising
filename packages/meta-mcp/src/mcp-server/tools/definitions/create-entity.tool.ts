@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { META_DATA_VALIDATE_ONLY } from "../utils/validation-only-controls.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type MetaEntityType } from "../utils/entity-mapping.js";
 import {
@@ -234,6 +235,9 @@ export const createEntityTool = {
       kind: "write",
       writeClass: "entity",
       executableArgsExclude: ["dry_run"],
+      // Meta's `execution_options: ["validate_only"]` passes through in the Graph body:
+      // governance refuses a call that turns it on (owner ruling, 5 Dec 2026).
+      validationOnlyControls: META_DATA_VALIDATE_ONLY,
       platform: "meta_ads",
       contractPlatformSlug: "meta",
       contractToolSlug: "create_entity",

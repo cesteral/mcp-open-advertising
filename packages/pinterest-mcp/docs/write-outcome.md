@@ -13,6 +13,8 @@ There is **no definitive-rejection set**. A 4xx is `refused` only when the answe
 - No `// basis:` comment in the package cites Pinterest's error table. The OpenAPI description the package cites (`info.version 5.28.0`) is cited for paths, parameters and schemas only.
 - The shared "retry after 429" policy alone is not a basis: it is the generic rule of `executeWithRetry`, not a Pinterest fact, and without Pinterest's error format a 429 from Pinterest cannot be told from a proxy's.
 
+**Vendor docs checked for #493 (2026-12-10), still no set.** The pinterest/api-description v5 `openapi.json` (info.version 5.32.0) gives every entity create and update the same responses: 400, 401, 403, 404, 429 and `default`, each with the generic `{code, message}` error schema ("Generic Error", "Default error response"). The 429 description, "The user has sent too many requests in a given amount of time and is being rate limited.", carries no code number. The other descriptions are generic HTTP text. None says the request was rejected as a whole or that nothing was applied, and none says whether a 4xx on a multi-item request applied any item. The developers.pinterest.com error-code and rate-limit pages are rendered from the same spec. All-or-nothing wording exists only for other endpoints (product tags, bid options). So the spec grounds no set.
+
 So every upstream 4xx is `unknown`, and the only refusals are the checks that ran before any request left (`pre_dispatch`). To add a definitive set later: cite Pinterest's error table in a `basis:` comment, parse the error body in the client (`buildErrorData`), and pass `definitiveRejection` to `pinterestWriteOutcomeOptions`.
 
 ## What is refused

@@ -2,9 +2,14 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { majorToMinorUnits } from "@cesteral/shared";
-import type { CanonicalStatus, NormalizedEntitySnapshot, RequestContext } from "@cesteral/shared";
+import type { NormalizedEntitySnapshot, RequestContext } from "@cesteral/shared";
 import {
+  budgetKindOf,
   ENTITY_KIND_MAP,
+  normalizeStatus,
+  snapshotAccountId,
+  snapshotParentsOf,
+  snapshotSchedule,
   resolveTiktokCurrency,
   type TiktokServiceLike,
 } from "./capture-snapshot.js";
@@ -13,25 +18,13 @@ import { getSmartPlusEntityConfig, type SmartPlusEntityType } from "./smart-plus
 /**
  * Canonical snapshots for Upgraded Smart+ entities.
  *
- * The legacy builder (`capture-snapshot.ts`) reads `status` with a
- * `CAMPAIGN_STATUS_ENABLE`-style suffix. The Smart+ create / get responses carry
+ * The legacy builder (`capture-snapshot.ts`) shares the status mapping. The
+ * Smart+ create / get responses carry
  * `operation_status` (`ENABLE` / `DISABLE` / `DELETE`; ads also `FROZEN`, "the ad
  * is terminated and cannot be enabled"), and a Smart+ campaign's default budget
  * mode is `BUDGET_MODE_DYNAMIC_DAILY_BUDGET` (an average daily budget), which the
- * legacy builder would not count as a daily budget.
+ * legacy builder shares that mapping (`budgetKindOf`).
  */
-
-function normalizeSmartPlusStatus(raw: unknown): {
-  canonical: CanonicalStatus;
-  platformRaw: string;
-} {
-  const platformRaw = typeof raw === "string" ? raw : "";
-  let canonical: CanonicalStatus = "unknown";
-  if (platformRaw === "ENABLE") canonical = "active";
-  else if (platformRaw === "DISABLE") canonical = "paused";
-  else if (platformRaw === "DELETE") canonical = "deleted";
-  return { canonical, platformRaw };
-}
 
 /** Pure builder: `current` overlaid with `patch`, normalized. */
 export function buildSmartPlusSnapshot(
@@ -39,7 +32,8 @@ export function buildSmartPlusSnapshot(
   entityId: string,
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
-  currency: string
+  currency: string,
+  fallbackAccountId?: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -52,10 +46,7 @@ export function buildSmartPlusSnapshot(
   if (entityKind !== "ad") {
     const amountMinor = majorToMinorUnits(merged.budget, currency);
     money = amountMinor != null ? { amountMinor, currency } : null;
-    isDaily =
-      merged.budget_mode === "BUDGET_MODE_DAY" ||
-      merged.budget_mode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET";
-    isLifetime = merged.budget_mode === "BUDGET_MODE_TOTAL";
+    ({ isDaily, isLifetime } = budgetKindOf(merged.budget_mode));
   }
 
   const displayName =
@@ -73,16 +64,14 @@ export function buildSmartPlusSnapshot(
     entityKind,
     platformEntityId: entityId,
     displayName,
-    accountId: typeof merged.advertiser_id === "string" ? merged.advertiser_id : null,
-    status: normalizeSmartPlusStatus(merged.operation_status),
+    accountId: snapshotAccountId(merged, fallbackAccountId),
+    status: normalizeStatus(merged.operation_status, merged.secondary_status),
     budget: {
       daily: isDaily ? money : null,
       lifetime: isLifetime ? money : null,
     },
-    schedule: {
-      startAt: typeof merged.schedule_start_time === "string" ? merged.schedule_start_time : null,
-      endAt: typeof merged.schedule_end_time === "string" ? merged.schedule_end_time : null,
-    },
+    schedule: snapshotSchedule(merged),
+    ...snapshotParentsOf(entityKind, merged),
   };
 }
 
@@ -91,7 +80,8 @@ export function smartPlusSnapshotFromEntity(
   entityType: string,
   entityId: string,
   entity: Record<string, unknown>,
-  currency: string
+  currency: string,
+  fallbackAccountId?: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
@@ -104,10 +94,14 @@ export function smartPlusSnapshotFromEntity(
   ) {
     return undefined;
   }
-  return buildSmartPlusSnapshot(entityType, entityId, entity, {}, currency) ?? undefined;
+  return (
+    buildSmartPlusSnapshot(entityType, entityId, entity, {}, currency, fallbackAccountId) ??
+    undefined
+  );
 }
 
-export interface SmartPlusServiceLike extends Pick<TiktokServiceLike, "getAccountCurrency"> {
+export interface SmartPlusServiceLike
+  extends Pick<TiktokServiceLike, "advertiserId" | "getAccountCurrency"> {
   getSmartPlusEntity?: (
     entityType: SmartPlusEntityType,
     entityId: string,
@@ -129,7 +123,14 @@ export async function captureSmartPlusEntity(
       | undefined;
     if (!current || typeof current !== "object") return undefined;
     const currency = await resolveTiktokCurrency(service, entityType, current, context);
-    const snapshot = buildSmartPlusSnapshot(entityType, entityId, current, {}, currency);
+    const snapshot = buildSmartPlusSnapshot(
+      entityType,
+      entityId,
+      current,
+      {},
+      currency,
+      service.advertiserId
+    );
     return { entity: current, ...(snapshot ? { snapshot } : {}) };
   } catch {
     return undefined;

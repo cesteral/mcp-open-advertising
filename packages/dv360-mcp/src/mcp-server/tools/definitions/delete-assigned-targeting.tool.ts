@@ -200,7 +200,8 @@ async function runDeleteAssignedTargeting(
 
     return {
       confirmed: true,
-      success: false,
+      // The projection, consistent with `dryRun.wouldSucceed`: nothing was deleted.
+      success: wouldSucceed,
       deletedTargetingOptionId: input.assignedTargetingOptionId,
       parentType: input.parentType,
       targetingType: input.targetingType,

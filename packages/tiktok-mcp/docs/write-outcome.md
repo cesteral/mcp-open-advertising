@@ -10,23 +10,32 @@ TikTok answers almost every request, errors included, as HTTP 200 with its envel
 
 - **`pre_dispatch`**: a check that ran before any request to TikTok left: input validation (an empty payload, an invalid body), a mismatched `advertiserId`, a declined confirmation, a batch the rate limiter cannot admit, a copy request for an ad group or ad, a media URL that could not be fetched. The SDK's own argument validation, which runs before the tool, is stated `refused` by the backstop. The read an `adjust_bids` row makes before its update sends no write, so a row whose read fails is `refused`.
 - **`upstream_rejection`**: a real 4xx status, whose body is TikTok's envelope, with a code in the definitive set below. The evidence carries the status, TikTok's code and its bounded, redacted error body.
+- **`upstream_envelope_rejection`** (#493, contract-schema 2.8.0): an HTTP 200 envelope error with one of the two throttle codes, 40100 or 40132 (`TIKTOK_ENVELOPE_REJECTION_CODES`). The access-token codes are not refused on this path: see below. The evidence carries `httpStatus: 200`, TikTok's code as `platformCode` and TikTok's message; `operationId` is the envelope's `request_id`. TikTok's "Return codes" page says the return code takes precedence over the HTTP status: a 200 with an error code is an unsuccessful call.
 
 ### The definitive set
 
 `TIKTOK_DEFINITIVE_REJECTION_CODES`: 40100 (REQUEST_TOO_FREQUENT), 40132 (REQUEST_FREQUENCY_LIMITED), 40102 (ACCESS_TOKEN_EXPIRE), 40104 (EMPTY_ACCESS_TOKEN), 40105 (INVALID_ACCESS_TOKEN).
 
-basis: the codes and their names are the vendor's own table in the official SDK (`python_sdk/business_api_client/tiktok_business/tiktok_code.py`, `NumericErrorCodes`), which `tiktok-http-client.ts` already cites for its error mapping.
+basis: TikTok API for Business, [Return codes](https://business-api.tiktok.com/portal/docs?id=1737172488964097) (Marketing API v1.3 appendix, "Return codes for unsuccessful calls") and [Rate limits](https://business-api.tiktok.com/portal/docs?id=1740029171730433), read 2026-12-10 in a rendered browser (the portal is client-side). The names match the vendor's table in the official SDK (`python_sdk/business_api_client/tiktok_business/tiktok_code.py`, `NumericErrorCodes`), which `tiktok-http-client.ts` cites.
 
-- The two throttle codes are in the client's `RATE_LIMIT_CODES`: it re-sends a write after them, which is only safe because TikTok rejected the call without running it. Platform-facts `tiktok.rate_limit_default` names them as the throttle codes.
-- The three access-token codes are the client's `AUTH_ERROR_CODES`: the request carried no usable credential, so it was not authenticated and cannot have run.
+| Code  | Name                      | What TikTok's docs say                                                                                                                                                 |
+| ----- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 40100 | REQUEST_TOO_FREQUENT      | "Rate limit or quota related": the request is throttled. Rate limits page: once a limit is met the server returns code 40100, "which means your request was throttled" |
+| 40132 | REQUEST_FREQUENCY_LIMITED | "Rate limit or quota related": the request "has been denied" under a QPS limit on a field value                                                                        |
+| 40102 | ACCESS_TOKEN_EXPIRE       | "Authentication related": the access token has expired; call again with a valid one                                                                                    |
+| 40104 | EMPTY_ACCESS_TOKEN        | "Authentication related": the access token is empty                                                                                                                    |
+| 40105 | INVALID_ACCESS_TOKEN      | "Authentication related": invalid or incorrect access token                                                                                                            |
+
+- The two throttle codes are in the client's `RATE_LIMIT_CODES`. The docs say a throttled request is not served, so the client re-sends a write after one without marking the re-send as possibly applied (`REJECTED_WITHOUT_PROCESSING`); a write whose every attempt is throttled is `refused`.
+- The three access-token codes are the client's `AUTH_ERROR_CODES`. On a real 4xx they keep the basis they have had since #444: the call carried no usable credential, so it had no account to act on. **On HTTP 200 they are `unknown`** (owner decision on #508): the docs class them as unsuccessful calls but do not show that the endpoint rejected the whole write, so the HTTP-200 path waits for that evidence.
 
 Not in the set, so `unknown`: the invalid-parameter codes (40000, 40002), the permission codes (40001, 40003, 40130) and the advertiser codes (40013, 40300, 40301). Their names say the request was invalid or not allowed, but nothing the repo cites says TikTok decides that before it runs any part of a request that names several entities (a status change takes up to 20 ids), so a rejection is not shown to have changed nothing.
 
 ## What is `unknown`
 
-- **An error TikTok answers as HTTP 200, whatever its code.** The outcome schema states upstream refusal evidence as a 4xx (`httpStatus` 400-499), and the shared classifier reads an answer below 400 as one that did not confirm the write. So even a throttle or token code answered with HTTP 200 is `unknown`. This is conservative, not a claim that the write happened; making it a refusal needs a shared change (an `upstream_rejection` that can state an envelope code on a 200).
+- **An error TikTok answers as HTTP 200 with any code but 40100 or 40132**: the access-token codes 40102, 40104 and 40105, and 40002, 40001, 50000 and the rest. Before #493 every HTTP 200 error was `unknown`.
 - No answer (a timeout, a dropped connection), a 5xx, a 408, a 4xx that is not TikTok's envelope (a proxy's plain text, an HTML page), a 4xx whose code is not in the set, a 200 whose body is not JSON.
-- A re-sent write: when the client re-sent a write after an answer that was not a clean rejection, whatever ends the call is `unknown` (`earlierAttemptMayHaveApplied`).
+- A re-sent write: when the client re-sent a write after an answer that was not a clean rejection, whatever ends the call is `unknown` (`earlierAttemptMayHaveApplied`). A re-send after a throttle code is not such a case (see above).
 - A failure raised locally after the tool started but before a request left (the token fetch, the local rate limiter) is `unknown`, as for Meta: the write was not sent, but the app keeps the hold.
 - `code: 0` that does not confirm the write:
   - a create must name what it created (`campaign_id`, `adgroup_id`, `ad_id`, `ad_ids`, `smart_plus_ad_id`, `creative_id` or `id`); the Smart+ create must carry the entity's own id field;
@@ -36,7 +45,7 @@ Not in the set, so `unknown`: the invalid-parameter codes (40000, 40002), the pe
 
 ## `tiktok_duplicate_entity` (the asynchronous copy, #470)
 
-The create request (`campaign/copy/task/create/`) is classified like any write. Once TikTok has accepted the task (the answer names a `task_id`), every later failure is `unknown`, whatever status the failing request got: a check that errors (even with a definitive 4xx), a task that fails, a task that has not finished within the poll limit, and a failure of the read-back. The copy may exist. A task that finished `SUCCESS` and named the new campaign is `applied`, with the task id as `operationId`. An answer with no `task_id` (ad group errors) is `unknown`, not `refused`: the schema has no evidence for it.
+The create request (`campaign/copy/task/create/`) is classified like any write, so a throttle code answered as HTTP 200 is `refused` (`upstream_envelope_rejection`) and a token code answered as HTTP 200 is `unknown`. Once TikTok has accepted the task (the answer names a `task_id`), every later failure is `unknown`, whatever status the failing request got: a check that errors (even with a definitive 4xx), a task that fails, a task that has not finished within the poll limit, and a failure of the read-back. The copy may exist. A task that finished `SUCCESS` and named the new campaign is `applied`, with the task id as `operationId`. An answer with no `task_id` (ad group errors) is `unknown`, not `refused`: the schema has no evidence for it.
 
 ## Bulk tools
 
@@ -48,4 +57,4 @@ An error's `request_id` (the envelope's, as `tiktokRequestId`) when it is id-sha
 
 ## Retries
 
-`TIKTOK_RETRY_CONFIG` allows 3 retries. A POST is re-sent only after an envelope error with a throttle code (40100, 40132: `retryable`, answered as HTTP 200, a path the shared method guard does not govern). It is not re-sent after an HTTP 429 (the client supplies no `isPlatformThrottle` hook, so a 429 is not shown to be TikTok's own), a timeout, a network error or a 5xx (the shared guard `isMethodSafeToResend`), and no endpoint here opts into `retryNonIdempotent`. Every write in this package is a POST, uploads included (multipart, same guard). A write re-sent after a throttle envelope answered with HTTP 200 carries `earlierAttemptMayHaveApplied`, so one that then fails is `unknown`; one that then succeeds is `applied`.
+`TIKTOK_RETRY_CONFIG` allows 3 retries. A POST is re-sent only after an envelope error with a throttle code (40100, 40132: `retryable`, answered as HTTP 200, a path the shared method guard does not govern). It is not re-sent after an HTTP 429 (the client supplies no `isPlatformThrottle` hook, so a 429 is not shown to be TikTok's own), a timeout, a network error or a 5xx (the shared guard `isMethodSafeToResend`), and no endpoint here opts into `retryNonIdempotent`. Every write in this package is a POST, uploads included (multipart, same guard). The client marks a throttle envelope `rejectedWithoutProcessing` (TikTok documents the call as throttled), so a write re-sent after one does not carry `earlierAttemptMayHaveApplied`: one that then fails is classified by its last answer (`refused` if that is a throttle code, otherwise `unknown`), and one that then succeeds is `applied`. Before #493 a write re-sent after a throttle was always `unknown` if it failed.

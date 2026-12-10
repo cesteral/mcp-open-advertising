@@ -30,6 +30,32 @@ const GENERATED_DIR = path.join(PACKAGE_ROOT, "src", "generated");
 const TEMP_SPEC_PATH = path.join(GENERATED_DIR, "pinterest-openapi-temp.json");
 const TYPES_PATH = path.join(GENERATED_DIR, "types.ts");
 
+/**
+ * Properties whose spec `example` quotes a real contract naming a third-party
+ * company. The example is documentation only (the type is `string` either
+ * way), and this open-source repo names no company other than the platforms.
+ */
+const THIRD_PARTY_EXAMPLE_PROPERTIES = new Set(["us_terms"]);
+
+function stripThirdPartyExamples(node: unknown): void {
+  if (Array.isArray(node)) {
+    node.forEach(stripThirdPartyExamples);
+    return;
+  }
+  if (node === null || typeof node !== "object") return;
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if (
+      THIRD_PARTY_EXAMPLE_PROPERTIES.has(key) &&
+      value !== null &&
+      typeof value === "object" &&
+      "example" in value
+    ) {
+      delete (value as Record<string, unknown>).example;
+    }
+    stripThirdPartyExamples(value);
+  }
+}
+
 async function main(): Promise<void> {
   console.log("Fetching Pinterest API v5 OpenAPI spec...");
   console.log(`  URL: ${PINTEREST_OPENAPI_URL}`);
@@ -63,8 +89,10 @@ async function main(): Promise<void> {
     `  Spec version: Pinterest REST API ${infoVersion ?? "(unknown)"} (OpenAPI ${openapiVersion})`
   );
 
+  stripThirdPartyExamples(parsed);
+
   await fs.mkdir(GENERATED_DIR, { recursive: true });
-  await fs.writeFile(TEMP_SPEC_PATH, spec, "utf-8");
+  await fs.writeFile(TEMP_SPEC_PATH, JSON.stringify(parsed), "utf-8");
   console.log(`  Temp spec saved to: ${TEMP_SPEC_PATH}`);
 
   console.log("Generating TypeScript types with openapi-typescript...");

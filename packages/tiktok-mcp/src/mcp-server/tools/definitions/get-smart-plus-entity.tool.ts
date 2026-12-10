@@ -64,7 +64,8 @@ export async function getSmartPlusEntityLogic(
     input.entityType,
     input.entityId,
     entity,
-    await resolveTiktokCurrency(tiktokService, input.entityType, entity, context)
+    await resolveTiktokCurrency(tiktokService, input.entityType, entity, context),
+    tiktokService.advertiserId
   );
 
   return { entity, timestamp: new Date().toISOString(), ...(snapshot ?? {}) };
