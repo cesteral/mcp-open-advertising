@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { checkCustomBiddingAlgorithmType } from "../utils/dry-run.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -193,7 +194,11 @@ async function runManageCustomBiddingRules(
       action: input.action,
       customBiddingAlgorithmId: input.customBiddingAlgorithmId ?? "",
       timestamp: new Date().toISOString(),
-      dryRun: buildRulesEffectDryRun(input),
+      dryRun: await buildRulesEffectDryRun(
+        input,
+        resolveSessionServices(sdkContext).dv360Service,
+        context
+      ),
       dispatchedCapability,
     };
   }
@@ -369,9 +374,13 @@ async function runManageCustomBiddingRules(
  * Symbolic effect dry-run for `dv360_manage_custom_bidding_rules`. A preview
  * cannot elicit interactively, so action-specific required fields (algorithm id
  * always; rulesContent for upload; rules id for get; owner scope) surface as
- * validation errors when absent. Pure (no I/O); never includes rulesContent.
+ * validation errors when absent. Reads the algorithm (one GET) to check its type; never includes rulesContent.
  */
-function buildRulesEffectDryRun(input: ManageCustomBiddingRulesInput): EffectDryRunResult {
+async function buildRulesEffectDryRun(
+  input: ManageCustomBiddingRulesInput,
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<EffectDryRunResult> {
   const errors = [] as { code: string; message: string; field?: string }[];
   if (!input.customBiddingAlgorithmId)
     errors.push({
@@ -397,6 +406,22 @@ function buildRulesEffectDryRun(input: ManageCustomBiddingRulesInput): EffectDry
       message: "customBiddingAlgorithmRulesId is required for the get action",
       field: "customBiddingAlgorithmRulesId",
     });
+
+  // The algorithm must be of the type this tool works on; checked only once the
+  // ids are there to read it with.
+  if (errors.length === 0 && input.customBiddingAlgorithmId) {
+    const mismatch = await checkCustomBiddingAlgorithmType(
+      dv360Service,
+      {
+        customBiddingAlgorithmId: input.customBiddingAlgorithmId,
+        advertiserId: input.advertiserId,
+        partnerId: input.partnerId,
+      },
+      "RULE_BASED",
+      context
+    );
+    if (mismatch) errors.push(mismatch);
+  }
 
   return assertGovernedEffectDryRun(
     {

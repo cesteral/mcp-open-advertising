@@ -1258,7 +1258,13 @@ describe("custom bidding", () => {
       expectOneTokenPerApiCallOnPartner("555");
     });
 
-    it("dry_run sends nothing", async () => {
+    it("dry_run only reads the algorithm to check its type", async () => {
+      // basis: `customBiddingAlgorithms.get`; the upload chain is never sent.
+      stub.route({
+        method: "GET",
+        path: "/v4/customBiddingAlgorithms/7001",
+        response: { customBiddingAlgorithmId: "7001", customBiddingAlgorithmType: "SCRIPT_BASED" },
+      });
       await manageCustomBiddingScriptLogic(
         ManageCustomBiddingScriptInputSchema.parse({
           customBiddingAlgorithmId: "7001",
@@ -1270,7 +1276,7 @@ describe("custom bidding", () => {
         ctx,
         sdk
       );
-      expect(apiRequests()).toHaveLength(0);
+      expect(apiRequests().map((r) => r.method)).toEqual(["GET"]);
     });
   });
 
@@ -1296,7 +1302,13 @@ describe("custom bidding", () => {
       expectOneTokenPerApiCall();
     });
 
-    it("dry_run sends nothing", async () => {
+    it("dry_run only reads the algorithm to check its type", async () => {
+      // basis: `customBiddingAlgorithms.get`; the upload chain is never sent.
+      stub.route({
+        method: "GET",
+        path: "/v4/customBiddingAlgorithms/7001",
+        response: { customBiddingAlgorithmId: "7001", customBiddingAlgorithmType: "RULE_BASED" },
+      });
       await manageCustomBiddingRulesLogic(
         ManageCustomBiddingRulesInputSchema.parse({
           customBiddingAlgorithmId: "7001",
@@ -1308,7 +1320,7 @@ describe("custom bidding", () => {
         ctx,
         sdk
       );
-      expect(apiRequests()).toHaveLength(0);
+      expect(apiRequests().map((r) => r.method)).toEqual(["GET"]);
     });
   });
 });

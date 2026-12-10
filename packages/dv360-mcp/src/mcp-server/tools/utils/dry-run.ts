@@ -574,3 +574,40 @@ export async function runDv360DuplicateDryRun(
   };
   return inScope ? assertGovernedDryRunResult(result, "dv360_duplicate_entity") : result;
 }
+
+/**
+ * Dry-run check shared by `dv360_manage_custom_bidding_script` (SCRIPT_BASED
+ * algorithms) and `_rules` (RULE_BASED): read the algorithm and refuse one of
+ * the other type, which DV360 would reject at execute ("SCRIPT_BASED not
+ * supported via API"). An unreadable algorithm is an error too, since the call
+ * could not succeed against it. Returns the error, or undefined when it fits.
+ */
+export async function checkCustomBiddingAlgorithmType(
+  dv360Service: Dv360ServiceLike,
+  ids: { customBiddingAlgorithmId: string; advertiserId?: string; partnerId?: string },
+  expected: "SCRIPT_BASED" | "RULE_BASED",
+  context: RequestContext
+): Promise<DryRunValidationError | undefined> {
+  try {
+    const algorithm = (await dv360Service.getEntity?.(
+      "customBiddingAlgorithm",
+      Object.fromEntries(Object.entries(ids).filter(([, v]) => v)) as Record<string, string>,
+      context
+    )) as { customBiddingAlgorithmType?: string } | undefined;
+    const actual = algorithm?.customBiddingAlgorithmType;
+    if (actual !== expected) {
+      return {
+        code: "ALGORITHM_TYPE_MISMATCH",
+        message: `Algorithm ${ids.customBiddingAlgorithmId} is ${actual ?? "of unknown type"}; this tool works on ${expected} algorithms only`,
+        field: "customBiddingAlgorithmId",
+      };
+    }
+  } catch (error) {
+    return {
+      code: "ENTITY_READ_FAILED",
+      message: `Could not read algorithm ${ids.customBiddingAlgorithmId}: ${error instanceof Error ? error.message : String(error)}`,
+      field: "customBiddingAlgorithmId",
+    };
+  }
+  return undefined;
+}
