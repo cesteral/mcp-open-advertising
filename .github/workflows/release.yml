@@ -129,6 +129,15 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/mcp-publisher" /usr/local/bin/mcp-publisher
           mcp-publisher --help > /dev/null
 
+      # #507: the MCP Registry validates each server against npm, and a version
+      # npm has just accepted can take a while to appear there. v1.17.1 and
+      # v1.18.0 both failed the Registry step with "version 'X' was not found
+      # (status: 404)". Wait, bounded, until npm serves every package's version.
+      # Before the login, because the Registry JWT lives about ten minutes. The
+      # Registry step below also retries that exact 404 a few times.
+      - name: Wait for npm to serve the new versions
+        run: node scripts/wait-for-npm-versions.mjs --fleet
+
       - name: Authenticate mcp-publisher (GitHub OIDC)
         run: mcp-publisher login github-oidc
 

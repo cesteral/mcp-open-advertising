@@ -103,20 +103,50 @@ fi
 # stays a hard failure. Without this, the first release after the initial
 # publish always exits non-zero on the unchanged servers — defeating the
 # documented idempotency of a re-run.
+#
+# The Registry validates each server against npm, and a version npm has just
+# accepted can take a while to appear there (#507: v1.17.1 and v1.18.0 both
+# failed here with `version 'X' was not found (status: 404)`). So the step first
+# waits, bounded, until npm serves every package's workspace version
+# (scripts/wait-for-npm-versions.mjs; release.yml also runs it as its own step
+# before the Registry login, so this call normally returns at once), and then
+# retries a publish that still meets that exact 404 after a growing pause
+# (MCP_REGISTRY_RETRY_DELAYS, seconds). Any other failure is not retried. The
+# pauses are kept short because the Registry JWT lives about ten minutes.
+REGISTRY_NPM_404='was not found \(status: 404\)'
+MCP_REGISTRY_RETRY_DELAYS="${MCP_REGISTRY_RETRY_DELAYS:-10 20 40 60}"
+
 publish_to_registry() {
   local failures=()
-  local server mcp_out mcp_exit f
+  local server mcp_out mcp_exit f delay
+  if [ "$DRY_RUN" = true ]; then
+    echo "  (dry-run) node scripts/wait-for-npm-versions.mjs --fleet"
+  else
+    node "$REPO_ROOT/scripts/wait-for-npm-versions.mjs" --fleet \
+      || err "npm does not serve every version yet; the MCP Registry would reject them. Re-run this step later."
+  fi
   log "Publishing to MCP Registry..."
   for server in "${SERVERS[@]}"; do
     log "  Publishing $server to MCP Registry..."
     if [ "$DRY_RUN" = true ]; then
       echo "  (dry-run) cd packages/$server && mcp-publisher publish"
     else
-      set +e
-      mcp_out=$(cd "packages/$server" && mcp-publisher publish 2>&1)
-      mcp_exit=$?
-      set -e
-      echo "$mcp_out"
+      # shellcheck disable=SC2086 # the delays are a space-separated list of numbers
+      set -- $MCP_REGISTRY_RETRY_DELAYS
+      for (( ; ; )); do
+        set +e
+        mcp_out=$(cd "packages/$server" && mcp-publisher publish 2>&1)
+        mcp_exit=$?
+        set -e
+        echo "$mcp_out"
+        if [ "$mcp_exit" -eq 0 ] || [ "$#" -eq 0 ] || ! grep -qE "$REGISTRY_NPM_404" <<<"$mcp_out"; then
+          break
+        fi
+        delay="$1"
+        shift
+        log "  npm has not caught up for @cesteral/$server yet; retrying in ${delay}s..."
+        sleep "$delay"
+      done
       if [ "$mcp_exit" -eq 0 ]; then
         : # published cleanly
       elif grep -qF 'cannot publish duplicate version' <<<"$mcp_out"; then
