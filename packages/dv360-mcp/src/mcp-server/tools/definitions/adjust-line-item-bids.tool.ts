@@ -501,6 +501,8 @@ async function projectAdjustBids(
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
   const successful: AdjustLineItemBidsOutput["successful"] = [];
   const failed: AdjustLineItemBidsOutput["failed"] = [];
+  // Rows not read because the batch was refused on capacity.
+  let skipped = 0;
 
   for (const [i, a] of adjustments.entries()) {
     if (!Number.isInteger(a.newBidMicros) || a.newBidMicros <= 0) {
@@ -511,9 +513,28 @@ async function projectAdjustBids(
       });
       continue;
     }
-    const advertiserId = a.advertiserId?.trim();
-    const lineItemId = a.lineItemId?.trim();
-    if (capacityErrors.length > 0 || !advertiserId || !lineItemId) continue;
+    const advertiserId = a.advertiserId?.trim() || undefined;
+    const lineItemId = a.lineItemId?.trim() || undefined;
+    // A row with a missing id is a failure of the preview, not a row to skip:
+    // the real call would prompt for the id, which a dry run cannot do, so it
+    // could not tell whether the row would apply.
+    const missing = !lineItemId ? "lineItemId" : !advertiserId ? "advertiserId" : undefined;
+    if (missing || !advertiserId || !lineItemId) {
+      const message =
+        `adjustments.${i}.${missing ?? "lineItemId"} is missing or empty, so this row cannot be previewed. ` +
+        "Supply it (a real call would prompt for it).";
+      validationErrors.push({
+        code: missing === "advertiserId" ? "MISSING_ADVERTISER_ID" : "MISSING_LINE_ITEM_ID",
+        message,
+        field: `adjustments.${i}.${missing ?? "lineItemId"}`,
+      });
+      failed.push({ advertiserId, lineItemId, error: message });
+      continue;
+    }
+    if (capacityErrors.length > 0) {
+      skipped += 1;
+      continue;
+    }
 
     const refuse = (code: string, message: string, extra?: { lineItemName?: string }) => {
       validationErrors.push({ code, message, field: `adjustments.${i}.lineItemId` });
@@ -555,7 +576,16 @@ async function projectAdjustBids(
 
   const expectedEffect: EffectResult = {
     effectKind: "bids_adjusted",
-    summary: { entity_label: "line_item", requested: adjustments.length },
+    summary: {
+      entity_label: "line_item",
+      requested: adjustments.length,
+      // A preview, never an applied change: nothing was written.
+      projected: true,
+      projected_changes: successful.length,
+      projected_failed: failed.length,
+      ...(skipped > 0 ? { projected_skipped: skipped } : {}),
+      applied: 0,
+    },
   };
 
   const dryRun = assertGovernedEffectDryRun(
@@ -590,6 +620,9 @@ export function adjustLineItemBidsResponseFormatter(
         text:
           `Dry run: adjusting bids on ${n} line item(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          (result.successful.length > 0
+            ? `\n\nProjected bid changes (NOT applied; a preview only):\n${JSON.stringify(result.successful, null, 2)}`
+            : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
