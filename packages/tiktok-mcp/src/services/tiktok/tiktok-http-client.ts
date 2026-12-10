@@ -4,7 +4,12 @@
 import type { Logger } from "pino";
 import type { TikTokAppCredentials, TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
 import { McpError, JsonRpcErrorCode, mapHttpStatusToJsonRpc, redactUrl } from "@cesteral/shared";
-import { fetchWithTimeout, buildMultipartFormData, executeWithRetry } from "@cesteral/shared";
+import {
+  fetchWithTimeout,
+  buildMultipartFormData,
+  executeWithRetry,
+  REJECTED_WITHOUT_PROCESSING,
+} from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withTikTokApiSpan } from "../../utils/platform.js";
 
@@ -58,7 +63,18 @@ const PERMISSION_ERROR_CODES = new Set([40001, 40003, 40130]);
 /** Request rejected as invalid: 40000 INVALID_PARAMS, 40002 PARAM_ERROR. */
 const INVALID_PARAM_CODES = new Set([40000, 40002]);
 
-/** Throttling: 40100 REQUEST_TOO_FREQUENT, 40132 REQUEST_FREQUENCY_LIMITED. */
+/**
+ * Throttling: 40100 REQUEST_TOO_FREQUENT, 40132 REQUEST_FREQUENCY_LIMITED.
+ *
+ * basis: TikTok's "Rate limits" page (https://business-api.tiktok.com/portal/docs?id=1740029171730433):
+ * once a limit is met "the server returns "code": 40100, which means your request
+ * was throttled"; the "Return codes" appendix
+ * (https://business-api.tiktok.com/portal/docs?id=1737172488964097, "Rate limit or
+ * quota related") describes 40100 as "your request is throttled" and 40132 as a
+ * request that "has been denied" under a per-field-value QPS limit. A throttled
+ * call is not run, so a write re-sent after one is not marked as possibly applied
+ * (REJECTED_WITHOUT_PROCESSING).
+ */
 const RATE_LIMIT_CODES = new Set([40100, 40132]);
 
 /** Advertiser problems: 40300 ADVERTISER_NOT_EXIST, 40301 ADVERTISER_ROLE_ERROR, 40013 SANDBOX_ADV_NOT_EXIST. */
@@ -165,6 +181,7 @@ function validateTikTokEnvelope(body: unknown): unknown {
     tiktokCode: json.code,
     tiktokRequestId: json.request_id,
     retryable,
+    ...(retryable ? { [REJECTED_WITHOUT_PROCESSING]: true } : {}),
     ...(nextAction ? { nextAction } : {}),
   });
 }

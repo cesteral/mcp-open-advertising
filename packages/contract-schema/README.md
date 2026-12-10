@@ -29,7 +29,12 @@ package owns _the shape of what gets governed_:
   `normalizedEntitySnapshotSchema`, `dispatchedCapabilitySchema`,
   `effectDryRunResultSchema`, and their TS mirrors.
 - **Write outcome** — `writeOutcomeSchema` / `WRITE_OUTCOME_VERSION`: whether a
-  write was applied, refused with evidence, or is unknown.
+  write was applied, refused with evidence, or is unknown. `writeOutcomeSchema` is
+  the shape a tool advertises in its `outputSchema` (unchanged since 2.4.0);
+  `writeOutcomeReaderSchema` (2.8.0) is what a reader parses an outcome with. It
+  adds `upstream_envelope_rejection` evidence: a 2xx answer carrying the
+  platform's own error code (TikTok answers most errors as HTTP 200). A reader
+  still on `writeOutcomeSchema` reads that form as malformed, so as `unknown`.
 - **Release attestation manifest** — `cesteralManifestSchema`. An entry may carry an
   optional `hashAlg` naming the canonicalization its `definitionHash` was computed under
   (`HASH_ALGS` / `hashAlgSchema`; absent means `cesteral-c14n-v1`). The algorithms live in
