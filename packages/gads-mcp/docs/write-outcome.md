@@ -23,7 +23,7 @@ Google Ads answers a failed request with a google.rpc.Status whose `details` car
 }
 ```
 
-`googleAdsErrorFields` (the client's `buildErrorData`) reads `error.status` only when it is an upper-case code, `error.code` equals the HTTP status, and `details` carries a `GoogleAdsFailure`. It puts `googleStatus`, `googleCode` and `googleAdsErrorCodes` (`<category>.<value>` per error) on `McpError.data`. A 4xx is `refused` with `upstream_rejection` evidence (`platformCode` is the status) only when the request was sent **without** `partialFailure` and one of these holds:
+`googleAdsErrorFields` (the client's `buildErrorData`) reads `error.status` only when it is an upper-case code, `error.code` equals the HTTP status, and `details` carries a `GoogleAdsFailure`. It puts `googleStatus`, `googleCode` and `googleAdsErrorCodes` (`<category>.<value>` per error) on `McpError.data`. A 4xx is `refused` with `upstream_rejection` evidence (`platformCode` is the status) only when the request was sent **without** `partialFailure` and the RPC status arrives with the HTTP status this table pairs it with. An allowlisted status on any other HTTP status, such as HTTP 429 with `status: "NOT_FOUND"`, is an inconsistent envelope and stays `unknown`. The pairs are those of Google's canonical code table:
 
 | Status                                                                                        | HTTP | Why it is in                                                                                                                                                                        |
 | --------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -48,6 +48,7 @@ Not in the set, so `unknown`:
 - ABORTED (409). The table describes it as a concurrency conflict and puts it on the retry list.
 - CANCELLED, UNKNOWN, INTERNAL, DATA_LOSS, UNIMPLEMENTED, UNAVAILABLE and DEADLINE_EXCEEDED.
 - Any status the list does not name.
+- A status in the set on an HTTP status other than its documented one (a status/HTTP mismatch).
 - Any 4xx that is not in the envelope: a proxy's plain text, an HTML page, a Google front end's error with no `GoogleAdsFailure`, or a code that disagrees with the HTTP status.
 - A re-sent write (`earlierAttemptMayHaveApplied`).
 

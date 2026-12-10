@@ -27,8 +27,9 @@ export const GADS_REQUEST_ID_HEADER = "request-id";
  * "details": [{ "@type": "…/google.ads.googleads.vNN.errors.GoogleAdsFailure",
  * "errors": [{ "errorCode": { "<category>": "<value>" }, … }], "requestId" }] } }`
  * (`parseGAdsErrors` in gads-http-client.ts reads the same envelope). Only that
- * envelope, with a `status` in {@link GADS_DEFINITIVE_REJECTION_STATUSES}, on a
- * request that was not sent with `partialFailure: true`, is a refusal.
+ * envelope, with a `status` in {@link GADS_DEFINITIVE_REJECTION_STATUSES} answered
+ * with that status's documented HTTP status, on a request that was not sent
+ * with `partialFailure: true`, is a refusal.
  */
 
 /**
@@ -64,16 +65,24 @@ export const GADS_REQUEST_ID_HEADER = "request-id";
  * UNKNOWN, INTERNAL, DATA_LOSS, UNIMPLEMENTED, UNAVAILABLE, DEADLINE_EXCEEDED
  * (5xx; "transient server errors" the page says to retry), and any status this
  * list does not name.
+ *
+ * Each status counts only with the HTTP status the same table pairs it with:
+ * an answer whose RPC status and HTTP status are not that documented pair
+ * (HTTP 429 with `status: "NOT_FOUND"`, say) is inconsistent, so it is not
+ * the platform's own rejection and stays `unknown`.
  */
-export const GADS_DEFINITIVE_REJECTION_STATUSES: ReadonlySet<string> = new Set([
-  "INVALID_ARGUMENT",
-  "FAILED_PRECONDITION",
-  "OUT_OF_RANGE",
-  "UNAUTHENTICATED",
-  "PERMISSION_DENIED",
-  "NOT_FOUND",
-  "ALREADY_EXISTS",
+export const GADS_DEFINITIVE_REJECTION_STATUSES: ReadonlyMap<string, number> = new Map([
+  ["INVALID_ARGUMENT", 400],
+  ["FAILED_PRECONDITION", 400],
+  ["OUT_OF_RANGE", 400],
+  ["UNAUTHENTICATED", 401],
+  ["PERMISSION_DENIED", 403],
+  ["NOT_FOUND", 404],
+  ["ALREADY_EXISTS", 409],
 ]);
+
+/** RESOURCE_EXHAUSTED's documented HTTP status in the same table. */
+export const GADS_RESOURCE_EXHAUSTED_HTTP_STATUS = 429;
 
 /**
  * The one `GoogleAdsFailure` error code that makes a RESOURCE_EXHAUSTED answer
@@ -147,9 +156,14 @@ export function googleAdsErrorFields(
 /** Whether `data` (an upstream error's fields) is a Google Ads definitive rejection. */
 export function isGadsDefinitiveRejection(data: Record<string, unknown>): boolean {
   const status = data.googleStatus;
-  if (typeof status !== "string") return false;
-  if (GADS_DEFINITIVE_REJECTION_STATUSES.has(status)) return true;
-  if (status !== "RESOURCE_EXHAUSTED") return false;
+  const httpStatus = data.httpStatus;
+  if (typeof status !== "string" || typeof httpStatus !== "number") return false;
+  // The documented (RPC status, HTTP status) pair, and nothing else.
+  const documented = GADS_DEFINITIVE_REJECTION_STATUSES.get(status);
+  if (documented !== undefined) return documented === httpStatus;
+  if (status !== "RESOURCE_EXHAUSTED" || httpStatus !== GADS_RESOURCE_EXHAUSTED_HTTP_STATUS) {
+    return false;
+  }
   const codes = data.googleAdsErrorCodes;
   return (
     Array.isArray(codes) &&

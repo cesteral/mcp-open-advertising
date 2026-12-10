@@ -99,6 +99,12 @@ const adsBody = (
     },
   });
 
+/** The fields the classifier reads: the HTTP status and the envelope's own. */
+const fields = (code: number, raw: string): Record<string, unknown> => ({
+  httpStatus: code,
+  ...googleAdsErrorFields(code, raw),
+});
+
 /** An upstream error as the client builds it (`executeWithRetry` + `buildErrorData`). */
 const upstreamError = (code: number, raw: string, extra: Record<string, unknown> = {}) =>
   new McpError(JsonRpcErrorCode.InvalidRequest, "Google Ads said no", {
@@ -110,17 +116,15 @@ const upstreamError = (code: number, raw: string, extra: Record<string, unknown>
 
 describe("the definitive-rejection set (#493)", () => {
   it("is exactly the client-error statuses of Google's canonical table", () => {
-    expect([...GADS_DEFINITIVE_REJECTION_STATUSES].sort()).toEqual(
-      [
-        "ALREADY_EXISTS",
-        "FAILED_PRECONDITION",
-        "INVALID_ARGUMENT",
-        "NOT_FOUND",
-        "OUT_OF_RANGE",
-        "PERMISSION_DENIED",
-        "UNAUTHENTICATED",
-      ].sort()
-    );
+    expect(Object.fromEntries(GADS_DEFINITIVE_REJECTION_STATUSES)).toEqual({
+      INVALID_ARGUMENT: 400,
+      FAILED_PRECONDITION: 400,
+      OUT_OF_RANGE: 400,
+      UNAUTHENTICATED: 401,
+      PERMISSION_DENIED: 403,
+      NOT_FOUND: 404,
+      ALREADY_EXISTS: 409,
+    });
   });
 
   it.each([
@@ -161,25 +165,55 @@ describe("the definitive-rejection set (#493)", () => {
 
   it("refuses RESOURCE_EXHAUSTED only when every error is QuotaError.RESOURCE_TEMPORARILY_EXHAUSTED", () => {
     const rate = { quotaError: "RESOURCE_TEMPORARILY_EXHAUSTED" };
+    const quota = { quotaError: "RESOURCE_EXHAUSTED" };
+    expect(isGadsDefinitiveRejection(fields(429, adsBody("RESOURCE_EXHAUSTED", 429, rate)))).toBe(
+      true
+    );
     expect(
-      isGadsDefinitiveRejection(googleAdsErrorFields(429, adsBody("RESOURCE_EXHAUSTED", 429, rate)))
-    ).toBe(true);
-    expect(
-      isGadsDefinitiveRejection(
-        googleAdsErrorFields(
-          429,
-          adsBody("RESOURCE_EXHAUSTED", 429, rate, { quotaError: "RESOURCE_EXHAUSTED" })
-        )
-      )
+      isGadsDefinitiveRejection(fields(429, adsBody("RESOURCE_EXHAUSTED", 429, rate, quota)))
     ).toBe(false);
-    expect(
-      isGadsDefinitiveRejection(
-        googleAdsErrorFields(
-          429,
-          adsBody("RESOURCE_EXHAUSTED", 429, { quotaError: "RESOURCE_EXHAUSTED" })
-        )
-      )
-    ).toBe(false);
+    expect(isGadsDefinitiveRejection(fields(429, adsBody("RESOURCE_EXHAUSTED", 429, quota)))).toBe(
+      false
+    );
+  });
+
+  // The owner's review of #509: an allowlisted RPC status counts only with the
+  // HTTP status Google's table pairs it with. The envelope's `code` matches the
+  // HTTP status in every case here, so only the pairing decides.
+  it.each([
+    ["NOT_FOUND", 429],
+    ["NOT_FOUND", 400],
+    ["INVALID_ARGUMENT", 404],
+    ["INVALID_ARGUMENT", 409],
+    ["FAILED_PRECONDITION", 412],
+    ["UNAUTHENTICATED", 403],
+    ["PERMISSION_DENIED", 401],
+    ["ALREADY_EXISTS", 400],
+    ["OUT_OF_RANGE", 416],
+  ])("leaves %s on HTTP %i unknown: not the documented pair", (status, code) => {
+    expect(isGadsDefinitiveRejection(fields(code, adsBody(status, code)))).toBe(false);
+    const outcome = classifyUpstreamWriteError(
+      upstreamError(code, adsBody(status, code)),
+      gadsWriteOutcomeOptions(0)
+    );
+    expect(outcome.state).toBe("unknown");
+    expect(outcome.evidence).toBeUndefined();
+  });
+
+  it("leaves the rate-limit RESOURCE_EXHAUSTED unknown on any HTTP status but 429", () => {
+    const rate = { quotaError: "RESOURCE_TEMPORARILY_EXHAUSTED" };
+    expect(isGadsDefinitiveRejection(fields(403, adsBody("RESOURCE_EXHAUSTED", 403, rate)))).toBe(
+      false
+    );
+    expect(isGadsDefinitiveRejection(fields(400, adsBody("RESOURCE_EXHAUSTED", 400, rate)))).toBe(
+      false
+    );
+  });
+
+  it("needs the HTTP status: fields without it are not a refusal", () => {
+    expect(isGadsDefinitiveRejection(googleAdsErrorFields(404, adsBody("NOT_FOUND", 404)))).toBe(
+      false
+    );
   });
 
   it("never refuses a request sent with partialFailure: true", () => {

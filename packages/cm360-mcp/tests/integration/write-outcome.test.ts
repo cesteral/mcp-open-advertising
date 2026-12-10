@@ -442,6 +442,32 @@ describe("CM360 write tools state their write outcome (#444)", () => {
       }
     );
 
+    it.each([
+      ["no domain", [{ reason: "notFound", message: "m" }]],
+      ["a foreign domain", [{ domain: "dfareporting", reason: "notFound", message: "m" }]],
+      [
+        "a mix of global and a foreign domain",
+        [
+          { domain: "global", reason: "notFound", message: "m" },
+          { domain: "usageLimits", reason: "notFound", message: "m" },
+        ],
+      ],
+    ])("stays unknown for a cited 404 notFound on an entry with %s", async (_label, errors) => {
+      route({
+        method: w.method,
+        path: w.path,
+        status: 404,
+        response: { error: { code: 404, message: "not found", errors } },
+      });
+
+      const result = await run();
+
+      expect(writes()).toHaveLength(1);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("unknown");
+      expect(outcome.evidence).toBeUndefined();
+    });
+
     it("stays unknown when one of several reasons is outside the set", async () => {
       route({
         method: w.method,

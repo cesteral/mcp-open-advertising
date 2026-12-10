@@ -24,6 +24,18 @@ const body = (code: number, ...reasons: string[]) =>
     error: { code, message: "m", errors: reasons.map((reason) => ({ domain: "global", reason })) },
   });
 
+/** A body whose entries name their own domain (`undefined` leaves it out). */
+const bodyWithDomains = (code: number, ...entries: Array<[string | undefined, string]>) =>
+  JSON.stringify({
+    error: {
+      code,
+      message: "m",
+      errors: entries.map(([domain, reason]) =>
+        domain === undefined ? { reason } : { domain, reason }
+      ),
+    },
+  });
+
 /** An upstream error as the client builds it (`executeWithRetry` + `buildErrorData`). */
 const upstreamError = (status: number, raw: string, extra: Record<string, unknown> = {}) =>
   new McpError(JsonRpcErrorCode.InvalidRequest, "CM360 said no", {
@@ -53,7 +65,11 @@ describe("cm360ErrorFields", () => {
   it("reads the reasons of CM360's documented envelope", () => {
     expect(cm360ErrorFields(400, body(400, "invalid", "required"))).toEqual({
       cm360Reasons: ["invalid", "required"],
+      cm360Domains: ["global", "global"],
       googleCode: 400,
+    });
+    expect(cm360ErrorFields(400, bodyWithDomains(400, [undefined, "invalid"]))).toMatchObject({
+      cm360Domains: [null],
     });
   });
 
@@ -122,12 +138,67 @@ describe("classification", () => {
   });
 
   it("needs every reason in the set", () => {
-    expect(isCm360DefinitiveRejection({ httpStatus: 400, cm360Reasons: ["invalid"] })).toBe(true);
+    const global = (n: number) => Array(n).fill("global");
     expect(
-      isCm360DefinitiveRejection({ httpStatus: 400, cm360Reasons: ["invalid", "badRequest"] })
+      isCm360DefinitiveRejection({
+        httpStatus: 400,
+        cm360Reasons: ["invalid"],
+        cm360Domains: global(1),
+      })
+    ).toBe(true);
+    expect(
+      isCm360DefinitiveRejection({
+        httpStatus: 400,
+        cm360Reasons: ["invalid", "badRequest"],
+        cm360Domains: global(2),
+      })
     ).toBe(false);
-    expect(isCm360DefinitiveRejection({ httpStatus: 400, cm360Reasons: [] })).toBe(false);
+    expect(
+      isCm360DefinitiveRejection({ httpStatus: 400, cm360Reasons: [], cm360Domains: [] })
+    ).toBe(false);
     expect(isCm360DefinitiveRejection({ httpStatus: 400 })).toBe(false);
+  });
+
+  it.each([
+    ["no domain", [[undefined, "notFound"]]],
+    ["a foreign domain", [["dfareporting", "notFound"]]],
+    ["usageLimits (another Google domain)", [["usageLimits", "notFound"]]],
+    [
+      "a mix of global and a foreign domain",
+      [
+        ["global", "notFound"],
+        ["youtube.common", "notFound"],
+      ],
+    ],
+    [
+      "a mix of global and no domain",
+      [
+        ["global", "notFound"],
+        [undefined, "notFound"],
+      ],
+    ],
+  ] as Array<[string, Array<[string | undefined, string]>]>)(
+    "leaves a cited reason unknown on an entry with %s",
+    (_label, entries) => {
+      const outcome = classifyUpstreamWriteError(
+        upstreamError(404, bodyWithDomains(404, ...entries)),
+        cm360WriteOutcomeOptions
+      );
+      expect(outcome.state).toBe("unknown");
+      expect(outcome.evidence).toBeUndefined();
+    }
+  );
+
+  it("refuses when every entry is global and cited", () => {
+    const outcome = classifyUpstreamWriteError(
+      upstreamError(404, bodyWithDomains(404, ["global", "notFound"], ["global", "notFound"])),
+      cm360WriteOutcomeOptions
+    );
+    expect(outcome.state).toBe("refused");
+  });
+
+  it("never reads a domain from the reason fields alone (no domain fields: not refused)", () => {
+    expect(isCm360DefinitiveRejection({ httpStatus: 404, cm360Reasons: ["notFound"] })).toBe(false);
   });
 
   it("states a bulk row refused for a definitive rejection, unknown otherwise", () => {

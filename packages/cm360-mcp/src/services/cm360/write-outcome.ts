@@ -20,8 +20,8 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions } from "@cesteral/shared
  * own error reference documents:
  * `{ "error": { "errors": [{ "domain", "reason", "message", … }], "code": <http status>, "message" } }`.
  * Only an envelope whose `error.code` is the HTTP status and every one of whose
- * `errors[].reason` values is in {@link CM360_DEFINITIVE_REJECTION_REASONS} for
- * that status is a refusal; every other 4xx (a proxy's plain text, an HTML
+ * `errors[]` entries has `domain: "global"` and a `reason` in
+ * {@link CM360_DEFINITIVE_REJECTION_REASONS} for that status is a refusal; every other 4xx (a proxy's plain text, an HTML
  * page, a reason outside the set, a truncated body) is `unknown`.
  *
  * dfareporting returns no request or trace id header that this package reads,
@@ -47,6 +47,11 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions } from "@cesteral/shared
  * resource (an insert, update, patch or delete), so a failed request applied
  * nothing.
  *
+ * The page defines these reasons in the `global` error domain, so a reason
+ * counts only on an entry whose `domain` is `"global"`. The same reason with
+ * no domain or another domain, or a mix of domains, is not the cited row, and
+ * stays `unknown` ({@link CM360_ERROR_DOMAIN}).
+ *
  * Deliberately NOT in the set, so they stay `unknown`: rows whose description
  * states a condition without saying the request failed (400 `badRequest`,
  * `required`, `parseError`; 401 `authError`, `unauthorized`, `expired`,
@@ -66,6 +71,9 @@ export const CM360_DEFINITIVE_REJECTION_REASONS: ReadonlySet<string> = new Set([
   "409:duplicate",
 ]);
 
+/** The error domain core_errors defines the cited reasons in. */
+export const CM360_ERROR_DOMAIN = "global";
+
 /**
  * The CM360 error envelope's own fields in a raw error body, for
  * `McpError.data` (the client's `buildErrorData`). Empty unless the body is a
@@ -76,7 +84,7 @@ export const CM360_DEFINITIVE_REJECTION_REASONS: ReadonlySet<string> = new Set([
 export function cm360ErrorFields(
   httpStatus: number,
   rawBody: string
-): { cm360Reasons?: string[]; googleCode?: number } {
+): { cm360Reasons?: string[]; cm360Domains?: Array<string | null>; googleCode?: number } {
   try {
     const parsed = JSON.parse(rawBody) as { error?: { code?: unknown; errors?: unknown } } | null;
     const error = parsed?.error;
@@ -90,15 +98,18 @@ export function cm360ErrorFields(
       return {};
     }
     const reasons: string[] = [];
+    // One domain per entry, `null` where it has none, so a missing domain is
+    // seen rather than skipped.
+    const domains: Array<string | null> = [];
     for (const entry of error.errors) {
-      const reason =
-        typeof entry === "object" && entry !== null
-          ? (entry as Record<string, unknown>).reason
-          : undefined;
+      const fields =
+        typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : {};
+      const reason = fields.reason;
       if (typeof reason !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(reason)) return {};
       reasons.push(reason);
+      domains.push(typeof fields.domain === "string" ? fields.domain.slice(0, 64) : null);
     }
-    return { cm360Reasons: reasons, googleCode: error.code };
+    return { cm360Reasons: reasons, cm360Domains: domains, googleCode: error.code };
   } catch {
     // not JSON: not the platform's envelope
   }
@@ -108,11 +119,16 @@ export function cm360ErrorFields(
 /** Whether `data` (an upstream error's fields) is a CM360 definitive rejection. */
 export function isCm360DefinitiveRejection(data: Record<string, unknown>): boolean {
   const reasons = data.cm360Reasons;
+  const domains = data.cm360Domains;
   const status = data.httpStatus;
   return (
     typeof status === "number" &&
     Array.isArray(reasons) &&
+    Array.isArray(domains) &&
     reasons.length > 0 &&
+    domains.length === reasons.length &&
+    // Every entry is the cited row: the `global` domain and a reason in the set.
+    domains.every((domain) => domain === CM360_ERROR_DOMAIN) &&
     reasons.every((reason) => CM360_DEFINITIVE_REJECTION_REASONS.has(`${status}:${String(reason)}`))
   );
 }

@@ -20,7 +20,7 @@ dfareporting answers errors in the Google JSON error envelope that CM360's error
 
 `cm360ErrorFields` (the client's `buildErrorData`) reads `error.errors[].reason` only when `error.code` equals the HTTP status and every error carries a string `reason`. It puts `cm360Reasons` and `googleCode` on `McpError.data`. That page documents no `error.status` (google.rpc.Code), so the set is keyed on (HTTP status, reason), not on a status.
 
-A 4xx is `refused` with `upstream_rejection` evidence (`platformCode` is the reason) only when **every** reason is in `CM360_DEFINITIVE_REJECTION_REASONS` for its status. Those are the rows whose own description says the request failed or cannot be completed:
+`cm360ErrorFields` also keeps each entry's `domain` (`cm360Domains`, `null` when absent). A 4xx is `refused` with `upstream_rejection` evidence (`platformCode` is the reason) only when **every** entry has `domain: "global"`, the domain the page defines these reasons in, and a reason in `CM360_DEFINITIVE_REJECTION_REASONS` for its status. Those are the rows whose own description says the request failed or cannot be completed:
 
 | HTTP | reason                  | The vendor's description says                                            |
 | ---- | ----------------------- | ------------------------------------------------------------------------ |
@@ -40,6 +40,7 @@ Not in the set, so `unknown`:
 - Every 5xx.
 - A reason the list does not name.
 - A mix of reasons with one outside the set.
+- A cited reason on an entry with no `domain`, with another domain, or in a body that mixes `global` with any other domain or with none.
 - A Google error object with no `errors[]` reasons.
 - A reason in the set but on a status it is not listed for.
 - A 4xx not in the envelope: a proxy's plain text, an HTML page, or a code that disagrees with the HTTP status.

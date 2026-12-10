@@ -399,6 +399,28 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
 
+    it.each([
+      ["NOT_FOUND", 429],
+      ["INVALID_ARGUMENT", 404],
+      ["PERMISSION_DENIED", 400],
+    ])(
+      "stays unknown for %s on HTTP %i (code matches, but not the documented pair), sent once",
+      async (status, code) => {
+        route({
+          status: code,
+          response: googleError(status, code),
+          headers: { "Retry-After": "0" },
+        });
+
+        const result = await call(app, "gads_update_entity", args());
+
+        expect(writes(stub)).toHaveLength(1);
+        const outcome = outcomeOf(result);
+        expect(outcome.state).toBe("unknown");
+        expect(outcome.evidence).toBeUndefined();
+      }
+    );
+
     it("stays unknown when the envelope's code disagrees with the HTTP status", async () => {
       route({ status: 400, response: googleError("NOT_FOUND", 404) });
 
