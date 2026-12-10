@@ -161,6 +161,20 @@ function createInputSchema(): z.ZodType<any> {
           path: ["data", "optimizationObjective"],
         });
       }
+
+      // DV360 refuses a line item create that does not state whether it serves
+      // EU political ads (HTTP 400, seen live 2026-12-10). The generated schema
+      // has the field optional (the same field is optional on update), so
+      // enforce it for create here, dry run included.
+      if (input.entityType === "lineItem" && mergedData.containsEuPoliticalAds == null) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "DV360 requires `containsEuPoliticalAds` when creating line items. " +
+            "Set CONTAINS_EU_POLITICAL_ADVERTISING or DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING.",
+          path: ["data", "containsEuPoliticalAds"],
+        });
+      }
     })
     .describe("Parameters for creating a DV360 entity");
 }

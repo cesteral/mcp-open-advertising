@@ -251,6 +251,26 @@ describe("dv360_create_entity", () => {
       expect(mockDv360Service.createEntity).not.toHaveBeenCalled();
     });
 
+    it("rejects line item creates without containsEuPoliticalAds, dry run included (DV360 refuses them)", async () => {
+      const input = {
+        entityType: "lineItem",
+        advertiserId: "adv-1",
+        insertionOrderId: "io-1",
+        data: { displayName: "LI", entityStatus: "ENTITY_STATUS_DRAFT" },
+      };
+      await expect(
+        createEntityLogic(input as any, createMockContext(), createMockSdkContext())
+      ).rejects.toThrow(/containsEuPoliticalAds/);
+      await expect(
+        createEntityLogic(
+          { ...input, dry_run: true } as any,
+          createMockContext(),
+          createMockSdkContext()
+        )
+      ).rejects.toThrow(/containsEuPoliticalAds/);
+      expect(mockDv360Service.createEntity).not.toHaveBeenCalled();
+    });
+
     it("accepts insertion order creates with optimizationObjective", async () => {
       mockDv360Service.createEntity.mockResolvedValueOnce({
         displayName: "IO",

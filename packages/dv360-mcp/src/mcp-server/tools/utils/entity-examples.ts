@@ -134,6 +134,41 @@ const LINE_ITEM_EXAMPLES: EntityExample[] = [
     notes:
       "Markup amount is in micros. This is the margin added on top of media costs. Common for reseller models.",
   },
+  {
+    operation: "Create line item",
+    description: "Create a display line item under an insertion order (dv360_create_entity)",
+    category: "general",
+    data: {
+      displayName: "LI - Display Prospecting",
+      lineItemType: "LINE_ITEM_TYPE_DISPLAY_DEFAULT",
+      entityStatus: "ENTITY_STATUS_DRAFT",
+      containsEuPoliticalAds: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+      flight: {
+        flightDateType: "LINE_ITEM_FLIGHT_DATE_TYPE_CUSTOM",
+        dateRange: {
+          startDate: { year: 2027, month: 1, day: 20 },
+          endDate: { year: 2027, month: 2, day: 20 },
+        },
+      },
+      budget: {
+        budgetAllocationType: "LINE_ITEM_BUDGET_ALLOCATION_TYPE_FIXED",
+        budgetUnit: "BUDGET_UNIT_CURRENCY",
+        maxAmount: "50000000",
+      },
+      pacing: {
+        pacingPeriod: "PACING_PERIOD_FLIGHT",
+        pacingType: "PACING_TYPE_EVEN",
+      },
+      partnerRevenueModel: {
+        markupType: "PARTNER_REVENUE_MODEL_MARKUP_TYPE_TOTAL_MEDIA_COST_MARKUP",
+        markupAmount: "0",
+      },
+      bidStrategy: { fixedBid: { bidAmountMicros: "1000000" } },
+    },
+    updateMask: "",
+    notes:
+      "Pass as `data` to dv360_create_entity with advertiserId and insertionOrderId. DV360 refuses a create without `containsEuPoliticalAds` (HTTP 400); the tool rejects it up front, dry run included. Create accepts only ENTITY_STATUS_DRAFT. `budget.budgetUnit` is output-only and inherited from the insertion order.",
+  },
 ];
 
 /**
@@ -261,6 +296,35 @@ const INSERTION_ORDER_EXAMPLES: EntityExample[] = [
     updateMask: "optimizationObjective",
     notes:
       "Values: CONVERSION, CLICK, BRAND_AWARENESS, CUSTOM, NO_OBJECTIVE. Required at creation since DV360 API v4 — use NO_OBJECTIVE to opt out of objective-based optimization.",
+  },
+  {
+    operation: "Create insertion order",
+    description: "Create an insertion order under a campaign (dv360_create_entity)",
+    category: "general",
+    data: {
+      displayName: "IO - Display Prospecting",
+      entityStatus: "ENTITY_STATUS_DRAFT",
+      optimizationObjective: "CONVERSION",
+      kpi: { kpiType: "KPI_TYPE_CPA", kpiAmountMicros: "20000000" },
+      frequencyCap: { maxImpressions: 5, timeUnit: "TIME_UNIT_DAYS", timeUnitCount: 1 },
+      pacing: { pacingPeriod: "PACING_PERIOD_FLIGHT", pacingType: "PACING_TYPE_EVEN" },
+      budget: {
+        budgetUnit: "BUDGET_UNIT_CURRENCY",
+        automationType: "INSERTION_ORDER_AUTOMATION_TYPE_BUDGET",
+        budgetSegments: [
+          {
+            budgetAmountMicros: "50000000000",
+            dateRange: {
+              startDate: { year: 2027, month: 1, day: 15 },
+              endDate: { year: 2027, month: 3, day: 31 },
+            },
+          },
+        ],
+      },
+    },
+    updateMask: "",
+    notes:
+      "Pass as `data` to dv360_create_entity with advertiserId and campaignId. DV360 requires `kpi` and `optimizationObjective` on create (use NO_OBJECTIVE to opt out of objective-based optimization); create accepts only ENTITY_STATUS_DRAFT.",
   },
 ];
 
