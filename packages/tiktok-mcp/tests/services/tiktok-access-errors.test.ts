@@ -22,7 +22,11 @@ vi.mock("@cesteral/shared", async (importOriginal) => {
 import { fetchWithTimeout, JsonRpcErrorCode } from "@cesteral/shared";
 const mockFetchWithTimeout = vi.mocked(fetchWithTimeout);
 
-import { TikTokHttpClient } from "../../src/services/tiktok/tiktok-http-client.js";
+import {
+  TIKTOK_RETRY_CONFIG,
+  TikTokHttpClient,
+  isTikTokRetryable,
+} from "../../src/services/tiktok/tiktok-http-client.js";
 import {
   TIKTOK_AUTHORIZATION_FAQ_URL,
   TikTokAccessError,
@@ -210,6 +214,98 @@ describe("TikTokHttpClient access errors (#502)", () => {
       docsUrl: TIKTOK_AUTHORIZATION_FAQ_URL,
     });
     expect(error.data.nextAction).toMatch(/Business Center admin/);
+  });
+
+  describe("on a retryable status (owner review of #522)", () => {
+    // The shared default re-sends a 429 or 5xx by status alone; a 429 carrying
+    // 40130 made four calls. Backoff is cut so a wrongful retry shows quickly.
+    let saved: { initial: number; max: number };
+    beforeEach(() => {
+      saved = {
+        initial: TIKTOK_RETRY_CONFIG.initialBackoffMs!,
+        max: TIKTOK_RETRY_CONFIG.maxBackoffMs!,
+      };
+      TIKTOK_RETRY_CONFIG.initialBackoffMs = 1;
+      TIKTOK_RETRY_CONFIG.maxBackoffMs = 2;
+    });
+    afterEach(() => {
+      TIKTOK_RETRY_CONFIG.initialBackoffMs = saved.initial;
+      TIKTOK_RETRY_CONFIG.maxBackoffMs = saved.max;
+    });
+
+    it.each([
+      [429, 40130, "Scope not authorized", "app_scope_not_granted"],
+      [503, 40130, "Scope not authorized", "app_scope_not_granted"],
+      [429, 40001, ROLE_MESSAGES[0], "advertiser_role_insufficient"],
+      [503, 40001, ROLE_MESSAGES[0], "advertiser_role_insufficient"],
+      [500, 40001, SCOPE_MESSAGE, "app_scope_not_granted"],
+    ])(
+      "makes exactly one call for HTTP %i carrying %i, on a read the shared layer would re-send",
+      async (status, code, message, errorType) => {
+        httpEnvelope(status, code, message);
+
+        const error = await caught(client.get("/open_api/v1.3/campaign/get/"));
+
+        expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
+        expect(error.data).toMatchObject({
+          tiktokErrorType: errorType,
+          tiktokCode: code,
+          httpStatus: status,
+          retryable: false,
+        });
+      }
+    );
+
+    it.each([
+      [429, 40130],
+      [503, 40001],
+    ])("makes exactly one call for HTTP %i carrying %i on a POST read", async (status, code) => {
+      httpEnvelope(status, code, code === 40001 ? ROLE_MESSAGES[0] : "Scope not authorized");
+
+      await caught(
+        client.post("/open_api/v1.3/tool/targeting/search/", { keyword: "x" }, undefined, {
+          readOnly: true,
+        })
+      );
+
+      expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([429, 503])("still retries an ordinary HTTP %i", async (status) => {
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: false,
+        status,
+        statusText: "Error",
+        text: async () => JSON.stringify({ code: 50000, message: "System error" }),
+        headers: new Headers(),
+      } as unknown as Response);
+      // The second answer succeeds.
+      mockFetchWithTimeout.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ code: 0, message: "OK", data: { list: [] } }),
+        headers: new Headers(),
+      } as unknown as Response);
+
+      await expect(client.get("/open_api/v1.3/campaign/get/")).resolves.toEqual({ list: [] });
+      expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the shared status default for every body that is not an access error", () => {
+      for (const body of [
+        "",
+        "Bad Gateway",
+        JSON.stringify({ code: 40100, message: "throttled" }),
+      ]) {
+        expect(isTikTokRetryable(429, body)).toBe(true);
+        expect(isTikTokRetryable(502, body)).toBe(true);
+        expect(isTikTokRetryable(400, body)).toBe(false);
+        expect(isTikTokRetryable(403, body)).toBe(false);
+      }
+      expect(
+        isTikTokRetryable(429, JSON.stringify({ code: 40130, message: "Scope not authorized" }))
+      ).toBe(false);
+    });
   });
 
   it("puts no access token in the message or data", async () => {

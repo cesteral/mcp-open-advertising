@@ -157,6 +157,21 @@ function parseTikTokEnvelope(
   };
 }
 
+/**
+ * Whether a non-2xx answer is worth re-sending (#502). The shared default
+ * decides from the HTTP status alone (429 and 5xx), which would re-send a
+ * typed access error carried on one of those statuses: a 429 with 40130 made
+ * four calls. An access error is fixed by a person, never by a retry, so a
+ * body TikTok's envelope classifies as one is never retried, whatever the
+ * status. Anything else keeps the shared default; the shared retry layer still
+ * applies its own method-safety rules on top (a POST is not re-sent on a 5xx).
+ */
+export function isTikTokRetryable(status: number, errorBody: string): boolean {
+  const envelope = parseTikTokEnvelope(errorBody);
+  if (envelope && classifyTikTokAccessError(envelope.code, envelope.message)) return false;
+  return status === 429 || status >= 500;
+}
+
 function buildTikTokHttpNextAction(
   status: number,
   errorBody: string,
@@ -402,6 +417,7 @@ export class TikTokHttpClient {
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
         buildErrorData: tiktokEnvelopeErrorData,
+        isRetryable: isTikTokRetryable,
       });
       span.setAttribute("http.response.status_code", 200);
       return result;
@@ -455,6 +471,7 @@ export class TikTokHttpClient {
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
         buildErrorData: tiktokEnvelopeErrorData,
+        isRetryable: isTikTokRetryable,
       });
     });
   }

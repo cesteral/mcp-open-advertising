@@ -15,7 +15,7 @@ Platform notes for this package: quirks that are easy to forget when editing it.
 
 - **A TikTok token acts as the user who authorized it.** `services/tiktok/access-errors.ts` types the two refusals TikTok's authorization FAQ lists (https://business-api.tiktok.com/portal/docs/marketing-api-authorization-faqs/v1.3): `TikTokAdvertiserRoleError` (40001 "No permission to operate advertiser" / "Insufficient advertiser permission": the authorizing user's role is too low) and `TikTokAppScopeError` (40130, or 40001 "Advertiser does not grant you the permission for …": the app's scope). Both are Forbidden, carry `data.tiktokErrorType`, `docsUrl` and a plain `nextAction`, and are never retried.
 - **40001 is typed by its message.** TikTok's Return codes page uses 40001 for any missing permission (its example is a catalog), so a 40001 without one of the FAQ's messages keeps the generic permission hint.
-- **The write outcome does not change**: both stay `unknown` (`docs/write-outcome.md`). A real 4xx with the same envelope gets the same `data` from `tiktokEnvelopeErrorData`, not the class.
+- **The write outcome does not change**: both stay `unknown` (`docs/write-outcome.md`). A real 4xx with the same envelope gets the same `data` from `tiktokEnvelopeErrorData`, not the class. On a non-2xx answer, `isTikTokRetryable` (the client's `isRetryable`, also the server card's `retryDescriptor`) refuses to re-send a body classified as an access error, so a 429 or 5xx carrying one makes one call; any other body keeps the shared status default.
 
 ## Upgraded Smart+ (create path from 2027-01-01)
 
