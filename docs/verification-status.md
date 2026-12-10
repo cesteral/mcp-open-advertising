@@ -191,33 +191,33 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `meta_adjust_bids` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: ad set bid 500 to 600 on TEST. |
-| `meta_attach_creative` | Not verified |  | Not run on 2026-12-02: it needs an ad, and the TEST account has no payment method to create one. |
-| `meta_bulk_create_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns created on TEST. Campaign only. |
-| `meta_bulk_update_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns renamed on TEST. Campaign only. |
-| `meta_bulk_update_status` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns set PAUSED on TEST. Campaign only. |
+| `meta_adjust_bids` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: ad set bid 500 to 600 on the test account. |
+| `meta_attach_creative` | Not verified |  | Not run on 2026-12-02: it needs an ad, and the test account has no payment method to create one. |
+| `meta_bulk_create_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns created on the test account. Campaign only. |
+| `meta_bulk_update_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns renamed on the test account. Campaign only. |
+| `meta_bulk_update_status` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns set PAUSED on the test account. Campaign only. |
 | `meta_check_report_status` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: async runs polled to Job Completed. |
-| `meta_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09 at the current hash: two PAUSED campaigns (one with a campaign budget, one without) and a PAUSED ad set with a daily budget and bid cap created on TEST, each read back. Live 2026-12-02: campaign, ad set and creative. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account on 2026-12-02 and did not run on 2026-12-09, so the tool is not promoted. |
-| `meta_delete_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live run on the TEST ad account at v1.17.1 (1072703d), each write approved by the owner: the run's PAUSED ad set and two campaigns deleted, each after the connector's confirmation was accepted for that call; confirmed and success true, and a list read afterwards returned no campaigns. No creative was deleted in this run. |
+| `meta_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09 at the current hash: two PAUSED campaigns (one with a campaign budget, one without) and a PAUSED ad set with a daily budget and bid cap created on the test account, each read back. Live 2026-12-02: campaign, ad set and creative. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account on 2026-12-02 and did not run on 2026-12-09, so the tool is not promoted. |
+| `meta_delete_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live run on the test ad account at v1.17.1 (1072703d), each write approved by the owner: the run's PAUSED ad set and two campaigns deleted, each after the connector's confirmation was accepted for that call; confirmed and success true, and a list read afterwards returned no campaigns. No creative was deleted in this run. |
 | `meta_download_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix. |
-| `meta_duplicate_entity` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: campaign duplicated PAUSED on TEST. Campaign only. |
+| `meta_duplicate_entity` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: campaign duplicated PAUSED on the test account. Campaign only. |
 | `meta_get_ad_preview` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
 | `meta_get_available_metrics` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
 | `meta_get_delivery_estimate` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
-| `meta_get_entity` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: campaign, ad set, ad and creative reads, and each TEST object after its write. |
+| `meta_get_entity` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: campaign, ad set, ad and creative reads, and each test object after its write. |
 | `meta_get_insights` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open). |
 | `meta_get_insights_breakdowns` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
 | `meta_get_pacing_status` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
 | `meta_get_targeting_options` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02; returned about 200k characters (open). |
-| `meta_list_ad_accounts` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's 15 ad accounts, including TEST with its currency (NOK) and status. |
-| `meta_list_entities` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed TEST's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0). |
-| `meta_manage_budget_schedule` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: list, create and list again on a TEST campaign. |
+| `meta_list_ad_accounts` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's ad accounts, including the test account with its currency and status. |
+| `meta_list_entities` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the test account's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0). |
+| `meta_manage_budget_schedule` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: list, create and list again on a test campaign. |
 | `meta_search_targeting` | ⚠️ Changed since test | 2026-12-02 | Ran on 2026-12-02. adinterestsuggestion and adinterestvalid failed, and were confirmed live with the #429 fix, which also changed the definition. Bound to the definition from before that fix. |
 | `meta_search_tools` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
 | `meta_submit_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: four async runs submitted, polled to Job Completed and downloaded. |
-| `meta_update_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live re-run on the TEST ad account at v1.17.1 (1072703d), each write approved by the owner: campaign rename and daily budget (10000 to 12000 NOK minor units), ad set daily budget (10000 to 12000) and bid cap (500 to 600), on PAUSED objects created in the run and deleted after it. Every call returned writeOutcome v1 state applied and was read back from Graph. The hash moved from bbb7f18d only by the validate_only declaration (#456); the 2026-12-02 run covered the earlier hash. |
-| `meta_upload_image` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: failed before the #433 base64 fix, then returned an image hash on TEST with it. #433 did not change the definition hash. |
-| `meta_upload_video` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: video uploaded to TEST, status ready. |
+| `meta_update_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live re-run on the test ad account at v1.17.1 (1072703d), each write approved by the owner: campaign rename and daily budget (10000 to 12000 minor units), ad set daily budget (10000 to 12000) and bid cap (500 to 600), on PAUSED objects created in the run and deleted after it. Every call returned writeOutcome v1 state applied and was read back from Graph. The hash moved from bbb7f18d only by the validate_only declaration (#456); the 2026-12-02 run covered the earlier hash. |
+| `meta_upload_image` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: failed before the #433 base64 fix, then returned an image hash on the test account with it. #433 did not change the definition hash. |
+| `meta_upload_video` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: video uploaded to the test account, status ready. |
 | `meta_validate_entity` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
 
 ## msads-mcp
@@ -339,19 +339,19 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `tiktok_adjust_bids` | ✅ Live-verified | 2026-12-09 | On TEST: one ad group bid raised twice, with the previous bid reported. |
-| `tiktok_bulk_create_entities` | ✅ Live-verified | 2026-12-09 | On TEST: two ad groups created disabled. Ad groups only. |
-| `tiktok_bulk_update_entities` | ✅ Live-verified | 2026-12-09 | On TEST: two ad groups renamed. Ad groups only. |
-| `tiktok_bulk_update_status` | ✅ Live-verified | 2026-12-09 | On TEST: one ad group set ENABLE, then DISABLE. |
+| `tiktok_adjust_bids` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group bid raised twice, with the previous bid reported. |
+| `tiktok_bulk_create_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups created disabled. Ad groups only. |
+| `tiktok_bulk_update_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups renamed. Ad groups only. |
+| `tiktok_bulk_update_status` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group set ENABLE, then DISABLE. |
 | `tiktok_check_report_status` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. |
-| `tiktok_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: campaign and ad group created disabled on TEST. Ad creation never ran (no creative or identity on the account), so the tool is not promoted. |
+| `tiktok_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: campaign and ad group created disabled on the test advertiser. Ad creation never ran (no creative or identity on the account), so the tool is not promoted. |
 | `tiktok_create_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
-| `tiktok_delete_entity` | ✅ Live-verified | 2026-12-09 | On TEST: two ad groups deleted, then read back as deleted. |
+| `tiktok_delete_entity` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups deleted, then read back as deleted. |
 | `tiktok_download_report` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. |
 | `tiktok_duplicate_entity` | Not verified |  | Never run. TikTok limits the campaign copy task to allowlisted apps. |
 | `tiktok_get_ad_preview` | ✅ Live-verified | 2026-12-09 | Returned its documented refusal: TikTok's v1.3 API has no ad-preview endpoint. |
 | `tiktok_get_audience_estimate` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No estimate has been returned. |
-| `tiktok_get_entity` | ✅ Live-verified | 2026-12-09 | Campaigns and ad groups, including the snapshot of each TEST object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only. |
+| `tiktok_get_entity` | ✅ Live-verified | 2026-12-09 | Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only. |
 | `tiktok_get_pacing_status` | ⚠️ Changed since test | 2026-12-09 | Campaign pacing against a supplied spend and budget, before the definition gained the optional currency. |
 | `tiktok_get_report` | ✅ Live-verified | 2026-12-09 | Synchronous report at campaign and ad group level, with truncation and nextOffset. |
 | `tiktok_get_report_breakdowns` | ✅ Live-verified | 2026-12-09 | Campaign level, broken down by gender and age. |
@@ -362,7 +362,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `tiktok_search_targeting` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No result has been returned. |
 | `tiktok_search_tools` | ✅ Live-verified | 2026-12-09 | One search by intent. |
 | `tiktok_submit_report` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40118): asynchronous reports are allowlist-only and the app is not allowlisted. |
-| `tiktok_update_entity` | ✅ Live-verified | 2026-12-09 | On TEST: campaign rename and budget; ad group schedule and budget. Ads not updated. |
+| `tiktok_update_entity` | ✅ Live-verified | 2026-12-09 | On the test advertiser: campaign rename and budget; ad group schedule and budget. Ads not updated. |
 | `tiktok_update_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
 | `tiktok_update_smart_plus_status` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
 | `tiktok_upload_image` | Not verified |  | Never run. |

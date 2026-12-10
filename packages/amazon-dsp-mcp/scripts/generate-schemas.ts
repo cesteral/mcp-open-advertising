@@ -12,6 +12,27 @@ import { filterSpecByOperationIds } from "./lib/filter-spec.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = path.resolve(__dirname, "..");
 
+/**
+ * Enum schemas whose members name third-party companies. This open-source repo
+ * names no company other than the platforms, so each becomes a plain string
+ * with a neutral description. A plain string rather than a shortened enum,
+ * because forecast responses are parsed through these schemas and a value
+ * Amazon returns must still parse.
+ */
+const THIRD_PARTY_ENUM_SCHEMAS: Record<string, string> = {
+  DSPIASViewabilityStandardType: "The viewability standard.",
+};
+
+function neutraliseThirdPartyEnums(schemas: Record<string, unknown>): void {
+  for (const [name, description] of Object.entries(THIRD_PARTY_ENUM_SCHEMAS)) {
+    const schema = schemas[name] as Record<string, unknown> | undefined;
+    if (!schema) continue;
+    delete schema.enum;
+    schema.type = "string";
+    schema.description = description;
+  }
+}
+
 async function main(): Promise<void> {
   const cfg = V1_SCHEMA_EXTRACTION_CONFIG;
   const specPath = path.resolve(PACKAGE_ROOT, cfg.inputSpecPath);
@@ -32,6 +53,7 @@ async function main(): Promise<void> {
 
   const fullSpec = JSON.parse(raw);
   const filtered = filterSpecByOperationIds(fullSpec, cfg.rootOperations);
+  neutraliseThirdPartyEnums(filtered.components.schemas);
 
   const filteredAbs = path.resolve(PACKAGE_ROOT, cfg.output.filteredSpecPath);
   await fs.mkdir(path.dirname(filteredAbs), { recursive: true });
