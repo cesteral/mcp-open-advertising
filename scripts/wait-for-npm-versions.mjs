@@ -27,35 +27,67 @@
 // NPM_WAIT_TIMEOUT_SECONDS (default 480). NPM_WAIT_INTERVAL_SECONDS (default 10)
 // sets the pause between rounds.
 
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deployableServers } from "./lib/server-status.mjs";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 
 /**
- * Asks npm whether `name@version` exists. `npm view` prints the version when it
- * does and prints nothing (exit 0) when the package exists but the version does
- * not; an unknown package is E404 (exit 1). `--prefer-online` skips the local
- * cache, which would otherwise keep answering "not there" for a while.
+ * Asks npm whether `name@version` exists, giving up after `timeoutMs`. `npm
+ * view` prints the version when it does and prints nothing (exit 0) when the
+ * package exists but the version does not; an unknown package is E404 (exit 1).
+ * `--prefer-online` skips the local cache, which would otherwise keep answering
+ * "not there" for a while.
+ *
+ * The probe is killed when its time is up and counts as "not there", so a hung
+ * npm cannot carry the wait past its deadline (review of #523). It resolves on
+ * the child's `exit`, not `close`: a grandchild that inherited the pipes could
+ * otherwise hold the answer open after the kill.
  */
-export function npmHasVersion(name, version) {
-  const res = spawnSync("npm", ["view", `${name}@${version}`, "version", "--prefer-online"], {
-    encoding: "utf8",
+export function npmHasVersion(name, version, timeoutMs) {
+  return new Promise((resolve) => {
+    let out = "";
+    let settled = false;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      resolve(value);
+    };
+    const child = spawn("npm", ["view", `${name}@${version}`, "version", "--prefer-online"], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const timer = setTimeout(
+      () => {
+        child.kill("SIGKILL");
+        done(false);
+      },
+      Math.max(0, timeoutMs)
+    );
+    child.stdout.on("data", (chunk) => (out += chunk));
+    child.on("error", () => done(false));
+    child.on("exit", (code) => {
+      // let the last stdout chunk land; the timer still bounds this
+      setImmediate(() => done(code === 0 && out.trim().split(/\s+/).includes(version)));
+    });
   });
-  return res.status === 0 && res.stdout.trim().split(/\s+/).includes(version);
 }
 
 /**
  * Polls `hasVersion` for every spec until all resolve or `timeoutMs` passes.
- * A spec that resolved is not asked again. Pure apart from the injected
- * functions, so the timing is testable without a network or a real clock.
+ * A spec that resolved is not asked again. Each probe is handed the time left
+ * before the deadline and must give up by then; the specs still pending in a
+ * round are probed together. Pure apart from the injected functions, so the
+ * timing is testable without a network or a real clock.
  *
  * @param {object} opts
  * @param {{ name: string, version: string }[]} opts.specs
- * @param {(name: string, version: string) => boolean | Promise<boolean>} opts.hasVersion
+ * @param {(name: string, version: string, remainingMs: number) => boolean | Promise<boolean>} opts.hasVersion
  * @param {number} opts.timeoutMs
  * @param {number} opts.intervalMs
  * @param {(ms: number) => Promise<void>} [opts.sleep]
@@ -79,12 +111,14 @@ export async function waitForVersions({
 
   for (;;) {
     rounds += 1;
-    const still = [];
-    for (const key of pending) {
-      const { name, version } = byKey.get(key);
-      if (!(await hasVersion(name, version))) still.push(key);
-    }
-    pending = still;
+    const remaining = Math.max(0, deadline - now());
+    const answers = await Promise.all(
+      pending.map(async (key) => {
+        const { name, version } = byKey.get(key);
+        return (await hasVersion(name, version, remaining)) === true;
+      })
+    );
+    pending = pending.filter((_, i) => !answers[i]);
     if (pending.length === 0) return { ok: true, missing: [], rounds };
     if (now() >= deadline) return { ok: false, missing: pending, rounds };
     log(`  waiting for npm to serve ${pending.length} version(s): ${pending.join(", ")}`);
@@ -149,7 +183,22 @@ async function main(argv) {
   return 1;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+/**
+ * True when this file is the program node was asked to run. Both sides are
+ * resolved to real paths: run through a symlink, `process.argv[1]` is the
+ * link and `import.meta.url` the target, and a plain comparison made the CLI
+ * exit 0 without polling anything (review of #523).
+ */
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]);
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),
     (error) => {

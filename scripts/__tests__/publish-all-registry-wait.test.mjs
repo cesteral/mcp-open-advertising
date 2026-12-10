@@ -87,6 +87,102 @@ describe("waitForVersions", () => {
   });
 });
 
+describe("wait-for-npm-versions.mjs keeps its deadline (review of #523)", () => {
+  let dir;
+  const SCRIPT_PATH = path.join(REPO_ROOT, "scripts", "wait-for-npm-versions.mjs");
+
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), "npm-wait-deadline-"));
+    // SLOW: npm hangs far past any budget. Otherwise it answers at once and
+    // counts each call in $STATE/calls.
+    writeFileSync(
+      path.join(dir, "npm"),
+      [
+        "#!/usr/bin/env bash",
+        'echo x >> "$STATE/calls"',
+        'if [ -n "${SLOW:-}" ]; then sleep 5; fi',
+        'spec="$2"; echo "${spec##*@}"',
+      ].join("\n")
+    );
+    chmodSync(path.join(dir, "npm"), 0o755);
+    symlinkSync(SCRIPT_PATH, path.join(dir, "linked-wait.mjs"));
+  });
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  function cli(scriptPath, extra) {
+    const state = mkdtempSync(path.join(dir, "state-"));
+    const started = Date.now();
+    const res = spawnSync(process.execPath, [scriptPath, "shared"], {
+      encoding: "utf8",
+      env: {
+        PATH: `${dir}:/usr/bin:/bin`,
+        HOME: process.env.HOME ?? "/tmp",
+        STATE: state,
+        NPM_WAIT_INTERVAL_SECONDS: "0",
+        ...extra,
+      },
+    });
+    let calls = 0;
+    try {
+      calls = readFileSync(path.join(state, "calls"), "utf8").trim().split("\n").length;
+    } catch {
+      calls = 0;
+    }
+    return { code: res.status, out: `${res.stdout}${res.stderr}`, ms: Date.now() - started, calls };
+  }
+
+  it("kills a hung npm at the deadline and fails, instead of waiting for it", () => {
+    // The probe may be killed before the stub even counts its call: 100 ms is
+    // about what bash needs to start. What matters is that it ends there.
+    const { code, out, ms } = cli(SCRIPT_PATH, {
+      SLOW: "1",
+      NPM_WAIT_TIMEOUT_SECONDS: "0.1",
+    });
+    expect(code).toBe(1);
+    expect(out).toMatch(/still does not serve 1 version\(s\) after 0\.1s: @cesteral\/shared@/);
+    // the stub sleeps 5s; node startup is the only other cost
+    expect(ms).toBeLessThan(1500);
+  });
+
+  it("kills a probe that hangs past a longer deadline too, after it ran", () => {
+    const { code, ms, calls } = cli(SCRIPT_PATH, { SLOW: "1", NPM_WAIT_TIMEOUT_SECONDS: "1" });
+    expect(code).toBe(1);
+    expect(calls).toBe(1);
+    expect(ms).toBeGreaterThanOrEqual(1000);
+    expect(ms).toBeLessThan(2500);
+  });
+
+  it("polls when run through a symlink", () => {
+    const { code, out, calls } = cli(path.join(dir, "linked-wait.mjs"), {
+      NPM_WAIT_TIMEOUT_SECONDS: "5",
+    });
+    expect(code, out).toBe(0);
+    expect(out).toContain("npm serves every version");
+    expect(calls).toBe(1);
+  });
+
+  it("hands each probe the time left before the deadline", async () => {
+    let t = 0;
+    const budgets = [];
+    const res = await waitForVersions({
+      specs: [{ name: "@cesteral/a", version: "1.0.0" }],
+      hasVersion: (_n, _v, remaining) => {
+        budgets.push(remaining);
+        t += remaining; // a probe that uses its whole budget
+        return false;
+      },
+      timeoutMs: 100,
+      intervalMs: 10,
+      now: () => t,
+      sleep: async (ms) => void (t += ms),
+    });
+    expect(res.ok).toBe(false);
+    expect(budgets).toEqual([100]);
+    expect(t).toBe(100);
+  });
+});
+
 describe("publish-all.sh --registry-only against a lagging npm", () => {
   let stubDir;
   let stateDir;
