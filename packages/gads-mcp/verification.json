@@ -1,0 +1,126 @@
+{
+  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the release manifest; the others are listed for docs/verification-status.md.",
+  "package": "gads-mcp",
+  "$evidence": "A supervised live run on 2026-12-11 against the Google Ads API v26, with OAuth user credentials, no developer token and an Explorer-level Cloud project, on a real (non-test) client account under a manager account. Writes went only to objects created for the run; campaigns were created PAUSED. Fixes found during the run are in the same branch; a tool whose definition changed afterwards is bound to the hash it ran with.",
+  "tools": {
+    "gads_adjust_bids": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "67ab383fb69bedcb42b1a942db90c48568ce667e49b97d37ba344e103a16c083",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: one ad group's manual CPC bid raised from 5 to 6 (major units); the previous bid was captured."
+    },
+    "gads_attach_creative": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: an image ad created on a Display ad group from a 300x250 image asset. Before a fix in the same branch the create was refused for a missing display URL (display_url REQUIRED); the fix sends it and was re-run live at this hash. A 1200x628 asset is refused by Google as UNEXPECTED_SIZE for a classic image ad."
+    },
+    "gads_bulk_create_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "e5982997420de15e97dc88f5c77ae114fe6608c2bb7e6a10fb8be91337f64eec",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: two exact-match keywords created in one call."
+    },
+    "gads_bulk_mutate": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b6e08dbe2678d01181e70ad0a55cc32c1b70dc95e59de54779981d807e1aa4d9",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: one atomic call updating a keyword's status and removing another keyword."
+    },
+    "gads_bulk_update_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "69eb385686ef5fddce8a7566af41aefc5bafb0b877dea99239b6e45692cc16e6",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live."
+    },
+    "gads_create_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "d999e7aaa43d08d18fde1c6cfd12297e5cae190a3530587e7269a566201426db",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: campaign budget; Search and Display campaigns (PAUSED, manual CPC, EU political advertising declared); Search and Display ad groups; a responsive search ad. Dry-run expected post-state, the after snapshot and a read-back agreed. The ad dry run threw before a fix in the same branch; re-checked live after it."
+    },
+    "gads_duplicate_entity": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "Live run on 2026-12-11: the source read failed on four maximize_* bid fields that v26 prohibits in SELECT; fixed in the same branch, after which a campaign copy was created when options.campaignBudget named a new budget. Without it, Google refused to reuse the source's budget because it was not explicitly shared (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS). Fixed afterwards to give the copy its own budget in one atomic googleAds:mutate; that fix, the default path, was not re-run live."
+    },
+    "gads_gaql_search": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "1a4c6868d47d7c9a91b9d96013d545f01260ade65681c2232fb8417b901ef5ac",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Customer, customer client, campaign, ad group and billing setup queries."
+    },
+    "gads_get_ad_preview": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "886e244bebff578fc05da3bec7d68befeba7700cd5f1717554dc37ecd0bb5a91",
+      "verifiedAt": "2026-12-11",
+      "evidence": "One responsive search ad."
+    },
+    "gads_get_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "7f0fe12960c0bf6b11f11848728d6bc2649d984423906de77644aff8d9225c64",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Campaign, campaign budget, ad group, ad, keyword and asset. The campaign snapshot's budget was fixed in the same branch to come from the referenced campaign budget and re-checked live (daily budget in minor units)."
+    },
+    "gads_get_insights": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "2743905572fc836ceed08a9662e556e38f767dab8bf68e799b6c4c2dfd11563d",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised."
+    },
+    "gads_get_pacing_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "a9a6fb9c362f7302029b123bf4ee3bf39442545f25302b67569c459891eced55",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash."
+    },
+    "gads_list_accounts": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "07c94232c9e275d77140a7a158075b81460773d4595ff2f3f3183171a96c5976",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Accessible customers listed with OAuth user credentials and no developer token."
+    },
+    "gads_list_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "38b39216b310fdac9510c0c74d19208228607391edc694a5350ca76456aeb998",
+      "verifiedAt": "2026-12-11",
+      "evidence": "An empty account; keywords after a remove (the removed one is not listed); campaigns filtered by channel type with orderBy."
+    },
+    "gads_remove_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "07ac6106560d822b514de824429ef4e57b0144e9f59da225ecd11755bf593cfd",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: a campaign copy removed; read back as REMOVED."
+    },
+    "gads_search_tools": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "c8a8101f2a6df122a0693bcda87f0e56d652b57aefebf7706a1109c7e7cfa228",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Several queries. Ranking caveat: \"pause a campaign\" ranks pacing first and misses gads_update_entity (the fleet-wide ranking issue #513)."
+    },
+    "gads_update_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "67394b87d067d998987d0e25c88a5ea7b69602e8ca45487b7999690462cc9211",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: a campaign renamed and a campaign budget's amount changed from 10 to 12 (major units); before and after snapshots correct."
+    },
+    "gads_upload_image": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "fff21e061ad6f1a7df43fcf9cd6964c638abb273f2e68be7e94816f0c53ca002",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: a 1200x628 and a 300x250 PNG uploaded as image assets."
+    },
+    "gads_upload_video": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b82e502dbdc8b3a0c3a8b849c1dfaf3aa63e1cdff336cd75a5ea760fbe50d549",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: one public YouTube video id added as a video asset."
+    },
+    "gads_validate_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b29c579f0e7419595a14d335d7916a9090fbf0ec444e516776605f26f1aaf9bf",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Create of a campaign budget and an ad; update of an ad group name. Rejections name the failing field after a fix in the same branch, re-checked live."
+    }
+  }
+}
