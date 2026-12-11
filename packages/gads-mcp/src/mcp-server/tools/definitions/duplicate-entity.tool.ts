@@ -49,8 +49,13 @@ const TOOL_DESCRIPTION = `Duplicate a Google Ads entity (copy it).
 
 Creates a copy of the entity (clone via read + create — Google Ads has no native copy op).
 Reads the source with GAQL, strips the server-assigned id/resourceName, and creates a new
-entity via the :mutate endpoint. The copy reuses the source's shared budget. Use \`options\`
-(e.g. \`{ "name": "Copy of …" }\`) to rename or re-state the copy; a \`null\` value removes a field.
+entity via the :mutate endpoint. Use \`options\` (e.g. \`{ "name": "Copy of …" }\`) to rename or
+re-state the copy; a \`null\` value removes a field.
+
+**Budget:** an explicitly shared source budget is reused. Otherwise (Google lets only a shared
+budget serve more than one campaign) the copy gets its own new budget with the source's amount,
+created together with the copy in one atomic request. \`options.campaignBudget\` (a budget
+resource name) overrides both.
 
 **The copy is always created \`PAUSED\`**, whatever the source's status, so it cannot spend
 until you enable it with \`gads_update_entity\` or \`gads_bulk_update_status\`. A \`status\` in

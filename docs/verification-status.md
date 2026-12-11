@@ -21,7 +21,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 6 | 0 | 0 | 0 | 6 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
-| [gads-mcp](#gads-mcp) | 20 | 20 | 0 | 0 | 0 |
+| [gads-mcp](#gads-mcp) | 20 | 19 | 1 | 0 | 0 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
 | [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 |
@@ -144,7 +144,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `gads_bulk_mutate` | ✅ Live-verified | 2026-12-11 | On the test account: one atomic call updating a keyword's status and removing another keyword. |
 | `gads_bulk_update_status` | ✅ Live-verified | 2026-12-11 | On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live. |
 | `gads_create_entity` | ✅ Live-verified | 2026-12-11 | On the test account: campaign budget; Search and Display campaigns (PAUSED, manual CPC, EU political advertising declared); Search and Display ad groups; a responsive search ad. Dry-run expected post-state, the after snapshot and a read-back agreed. The ad dry run threw before a fix in the same branch; re-checked live after it. |
-| `gads_duplicate_entity` | ✅ Live-verified | 2026-12-11 | On the test account: a Search campaign with a non-shared budget duplicated without options.campaignBudget. One atomic googleAds:mutate created the copy (PAUSED) and its own non-shared budget with the source's daily amount; the dry run (native validateOnly), the after snapshot and a read-back agreed. Earlier runs the same day failed on four maximize_* bid fields v26 prohibits in SELECT, and on Google refusing to reuse a non-shared budget (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS); both fixed in the same branch before this run. |
+| `gads_duplicate_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account: a Search campaign with a non-shared budget duplicated without options.campaignBudget. One atomic googleAds:mutate created the copy (PAUSED) and its own non-shared budget with the source's daily amount; the dry run (native validateOnly), the after snapshot and a read-back agreed. Earlier runs the same day failed on four maximize_* bid fields v26 prohibits in SELECT, and on Google refusing to reuse a non-shared budget (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS); both fixed in the same branch before this run. |
 | `gads_gaql_search` | ✅ Live-verified | 2026-12-11 | Customer, customer client, campaign, ad group and billing setup queries. |
 | `gads_get_ad_preview` | ✅ Live-verified | 2026-12-11 | One responsive search ad. |
 | `gads_get_entity` | ✅ Live-verified | 2026-12-11 | Campaign, campaign budget, ad group, ad, keyword and asset. The campaign snapshot's budget was fixed in the same branch to come from the referenced campaign budget and re-checked live (daily budget in minor units). |
