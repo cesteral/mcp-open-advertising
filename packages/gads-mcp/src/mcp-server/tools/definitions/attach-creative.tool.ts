@@ -311,9 +311,12 @@ function googleVerdictErrors(verdict: GAdsValidationVerdict): DryRunValidationEr
  * is not asked, and the result is `symbolic` with those errors. Otherwise the
  * exact create the real call sends (`buildImageAdGroupAd`, same URL, same
  * body) goes to `adGroupAds:mutate` with `validateOnly: true`, and Google's
- * verdict is the result (`native_validator`): a 2xx would succeed; a 400 is
- * Google refusing the request, one error per GoogleAdsError with the failing
- * field. A 401/403/429/5xx, a network error or a timeout is no verdict:
+ * verdict is the result (`native_validator`): a 2xx would succeed; a 400
+ * whose body is a recognisable GoogleAdsFailure (the error Google documents
+ * for a rejected request, with or without field paths) is Google refusing it,
+ * one error per GoogleAdsError with the failing field when given. A bare or
+ * unrecognised 400 is no verdict: the dry run fails with a validation error
+ * instead of claiming `native_validator`. A 401/403/429/5xx, a network error or a timeout is no verdict:
  * `GAdsService.validateEntity` rethrows it and the dry run fails, as the other
  * Google Ads dry runs do, rather than falling back to a symbolic "would
  * succeed" that Google never confirmed (the false confidence #525 removes).
@@ -352,6 +355,16 @@ async function runAttachEffectDryRun(
     undefined,
     context
   );
+  if (!verdict.valid && verdict.googleAdsFailure !== true) {
+    // basis: https://developers.google.com/google-ads/api/docs/concepts/api-structure
+    // (a rejected request answers with a GoogleAdsFailure). A 400 without one
+    // is not Google Ads judging the payload, so there is no verdict to report.
+    throw new McpError(
+      JsonRpcErrorCode.ValidationError,
+      "gads_attach_creative dry run: Google Ads answered the validateOnly request with HTTP 400 but no GoogleAdsFailure, so it gave no verdict on the ad. Nothing was created; retry the dry run.",
+      { errors: verdict.errors ?? [] }
+    );
+  }
   return assertGovernedEffectDryRun(
     {
       wouldSucceed: verdict.valid,

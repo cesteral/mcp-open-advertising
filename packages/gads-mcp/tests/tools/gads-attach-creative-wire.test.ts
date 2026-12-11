@@ -34,7 +34,11 @@ import {
   AttachCreativeInputSchema,
   AttachCreativeOutputSchema,
 } from "../../src/mcp-server/tools/definitions/attach-creative.tool.js";
-import { EffectDryRunResultSchema, NativeEffectDryRunResultSchema } from "@cesteral/shared";
+import {
+  EffectDryRunResultSchema,
+  JsonRpcErrorCode,
+  NativeEffectDryRunResultSchema,
+} from "@cesteral/shared";
 import {
   installFetchStub,
   createWireSession,
@@ -292,6 +296,93 @@ describe("gads_attach_creative → customers.adGroupAds.mutate create", () => {
       expectedEffect,
     });
     expect(() => AttachCreativeOutputSchema.parse(out)).not.toThrow();
+  });
+
+  it("dry_run: a GoogleAdsFailure with no field path is still Google's native no", async () => {
+    // basis: https://developers.google.com/google-ads/api/docs/concepts/api-structure
+    // (a rejected request answers with a GoogleAdsFailure); ErrorLocation is
+    // optional on a GoogleAdsError, so an error may carry no field path.
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroupAds:mutate`,
+      status: 400,
+      response: {
+        error: {
+          code: 400,
+          message: "Request contains an invalid argument.",
+          status: "INVALID_ARGUMENT",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { adGroupAdError: "CANNOT_CREATE_DEPRECATED_ADS" },
+                  message: "This ad type is deprecated.",
+                },
+              ],
+              requestId: "req-2",
+            },
+          ],
+        },
+      },
+    });
+    const out = await attachCreativeLogic(
+      AttachCreativeInputSchema.parse({ ...input, dry_run: true }),
+      ctx,
+      sdk
+    );
+    expect(apiRequests()).toHaveLength(1);
+    expect(apiRequests()[0]!.body).toMatchObject({ validateOnly: true });
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationSource).toBe("native_validator");
+    expect(out.dryRun?.validationErrors).toHaveLength(1);
+    expect(out.dryRun?.validationErrors[0]).toMatchObject({ code: "GOOGLE_ADS_VALIDATION" });
+    expect(out.dryRun?.validationErrors[0]).not.toHaveProperty("field");
+    expect(out.dryRun?.validationErrors[0]!.message).toContain("This ad type is deprecated.");
+    expect(() => AttachCreativeOutputSchema.parse(out)).not.toThrow();
+  });
+
+  it.each([
+    ["a bare 400", { status: 400, response: "Bad Request" }],
+    [
+      "a 400 Google error with no GoogleAdsFailure",
+      {
+        status: 400,
+        response: {
+          error: { code: 400, message: "Invalid JSON payload.", status: "INVALID_ARGUMENT" },
+        },
+      },
+    ],
+    [
+      "a 400 with an unrecognised detail type",
+      {
+        status: 400,
+        response: {
+          error: {
+            code: 400,
+            message: "Bad request.",
+            status: "INVALID_ARGUMENT",
+            details: [{ "@type": "type.googleapis.com/google.rpc.BadRequest" }],
+          },
+        },
+      },
+    ],
+  ])("dry_run: %s is no verdict, never native_validator", async (_l, r) => {
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroupAds:mutate`,
+      ...r,
+    });
+    await expect(
+      attachCreativeLogic(AttachCreativeInputSchema.parse({ ...input, dry_run: true }), ctx, sdk)
+    ).rejects.toMatchObject({
+      code: JsonRpcErrorCode.ValidationError,
+      message: expect.stringMatching(/no GoogleAdsFailure/),
+    });
+    expect(apiRequests()).toHaveLength(1);
+    expect(apiRequests()[0]!.body).toMatchObject({ validateOnly: true });
   });
 
   it("dry_run: a local rejection sends nothing and is symbolic, never native", async () => {
