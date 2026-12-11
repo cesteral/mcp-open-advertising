@@ -32,6 +32,44 @@ import {
 export type { GoogleAdsQueryRow };
 
 /** One ad group of `adjustBids`; `outcome` is what its write did (#444). */
+/** An ad group's bids as `gads_adjust_bids`' dry run reads them (#526). */
+export interface AdGroupBids {
+  adGroupId: string;
+  name?: string;
+  status?: string;
+  cpcBidMicros?: string;
+  cpmBidMicros?: string;
+}
+
+/**
+ * The `adGroups:mutate` update operation `gads_adjust_bids` sends for one ad
+ * group: only the bid fields given, masked by `updateMask`. The real call and
+ * its dry run (#526) both build it here, so the dry run validates exactly what
+ * the write would send.
+ */
+export function bidUpdateOperation(
+  customerId: string,
+  adjustment: { adGroupId: string; cpcBidMicros?: string; cpmBidMicros?: string }
+): { update: Record<string, unknown>; updateMask: string } {
+  const update: Record<string, unknown> = {};
+  const maskFields: string[] = [];
+  if (adjustment.cpcBidMicros !== undefined) {
+    update.cpcBidMicros = adjustment.cpcBidMicros;
+    maskFields.push("cpcBidMicros");
+  }
+  if (adjustment.cpmBidMicros !== undefined) {
+    update.cpmBidMicros = adjustment.cpmBidMicros;
+    maskFields.push("cpmBidMicros");
+  }
+  return {
+    update: {
+      ...update,
+      resourceName: buildResourceName("adGroup", customerId, adjustment.adGroupId),
+    },
+    updateMask: maskFields.join(","),
+  };
+}
+
 export interface AdjustBidsRow {
   adGroupId: string;
   adGroupName?: string;
@@ -662,6 +700,66 @@ export class GAdsService {
     }
   }
 
+  /**
+   * The current bids of the given ad groups, one GAQL query for all of them
+   * (`gads_adjust_bids` dry run, #526). An id Google does not return is absent
+   * from the map. The ids must be numeric (they are interpolated into GAQL).
+   */
+  async readAdGroupBids(
+    customerId: string,
+    adGroupIds: string[],
+    context?: RequestContext
+  ): Promise<Map<string, AdGroupBids>> {
+    const ids = [...new Set(adGroupIds)];
+    if (ids.some((id) => !/^\d+$/.test(id))) {
+      throw new Error("readAdGroupBids: ad group ids must be numeric");
+    }
+    const query = `SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.cpc_bid_micros, ad_group.cpm_bid_micros FROM ad_group WHERE ad_group.id IN (${ids.join(", ")})`;
+    const { results } = await this.gaqlSearch(customerId, query, undefined, undefined, context);
+    const bids = new Map<string, AdGroupBids>();
+    for (const row of results as Array<Record<string, any>>) {
+      const ag = row.adGroup ?? {};
+      const id = ag.id?.toString();
+      if (!id) continue;
+      bids.set(id, {
+        adGroupId: id,
+        name: ag.name,
+        status: ag.status,
+        cpcBidMicros: ag.cpcBidMicros?.toString(),
+        cpmBidMicros: ag.cpmBidMicros?.toString(),
+      });
+    }
+    return bids;
+  }
+
+  /**
+   * Google's verdict on a batch of bid updates: every operation the real
+   * `gads_adjust_bids` would send (`bidUpdateOperation`), in one
+   * `adGroups:mutate` with `validateOnly: true` (#526). Issue field paths stay
+   * as Google gave them (`operations[i]. …`), so each maps back to its row.
+   * A 400 is a refusal (see `GAdsValidationVerdict.googleAdsFailure`); any
+   * other failure is rethrown.
+   */
+  async validateBidAdjustments(
+    customerId: string,
+    adjustments: Array<{ adGroupId: string; cpcBidMicros?: string; cpmBidMicros?: string }>,
+    context?: RequestContext
+  ): Promise<GAdsValidationVerdict> {
+    await this.rateLimiter.consume(`gads:${customerId}`);
+    try {
+      await this.httpClient.fetch(buildMutateUrl("adGroup", customerId), context, {
+        method: "POST",
+        body: JSON.stringify({
+          operations: adjustments.map((a) => bidUpdateOperation(customerId, a)),
+          validateOnly: true,
+        }),
+      });
+      return { valid: true };
+    } catch (error: unknown) {
+      return validationVerdictOf(error, (fieldPath) => fieldPath);
+    }
+  }
+
   // ─── Bulk Operations ──────────────────────────────────────────────
 
   /**
@@ -783,22 +881,8 @@ export class GAdsService {
         const previousCpcBidMicros = adGroup.cpcBidMicros?.toString();
         const previousCpmBidMicros = adGroup.cpmBidMicros?.toString();
 
-        // 2. Modify — build update payload with only the bid fields being changed
-        const updateData: Record<string, unknown> = {};
-        const maskFields: string[] = [];
-
-        if (adjustment.cpcBidMicros !== undefined) {
-          updateData.cpcBidMicros = adjustment.cpcBidMicros;
-          maskFields.push("cpcBidMicros");
-        }
-
-        if (adjustment.cpmBidMicros !== undefined) {
-          updateData.cpmBidMicros = adjustment.cpmBidMicros;
-          maskFields.push("cpmBidMicros");
-        }
-
-        // 3. Write — call :mutate with update operation
-        const resourceName = buildResourceName("adGroup", customerId, adjustment.adGroupId);
+        // 2. Modify + 3. Write — only the bid fields being changed, the same
+        // operation the dry run validates.
         const mutateUrl = buildMutateUrl("adGroup", customerId);
 
         updateSent = true;
@@ -807,12 +891,7 @@ export class GAdsService {
         const answer = await this.httpClient.fetch(mutateUrl, context, {
           method: "POST",
           body: JSON.stringify({
-            operations: [
-              {
-                update: { ...updateData, resourceName },
-                updateMask: maskFields.join(","),
-              },
-            ],
+            operations: [bidUpdateOperation(customerId, adjustment)],
           }),
         });
 

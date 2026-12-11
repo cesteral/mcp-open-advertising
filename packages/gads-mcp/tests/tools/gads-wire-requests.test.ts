@@ -61,6 +61,7 @@ import {
 } from "../../src/mcp-server/tools/definitions/bulk-update-status.tool.js";
 import {
   adjustBidsLogic,
+  AdjustBidsOutputSchema,
   AdjustBidsInputSchema,
 } from "../../src/mcp-server/tools/definitions/adjust-bids.tool.js";
 import {
@@ -1212,17 +1213,222 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await adjustBidsLogic(
+  // #526: the dry run reads current bids, then asks Google to validate.
+  // basis: GAQL `ad_group` fields (https://developers.google.com/google-ads/api/fields/v26/ad_group):
+  // id, name, status, cpc_bid_micros, cpm_bid_micros are selectable and `IN`
+  // filters an id list; discovery `Services__MutateAdGroupsRequest.validateOnly`
+  // ("the request is validated but not executed"); a rejected request answers
+  // with a GoogleAdsFailure whose `location.fieldPathElements` carry the
+  // operation index (https://developers.google.com/google-ads/api/docs/concepts/api-structure).
+  const READ_QUERY = (ids: string) =>
+    `SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.cpc_bid_micros, ad_group.cpm_bid_micros FROM ad_group WHERE ad_group.id IN (${ids})`;
+
+  it("dry_run: one GAQL read, then the real update operations with validateOnly: native yes", async () => {
+    routeSearch([
+      { adGroup: { id: "777", name: "AG 7", status: "PAUSED", cpcBidMicros: "1000000" } },
+      { adGroup: { id: "888", name: "AG 8", status: "ENABLED", cpmBidMicros: "2000000" } },
+    ]);
+    routeMutate("adGroups", {});
+
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({
         customerId: CID,
-        adjustments: [{ adGroupId: "777", cpmBidMicros: "3000000" }],
+        adjustments: [
+          { adGroupId: "777", cpcBidMicros: "1500000" },
+          { adGroupId: "888", cpmBidMicros: "3000000" },
+        ],
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+
+    const sent = apiRequests();
+    expect(sent).toHaveLength(2);
+    expect(sent[0]!.url).toBe(`${API}/customers/${CID}/googleAds:search`);
+    expect(sent[0]!.body).toMatchObject({ query: READ_QUERY("777, 888") });
+    expect(sent[1]!.method).toBe("POST");
+    expect(sent[1]!.url).toBe(`${API}/customers/${CID}/adGroups:mutate`);
+    expectGAdsHeaders(sent[1]!);
+    // The same operations the real call sends one by one (see the write test above).
+    expect(sent[1]!.body).toEqual({
+      operations: [
+        {
+          update: { cpcBidMicros: "1500000", resourceName: `customers/${CID}/adGroups/777` },
+          updateMask: "cpcBidMicros",
+        },
+        {
+          update: { cpmBidMicros: "3000000", resourceName: `customers/${CID}/adGroups/888` },
+          updateMask: "cpmBidMicros",
+        },
+      ],
+      validateOnly: true,
+    });
+    expect(executingMutates()).toHaveLength(0);
+    expect(out.dryRun).toMatchObject({
+      wouldSucceed: true,
+      validationErrors: [],
+      validationSource: "native_validator",
+      expectedEffectSource: "symbolic",
+    });
+    expect(out.projectedBids).toEqual([
+      {
+        adGroupId: "777",
+        adGroupName: "AG 7",
+        adGroupStatus: "PAUSED",
+        currentCpcBidMicros: "1000000",
+        projectedCpcBidMicros: "1500000",
+      },
+      {
+        adGroupId: "888",
+        adGroupName: "AG 8",
+        adGroupStatus: "ENABLED",
+        currentCpmBidMicros: "2000000",
+        projectedCpmBidMicros: "3000000",
+      },
+    ]);
+    expect(out.results).toEqual([]);
+    expect(out.writeOutcome).toBeUndefined();
+    expect(() => AdjustBidsOutputSchema.parse(out)).not.toThrow();
+    expectOneTokenPerApiCall();
+  });
+
+  it("dry_run: a GoogleAdsFailure is Google's no, each error mapped to its row", async () => {
+    routeSearch([
+      { adGroup: { id: "777", status: "PAUSED", cpcBidMicros: "1000000" } },
+      { adGroup: { id: "888", status: "PAUSED", cpcBidMicros: "1000000" } },
+    ]);
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroups:mutate`,
+      status: 400,
+      response: {
+        error: {
+          code: 400,
+          message: "Request contains an invalid argument.",
+          status: "INVALID_ARGUMENT",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { contextError: "OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE" },
+                  message: "The operation is not allowed for removed resources.",
+                  location: { fieldPathElements: [{ fieldName: "operations", index: 0 }] },
+                },
+                {
+                  errorCode: { rangeError: "TOO_HIGH" },
+                  message: "Too high.",
+                  location: {
+                    fieldPathElements: [
+                      { fieldName: "operations", index: 1 },
+                      { fieldName: "update" },
+                      { fieldName: "cpc_bid_micros" },
+                    ],
+                  },
+                },
+              ],
+              requestId: "req-1",
+            },
+          ],
+        },
+      },
+    });
+
+    const out = await adjustBidsLogic(
+      AdjustBidsInputSchema.parse({
+        customerId: CID,
+        adjustments: [
+          { adGroupId: "777", cpcBidMicros: "1500000" },
+          { adGroupId: "888", cpcBidMicros: "999999999999" },
+        ],
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationSource).toBe("native_validator");
+    expect(out.dryRun?.validationErrors.map((e) => [e.code, e.field])).toEqual([
+      ["GOOGLE_ADS_VALIDATION", "adjustments.0.adGroupId"],
+      ["GOOGLE_ADS_VALIDATION", "adjustments.1.cpcBidMicros"],
+    ]);
+    expect(out.dryRun?.validationErrors[1]!.message).toContain("rangeError=TOO_HIGH");
+    expect(executingMutates()).toHaveLength(0);
+  });
+
+  it.each([
+    ["not found", [], "AD_GROUP_NOT_FOUND"],
+    [
+      "removed",
+      [{ adGroup: { id: "777", status: "REMOVED", cpcBidMicros: "1" } }],
+      "AD_GROUP_REMOVED",
+    ],
+  ])(
+    "dry_run: an ad group %s fails the dry run before Google is asked (symbolic)",
+    async (_l, rows, code) => {
+      routeSearch(rows);
+      const out = await adjustBidsLogic(
+        AdjustBidsInputSchema.parse({
+          customerId: CID,
+          adjustments: [{ adGroupId: "777", cpcBidMicros: "1500000" }],
+          dry_run: true,
+        }),
+        ctx,
+        sdk
+      );
+      expect(searches()).toHaveLength(1);
+      expect(apiRequests().filter((r) => r.path.endsWith(":mutate"))).toHaveLength(0);
+      expect(out.dryRun).toMatchObject({ wouldSucceed: false, validationSource: "symbolic" });
+      expect(out.dryRun?.validationErrors).toEqual([
+        expect.objectContaining({ code, field: "adjustments.0.adGroupId" }),
+      ]);
+    }
+  );
+
+  it("dry_run: a local rejection sends nothing (symbolic)", async () => {
+    const out = await adjustBidsLogic(
+      AdjustBidsInputSchema.parse({
+        customerId: CID,
+        adjustments: [{ adGroupId: "ag-1", cpmBidMicros: "1.5" }],
         dry_run: true,
       }),
       ctx,
       sdk
     );
     expect(apiRequests()).toHaveLength(0);
+    expect(out.dryRun?.validationSource).toBe("symbolic");
+    expect(out.dryRun?.validationErrors.map((e) => e.code)).toEqual([
+      "INVALID_AD_GROUP_ID",
+      "INVALID_BID_MICROS",
+    ]);
+    expect(out.projectedBids).toBeUndefined();
+  });
+
+  it.each([
+    ["a bare 400", { status: 400, response: "Bad Request" }],
+    ["a 500", { status: 500, response: { error: { code: 500, status: "INTERNAL" } } }],
+  ])("dry_run: %s on validateOnly is no verdict, so the dry run fails", async (_l, r) => {
+    routeSearch([{ adGroup: { id: "777", status: "PAUSED", cpcBidMicros: "1000000" } }]);
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroups:mutate`,
+      ...r,
+    });
+    await expect(
+      adjustBidsLogic(
+        AdjustBidsInputSchema.parse({
+          customerId: CID,
+          adjustments: [{ adGroupId: "777", cpcBidMicros: "1500000" }],
+          dry_run: true,
+        }),
+        ctx,
+        sdk
+      )
+    ).rejects.toThrow();
+    expect(executingMutates()).toHaveLength(0);
   });
 });
 
