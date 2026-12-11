@@ -186,7 +186,10 @@ cd packages/dv360-mcp && mcp-publisher publish
 
 **Prerequisite:** the corresponding npm package version must already be live on npm, because the registry resolves the npm tarball during publish.
 
-A version npm has just accepted can take a while to appear there, and the registry then answers `version 'X' was not found (status: 404)` (#507). `publish-all.sh` therefore waits, bounded, until `npm view <pkg>@<version>` answers for every package (`scripts/wait-for-npm-versions.mjs`, `NPM_WAIT_TIMEOUT_SECONDS`, default 480) and retries that exact 404 a few times (`MCP_REGISTRY_RETRY_DELAYS`). `release.yml` runs the same wait as its own step before `mcp-publisher login`, so the wait cannot use up the Registry JWT.
+A version npm has just accepted can take a while to appear there, and the registry then answers `version 'X' was not found (status: 404)` (#507). Two defences:
+
+- **One bounded npm wait** until `npm view <pkg>@<version>` answers for every package (`scripts/wait-for-npm-versions.mjs --fleet`, `NPM_WAIT_TIMEOUT_SECONDS`, default 480). `release.yml` runs it once, as its own step before `mcp-publisher login`, and runs the Registry step as `publish-all.sh --registry-only --skip-npm-wait`, so the Registry JWT (about ten minutes) is never spent polling npm. A manual `--registry-only` run without the flag waits itself.
+- **Retries of that exact 404 within one shared deadline.** Each server's pauses grow (`MCP_REGISTRY_RETRY_DELAYS`, default `10 20 40 60` s), but all servers share one budget (`MCP_REGISTRY_RETRY_BUDGET_SECONDS`, default 180), no pause runs past what is left of it, and once it is spent a 404 fails at once. 180 s of pauses plus the publish calls themselves (13 servers took 9 s in the v1.18.0 run) ends the step well inside the token's lifetime.
 
 ### Registry constraints (enforced server-side)
 

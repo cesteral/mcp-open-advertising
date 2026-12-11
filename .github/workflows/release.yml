@@ -133,8 +133,9 @@ jobs:
       # npm has just accepted can take a while to appear there. v1.17.1 and
       # v1.18.0 both failed the Registry step with "version 'X' was not found
       # (status: 404)". Wait, bounded, until npm serves every package's version.
-      # Before the login, because the Registry JWT lives about ten minutes. The
-      # Registry step below also retries that exact 404 a few times.
+      # Before the login, because the Registry JWT lives about ten minutes. This
+      # is the ONLY npm wait in CI: the Registry step passes --skip-npm-wait, and
+      # retries that exact 404 within one shared deadline (publish-all.sh).
       - name: Wait for npm to serve the new versions
         run: node scripts/wait-for-npm-versions.mjs --fleet
 
@@ -143,7 +144,7 @@ jobs:
 
       # No NODE_AUTH_TOKEN here: the downloaded binary never runs with the npm token.
       - name: Publish to the MCP Registry
-        run: ./scripts/publish-all.sh --registry-only
+        run: ./scripts/publish-all.sh --registry-only --skip-npm-wait
 
   github-release:
     needs: release

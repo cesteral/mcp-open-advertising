@@ -245,13 +245,18 @@ describe("publish-all.sh --registry-only against a lagging npm", () => {
 
   afterAll(() => rmSync(stubDir, { recursive: true, force: true }));
 
-  function run(extra = {}) {
-    const res = spawnSync("bash", [SCRIPT, "--registry-only"], {
+  function run(extra = {}, args = ["--registry-only"]) {
+    const started = Date.now();
+    const res = spawnSync("bash", [SCRIPT, ...args], {
       env: { ...env, ...extra },
       encoding: "utf8",
       cwd: REPO_ROOT,
     });
-    return { code: res.status, out: `${res.stdout ?? ""}${res.stderr ?? ""}` };
+    return {
+      code: res.status,
+      out: `${res.stdout ?? ""}${res.stderr ?? ""}`,
+      ms: Date.now() - started,
+    };
   }
 
   function calls(prefix) {
@@ -325,6 +330,74 @@ describe("publish-all.sh --registry-only against a lagging npm", () => {
     expect(Object.values(calls("pub-")).every((n) => n === 1)).toBe(true);
   });
 
+  it("with --skip-npm-wait (the CI path) never asks npm, even when npm would not answer", () => {
+    const { code, out } = run({ NPM_MISSING: "gads-mcp" }, ["--registry-only", "--skip-npm-wait"]);
+
+    expect(code, out).toBe(0);
+    expect(out).toContain("Skipping the npm wait (--skip-npm-wait)");
+    expect(calls("npm-")).toEqual({});
+    expect(Object.values(calls("pub-")).every((n) => n === 1)).toBe(true);
+  });
+
+  it("refuses --skip-npm-wait outside --registry-only", () => {
+    const { code, out } = run({}, ["--npm-only", "--skip-npm-wait"]);
+    expect(code).not.toBe(0);
+    expect(out).toContain("--skip-npm-wait only applies to --registry-only");
+  });
+
+  it("shares one retry deadline across all servers instead of N x the delays", () => {
+    // Every server keeps failing with the npm 404. Per-server delays of
+    // 1+1+1+1 s would sleep 4 s for each of the 13 servers (52 s); the shared
+    // 2 s budget ends the whole step in about 2 s of sleep.
+    const { code, out, ms } = run(
+      {
+        PUBLISHER_404: "99",
+        MCP_REGISTRY_RETRY_DELAYS: "1 1 1 1",
+        MCP_REGISTRY_RETRY_BUDGET_SECONDS: "2",
+      },
+      ["--registry-only", "--skip-npm-wait"]
+    );
+
+    expect(code).not.toBe(0);
+    expect(out).toContain("MCP Registry publish failed for 13 package(s)");
+    expect(out).toContain("retry budget (2s, shared by all servers) is spent");
+    const pub = calls("pub-");
+    expect(Object.keys(pub)).toHaveLength(13);
+    // one call each, plus at most one retry per second of budget (+1 for
+    // SECONDS' whole-second ticks)
+    const total = Object.values(pub).reduce((a, b) => a + b, 0);
+    expect(total).toBeLessThanOrEqual(13 + 3);
+    expect(Object.values(pub).filter((n) => n === 1).length).toBeGreaterThanOrEqual(11);
+    expect(ms).toBeLessThan(10_000);
+  });
+
+  it("never sleeps past the remaining deadline", () => {
+    // A 30 s delay against a 1 s budget: the pause is cut to what is left.
+    const { code, out, ms } = run(
+      {
+        PUBLISHER_404: "99",
+        MCP_REGISTRY_RETRY_DELAYS: "30",
+        MCP_REGISTRY_RETRY_BUDGET_SECONDS: "1",
+      },
+      ["--registry-only", "--skip-npm-wait"]
+    );
+
+    expect(code).not.toBe(0);
+    expect(out).toMatch(/retrying in 1s \(1s of the shared retry budget left\)/);
+    expect(out).not.toContain("retrying in 30s");
+    expect(ms).toBeLessThan(10_000);
+  });
+
+  it("refuses a retry budget or delay that is not whole seconds", () => {
+    const { code, out } = run({ MCP_REGISTRY_RETRY_BUDGET_SECONDS: "2.5" }, [
+      "--registry-only",
+      "--skip-npm-wait",
+    ]);
+    expect(code).not.toBe(0);
+    expect(out).toContain("take whole seconds, got '2.5'");
+    expect(calls("pub-")).toEqual({});
+  });
+
   it("shows the wait in a dry run without calling npm or the Registry", () => {
     mkdirSync(stateDir, { recursive: true });
     const res = spawnSync("bash", [SCRIPT, "--registry-only", "--dry-run"], {
@@ -353,6 +426,12 @@ describe("release.yml waits for npm inside the release job", () => {
     // the Registry JWT lives about ten minutes: the wait must not run after it is minted
     expect(login).toBeGreaterThan(wait);
     expect(registry).toBeGreaterThan(login);
+  });
+
+  it("waits for npm exactly once: the Registry step skips its own wait", () => {
+    expect(job.match(/wait-for-npm-versions\.mjs/g)).toHaveLength(1);
+    const registryStep = job.slice(job.indexOf("- name: Publish to the MCP Registry"));
+    expect(registryStep).toMatch(/publish-all\.sh --registry-only --skip-npm-wait/);
   });
 
   it("adds no job or needs edge for it", () => {

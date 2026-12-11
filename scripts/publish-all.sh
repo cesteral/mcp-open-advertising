@@ -18,6 +18,7 @@ NPM_ONLY=false
 REGISTRY_ONLY=false
 PROVENANCE=false
 CONTRACTS_ONLY=false
+SKIP_NPM_WAIT=false
 
 for arg in "$@"; do
   case "$arg" in
@@ -26,8 +27,9 @@ for arg in "$@"; do
     --registry-only) REGISTRY_ONLY=true ;;
     --provenance) PROVENANCE=true ;;
     --contracts-only) CONTRACTS_ONLY=true ;;
+    --skip-npm-wait) SKIP_NPM_WAIT=true ;;
     --help|-h)
-      echo "Usage: $0 [--dry-run] [--npm-only | --registry-only] [--provenance] [--contracts-only]"
+      echo "Usage: $0 [--dry-run] [--npm-only | --registry-only [--skip-npm-wait]] [--provenance] [--contracts-only]"
       echo "  --dry-run         Show what would be published without doing it"
       echo "  --npm-only        Skip MCP Registry publishing"
       echo "  --registry-only   Publish to the MCP Registry ONLY: no build, no npm"
@@ -35,6 +37,9 @@ for arg in "$@"; do
       echo "                    as its own step so the downloaded mcp-publisher"
       echo "                    binary never runs with the npm token (#299). The"
       echo "                    packages must already be on npm."
+      echo "  --skip-npm-wait   With --registry-only: do not wait for npm first. release.yml"
+      echo "                    waits once, before the Registry login, and passes this so"
+      echo "                    the Registry JWT (~10 min) is not spent polling npm again."
       echo "  --provenance      Publish npm packages with build provenance attestation"
       echo "  --contracts-only  Publish ONLY the two contract libraries, then stop."
       echo "                    Used by the 'contract-v*' release lane so a"
@@ -50,6 +55,11 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [ "$SKIP_NPM_WAIT" = true ] && [ "$REGISTRY_ONLY" = false ]; then
+  echo "--skip-npm-wait only applies to --registry-only"
+  exit 1
+fi
 
 if [ "$REGISTRY_ONLY" = true ] && { [ "$NPM_ONLY" = true ] || [ "$CONTRACTS_ONLY" = true ]; }; then
   echo "--registry-only cannot be combined with --npm-only or --contracts-only"
@@ -106,25 +116,45 @@ fi
 #
 # The Registry validates each server against npm, and a version npm has just
 # accepted can take a while to appear there (#507: v1.17.1 and v1.18.0 both
-# failed here with `version 'X' was not found (status: 404)`). So the step first
-# waits, bounded, until npm serves every package's workspace version
-# (scripts/wait-for-npm-versions.mjs; release.yml also runs it as its own step
-# before the Registry login, so this call normally returns at once), and then
-# retries a publish that still meets that exact 404 after a growing pause
-# (MCP_REGISTRY_RETRY_DELAYS, seconds). Any other failure is not retried. The
-# pauses are kept short because the Registry JWT lives about ten minutes.
+# failed here with `version 'X' was not found (status: 404)`). Two defences:
+#
+# 1. A bounded wait until npm serves every package's workspace version
+#    (scripts/wait-for-npm-versions.mjs). release.yml runs it ONCE, as its own
+#    step before `mcp-publisher login`, and calls this with --skip-npm-wait, so
+#    the Registry JWT (about ten minutes) is never spent polling npm. A manual
+#    `--registry-only` run waits here instead.
+# 2. A publish that still meets that exact 404 is retried after a growing pause
+#    (MCP_REGISTRY_RETRY_DELAYS, whole seconds, per server). All servers share
+#    ONE retry deadline (MCP_REGISTRY_RETRY_BUDGET_SECONDS, default 180, counted
+#    from the start of this function): no pause runs past it, and once it is
+#    spent a 404 fails at once. 180 s of pauses plus ~1-2 s per publish call
+#    (13 servers took 9 s in the v1.18.0 run) ends the step well inside the
+#    token's ten minutes, with room for the login and a slow call or two.
+#    Per-server delays alone did not bound this: 13 servers x 130 s of pauses
+#    could outlast the token on sleeps alone.
+# Any other failure is not retried.
 REGISTRY_NPM_404='was not found \(status: 404\)'
 MCP_REGISTRY_RETRY_DELAYS="${MCP_REGISTRY_RETRY_DELAYS:-10 20 40 60}"
+MCP_REGISTRY_RETRY_BUDGET_SECONDS="${MCP_REGISTRY_RETRY_BUDGET_SECONDS:-180}"
+for n in $MCP_REGISTRY_RETRY_DELAYS $MCP_REGISTRY_RETRY_BUDGET_SECONDS; do
+  case "$n" in
+    ''|*[!0-9]*) err "MCP_REGISTRY_RETRY_DELAYS and MCP_REGISTRY_RETRY_BUDGET_SECONDS take whole seconds, got '$n'" ;;
+  esac
+done
 
 publish_to_registry() {
   local failures=()
-  local server mcp_out mcp_exit f delay
-  if [ "$DRY_RUN" = true ]; then
+  local server mcp_out mcp_exit f delay remaining retry_deadline
+  if [ "$SKIP_NPM_WAIT" = true ]; then
+    log "Skipping the npm wait (--skip-npm-wait): the caller already waited."
+  elif [ "$DRY_RUN" = true ]; then
     echo "  (dry-run) node scripts/wait-for-npm-versions.mjs --fleet"
   else
     node "$REPO_ROOT/scripts/wait-for-npm-versions.mjs" --fleet \
       || err "npm does not serve every version yet; the MCP Registry would reject them. Re-run this step later."
   fi
+  # Shared by every server's retries; SECONDS is bash's whole-second clock.
+  retry_deadline=$((SECONDS + MCP_REGISTRY_RETRY_BUDGET_SECONDS))
   log "Publishing to MCP Registry..."
   for server in "${SERVERS[@]}"; do
     log "  Publishing $server to MCP Registry..."
@@ -142,9 +172,15 @@ publish_to_registry() {
         if [ "$mcp_exit" -eq 0 ] || [ "$#" -eq 0 ] || ! grep -qE "$REGISTRY_NPM_404" <<<"$mcp_out"; then
           break
         fi
+        remaining=$((retry_deadline - SECONDS))
+        if [ "$remaining" -le 0 ]; then
+          log "  Registry retry budget (${MCP_REGISTRY_RETRY_BUDGET_SECONDS}s, shared by all servers) is spent; not retrying @cesteral/$server."
+          break
+        fi
         delay="$1"
         shift
-        log "  npm has not caught up for @cesteral/$server yet; retrying in ${delay}s..."
+        if [ "$delay" -gt "$remaining" ]; then delay="$remaining"; fi
+        log "  npm has not caught up for @cesteral/$server yet; retrying in ${delay}s (${remaining}s of the shared retry budget left)..."
         sleep "$delay"
       done
       if [ "$mcp_exit" -eq 0 ]; then
