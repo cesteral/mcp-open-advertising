@@ -254,6 +254,14 @@
       "structuredPaths": [],
       "contentBlocks": []
     },
+    "dbm_list_advertisers": {
+      "structuredPaths": ["$.advertisers"],
+      "contentBlocks": [0]
+    },
+    "dbm_list_partners": {
+      "structuredPaths": ["$.partners"],
+      "contentBlocks": [0]
+    },
     "dbm_run_custom_query": {
       "structuredPaths": [
         "$.headers",

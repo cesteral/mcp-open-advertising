@@ -4,9 +4,9 @@ DBM MCP Server - DV360 reporting through the Bid Manager API v2.
 
 ## Purpose
 
-Read-only reporting server for Display & Video 360: delivery metrics, performance calculations, time-series data, pacing status and custom Bid Manager queries. It covers the Bid Manager API only; entity management is in `@cesteral/dv360-mcp`.
+Read-only reporting server for Display & Video 360: delivery metrics, performance calculations, time-series data, pacing status and custom Bid Manager queries. It covers the Bid Manager API, plus two Display & Video 360 API reads that list the partners and advertisers a credential can see (Bid Manager cannot list accounts); entity management is in `@cesteral/dv360-mcp`.
 
-Every tool call creates a saved Bid Manager query, runs it, downloads the report and then deletes the query (best-effort). Report data lags real time by hours, and money is in the advertiser currency.
+Every reporting tool call creates a saved Bid Manager query, runs it, downloads the report and then deletes the query (best-effort). Report data lags real time by hours, and money is in the advertiser currency.
 
 ## Features
 
@@ -16,8 +16,13 @@ Every tool call creates a saved Bid Manager query, runs it, downloads the report
 - **Rate limiting** via shared `RateLimiter` class
 - **Structured logging** via Pino
 - **Read-only reporting** -- no entity mutation; the saved query each call creates is deleted afterwards (best-effort)
+- **Account discovery** -- `dbm_list_partners` and `dbm_list_advertisers` read the DV360 API, which needs the `https://www.googleapis.com/auth/display-video` OAuth scope besides Bid Manager's
 
 ## MCP Tools
+
+### `dbm_list_partners` and `dbm_list_advertisers`
+
+List the DV360 partners the credential can access (`pageSize`, `pageToken`), then the advertisers under one (`partnerId`, `pageSize`, `pageToken`). Each row has its id, `displayName`, `entityStatus` and `currencyCode`; an advertiser's `advertiserId` is what the reporting tools take, and its `currencyCode` is the currency of its advertiser-currency cost metrics. Both read the DV360 API v4 (`partners.list`, `advertisers.list`). A refresh token issued for Bid Manager alone still runs every reporting tool, but these two then refuse with HTTP 403 and a hint to re-authorize with the `display-video` scope too.
 
 ### 1. `dbm_get_campaign_delivery`
 
@@ -119,12 +124,15 @@ Prefer the category templates to the full catalogs: they keep the context small.
 
 Set via `MCP_AUTH_MODE` environment variable. The `google-headers` headers are listed under Features above. In stdio mode the server reads a service account from `SERVICE_ACCOUNT_FILE` (path) or `SERVICE_ACCOUNT_JSON` (base64). To run as your own Google user instead, set `DBM_CLIENT_ID`, `DBM_CLIENT_SECRET` and `DBM_REFRESH_TOKEN` (all three, and no service account); see [OAUTH_USER_SETUP.md](./docs/OAUTH_USER_SETUP.md).
 
+The server asks Google for two scopes: `https://www.googleapis.com/auth/doubleclickbidmanager` for reports and `https://www.googleapis.com/auth/display-video` for the two listing tools. A service account gets both from its key. A refresh token carries the scopes it was granted, so mint it for both.
+
 ## Architecture
 
 ### Key Components
 
 - **`BidManagerService`** - Core service for Bid Manager API v2: query creation, execution, polling, and CSV report parsing
 - **`BidManagerClient`** - googleapis-based client for the Bid Manager API v2
+- **`DisplayVideoService`** - DV360 API v4 `partners.list` and `advertisers.list`, for account discovery only
 - **`auth-bridge.ts`** - Adapts shared `GoogleAuthAdapter` to the googleapis `OAuth2Client` shape
 - **`SessionServiceStore`** - Per-session service instances
 - **`report-parser.ts`** - CSV-to-JSON parser for Bid Manager report results

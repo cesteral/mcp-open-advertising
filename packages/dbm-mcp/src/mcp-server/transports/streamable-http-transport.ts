@@ -23,11 +23,12 @@ import {
 import { sessionServiceStore } from "../../services/session-services.js";
 import { buildSessionServices } from "../../services/session-wiring.js";
 import { rateLimiter } from "../../utils/platform.js";
+import { DBM_SCOPES } from "../../utils/stdio-credentials.js";
 
 function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactoryConfig {
   return {
     authStrategy: createAuthStrategy(config.mcpAuthMode as AuthMode, {
-      scopes: ["https://www.googleapis.com/auth/doubleclickbidmanager"],
+      scopes: [...DBM_SCOPES],
       jwtSecret: config.mcpAuthSecretKey,
       logger,
     }),

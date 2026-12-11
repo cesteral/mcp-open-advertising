@@ -5,6 +5,16 @@ import type { OAuth2RefreshCredentials } from "@cesteral/shared";
 
 export const DBM_SCOPE = "https://www.googleapis.com/auth/doubleclickbidmanager";
 
+/** DV360 API scope, used only to list partners and advertisers (dbm_list_partners, dbm_list_advertisers). */
+export const DISPLAY_VIDEO_SCOPE = "https://www.googleapis.com/auth/display-video";
+
+/**
+ * Every scope dbm-mcp asks for. A refresh token issued for Bid Manager alone
+ * still works for every report tool (the refresh request names no scope); only
+ * the two listing tools then refuse, with a hint to re-authorize.
+ */
+export const DBM_SCOPES: readonly string[] = [DBM_SCOPE, DISPLAY_VIDEO_SCOPE];
+
 export interface StdioCredentialConfig {
   serviceAccountFile?: string | undefined;
   serviceAccountJson?: string | undefined;
