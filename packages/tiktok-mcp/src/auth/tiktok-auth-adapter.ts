@@ -24,6 +24,7 @@ import {
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
+  readErrorBody,
 } from "@cesteral/shared";
 import { TIKTOK_ACCESS_TOKEN_HEADER } from "../services/tiktok/tiktok-http-client.js";
 
@@ -111,7 +112,7 @@ async function fetchTikTokUserId(
   );
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     throw new McpError(
       JsonRpcErrorCode.Unauthorized,
       `TikTok token validation HTTP error: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`

@@ -79,7 +79,11 @@ export interface ToolResult {
 
 export interface Harness {
   stub: FetchStub;
-  call(name: string, args: Record<string, unknown>): Promise<ToolResult>;
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    meta?: Record<string, unknown>
+  ): Promise<ToolResult>;
   /** Requests that wrote: every non-GET to Pinterest's API host. */
   writes(): WireRequest[];
   /** Every request to Pinterest's API host, as `METHOD path`. */
@@ -176,7 +180,7 @@ export function useHarness(): Harness {
     trail: () =>
       stub.requests.filter((r) => r.host === PINTEREST_HOST).map((r) => `${r.method} ${r.path}`),
     route: (r) => stub.route({ host: PINTEREST_HOST, ...r }),
-    async call(name, args) {
+    async call(name, args, meta) {
       const response = await app.request("http://localhost/mcp", {
         method: "POST",
         headers: {
@@ -190,7 +194,7 @@ export function useHarness(): Harness {
           jsonrpc: "2.0",
           id: ++id,
           method: "tools/call",
-          params: { name, arguments: args },
+          params: { name, arguments: args, ...(meta ? { _meta: meta } : {}) },
         }),
       });
       const body = rpc(await response.text());

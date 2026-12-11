@@ -3,7 +3,7 @@
 
 import type { Logger } from "pino";
 import type { LinkedInAuthAdapter } from "../../auth/linkedin-auth-adapter.js";
-import { McpError, mapHttpStatusToJsonRpc } from "@cesteral/shared";
+import { McpError, mapHttpStatusToJsonRpc, readErrorBody } from "@cesteral/shared";
 import { executeWithRetry, fetchWithTimeout, buildMultipartFormData } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withLinkedInApiSpan } from "../../utils/platform.js";
@@ -222,7 +222,7 @@ export class LinkedInHttpClient {
       });
       span.setAttribute("http.response.status_code", response.status);
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           mapHttpStatusToJsonRpc(response.status),
           `LinkedIn binary PUT failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`

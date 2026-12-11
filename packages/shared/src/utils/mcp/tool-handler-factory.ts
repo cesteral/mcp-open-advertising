@@ -27,6 +27,7 @@ import {
   sanitizeParams,
 } from "../observability/interaction-logger.js";
 import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
+import { readTimeBudgetMs, startTimeBudget } from "../http/time-budget.js";
 import { getRawToolArgs, installRawToolArgsCapture } from "./raw-tool-args.js";
 import {
   APPROVAL_NONCE_PREFIX,
@@ -893,6 +894,28 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
       });
 
       const startTime = Date.now();
+      // The caller's time budget (`cesteral/timeBudgetMs`) runs from here, on the
+      // monotonic clock, so the two sides never need to agree on the time.
+      const receivedAtMs = performance.now();
+      const timeBudgetMs = readTimeBudgetMs(ctx?.mcpReq?._meta);
+      const timeBudget =
+        timeBudgetMs !== undefined ? startTimeBudget(timeBudgetMs, receivedAtMs) : undefined;
+      const reportTimeBudget = (): void => {
+        if (!timeBudget) return;
+        setSpanAttribute("mcp.time_budget.ms", timeBudget.budgetMs);
+        if (timeBudget.skippedReads.length > 0) {
+          setSpanAttribute("mcp.time_budget.reads_skipped", timeBudget.skippedReads.length);
+          logger.warn(
+            {
+              event: "time_budget_reads_skipped",
+              toolName: tool.name,
+              budgetMs: timeBudget.budgetMs,
+              skippedReads: timeBudget.skippedReads,
+            },
+            "Reads skipped because the call's time budget could not cover them"
+          );
+        }
+      };
 
       // A client-supplied `traceparent` in the request's `_meta` parents the
       // tool span, so the agent host's trace continues into ours; the HTTP
@@ -933,6 +956,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
           upstreamRequests: [],
           // Set below, once the call's token verdict and round are known.
           confirmationAudit: undefined,
+          timeBudget,
         };
 
         return runWithRequestContext(toolAlsContext, async () => {
@@ -1309,6 +1333,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
               }
             }
             setSpanAttribute("mcp.tool.execution.success", true);
+            reportTimeBudget();
 
             const durationMs = Date.now() - startTime;
             setSpanAttribute("mcp.tool.execution.latency_ms", durationMs);
@@ -1431,6 +1456,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
           } catch (error) {
             recordSpanError(error as Error);
             setSpanAttribute("mcp.tool.execution.success", false);
+            reportTimeBudget();
             if (error instanceof McpError) {
               setSpanAttribute("mcp.tool.error_class", error.code);
             }

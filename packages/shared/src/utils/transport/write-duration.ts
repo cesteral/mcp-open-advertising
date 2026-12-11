@@ -34,6 +34,7 @@
 
 import type { RateLimiter } from "../http/rate-limiter.js";
 import { applyRequiredWaitJitter, type RetryConfig } from "../http/retryable-fetch.js";
+import { TIME_BUDGET_META_KEY } from "../http/time-budget.js";
 
 /**
  * Sequential upstream calls one single-entity write tool makes: the before
@@ -83,6 +84,12 @@ export interface WriteDurationInput {
   rateLimiter?: RateLimiter;
   /** Set when the server has no write tool (or cannot state a bound); published as `null`. */
   unboundedReason?: string;
+  /**
+   * True when every upstream request of this server's writes goes through the
+   * shared layer that enforces the caller's time budget (`time-budget.ts`). The
+   * envelope derives it; a server never sets it by hand.
+   */
+  honoursTimeBudget?: boolean;
 }
 
 export interface OperationalWriteDuration {
@@ -108,6 +115,16 @@ export interface OperationalWriteDuration {
   reason: string | null;
   /** Tool kinds the number does NOT cover. */
   notCovered: string[];
+  /**
+   * True when this server stops queueing, retrying and polling once the budget a
+   * caller sends in `params._meta[timeBudgetMetaKey]` cannot cover another step,
+   * so the caller can send its remaining time instead of waiting out the worst
+   * case above. False when it ignores the key (no write tool, or a request path
+   * outside the shared layer).
+   */
+  honoursTimeBudget: boolean;
+  /** The `tools/call` `params._meta` key the budget is read from (whole ms, 1 to 900000). */
+  timeBudgetMetaKey: string;
   note: string;
 }
 
@@ -121,9 +138,13 @@ const NOTE =
   `token-refresh allowance of ${AUTH_REFRESH_ALLOWANCE_MS} ms added once. The connector does not ` +
   "cancel on client disconnect, so a write that outlives the client's budget may still apply. " +
   "A platform-named throttle wait longer than the retry config's maxBackoffMs ends retrying " +
-  "instead of sleeping, so it adds no time beyond this bound. Does not cover `notCovered` tools.";
+  "instead of sleeping, so it adds no time beyond this bound. Does not cover `notCovered` tools. " +
+  "A server with `honoursTimeBudget` true stops earlier when the caller sends its remaining time " +
+  "in `params._meta[timeBudgetMetaKey]`: it queues, sleeps and retries only while the next step " +
+  "can still finish, refuses a write it has not sent (`deadline_before_dispatch`), and answers " +
+  "`unknown` for one that may have left (`deadline_after_dispatch`).";
 
-function nullBlock(reason: string): OperationalWriteDuration {
+function nullBlock(reason: string, honoursTimeBudget: boolean): OperationalWriteDuration {
   return {
     worstCaseMs: null,
     worstCaseExcludingQueueMs: null,
@@ -134,6 +155,8 @@ function nullBlock(reason: string): OperationalWriteDuration {
     upstreamCallsPerWrite: WRITE_UPSTREAM_CALLS,
     reason,
     notCovered: [...WRITE_DURATION_NOT_COVERED],
+    honoursTimeBudget,
+    timeBudgetMetaKey: TIME_BUDGET_META_KEY,
     note: NOTE,
   };
 }
@@ -148,12 +171,14 @@ function isCount(n: unknown): n is number {
 }
 
 export function describeWriteDuration(input: WriteDurationInput): OperationalWriteDuration {
-  if (input.unboundedReason !== undefined) return nullBlock(input.unboundedReason);
+  const honours = input.honoursTimeBudget === true;
+  if (input.unboundedReason !== undefined) return nullBlock(input.unboundedReason, honours);
 
   const { timeoutMs, maxRetries, maxBackoffMs } = input.retryConfig ?? {};
   if (!isCount(timeoutMs) || !isCount(maxRetries) || !isCount(maxBackoffMs)) {
     return nullBlock(
-      "This server did not state its retry timeout, retry budget and backoff cap, so no bound can be derived."
+      "This server did not state its retry timeout, retry budget and backoff cap, so no bound can be derived.",
+      honours
     );
   }
 
@@ -191,6 +216,8 @@ export function describeWriteDuration(input: WriteDurationInput): OperationalWri
     upstreamCallsPerWrite: WRITE_UPSTREAM_CALLS,
     reason: null,
     notCovered: [...WRITE_DURATION_NOT_COVERED],
+    honoursTimeBudget: honours,
+    timeBudgetMetaKey: TIME_BUDGET_META_KEY,
     note: NOTE,
   };
 }

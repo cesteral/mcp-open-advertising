@@ -24,6 +24,7 @@ import {
   JsonRpcErrorCode,
   McpError,
   OAuth2RefreshAdapterBase,
+  readErrorBody,
 } from "@cesteral/shared";
 
 /**
@@ -93,7 +94,7 @@ async function fetchSnapchatUserId(token: string, baseUrl: string): Promise<stri
   });
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     throw new McpError(
       JsonRpcErrorCode.Unauthorized,
       `Snapchat token validation HTTP error: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -190,7 +191,7 @@ export class SnapchatRefreshTokenAdapter
           }
         );
         if (!response.ok) {
-          const errorBody = await response.text().catch(() => "");
+          const errorBody = await readErrorBody(response);
           throw new McpError(
             JsonRpcErrorCode.InternalError,
             `Snapchat token refresh failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`

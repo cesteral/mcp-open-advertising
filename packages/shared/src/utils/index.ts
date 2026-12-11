@@ -57,6 +57,7 @@ export * from "./http/fetch-with-timeout.js";
 export * from "./http/multipart-form.js";
 export * from "./http/rate-limiter.js";
 export * from "./http/retryable-fetch.js";
+export * from "./http/time-budget.js";
 
 // Logging, telemetry and request context
 export * from "./observability/http-request-recorder.js";

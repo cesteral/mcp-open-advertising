@@ -11,7 +11,17 @@
 
 import type { Logger } from "pino";
 import { McpError, ErrorHandler, JsonRpcErrorCode } from "../mcp-errors.js";
-import { fetchWithTimeout } from "./fetch-with-timeout.js";
+import { fetchWithTimeout, readErrorBody } from "./fetch-with-timeout.js";
+import {
+  assertWaitFits,
+  awaitWithinBudget,
+  claimAttemptMs,
+  getTimeBudget,
+  isTimeBudgetStop,
+  noteWriteDispatch,
+  runInAttemptScope,
+  runInHeadersScope,
+} from "./time-budget.js";
 import type { RequestContext } from "../observability/request-context.js";
 import { setSpanAttribute } from "../observability/telemetry.js";
 import {
@@ -475,6 +485,14 @@ function responseOriginOf(url: string): { responseOrigin?: string } {
  * If `validateResponseBody` is provided, calls it after parsing a successful
  * response. If the validator throws with `data.retryable = true`, the request
  * is retried up to `maxRetries` times.
+ *
+ * TIME BUDGET (`time-budget.ts`): when the tool call carries one, every attempt
+ * first claims time (too little left stops with `DeadlineExceeded`), the attempt's
+ * fetch timeout is clamped to what is left, and a backoff that would leave less
+ * than the minimum attempt time is not slept: the call stops instead. A stop
+ * before the first request of a write left is `deadline_before_dispatch`; a stop
+ * before a re-send is `deadline_after_dispatch`, because the first attempt may
+ * have applied. Without a budget nothing changes.
  */
 export async function executeWithRetry(
   config: RetryConfig,
@@ -513,6 +531,19 @@ export async function executeWithRetry(
   const doFetch = options.fetchFn ?? fetchWithTimeout;
 
   let lastError: McpError | undefined;
+  // The answer that made this call retry, for the message of a deadline stop.
+  const lastAnswer = () =>
+    lastError
+      ? {
+          message: lastError.message,
+          httpStatus: (lastError.data as Record<string, unknown> | undefined)?.httpStatus as
+            | number
+            | undefined,
+          retryAfterMs: (lastError.data as Record<string, unknown> | undefined)?.retryAfterMs as
+            | number
+            | undefined,
+        }
+      : undefined;
 
   const method = fetchOptions?.method ?? "GET";
   const requestBodyRedacted = truncateBody(fetchOptions?.body as unknown);
@@ -530,23 +561,46 @@ export async function executeWithRetry(
     });
   };
 
+  const timeBudget = getTimeBudget();
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const headers = await getHeaders();
+    // Auth headers may fetch a token: this call's wait for it is bounded by the
+    // budget (the refresh itself is not), and it is never a dispatch.
+    const headers = await awaitWithinBudget(runInHeadersScope(() => getHeaders()));
     const requestHeadersRedacted = redactHeaders({
       ...headers,
       ...(fetchOptions?.headers as Record<string, string> | undefined),
     });
 
+    // Too little time left: stop here, before the request. The attempt's
+    // timeout is what is left, never more. A write that gets this far counts as
+    // dispatched from here on.
+    let attemptTimeoutMs = timeoutMs;
+    if (timeBudget) {
+      attemptTimeoutMs = claimAttemptMs(timeoutMs, {
+        stage: attempt === 0 ? "attempt" : "retry",
+        kind: isWrite ? "write" : "read",
+        method,
+        url,
+        lastError: lastAnswer(),
+      });
+      if (isWrite) noteWriteDispatch();
+    }
+
     const attemptStart = Date.now();
     let response: Response;
     try {
-      response = await doFetch(url, timeoutMs, context, {
-        ...fetchOptions,
-        headers: {
-          ...headers,
-          ...fetchOptions?.headers,
-        },
-      });
+      response = await runInAttemptScope(
+        () =>
+          doFetch(url, attemptTimeoutMs, context, {
+            ...fetchOptions,
+            headers: {
+              ...headers,
+              ...fetchOptions?.headers,
+            },
+          }),
+        isWrite ? "write" : "read"
+      );
     } catch (networkError) {
       // Network error / timeout — record and rethrow; callers already handle this.
       recordUpstreamRequest({
@@ -610,7 +664,9 @@ export async function executeWithRetry(
           responseHeadersRedacted: redactHeaders(response.headers),
           // A fixed string, never the exception's message: a JSON parser quotes
           // the malformed text, which is platform-controlled response content.
-          responseBodyError: "response body is not valid JSON",
+          responseBodyError: isTimeBudgetStop(decodeError)
+            ? "response body was still arriving when the call's time budget ran out"
+            : "response body is not valid JSON",
         });
         throw decodeError;
       }
@@ -668,6 +724,13 @@ export async function executeWithRetry(
               },
               `Retrying ${config.platformName} API request after envelope validation error`
             );
+            assertWaitFits(delayMs, {
+              stage: "backoff",
+              kind: isWrite ? "write" : "read",
+              method,
+              url,
+              lastError: lastAnswer(),
+            });
             await sleep(delayMs);
             continue;
           }
@@ -690,7 +753,31 @@ export async function executeWithRetry(
       return body;
     }
 
-    const errorBody = await response.text().catch(() => "");
+    // An unreadable error body is "" as before, except a stop at the call's time
+    // budget: that is the call's answer (`deadline_after_dispatch` for a write
+    // that left), never a plain HTTP error a classifier would read by its status.
+    let errorBody: string;
+    try {
+      errorBody = await readErrorBody(response);
+    } catch (bodyStop) {
+      recordUpstreamRequest({
+        method,
+        url,
+        status: response.status,
+        durationMs: Date.now() - attemptStart,
+        attempt,
+        requestBodyRedacted,
+        requestHeadersRedacted,
+        responseHeadersRedacted: redactHeaders(response.headers),
+        responseBodyError: "response body was still arriving when the call's time budget ran out",
+      });
+      // The status that answered, for the message reader; never `httpStatus`,
+      // which would make the stop read as that upstream answer.
+      if (bodyStop instanceof McpError && bodyStop.data && typeof bodyStop.data === "object") {
+        (bodyStop.data as Record<string, unknown>).lastHttpStatus ??= response.status;
+      }
+      throw bodyStop;
+    }
 
     // Capture the upstream failure so downstream analysis has the platform's
     // response body — the main gap we're closing.
@@ -827,6 +914,13 @@ export async function executeWithRetry(
       `Retrying ${config.platformName} API request after transient error`
     );
 
+    assertWaitFits(delayMs, {
+      stage: "backoff",
+      kind: isWrite ? "write" : "read",
+      method,
+      url,
+      lastError: lastAnswer(),
+    });
     await sleep(delayMs);
   }
 

@@ -32,6 +32,13 @@ export enum JsonRpcErrorCode {
   Forbidden = -32005,
   Unauthorized = -32006,
   ValidationError = -32007,
+  /**
+   * The caller's per-call time budget (`cesteral/timeBudgetMs`) ran out and the
+   * connector stopped queueing or retrying. `data.reason` says whether any write
+   * request had left (`deadline_after_dispatch`, outcome unknown) or none had
+   * (`deadline_before_dispatch`, refused).
+   */
+  DeadlineExceeded = -32008,
 }
 
 /**
@@ -68,6 +75,7 @@ export function mapErrorCodeToHttpStatus(code: JsonRpcErrorCode): number {
       return 503;
 
     case JsonRpcErrorCode.Timeout:
+    case JsonRpcErrorCode.DeadlineExceeded:
       return 504;
 
     default:

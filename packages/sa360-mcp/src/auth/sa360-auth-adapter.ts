@@ -17,6 +17,7 @@ import {
   extractHeader,
   fetchWithTimeout,
   fingerprintCredentials,
+  readErrorBody,
 } from "@cesteral/shared";
 
 /**
@@ -117,7 +118,7 @@ export class SA360RefreshTokenAuthAdapter implements SA360AuthAdapter {
     );
 
     if (!response.ok) {
-      const errorBody = await response.text().catch(() => "");
+      const errorBody = await readErrorBody(response);
       throw new Error(
         `Google OAuth2 token exchange failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
       );

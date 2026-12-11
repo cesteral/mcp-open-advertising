@@ -102,6 +102,17 @@ export const UNTRUSTED_CONTENT_DECLARATION: UntrustedContentDeclaration = {
 export const UNTRUSTED_RESULT_META_KEY = "cesteral/untrusted" as const;
 
 /**
+ * The `tools/call` request `params._meta` key under which the caller sends how
+ * much time a governed write has left, as a RELATIVE integer number of
+ * milliseconds (cesteral-governance-layer#3689). Relative, so the caller's and
+ * the connector's clocks never have to agree: the connector starts its own
+ * monotonic clock when the request arrives. Same vendor prefix and the same
+ * reason as {@link UNTRUSTED_RESULT_META_KEY}; the rules for reading it
+ * (bounds, what an invalid value does) are in `utils/http/time-budget.ts`.
+ */
+export const TIME_BUDGET_META_KEY = "cesteral/timeBudgetMs" as const;
+
+/**
  * Why a result was marked. Additive: new reasons may be added under `v: 1`.
  *
  * - `tool-error`: an error result; its text can quote the platform.

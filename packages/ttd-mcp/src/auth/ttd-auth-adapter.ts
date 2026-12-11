@@ -14,6 +14,8 @@ import {
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
+  readErrorBody,
+  isTimeBudgetStop,
 } from "@cesteral/shared";
 import { AUTH_ERROR_CODES } from "../mcp-server/tools/utils/graphql-errors.js";
 
@@ -98,7 +100,7 @@ export class TtdDirectTokenAuthAdapter implements TtdAuthAdapter {
     });
 
     if (response.status === 401 || response.status === 403) {
-      const errorBody = await response.text().catch(() => "");
+      const errorBody = await readErrorBody(response);
       throw new McpError(
         JsonRpcErrorCode.Unauthorized,
         `TTD token validation failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -106,7 +108,7 @@ export class TtdDirectTokenAuthAdapter implements TtdAuthAdapter {
     }
 
     if (!response.ok) {
-      const errorBody = await response.text().catch(() => "");
+      const errorBody = await readErrorBody(response);
       throw new McpError(
         JsonRpcErrorCode.InternalError,
         `TTD token validation failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -114,7 +116,11 @@ export class TtdDirectTokenAuthAdapter implements TtdAuthAdapter {
     }
 
     // GraphQL endpoints return 200 even for auth errors — inspect the body.
-    const data = (await response.json().catch(() => null)) as {
+    const data = (await response.json().catch((error: unknown) => {
+      // A stop at the call's time budget is the call's answer, not an unreadable body.
+      if (isTimeBudgetStop(error)) throw error;
+      return null;
+    })) as {
       data?: unknown;
       errors?: Array<{ message?: string; extensions?: { code?: string } }>;
     } | null;

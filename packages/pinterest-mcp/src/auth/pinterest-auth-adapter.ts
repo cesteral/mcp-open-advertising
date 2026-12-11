@@ -23,6 +23,7 @@ import {
   mapHttpStatusToJsonRpc,
   McpError,
   OAuth2RefreshAdapterBase,
+  readErrorBody,
 } from "@cesteral/shared";
 
 /**
@@ -91,7 +92,7 @@ async function fetchPinterestUser(token: string, baseUrl: string): Promise<Pinte
   });
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     throw new McpError(
       JsonRpcErrorCode.Unauthorized,
       `Pinterest token validation HTTP error: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -195,7 +196,7 @@ export class PinterestRefreshTokenAdapter
           }
         );
         if (!response.ok) {
-          const errorBody = await response.text().catch(() => "");
+          const errorBody = await readErrorBody(response);
           // basis: Pinterest OpenAPI v5.28.0 (vendored as src/generated/types.ts),
           // operation `oauth/token`: 401 "Authentication is required and has
           // either failed or not been provided", 403 "the server is refusing

@@ -4,6 +4,7 @@
 import { randomUUID } from "crypto";
 import { AsyncLocalStorage } from "async_hooks";
 import type { ConfirmationAuditScope } from "../../governance/audit.js";
+import type { TimeBudget } from "../http/time-budget.js";
 
 /**
  * Request context for tracking requests across async boundaries.
@@ -41,6 +42,12 @@ export interface RequestContext {
    * `[]` means it was present but empty or malformed (refuse every call).
    */
   allowedAccounts?: string[];
+  /**
+   * The caller's per-call time budget (`cesteral/timeBudgetMs`), started when the
+   * request arrived. Set by the tool-handler factory only when the request sent a
+   * valid one; every upstream step reads it (`utils/http/time-budget.ts`).
+   */
+  timeBudget?: TimeBudget;
   [key: string]: unknown;
 }
 
