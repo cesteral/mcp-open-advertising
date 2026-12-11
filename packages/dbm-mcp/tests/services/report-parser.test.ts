@@ -293,6 +293,19 @@ describe("parseDateValue", () => {
     expect(parseDateValue("20241231")).toBe("2024-12-31");
   });
 
+  // Bid Manager's own formats, as seen live (2026-12-11).
+  it("converts a Bid Manager day (YYYY/MM/DD) to YYYY-MM-DD", () => {
+    expect(parseDateValue("2026/12/04")).toBe("2026-12-04");
+  });
+
+  it("converts a Bid Manager week to its first day", () => {
+    expect(parseDateValue("2026/11/29 - 2026/12/05")).toBe("2026-11-29");
+  });
+
+  it("converts a Bid Manager month (YYYY/MM) to YYYY-MM", () => {
+    expect(parseDateValue("2026/12")).toBe("2026-12");
+  });
+
   it("returns undefined for undefined", () => {
     expect(parseDateValue(undefined)).toBeUndefined();
   });
@@ -662,10 +675,25 @@ describe("parseCSVToHistoricalData", () => {
 
     expect(result).toHaveLength(2);
     expect(result[0]).toEqual({
-      date: "2025/01/06 - 2025/01/12",
+      date: "2025-01-06",
       metrics: { impressions: 15000, clicks: 75, spend: 37.5, conversions: 7, revenue: 150 },
     });
     expect(result[1].metrics.impressions).toBe(20000);
+  });
+
+  it("sorts weekly buckets chronologically across a year boundary", () => {
+    const csv = [
+      "Week,Impressions",
+      "2026/01/04 - 2026/01/10,30",
+      "2025/12/28 - 2026/01/03,20",
+      "2025/12/21 - 2025/12/27,10",
+    ].join("\n");
+
+    expect(parseCSVToHistoricalData(csv, "FILTER_WEEK").map((p) => p.date)).toEqual([
+      "2025-12-21",
+      "2025-12-28",
+      "2026-01-04",
+    ]);
   });
 
   it("buckets a monthly report by its Month column", () => {
@@ -677,7 +705,7 @@ describe("parseCSVToHistoricalData", () => {
 
     const result = parseCSVToHistoricalData(csv, "FILTER_MONTH");
 
-    expect(result.map((p) => p.date)).toEqual(["2025/01", "2025/02"]);
+    expect(result.map((p) => p.date)).toEqual(["2025-01", "2025-02"]);
     expect(result[1].metrics.spend).toBe(50);
   });
 });

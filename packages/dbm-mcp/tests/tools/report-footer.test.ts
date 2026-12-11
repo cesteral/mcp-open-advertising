@@ -166,7 +166,7 @@ describe("Bid Manager report footer is not data", () => {
       ctx,
       sdk()
     );
-    expect(result.timeSeries.map((p) => p.date)).toEqual(["2026/09/01", "2026/09/02"]);
+    expect(result.timeSeries.map((p) => p.date)).toEqual(["2026-09-01", "2026-09-02"]);
     expect(result.summary.totalClicks).toBe(30);
   });
 

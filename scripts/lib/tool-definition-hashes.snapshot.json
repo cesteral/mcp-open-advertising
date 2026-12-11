@@ -55,7 +55,7 @@
   },
   "dbm-mcp": {
     "dbm_get_campaign_delivery": "9e248c6d8ad1b36208f7a69edecee070c9a98138bb14748bd9d6382adfc441be",
-    "dbm_get_historical_metrics": "70664bbed4864577dbe63baeee99b3f268aa809ebca3541f783f3005a953f87b",
+    "dbm_get_historical_metrics": "1e6e05833fc6a2e4ae8ba534d75b4fd3f9e3a2e7835414721dac2b15346d3781",
     "dbm_get_pacing_status": "f5f5b013fe40000ecde8a61c45acf42c1d5b65f62bef87a6165b6ec56bd8d16f",
     "dbm_get_performance_metrics": "2744c6bd146954720403a17bd9e0d3346c2aff01bdcfe4e4f5bdbeb1540185b9",
     "dbm_run_custom_query": "a4c48b4856f8d1098166a0baff71702e97ffc505b62ec94919b974fc9b29533a",

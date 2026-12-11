@@ -164,7 +164,15 @@ export function parseIntValue(value: string | undefined): number {
 }
 
 /**
- * Parse date from various formats into YYYY-MM-DD
+ * Parse a report's time bucket into an ISO 8601 form that sorts as text.
+ *
+ * Bid Manager writes its own formats (seen live, 2026-12-11): a day as
+ * `2026/12/04`, a FILTER_WEEK bucket as `2026/11/29 - 2026/12/05`, a
+ * FILTER_MONTH bucket as `2026/12`. They become:
+ *   - day   → `YYYY-MM-DD`
+ *   - week  → `YYYY-MM-DD`, the week's first day (which can fall before the
+ *             requested start date when the range starts mid-week)
+ *   - month → `YYYY-MM`
  */
 export function parseDateValue(value: string | undefined): string | undefined {
   if (!value || value === "" || value === "-") return undefined;
@@ -173,6 +181,14 @@ export function parseDateValue(value: string | undefined): string | undefined {
 
   // YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
+
+  // Bid Manager day (YYYY/MM/DD) or week (YYYY/MM/DD - YYYY/MM/DD): the (first) day
+  const bmDay = /^(\d{4})\/(\d{2})\/(\d{2})(?:\s*-\s*\d{4}\/\d{2}\/\d{2})?$/.exec(cleaned);
+  if (bmDay) return `${bmDay[1]}-${bmDay[2]}-${bmDay[3]}`;
+
+  // Bid Manager month (YYYY/MM)
+  const bmMonth = /^(\d{4})\/(\d{2})$/.exec(cleaned);
+  if (bmMonth) return `${bmMonth[1]}-${bmMonth[2]}`;
 
   // MM/DD/YYYY
   if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(cleaned)) {
