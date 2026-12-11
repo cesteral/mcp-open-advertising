@@ -15,6 +15,7 @@ export {
   DispatchedCapabilitySchema,
   EffectResultSchema,
   EffectDryRunResultSchema,
+  NativeEffectDryRunResultSchema,
 } from "./schemas/dry-run-result.js";
 export type {
   ToolDefinition,
@@ -92,4 +93,5 @@ export type {
   DispatchedCapability,
   EffectResult,
   EffectDryRunResult,
+  NativeEffectDryRunResult,
 } from "./types/dry-run-result.js";

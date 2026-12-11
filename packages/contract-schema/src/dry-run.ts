@@ -138,3 +138,36 @@ export const effectDryRunResultSchema: z.ZodType<EffectDryRunResult> = z.object(
   expectedEffectSource: z.enum(["symbolic", "none"]),
   expectedEffect: effectResultSchema.optional(),
 });
+
+/**
+ * Result of a `dry_run: true` invocation on an effect-class write tool that can
+ * ask the platform to validate the write (contract 2.9.0). A superset of
+ * {@link EffectDryRunResult}: `validationSource` may also be
+ * `"native_validator"`, which a tool emits only when the platform itself
+ * returned a verdict on the exact request the write would send (for example
+ * Google Ads' `validateOnly`). The same tool still answers `"symbolic"` when
+ * one of its own checks refuses the input before the platform is asked, so the
+ * schema admits all three sources; `"none"` keeps the meaning it has in
+ * {@link EffectDryRunResult}. The expected effect is never native: no platform
+ * this covers returns the would-be result of an effect write.
+ *
+ * {@link effectDryRunResultSchema} is unchanged, so a tool that keeps it keeps
+ * its `definitionHash`; only a tool that opts in to this schema moves.
+ */
+export interface NativeEffectDryRunResult {
+  wouldSucceed: boolean;
+  validationErrors: DryRunValidationError[];
+  /** `"native_validator"` only when the platform returned a verdict. */
+  validationSource: "native_validator" | "symbolic" | "none";
+  expectedEffectSource: "symbolic" | "none";
+  /** Present only when `expectedEffectSource !== "none"`. */
+  expectedEffect?: EffectResult;
+}
+
+export const nativeEffectDryRunResultSchema: z.ZodType<NativeEffectDryRunResult> = z.object({
+  wouldSucceed: z.boolean(),
+  validationErrors: z.array(dryRunValidationErrorSchema),
+  validationSource: z.enum(["native_validator", "symbolic", "none"]),
+  expectedEffectSource: z.enum(["symbolic", "none"]),
+  expectedEffect: effectResultSchema.optional(),
+});

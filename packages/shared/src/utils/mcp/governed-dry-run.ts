@@ -2,7 +2,11 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
-import type { DryRunResult, EffectDryRunResult } from "../../types/dry-run-result.js";
+import type {
+  DryRunResult,
+  EffectDryRunResult,
+  NativeEffectDryRunResult,
+} from "../../types/dry-run-result.js";
 
 /**
  * Enforce, at the point of return, that a dry-run result honors the
@@ -56,14 +60,17 @@ export function assertGovernedDryRunResult(result: DryRunResult, toolLabel: stri
  *   `expectedEffect` must be present.
  *
  * When the contract promises `false`, a `"none"` source is legitimate and this
- * returns the result unchanged. Dry-run only — never call on the execute path
+ * returns the result unchanged. Any source other than `"none"` satisfies
+ * `requiresValidation`, so a {@link NativeEffectDryRunResult} carrying
+ * `"native_validator"` passes exactly as a `"symbolic"` one does; the result's
+ * type is kept. Dry-run only — never call on the execute path
  * (a dry-run mutates nothing, so throwing here is side-effect-free).
  */
-export function assertGovernedEffectDryRun(
-  result: EffectDryRunResult,
+export function assertGovernedEffectDryRun<T extends EffectDryRunResult | NativeEffectDryRunResult>(
+  result: T,
   toolLabel: string,
   promises: { requiresValidation: boolean; requiresSimulation: boolean }
-): EffectDryRunResult {
+): T {
   if (promises.requiresValidation && result.validationSource === "none") {
     throw new McpError(
       JsonRpcErrorCode.InternalError,
