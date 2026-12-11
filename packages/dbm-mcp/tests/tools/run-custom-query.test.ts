@@ -161,3 +161,69 @@ describe("runCustomQueryLogic", () => {
     expect(result.warnings.some((w) => w.includes("200"))).toBe(true);
   });
 });
+
+describe("aggregateBy over dimension columns", () => {
+  // Bid Manager writes groupBy columns first, then metrics (seen live).
+  const columns = ["Date", "Line Item ID", "Impressions", "Clicks"];
+  const data = [
+    { Date: "2026/09/01", "Line Item ID": "111", Impressions: "100", Clicks: "1" },
+    { Date: "2026/09/01", "Line Item ID": "222", Impressions: "200", Clicks: "2" },
+    { Date: "2026/09/02", "Line Item ID": "111", Impressions: "300", Clicks: "3" },
+  ];
+  const input = (extra: Record<string, unknown>) =>
+    RunCustomQueryInputSchema.parse({
+      groupBys: ["FILTER_DATE", "FILTER_LINE_ITEM"],
+      metrics: ["METRIC_IMPRESSIONS", "METRIC_CLICKS"],
+      dateRange: { preset: "LAST_7_DAYS" },
+      ...extra,
+    });
+
+  beforeEach(() => {
+    mockResolveSessionServices.mockReturnValue({
+      bidManagerService: {
+        executeCustomQuery: vi.fn().mockResolvedValue({
+          queryId: "q-1",
+          reportId: "r-1",
+          status: "DONE",
+          rowCount: data.length,
+          columns,
+          data,
+        }),
+      },
+    });
+  });
+
+  it("leaves a dimension column out instead of summing it, and says so", async () => {
+    const result = await runCustomQueryLogic(input({ aggregateBy: ["Date"] }), createMockContext());
+
+    expect(result.headers).toEqual(["Date", "Impressions", "Clicks"]);
+    expect(result.previewRows).toEqual([
+      { Date: "2026/09/01", Impressions: 300, Clicks: 3 },
+      { Date: "2026/09/02", Impressions: 300, Clicks: 3 },
+    ]);
+    expect(result.warnings).toContain(
+      "Dimension columns not in aggregateBy were left out of the aggregated rows: Line Item ID. " +
+        "Add them to aggregateBy to group by them, or name them in aggregateMetrics (e.g. count) to aggregate them."
+    );
+  });
+
+  it("aggregates a dimension column the caller names in aggregateMetrics", async () => {
+    const result = await runCustomQueryLogic(
+      input({ aggregateBy: ["Date"], aggregateMetrics: { "Line Item ID": "count" } }),
+      createMockContext()
+    );
+
+    expect(result.previewRows?.[0]).toEqual({
+      Date: "2026/09/01",
+      "Line Item ID": 2,
+      Impressions: 300,
+      Clicks: 3,
+    });
+    expect(result.warnings.some((w) => w.startsWith("Dimension columns"))).toBe(false);
+  });
+
+  it("returns every column when not aggregating", async () => {
+    const result = await runCustomQueryLogic(input({}), createMockContext());
+    expect(result.headers).toEqual(columns);
+  });
+});

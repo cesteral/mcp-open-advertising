@@ -101,6 +101,14 @@ export const RunCustomQueryInputSchema = z
       ),
   })
   .merge(ReportViewInputSchema)
+  .extend({
+    aggregateBy: ReportViewInputSchema.shape.aggregateBy.describe(
+      "Group rows by these report columns (headers, e.g. 'Date') before pagination. Metric columns are aggregated per group; a dimension column (one from groupBys) not listed here is left out of the aggregated rows unless aggregateMetrics names it. totalRows reflects the post-aggregation row count."
+    ),
+    aggregateMetrics: ReportViewInputSchema.shape.aggregateMetrics.describe(
+      "Aggregation function per metric column (sum/avg/count/min/max). Metric columns not listed default to sum, which is wrong for a rate such as CTR: use avg or leave the column out. A dimension column not in aggregateBy is aggregated only when listed here (count is the meaningful choice). Non-numeric values are treated as 0 with a warning."
+    ),
+  })
   .superRefine((input, ctx) => {
     addQueryValidationIssues(ctx, input);
     if ("startDate" in input.dateRange) {
@@ -195,6 +203,7 @@ export async function runCustomQueryLogic(
 
   const warningsOut = warnings.length > 0 ? [...warnings] : [];
   const rows = result.data;
+  const headers = aggregationHeaders(result.columns, input, warningsOut);
 
   return {
     queryId: result.queryId,
@@ -202,7 +211,7 @@ export async function runCustomQueryLogic(
     status: result.status,
     rowCount: result.rowCount,
     ...createReportView({
-      headers: result.columns,
+      headers,
       rows,
       totalRows: result.rowCount,
       input,
@@ -210,6 +219,39 @@ export async function runCustomQueryLogic(
     }),
     timestamp: new Date().toISOString(),
   };
+}
+
+/**
+ * The report columns to aggregate over when `aggregateBy` is set.
+ *
+ * Bid Manager writes one column per groupBy, then one per metric, in request
+ * order (seen live: `Date,Advertiser ID,Line Item ID,Advertiser Currency,
+ * Impressions,Click Rate (CTR),Total Media Cost (Advertiser Currency)`), so the
+ * first `headers.length - metrics.length` columns are dimensions. The shared
+ * report view sums every non-grouping column by default, which turns an ID
+ * column such as "Line Item ID" into a meaningless total. A dimension column
+ * the caller neither groups by nor names in `aggregateMetrics` is therefore
+ * left out of the aggregated rows, with a warning naming it.
+ */
+export function aggregationHeaders(
+  headers: string[],
+  input: Pick<RunCustomQueryInput, "metrics" | "aggregateBy" | "aggregateMetrics">,
+  warnings: string[]
+): string[] {
+  if (!input.aggregateBy || input.aggregateBy.length === 0) return headers;
+  const dimensionCount = Math.max(0, headers.length - input.metrics.length);
+  const grouped = new Set(input.aggregateBy);
+  const named = new Set(Object.keys(input.aggregateMetrics ?? {}));
+  const dropped = headers
+    .slice(0, dimensionCount)
+    .filter((header) => !grouped.has(header) && !named.has(header));
+  if (dropped.length === 0) return headers;
+  warnings.push(
+    `Dimension columns not in aggregateBy were left out of the aggregated rows: ${dropped.join(", ")}. ` +
+      "Add them to aggregateBy to group by them, or name them in aggregateMetrics (e.g. count) to aggregate them."
+  );
+  const droppedSet = new Set(dropped);
+  return headers.filter((header) => !droppedSet.has(header));
 }
 
 /**
