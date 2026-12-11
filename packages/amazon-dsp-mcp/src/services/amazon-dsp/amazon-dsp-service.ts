@@ -30,6 +30,7 @@ import {
 } from "./unified-payload.js";
 import {
   AMAZON_ITEM_ERROR_CODE_KEY,
+  AMAZON_ITEM_ERROR_CODES_KEY,
   AMAZON_MULTI_STATUS_KEY,
   outcomeOfRowError,
   runOutcomeRow,
@@ -52,8 +53,6 @@ export type {
   AmazonDspUnifiedEntity,
   AmazonDspUnifiedPage,
 };
-
-/** How `deleteEntity` removed an entity. */
 
 /** `POST /dsp/v1/advertisedProductCategories/list` (see `listProductCategories`). */
 export const AMAZON_DSP_PRODUCT_CATEGORIES_PATH = "/dsp/v1/advertisedProductCategories/list";
@@ -143,6 +142,9 @@ export function unwrapSingleMultiStatus(
         // (write-outcome.ts reads this as `refused` with Amazon's code).
         httpStatus: 207,
         [AMAZON_ITEM_ERROR_CODE_KEY]: entries.find((e) => typeof e?.code === "string")?.code,
+        [AMAZON_ITEM_ERROR_CODES_KEY]: entries
+          .map((e) => e?.code)
+          .filter((c): c is string => typeof c === "string"),
         [AMAZON_MULTI_STATUS_KEY]: "item_error",
       }
     );

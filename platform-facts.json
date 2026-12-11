@@ -804,7 +804,7 @@
       "loadBearing": true,
       "codeRefs": [
         "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:288",
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/write-outcome.ts:45"
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/write-outcome.ts:48"
       ],
       "note": "Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app under a test advertiser: three ad-group creates were refused in turn (no category ids, userLocationSignal ANYWHERE, no LIFETIME budget), each with a 207 error entry naming the field, and a read-back found no new ad group; the fourth, with all three fixed, was created PAUSED. The sourceUrl is the spec these requirements go beyond."
     },
@@ -820,7 +820,7 @@
       "verifyBy": "2027-06-09",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-service.ts:59"],
+      "codeRefs": ["packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-service.ts:58"],
       "note": "Neither of Amazon's published Unified specs nor its Postman collection includes this endpoint; the sourceUrl is a third-party connector's description of it (method, path, headers, maxResults 1..1000, nextToken, the response fields). Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app: {} answered 200 with 100 categories and a nextToken, maxResults 10 answered 10, the nextToken returned the next page, and the three filter keys changed nothing. The taxonomy is Amazon's own and the same for every advertiser."
     },
     {

@@ -350,7 +350,7 @@ export function translateUpdatePayload(
       code: "INVALID_STATE",
       message:
         item.state === "ARCHIVED"
-          ? "ARCHIVED is not an update state on the Unified DSP API (DSPUpdateState is ENABLED | PAUSED). Use amazon_dsp_delete_entity to remove an entity."
+          ? "ARCHIVED is not an update state on the Unified DSP API (DSPUpdateState is ENABLED | PAUSED), and Amazon has no way to delete or archive an order, line item or creative: set PAUSED instead."
           : `state must be one of ${UNIFIED_UPDATE_STATES.join(", ")} (DSPUpdateState) — got ${String(item.state)}`,
       field: "data.state",
     });

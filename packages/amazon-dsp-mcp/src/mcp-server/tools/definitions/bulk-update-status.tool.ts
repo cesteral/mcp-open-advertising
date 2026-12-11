@@ -44,7 +44,7 @@ const TOOL_DESCRIPTION = `Batch update the status of Amazon DSP entities via the
 - **ENABLED** — Activate/resume entities
 - **PAUSED** — Pause entities
 
-ARCHIVED is not an update state on the Unified API — remove entities with \`amazon_dsp_delete_entity\`.`;
+ARCHIVED is not an update state on the Unified API, and Amazon has no way to delete or archive an order, line item or creative: pause it. \`amazon_dsp_delete_entity\` removes targets and creative associations only.`;
 
 export const BulkUpdateStatusInputSchema = z
   .object({

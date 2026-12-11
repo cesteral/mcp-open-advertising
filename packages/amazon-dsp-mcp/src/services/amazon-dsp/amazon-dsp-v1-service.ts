@@ -4,7 +4,11 @@
 import type { Logger } from "pino";
 import { McpError, JsonRpcErrorCode, type RequestContext } from "@cesteral/shared";
 import type { AmazonDspHttpClient } from "./amazon-dsp-http-client.js";
-import { AMAZON_ITEM_ERROR_CODE_KEY, AMAZON_MULTI_STATUS_KEY } from "./write-outcome.js";
+import {
+  AMAZON_ITEM_ERROR_CODE_KEY,
+  AMAZON_ITEM_ERROR_CODES_KEY,
+  AMAZON_MULTI_STATUS_KEY,
+} from "./write-outcome.js";
 import { AMAZON_ADS_V1_HEADERS, AMAZON_DSP_V1_PATHS } from "./amazon-dsp-v1-api-contract.js";
 import {
   DSPCommitmentSuccessResponseSchema,
@@ -184,6 +188,9 @@ export class AmazonDspV1Service {
           raw: errEntry,
           httpStatus: 207,
           [AMAZON_ITEM_ERROR_CODE_KEY]: firstErr?.code,
+          [AMAZON_ITEM_ERROR_CODES_KEY]: errEntry.errors
+            .map((e) => e?.code)
+            .filter((c) => typeof c === "string"),
           [AMAZON_MULTI_STATUS_KEY]: "item_error",
         }
       );

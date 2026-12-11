@@ -106,7 +106,7 @@ describe("runAmazonDspUpdateDryRun", () => {
     });
   });
 
-  it("rejects ARCHIVED — not a DSPUpdateState — and points at delete_entity", async () => {
+  it("rejects ARCHIVED — not a DSPUpdateState — and says to pause, not delete", async () => {
     const result = await runAmazonDspUpdateDryRun(
       {
         entityType: "order",
@@ -119,7 +119,9 @@ describe("runAmazonDspUpdateDryRun", () => {
     );
     expect(result.wouldSucceed).toBe(false);
     expect(result.validationErrors[0].code).toBe("INVALID_STATE");
-    expect(result.validationErrors[0].message).toContain("amazon_dsp_delete_entity");
+    // An order cannot be deleted either, so the hint must not send the caller there.
+    expect(result.validationErrors[0].message).not.toContain("amazon_dsp_delete_entity");
+    expect(result.validationErrors[0].message).toContain("PAUSED instead");
   });
 
   it("rejects an invalid state value", async () => {

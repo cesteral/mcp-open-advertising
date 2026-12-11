@@ -36,6 +36,9 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  * that way created nothing, and a read-back found no new entity;
  * `amazon_dsp.ad_group_create_live_requirements`):
  * `upstream_envelope_rejection` evidence with the 207 and Amazon's code.
+ * Except when any of the item's codes is one Amazon documents as a condition
+ * on its side rather than a verdict on the item ({@link AMAZON_AMBIGUOUS_ITEM_ERROR_CODES}):
+ * that answer does not show the item was not applied, so it stays `unknown`.
  *
  * Amazon states no request id the repo cites (no `x-amzn-requestid` or similar
  * header is named anywhere in the package), so no outcome carries an
@@ -43,6 +46,7 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  */
 export const AMAZON_DSP_WRITE_OUTCOME: UpstreamWriteErrorOptions = {
   envelopeRejection: (data) => data[AMAZON_MULTI_STATUS_KEY] === "item_error",
+  ambiguous: (data) => itemErrorCodes(data).some((c) => AMAZON_AMBIGUOUS_ITEM_ERROR_CODES.has(c)),
   platformCode: (data) =>
     typeof data[AMAZON_ITEM_ERROR_CODE_KEY] === "string" && data[AMAZON_ITEM_ERROR_CODE_KEY] !== ""
       ? (data[AMAZON_ITEM_ERROR_CODE_KEY] as string)
@@ -60,8 +64,32 @@ export const AMAZON_DSP_WRITE_OUTCOME: UpstreamWriteErrorOptions = {
  */
 export const AMAZON_MULTI_STATUS_KEY = "amazonMultiStatus";
 
-/** `McpError.data` key holding Amazon's error code from an `item_error` entry. */
+/** `McpError.data` key holding Amazon's first error code from an `item_error` entry. */
 export const AMAZON_ITEM_ERROR_CODE_KEY = "amazonErrorCode";
+
+/** `McpError.data` key holding every error code of an `item_error` entry. */
+export const AMAZON_ITEM_ERROR_CODES_KEY = "amazonErrorCodes";
+
+/**
+ * Amazon `ErrorCode`s that describe a condition on Amazon's side, not a
+ * verdict on the item, so a 207 carrying one does not show the item was left
+ * unapplied: `INTERNAL_ERROR` ("an unexpected condition"), `CONFLICT` ("could
+ * not be completed due to a conflict. Please retry") and `TOO_MANY_REQUESTS`.
+ * basis: the `ErrorCode` table of the Amazon Ads API v1 spec
+ * (src/generated/v1/types.ts). A write answered with one is `unknown`.
+ */
+export const AMAZON_AMBIGUOUS_ITEM_ERROR_CODES: ReadonlySet<string> = new Set([
+  "INTERNAL_ERROR",
+  "CONFLICT",
+  "TOO_MANY_REQUESTS",
+]);
+
+function itemErrorCodes(data: Record<string, unknown>): string[] {
+  const all = data[AMAZON_ITEM_ERROR_CODES_KEY];
+  const codes = Array.isArray(all) ? all.filter((c): c is string => typeof c === "string") : [];
+  const first = data[AMAZON_ITEM_ERROR_CODE_KEY];
+  return typeof first === "string" ? [first, ...codes] : codes;
+}
 
 export type AmazonMultiStatusKind = "item_error" | "unexpected_shape";
 
@@ -69,7 +97,8 @@ export type AmazonMultiStatusKind = "item_error" | "unexpected_shape";
  * Attach the outcome of a failed write to `error` and return it, for a tool's
  * `catch` block. Before dispatch (`dispatched: false`) the failure is a
  * `pre_dispatch` refusal; from it on the shared classifier decides, which
- * finds only a 207 `item_error` with Amazon's code a refusal (see above).
+ * finds only a 207 `item_error` with Amazon's code, none of them ambiguous, a
+ * refusal (see above).
  */
 export function attachAmazonDspFailureOutcome<E>(error: E, state: { dispatched: boolean }): E {
   if (state.dispatched && multiStatusKindOf(error) === "unexpected_shape") {

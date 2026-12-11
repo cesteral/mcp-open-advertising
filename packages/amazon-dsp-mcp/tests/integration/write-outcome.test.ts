@@ -240,6 +240,41 @@ describe("Amazon DSP write outcome (#444)", () => {
       });
     });
 
+    it.each(["INTERNAL_ERROR", "CONFLICT", "TOO_MANY_REQUESTS"])(
+      "is unknown, not refused, when the 207 error entry carries %s",
+      async (code) => {
+        // basis: the Amazon Ads API v1 spec's ErrorCode table describes these as
+        // conditions on Amazon's side, not a verdict on the item.
+        route(UPDATE_PATH, {
+          status: 207,
+          response: { success: [], error: [{ index: 0, errors: [{ code, message: "x" }] }] },
+        });
+        const result = await update();
+        expect(result.isError).toBe(true);
+        expect(writeRequests(stub)).toHaveLength(1);
+        expect(outcomeOf(result).state).toBe("unknown");
+      }
+    );
+
+    it("is unknown when any of the item's 207 error codes is ambiguous, not only the first", async () => {
+      route(UPDATE_PATH, {
+        status: 207,
+        response: {
+          success: [],
+          error: [
+            {
+              index: 0,
+              errors: [
+                { code: "FIELD_VALUE_IS_INVALID", message: "bad", fieldLocation: "name" },
+                { code: "INTERNAL_ERROR", message: "unexpected" },
+              ],
+            },
+          ],
+        },
+      });
+      expect(outcomeOf(await update()).state).toBe("unknown");
+    });
+
     it("is unknown when the 207 error entry carries no code", async () => {
       route(UPDATE_PATH, {
         status: 207,
@@ -456,6 +491,18 @@ describe("Amazon DSP write outcome (#444)", () => {
       const result = await updateStatus(["c1"]);
       expect(result.structuredContent?.results[0].outcome).toBe("refused");
       expect(outcomeOf(result).state).toBe("unknown");
+    });
+
+    it("a row whose 207 error entry carries INTERNAL_ERROR is unknown, not refused", async () => {
+      route(UPDATE_PATH, {
+        status: 207,
+        response: {
+          success: [],
+          error: [{ index: 0, errors: [{ code: "INTERNAL_ERROR", message: "unexpected" }] }],
+        },
+      });
+      const result = await updateStatus(["c1"]);
+      expect(result.structuredContent?.results[0].outcome).toBe("unknown");
     });
 
     it("a batch the rate limiter cannot admit is refused (pre_dispatch) before any write", async () => {
