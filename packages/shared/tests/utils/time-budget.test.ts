@@ -311,6 +311,137 @@ describe("fetchWithTimeout under a budget", () => {
   });
 });
 
+/**
+ * The deadline covers the body, not only the headers: `fetch` resolves when the
+ * headers arrive, and a body that keeps arriving must not outlive the call's
+ * time (owner review of #495: a 2,100 ms budget once returned a POST body after
+ * 2,318 ms). The stub's headers "take" most of the budget on the test clock, so
+ * the real wait for the deadline is short.
+ */
+describe("the deadline stays armed while the body is read", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A 200 whose body sends a first chunk and then stalls; records cancellation and abort. */
+  function stalledBody(
+    seen: { cancelled: boolean; signal?: AbortSignal },
+    headersTake: () => void
+  ) {
+    return vi.fn(async (_u: string, init: RequestInit) => {
+      seen.signal = init.signal as AbortSignal;
+      headersTake();
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"id":'));
+        },
+        cancel() {
+          seen.cancelled = true;
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    });
+  }
+
+  it("a write whose headers arrive in time and whose body stalls: deadline_after_dispatch, unknown", async () => {
+    const seen: { cancelled: boolean; signal?: AbortSignal } = { cancelled: false };
+    let headersTake = () => {};
+    const fetchStub = stalledBody(seen, () => headersTake());
+    vi.stubGlobal("fetch", fetchStub);
+    const started = Date.now();
+    const error = await withBudget(2_100, (clock) => {
+      headersTake = () => clock.advance(1_900); // the headers took most of the budget
+      // The default fetchFn: the real fetchWithTimeout over the stubbed global fetch.
+      return executeWithRetry(config, {
+        url: "https://x.test/a",
+        fetchOptions: { method: "POST", body: "{}" },
+        logger,
+        getHeaders: async () => noop(),
+      }).catch((e: unknown) => e);
+    });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(isTimeBudgetStop(error)).toBe(true);
+    expect((error as McpError).data).toMatchObject({
+      reason: DEADLINE_AFTER_DISPATCH,
+      stage: "body",
+    });
+    expect((error as McpError).message).toContain("finish reading the upstream answer");
+    expect(seen.cancelled).toBe(true);
+    expect(seen.signal?.aborted).toBe(true);
+    expect(classifyUpstreamWriteError(error)).toMatchObject({ state: "unknown" });
+    // The strongest #493 rule cannot turn the stop into a refusal either.
+    expect(classifyUpstreamWriteError(error, { definitiveRejection: () => true })).toMatchObject({
+      state: "unknown",
+    });
+  });
+
+  it("a read whose body stalls is cancelled at the deadline, for text(), json() and arrayBuffer()", async () => {
+    for (const read of ["text", "json", "arrayBuffer"] as const) {
+      const seen: { cancelled: boolean; signal?: AbortSignal } = { cancelled: false };
+      let headersTake = () => {};
+      vi.stubGlobal(
+        "fetch",
+        stalledBody(seen, () => headersTake())
+      );
+      const started = Date.now();
+      const error = await withBudget(2_100, async (clock, budget) => {
+        headersTake = () => clock.advance(1_900);
+        const response = await fetchWithTimeout("https://x.test/a", 60_000);
+        const outcome = await response[read]().then(
+          () => "resolved",
+          (e: unknown) => e
+        );
+        expect(budget.writeMayHaveLeft).toBe(false);
+        return outcome;
+      });
+      expect(Date.now() - started, read).toBeLessThan(2_000);
+      expect(isTimeBudgetStop(error), read).toBe(true);
+      expect((error as McpError).data, read).toMatchObject({
+        reason: DEADLINE_BEFORE_DISPATCH,
+        stage: "body",
+      });
+      expect(seen.cancelled, read).toBe(true);
+      expect(seen.signal?.aborted, read).toBe(true);
+    }
+  });
+
+  it("a body that ends in time is returned whole, keeps url and redirected, and disarms the deadline", async () => {
+    const seen: { signal?: AbortSignal } = {};
+    let headersTake = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_u: string, init: RequestInit) => {
+        seen.signal = init.signal as AbortSignal;
+        headersTake();
+        const response = answer(200, { id: "7" });
+        Object.defineProperty(response, "url", { value: "https://x.test/final" });
+        Object.defineProperty(response, "redirected", { value: true });
+        return response;
+      })
+    );
+    await withBudget(2_100, async (clock) => {
+      headersTake = () => clock.advance(1_900);
+      const response = await fetchWithTimeout("https://x.test/a", 60_000, undefined, {
+        method: "PUT",
+      });
+      expect(response.url).toBe("https://x.test/final");
+      expect(response.redirected).toBe(true);
+      await expect(response.json()).resolves.toEqual({ id: "7" });
+    });
+    // Past the deadline the request is not aborted: the timer was cleared at the body's end.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(seen.signal?.aborted).toBe(false);
+  });
+
+  it("without a budget the response is the platform's own, unwrapped", async () => {
+    const original = answer(200, { ok: 1 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => original)
+    );
+    await expect(fetchWithTimeout("https://x.test/a", 1_000)).resolves.toBe(original);
+  });
+});
+
 describe("RateLimiter under a budget", () => {
   it("refuses a queue wait that would cross the deadline, reserving nothing", async () => {
     const limiter = new RateLimiter();

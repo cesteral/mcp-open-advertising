@@ -17,6 +17,7 @@ import {
   awaitWithinBudget,
   claimAttemptMs,
   getTimeBudget,
+  isTimeBudgetStop,
   noteWriteDispatch,
   runInAttemptScope,
   runInHeadersScope,
@@ -661,7 +662,9 @@ export async function executeWithRetry(
           responseHeadersRedacted: redactHeaders(response.headers),
           // A fixed string, never the exception's message: a JSON parser quotes
           // the malformed text, which is platform-controlled response content.
-          responseBodyError: "response body is not valid JSON",
+          responseBodyError: isTimeBudgetStop(decodeError)
+            ? "response body was still arriving when the call's time budget ran out"
+            : "response body is not valid JSON",
         });
         throw decodeError;
       }

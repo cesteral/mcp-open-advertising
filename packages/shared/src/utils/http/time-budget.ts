@@ -27,6 +27,9 @@
  * - `fetchWithTimeout` (every upstream request, token fetches included) clamps
  *   its timeout and refuses to start with too little time left.
  * - `pollUntilComplete` stops polling at the deadline.
+ * - `fetchWithTimeout` keeps the deadline armed after the headers arrive, until
+ *   the body is read to its end (`body` stage): a body still arriving at the
+ *   deadline is cancelled and its read fails with the stop.
  *
  * HOW A STOP IS REPORTED: an `McpError` with code `DeadlineExceeded` (-32008) and
  * `data.reason`:
@@ -76,7 +79,8 @@ export type TimeBudgetStage =
   | "retry"
   | "backoff"
   | "fetch"
-  | "poll";
+  | "poll"
+  | "body";
 
 /** A read the call skipped because the budget could not cover it. */
 export interface SkippedRead {
@@ -231,6 +235,7 @@ const STAGE_TEXT: Record<TimeBudgetStage, string> = {
   backoff: "wait out the backoff and re-send",
   fetch: "send the upstream request",
   poll: "keep polling",
+  body: "finish reading the upstream answer",
 };
 
 /** The error and its data for a stop, without throwing; see {@link budgetStop}. */
@@ -259,7 +264,7 @@ export function describeBudgetStop(
   return {
     message:
       `${reason}: the call's time budget is ${budget.budgetMs} ms and ${remainingMs} ms are left, ` +
-      `not enough to ${STAGE_TEXT[detail.stage]} (needs ${Math.ceil(detail.requiredMs)} ms). ${consequence}${last}`,
+      `not enough to ${STAGE_TEXT[detail.stage]}${detail.requiredMs > 0 ? ` (needs ${Math.ceil(detail.requiredMs)} ms)` : ""}. ${consequence}${last}`,
     data: {
       reason,
       stage: detail.stage,
