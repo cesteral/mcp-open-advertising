@@ -407,7 +407,7 @@
   },
   "gads-mcp": {
     "gads_adjust_bids": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedBids", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_attach_creative": {

@@ -9,7 +9,9 @@ import {
   elicitBidChangeConfirmation,
   assertGovernedEffectDryRun,
   EffectResultSchema,
-  EffectDryRunResultSchema,
+  NativeEffectDryRunResultSchema,
+  McpError,
+  JsonRpcErrorCode,
   DispatchedCapabilitySchema,
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
@@ -19,12 +21,13 @@ import {
   withWriteFailureOutcome,
 } from "@cesteral/shared";
 import { gadsWriteOutcomeOptions } from "../../../services/gads/write-outcome.js";
+import type { AdGroupBids, GAdsValidationVerdict } from "../../../services/gads/gads-service.js";
 import type {
   RequestContext,
   McpTextContent,
   SdkContext,
   EffectResult,
-  EffectDryRunResult,
+  NativeEffectDryRunResult,
   DispatchedCapability,
   DryRunValidationError,
   CesteralWriteToolAnnotations,
@@ -41,9 +44,11 @@ For each ad group, the tool:
 
 Returns both previous and new values for audit trail.
 
-**Bid amounts are in micros** (1,000,000 = $1.00 USD). For example:
-- $1.50 CPC = "1500000"
-- $5.00 CPM = "5000000"
+**Bid amounts are in micros of the account's currency** (1,000,000 micros = 1 unit). For example:
+- a CPC of 1.50 = "1500000"
+- a CPM of 5.00 = "5000000"
+
+**Dry run** (\`dry_run: true\`): reads every ad group's current bids with one GAQL query and returns each one's current and projected CPC/CPM under \`projectedBids\`. An ad group that is not found or is removed fails the dry run. Otherwise the exact update operations the real call would send go to Google Ads' \`adGroups:mutate\` with \`validateOnly: true\`, at most one update per ad group in each request (Google refuses two updates of one ad group in one request), and Google's verdict is the result: the dry run passes only if every request does. Nothing is changed and no confirmation is asked for.
 
 Up to 50 ad groups can be adjusted in a single call.
 
@@ -60,11 +65,11 @@ export const AdjustBidsInputSchema = z
             cpcBidMicros: z
               .string()
               .optional()
-              .describe("New CPC bid in micros (1,000,000 = $1.00)"),
+              .describe("New CPC bid in micros of the account's currency (1,000,000 = 1 unit)"),
             cpmBidMicros: z
               .string()
               .optional()
-              .describe("New CPM bid in micros (1,000,000 = $1.00)"),
+              .describe("New CPM bid in micros of the account's currency (1,000,000 = 1 unit)"),
           })
           .superRefine((adj, ctx) => {
             if (adj.cpcBidMicros === undefined && adj.cpmBidMicros === undefined) {
@@ -87,7 +92,7 @@ export const AdjustBidsInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, validates the bid adjustments and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) without calling the Google Ads API or prompting for confirmation. No bids are changed."
+        "When true, checks the adjustments, reads each ad group's current bids (returned under `projectedBids` with the projected ones), then sends the exact update operations to Google Ads with `validateOnly: true` and returns Google's verdict under `dryRun`. If a local check fails, or an ad group is not found or is removed, Google is not asked to validate and the result says `validationSource: \"symbolic\"`. No bids are changed and no confirmation is asked for."
       ),
   })
   .describe("Parameters for batch Google Ads bid adjustment");
@@ -115,9 +120,25 @@ export const AdjustBidsOutputSchema = z
       })
     ),
     timestamp: z.string().datetime(),
-    dryRun: EffectDryRunResultSchema.optional().describe(
+    dryRun: NativeEffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No bids were changed."
     ),
+    projectedBids: z
+      .array(
+        z.object({
+          adGroupId: z.string(),
+          adGroupName: z.string().optional(),
+          adGroupStatus: z.string().optional(),
+          currentCpcBidMicros: z.string().optional(),
+          currentCpmBidMicros: z.string().optional(),
+          projectedCpcBidMicros: z.string().optional(),
+          projectedCpmBidMicros: z.string().optional(),
+        })
+      )
+      .optional()
+      .describe(
+        "Dry run only, a preview: one entry per adjustment whose ad group was found, in input order, as the write applies them. `current*` are the ad group's bids before that adjustment: as read, or as an earlier adjustment of the same ad group in this batch leaves them. `projected*` are its bids after it: the new value where one is given, else the `current*` one. Nothing was changed."
+      ),
     effect: EffectResultSchema.optional().describe(
       "Effect-class result identity (effectKind `bids_adjusted` + scalar audit summary). Present on a confirmed execute."
     ),
@@ -160,9 +181,11 @@ export async function adjustBidsLogic(
   );
 
   if (input.dry_run === true) {
-    const dryRun = buildAdjustBidsEffectDryRun(
-      input.adjustments,
-      bulkCapacityDryRunErrors([capacityCheck])
+    const { dryRun, projectedBids } = await runAdjustBidsEffectDryRun(
+      input,
+      bulkCapacityDryRunErrors([capacityCheck]),
+      gadsService,
+      context
     );
     return {
       confirmed: true,
@@ -172,6 +195,7 @@ export async function adjustBidsLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dryRun,
+      ...(projectedBids ? { projectedBids } : {}),
       dispatchedCapability,
     };
   }
@@ -244,39 +268,41 @@ export async function adjustBidsLogic(
   });
 }
 
+const DRY_RUN_PROMISES = { requiresValidation: true, requiresSimulation: true } as const;
+
+/** Google Ads CPC/CPM bids are int64 micros strings: digits only, > 0, at most int64 max. */
+function isPositiveIntMicros(s: string): boolean {
+  const t = s.trim();
+  if (!/^\d+$/.test(t) || !/[1-9]/.test(t)) return false;
+  try {
+    return BigInt(t) <= 9223372036854775807n;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Symbolic effect dry-run for `adjust_bids`. Validates the batch (each present
- * CPC/CPM micros is a positive number) and projects the would-be effect — a bid
- * adjustment over N ad groups. Google Ads has no native bid validate/preview
- * wired here, so both axes are symbolic. Pure (no I/O).
+ * The checks that need no API call: each present CPC/CPM is a valid positive
+ * int64 micros string (the real call forwards it verbatim to `:mutate`, so
+ * "1.5", "1e6", "-1", "0" would be refused there), and each ad group id is
+ * numeric (an int64; the real call refuses anything else before sending).
  */
-function buildAdjustBidsEffectDryRun(
-  adjustments: AdjustBidsInput["adjustments"],
-  capacityErrors: DryRunValidationError[] = []
-): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  // Google Ads CPC/CPM bids are int64 **micros strings** on the wire — a
-  // positive integer decimal string. The execute path forwards the string
-  // verbatim to the `:mutate` API, so the dry-run must reject anything that is
-  // not a valid positive int64 micros value (e.g. "1.5", "1e6", "-1", "0") to
-  // avoid approving a mutation the API will reject.
-  const isPositiveIntMicros = (s: string): boolean => {
-    const t = s.trim();
-    if (!/^\d+$/.test(t) || !/[1-9]/.test(t)) return false; // digits only, > 0
-    try {
-      // Guard the int64 upper bound (9223372036854775807).
-      return BigInt(t) <= 9223372036854775807n;
-    } catch {
-      return false;
-    }
-  };
+function localBidErrors(adjustments: AdjustBidsInput["adjustments"]): DryRunValidationError[] {
+  const errors: DryRunValidationError[] = [];
   adjustments.forEach((a, i) => {
+    if (!/^\d+$/.test(a.adGroupId)) {
+      errors.push({
+        code: "INVALID_AD_GROUP_ID",
+        message: `adGroupId must be a numeric ad group ID, got ${JSON.stringify(a.adGroupId)}`,
+        field: `adjustments.${i}.adGroupId`,
+      });
+    }
     for (const [field, micros] of [
       ["cpcBidMicros", a.cpcBidMicros],
       ["cpmBidMicros", a.cpmBidMicros],
     ] as const) {
       if (micros !== undefined && !isPositiveIntMicros(micros)) {
-        validationErrors.push({
+        errors.push({
           code: "INVALID_BID_MICROS",
           message: `${field} must be a positive int64 micros string (digits only, e.g. "1500000") — got ${String(micros)}`,
           field: `adjustments.${i}.${field}`,
@@ -284,30 +310,209 @@ function buildAdjustBidsEffectDryRun(
       }
     }
   });
+  return errors;
+}
 
+/** The input argument of row `i` that a Google Ads field path (relative to the update) names. */
+function rowFieldOf(i: number, fieldPath: string): string {
+  if (fieldPath.startsWith("cpc_bid_micros")) return `adjustments.${i}.cpcBidMicros`;
+  if (fieldPath.startsWith("cpm_bid_micros")) return `adjustments.${i}.cpmBidMicros`;
+  // The operation itself or its resource name: the ad group the row names.
+  return `adjustments.${i}.adGroupId`;
+}
+
+/**
+ * A failed request's verdict as dry-run errors, each mapped to its input row
+ * when Google says which: `rows[j]` is the input index of the request's
+ * operation `j`.
+ */
+function googleBidVerdictErrors(
+  verdict: GAdsValidationVerdict,
+  rows: readonly number[]
+): DryRunValidationError[] {
+  if (verdict.issues && verdict.issues.length > 0) {
+    return verdict.issues.map(({ field, message }) => {
+      const m = /^operations\[(\d+)\](?:\.update)?\.?(.*)$/.exec(field);
+      const row = m ? rows[Number(m[1])] : undefined;
+      return {
+        code: "GOOGLE_ADS_VALIDATION",
+        message,
+        ...(m && row !== undefined ? { field: rowFieldOf(row, m[2] ?? "") } : {}),
+      };
+    });
+  }
+  const messages =
+    verdict.errors && verdict.errors.length > 0
+      ? verdict.errors
+      : ["Google Ads rejected the bid updates"];
+  return messages.map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+}
+
+/**
+ * The input rows split into `validateOnly` requests with at most one update per
+ * ad group each, rows kept in order: request `k` holds every ad group's `k`-th
+ * row. Google Ads refuses two operations on one resource in one request
+ * (`mutateError ID_EXISTS_IN_MULTIPLE_MUTATES`, live 2026-12-11), while the
+ * write sends one request per row, so each request here must be valid on its
+ * own terms. Returns each request's input row indices.
+ */
+export function validationRequestRows(
+  adjustments: ReadonlyArray<{ adGroupId: string }>
+): number[][] {
+  const requests: number[][] = [];
+  const seen = new Map<string, number>();
+  adjustments.forEach((a, i) => {
+    const k = seen.get(a.adGroupId) ?? 0;
+    seen.set(a.adGroupId, k + 1);
+    (requests[k] ??= []).push(i);
+  });
+  return requests;
+}
+
+/**
+ * Effect dry run (#526). Local checks and the capacity prediction first: when
+ * one refuses, nothing is sent and the result is `symbolic`. Then one GAQL
+ * read of every ad group's current bids, returned as `projectedBids`; an ad
+ * group not found or `REMOVED` fails the dry run (`symbolic`: Google was not
+ * asked to validate). Otherwise every update operation the real call would
+ * send (`bidUpdateOperation`) goes to `adGroups:mutate` with `validateOnly:
+ * true`, in as few requests as hold at most one update per ad group
+ * (`validationRequestRows`), and Google's verdicts together are the result
+ * (`native_validator`): it would succeed only if every request passes, and
+ * each error names its input row. A 400 that is not a recognisable GoogleAdsFailure, or
+ * any other failure (401/403/429/5xx, network, timeout), is no verdict and the
+ * dry run fails, as `gads_attach_creative`'s does. The expected effect stays
+ * symbolic.
+ */
+async function runAdjustBidsEffectDryRun(
+  input: AdjustBidsInput,
+  capacityErrors: DryRunValidationError[],
+  gadsService: ReturnType<typeof resolveSessionServices>["gadsService"],
+  context: RequestContext
+): Promise<{
+  dryRun: NativeEffectDryRunResult;
+  projectedBids?: NonNullable<AdjustBidsOutput["projectedBids"]>;
+}> {
+  const { adjustments, customerId } = input;
   const expectedEffect: EffectResult = {
     effectKind: "bids_adjusted",
     summary: { entity_label: "ad_group", requested: adjustments.length },
   };
+  const symbolic = (validationErrors: DryRunValidationError[]): NativeEffectDryRunResult =>
+    assertGovernedEffectDryRun(
+      {
+        wouldSucceed: validationErrors.length === 0,
+        validationErrors,
+        validationSource: "symbolic",
+        expectedEffectSource: "symbolic",
+        expectedEffect,
+      },
+      TOOL_NAME,
+      DRY_RUN_PROMISES
+    );
 
-  return assertGovernedEffectDryRun(
-    {
-      wouldSucceed: validationErrors.length === 0,
-      validationErrors,
-      validationSource: "symbolic",
-      expectedEffectSource: "symbolic",
-      expectedEffect,
-    },
-    "gads_adjust_bids",
-    { requiresValidation: true, requiresSimulation: true }
+  const localErrors = [...capacityErrors, ...localBidErrors(adjustments)];
+  if (localErrors.length > 0) return { dryRun: symbolic(localErrors) };
+
+  // basis: https://developers.google.com/google-ads/api/fields/v26/ad_group
+  // (ad_group.id, name, status, cpc_bid_micros and cpm_bid_micros are selectable).
+  const current = await gadsService.readAdGroupBids(
+    customerId,
+    adjustments.map((a) => a.adGroupId),
+    context
   );
+  const projectedBids: NonNullable<AdjustBidsOutput["projectedBids"]> = [];
+  const readErrors: DryRunValidationError[] = [];
+  // The write applies rows in order, each reading the ad group afresh, so a
+  // later row for the same ad group starts from what the earlier rows left:
+  // carry each ad group's bids forward from row to row.
+  const bidsAfter = new Map<string, { cpc?: string; cpm?: string }>();
+  adjustments.forEach((a, i) => {
+    const bids: AdGroupBids | undefined = current.get(a.adGroupId);
+    if (!bids) {
+      readErrors.push({
+        code: "AD_GROUP_NOT_FOUND",
+        message: `Ad group ${a.adGroupId} was not found in customer ${customerId}`,
+        field: `adjustments.${i}.adGroupId`,
+      });
+      return;
+    }
+    if (bids.status === "REMOVED") {
+      readErrors.push({
+        code: "AD_GROUP_REMOVED",
+        message: `Ad group ${a.adGroupId} is removed; Google Ads does not update a removed ad group`,
+        field: `adjustments.${i}.adGroupId`,
+      });
+    }
+    const before = bidsAfter.get(a.adGroupId) ?? {
+      cpc: bids.cpcBidMicros,
+      cpm: bids.cpmBidMicros,
+    };
+    const after = { cpc: a.cpcBidMicros ?? before.cpc, cpm: a.cpmBidMicros ?? before.cpm };
+    bidsAfter.set(a.adGroupId, after);
+    projectedBids.push({
+      adGroupId: a.adGroupId,
+      ...(bids.name !== undefined ? { adGroupName: bids.name } : {}),
+      ...(bids.status !== undefined ? { adGroupStatus: bids.status } : {}),
+      ...(before.cpc !== undefined ? { currentCpcBidMicros: before.cpc } : {}),
+      ...(before.cpm !== undefined ? { currentCpmBidMicros: before.cpm } : {}),
+      ...(after.cpc !== undefined ? { projectedCpcBidMicros: after.cpc } : {}),
+      ...(after.cpm !== undefined ? { projectedCpmBidMicros: after.cpm } : {}),
+    });
+  });
+  if (readErrors.length > 0) return { dryRun: symbolic(readErrors), projectedBids };
+
+  const googleErrors: DryRunValidationError[] = [];
+  for (const rows of validationRequestRows(adjustments)) {
+    const verdict = await gadsService.validateBidAdjustments(
+      customerId,
+      rows.map((i) => adjustments[i]!),
+      context
+    );
+    if (verdict.valid) continue;
+    if (verdict.googleAdsFailure !== true) {
+      // basis: https://developers.google.com/google-ads/api/docs/concepts/api-structure
+      // (a rejected request answers with a GoogleAdsFailure). A 400 without one
+      // is not Google Ads judging the updates, so there is no verdict to report.
+      throw new McpError(
+        JsonRpcErrorCode.ValidationError,
+        "gads_adjust_bids dry run: Google Ads answered a validateOnly request with HTTP 400 but no GoogleAdsFailure, so it gave no verdict on the bids. Nothing was changed; retry the dry run.",
+        { errors: verdict.errors ?? [] }
+      );
+    }
+    googleErrors.push(...googleBidVerdictErrors(verdict, rows));
+  }
+  return {
+    dryRun: assertGovernedEffectDryRun(
+      {
+        wouldSucceed: googleErrors.length === 0,
+        validationErrors: googleErrors,
+        validationSource: "native_validator",
+        expectedEffectSource: "symbolic",
+        expectedEffect,
+      },
+      TOOL_NAME,
+      DRY_RUN_PROMISES
+    ),
+    projectedBids,
+  };
 }
 
-function formatMicrosAsDollars(micros?: string): string {
+/** Micros as units of the account's currency (no symbol: the currency is not read here). */
+function formatMicros(micros?: string): string {
   if (!micros) return "n/a";
   const num = Number(micros);
   if (isNaN(num)) return micros;
-  return `$${(num / 1_000_000).toFixed(2)}`;
+  return (num / 1_000_000).toFixed(2);
+}
+
+function projectedBidLines(result: AdjustBidsOutput): string {
+  if (!result.projectedBids || result.projectedBids.length === 0) return "";
+  const lines = result.projectedBids.map((p) => {
+    const name = p.adGroupName ? ` (${p.adGroupName})` : "";
+    return `  ${p.adGroupId}${name}: CPC ${formatMicros(p.currentCpcBidMicros)} -> ${formatMicros(p.projectedCpcBidMicros)}, CPM ${formatMicros(p.currentCpmBidMicros)} -> ${formatMicros(p.projectedCpmBidMicros)}`;
+  });
+  return `\n\nProjected bids (NOT applied; a preview only), in units of the account's currency:\n${lines.join("\n")}`;
 }
 
 export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextContent[] {
@@ -323,6 +528,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
         text:
           `Dry run: adjusting bids on ${n} ad group(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          projectedBidLines(result) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -342,13 +548,13 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
 
       if (r.newCpcBidMicros !== undefined) {
         parts.push(
-          `CPC ${formatMicrosAsDollars(r.previousCpcBidMicros)} -> ${formatMicrosAsDollars(r.newCpcBidMicros)}`
+          `CPC ${formatMicros(r.previousCpcBidMicros)} -> ${formatMicros(r.newCpcBidMicros)}`
         );
       }
 
       if (r.newCpmBidMicros !== undefined) {
         parts.push(
-          `CPM ${formatMicrosAsDollars(r.previousCpmBidMicros)} -> ${formatMicrosAsDollars(r.newCpmBidMicros)}`
+          `CPM ${formatMicros(r.previousCpmBidMicros)} -> ${formatMicros(r.newCpmBidMicros)}`
         );
       }
 
@@ -362,7 +568,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
   return [
     {
       type: "text" as const,
-      text: `${summary}\n\n${lines.join("\n")}\n\nNote: Amounts in micros (1,000,000 = $1.00 USD)\nTimestamp: ${result.timestamp}`,
+      text: `${summary}\n\n${lines.join("\n")}\n\nAmounts in units of the account's currency.\nTimestamp: ${result.timestamp}`,
     },
   ];
 }
@@ -420,9 +626,9 @@ export const adjustBidsTool = {
   ],
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
-  // adGroupName and per-item error text come from the platform. The dry run is symbolic, so $.dryRun is not declared.
+  // adGroupName, per-item error text and Google's validation messages come from the platform.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedBids", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

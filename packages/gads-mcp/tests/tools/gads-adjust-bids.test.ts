@@ -16,7 +16,7 @@ vi.mock("@cesteral/shared", async (importOriginal) => {
   return { ...actual, elicitBidChangeConfirmation: mockElicit };
 });
 
-import { EffectResultSchema, EffectDryRunResultSchema } from "@cesteral/shared";
+import { EffectResultSchema, NativeEffectDryRunResultSchema } from "@cesteral/shared";
 import {
   adjustBidsLogic,
   AdjustBidsOutputSchema,
@@ -42,6 +42,8 @@ const unlimitedBulkCapacityCheck = (
 describe("gads_adjust_bids governance contract (effect class)", () => {
   let svc: {
     adjustBids: ReturnType<typeof vi.fn>;
+    readAdGroupBids: ReturnType<typeof vi.fn>;
+    validateBidAdjustments: ReturnType<typeof vi.fn>;
     bulkCapacityCheck: typeof unlimitedBulkCapacityCheck;
   };
 
@@ -49,17 +51,23 @@ describe("gads_adjust_bids governance contract (effect class)", () => {
     vi.clearAllMocks();
     svc = {
       bulkCapacityCheck: unlimitedBulkCapacityCheck,
-      adjustBids: vi.fn().mockResolvedValue({ results: [{ adGroupId: "ag-1", success: true }] }),
+      adjustBids: vi.fn().mockResolvedValue({ results: [{ adGroupId: "111", success: true }] }),
+      readAdGroupBids: vi
+        .fn()
+        .mockResolvedValue(
+          new Map([["111", { adGroupId: "111", status: "PAUSED", cpcBidMicros: "1000000" }]])
+        ),
+      validateBidAdjustments: vi.fn().mockResolvedValue({ valid: true }),
     };
     mockResolveSessionServices.mockReturnValue({ gadsService: svc });
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no API call or confirmation", async () => {
+  it("dry_run previews current and projected bids with Google's verdict, no write or confirmation", async () => {
     const result = await adjustBidsLogic(
       {
         customerId: "1",
-        adjustments: [{ adGroupId: "ag-1", cpcBidMicros: "1500000" }],
+        adjustments: [{ adGroupId: "111", cpcBidMicros: "1500000" }],
         dry_run: true,
       } as any,
       ctx,
@@ -67,6 +75,16 @@ describe("gads_adjust_bids governance contract (effect class)", () => {
     );
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.adjustBids).not.toHaveBeenCalled();
+    expect(svc.validateBidAdjustments).toHaveBeenCalledOnce();
+    expect(result.dryRun?.validationSource).toBe("native_validator");
+    expect(result.projectedBids).toEqual([
+      {
+        adGroupId: "111",
+        adGroupStatus: "PAUSED",
+        currentCpcBidMicros: "1000000",
+        projectedCpcBidMicros: "1500000",
+      },
+    ]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "bids_adjusted",
       summary: { entity_label: "ad_group", requested: 1 },
@@ -76,7 +94,7 @@ describe("gads_adjust_bids governance contract (effect class)", () => {
       canonicalEntityKind: null,
     });
     expect(() => AdjustBidsOutputSchema.parse(result)).not.toThrow();
-    expect(() => EffectDryRunResultSchema.parse(result.dryRun)).not.toThrow();
+    expect(() => NativeEffectDryRunResultSchema.parse(result.dryRun)).not.toThrow();
   });
 
   it("dry_run rejects micros strings that are not valid positive int64 micros", async () => {
@@ -86,7 +104,7 @@ describe("gads_adjust_bids governance contract (effect class)", () => {
       const result = await adjustBidsLogic(
         {
           customerId: "1",
-          adjustments: [{ adGroupId: "ag-1", cpcBidMicros: bad }],
+          adjustments: [{ adGroupId: "111", cpcBidMicros: bad }],
           dry_run: true,
         } as any,
         ctx,
@@ -94,14 +112,17 @@ describe("gads_adjust_bids governance contract (effect class)", () => {
       );
       expect(result.dryRun?.wouldSucceed, `expected ${bad} to be rejected`).toBe(false);
       expect(result.dryRun?.validationErrors[0].code).toBe("INVALID_BID_MICROS");
+      expect(result.dryRun?.validationSource).toBe("symbolic");
     }
+    expect(svc.readAdGroupBids).not.toHaveBeenCalled();
+    expect(svc.validateBidAdjustments).not.toHaveBeenCalled();
   });
 
   it("dry_run accepts a valid positive int64 micros string", async () => {
     const result = await adjustBidsLogic(
       {
         customerId: "1",
-        adjustments: [{ adGroupId: "ag-1", cpcBidMicros: "1500000" }],
+        adjustments: [{ adGroupId: "111", cpcBidMicros: "1500000" }],
         dry_run: true,
       } as any,
       ctx,
@@ -113,7 +134,7 @@ describe("gads_adjust_bids governance contract (effect class)", () => {
 
   it("execute returns the effect identity + null-kind capability", async () => {
     const result = await adjustBidsLogic(
-      { customerId: "1", adjustments: [{ adGroupId: "ag-1", cpcBidMicros: "1500000" }] } as any,
+      { customerId: "1", adjustments: [{ adGroupId: "111", cpcBidMicros: "1500000" }] } as any,
       ctx,
       sdk
     );
@@ -129,7 +150,7 @@ describe("gads_adjust_bids governance contract (effect class)", () => {
   it("declined confirmation reports the capability, no effect", async () => {
     mockElicit.mockResolvedValue(false);
     const result = await adjustBidsLogic(
-      { customerId: "1", adjustments: [{ adGroupId: "ag-1", cpcBidMicros: "1500000" }] } as any,
+      { customerId: "1", adjustments: [{ adGroupId: "111", cpcBidMicros: "1500000" }] } as any,
       ctx,
       sdk
     );
