@@ -14,7 +14,10 @@ import {
   type MutateOp,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
 import { buildListQuery, buildGetByIdQuery } from "../../mcp-server/tools/utils/gaql-helpers.js";
-import { CAMPAIGN_BIDDING_SELECT_FIELDS } from "../../mcp-server/tools/utils/duplicate-copy.js";
+import {
+  CAMPAIGN_BIDDING_SELECT_FIELDS,
+  CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
+} from "../../mcp-server/tools/utils/duplicate-copy.js";
 import type { GoogleAdsQueryRow } from "./types.js";
 import type { GAdsErrorDetail } from "./gads-http-client.js";
 import { bulkRowOutcomeOfFailure } from "@cesteral/shared";
@@ -59,6 +62,35 @@ export interface GAdsValidationVerdict {
  */
 export function entityFieldPath(fieldPath: string): string {
   return fieldPath.replace(/^operations(\[\d+\])?\.(create|update|remove)\.?/, "");
+}
+
+/**
+ * A field path of the duplicate's `googleAds:mutate` relative to the campaign:
+ * `mutate_operations[1].campaign_operation.create.name` → `name`, and the new
+ * budget's `mutate_operations[0].campaign_budget_operation.create.amount_micros`
+ * → `campaign_budget.amount_micros`. Anything else is returned unchanged.
+ */
+export function campaignWithBudgetFieldPath(fieldPath: string): string {
+  return fieldPath
+    .replace(/^mutate_operations(\[\d+\])?\.campaign_operation\.(create|update|remove)\.?/, "")
+    .replace(
+      /^mutate_operations(\[\d+\])?\.campaign_budget_operation\.(create|update|remove)\.?/,
+      "campaign_budget."
+    );
+}
+
+/**
+ * The temporary resource name the duplicate's new budget is created under, so
+ * the campaign create in the same `googleAds:mutate` can reference it.
+ * basis: Google Ads API v26 Discovery (revision 20261208),
+ * `customers.googleAds.mutate`: "if a campaign budget is created with
+ * `resource_name` equal to `customers/123/campaignBudgets/-1`, that resource
+ * name can be reused in the `Campaign.budget` field in the same request. …
+ * To create a temp resource name, put a negative number in the part of the
+ * name that the server would normally allocate."
+ */
+export function tempCampaignBudgetResourceName(customerId: string): string {
+  return `customers/${customerId}/campaignBudgets/-1`;
 }
 
 /** One entity of `bulkUpdateStatus`; `outcome` is what its write did (#444). */
@@ -334,7 +366,8 @@ export class GAdsService {
 
   /**
    * Read a campaign for `gads_duplicate_entity`: the default fields plus its
-   * bidding strategy type, portfolio strategy and standard-scheme parameters.
+   * bidding strategy type, portfolio strategy and standard-scheme parameters,
+   * and whether its budget is explicitly shared (with what a new budget needs).
    * Kept separate from `getEntity` so `gads_get_entity` reads are unchanged.
    */
   async getCampaignForDuplicate(
@@ -342,7 +375,10 @@ export class GAdsService {
     entityId: string,
     context?: RequestContext
   ): Promise<GoogleAdsQueryRow> {
-    const query = buildGetByIdQuery("campaign", entityId, CAMPAIGN_BIDDING_SELECT_FIELDS);
+    const query = buildGetByIdQuery("campaign", entityId, [
+      ...CAMPAIGN_BIDDING_SELECT_FIELDS,
+      ...CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
+    ]);
     const { results } = await this.gaqlSearch(customerId, query, 1, undefined, context);
 
     if (results.length === 0) {
@@ -552,30 +588,70 @@ export class GAdsService {
       });
       return { valid: true };
     } catch (error: unknown) {
-      // Only a 400 is Google Ads judging the payload. A 401/403/429/5xx says
-      // nothing about validity, so it is rethrown instead of being reported as
-      // "payload invalid" (the governed dry runs already treat a thrown
-      // validate as a failure to validate, not a verdict).
-      const httpStatus = (error as { data?: { httpStatus?: number } } | null)?.data?.httpStatus;
-      if (httpStatus !== 400) {
-        throw error;
-      }
-      // One entry per Google Ads error, each naming the failing field when
-      // Google gives one. Without the parsed errors, the message carries
-      // parseGAdsErrors' summary ("[code] message (at path); …").
-      const details = (error as { data?: { googleAdsErrors?: unknown } }).data?.googleAdsErrors;
-      if (Array.isArray(details) && details.length > 0) {
-        const issues = (details as GAdsErrorDetail[]).map((d) => {
-          const field = d.fieldPath ? entityFieldPath(d.fieldPath) : "";
-          return {
-            field,
-            message: `[${d.code}] ${d.message}${d.fieldPath ? ` (at ${d.fieldPath})` : ""}`,
-          };
-        });
-        return { valid: false, errors: issues.map((i) => i.message), issues };
-      }
-      const errorMessage = (error as { message?: string })?.message ?? String(error);
-      return { valid: false, errors: [errorMessage] };
+      return validationVerdictOf(error, entityFieldPath);
+    }
+  }
+
+  /**
+   * Create a campaign together with a new campaign budget for it, in one
+   * atomic `googleAds:mutate`: the budget under a temporary resource name, then
+   * the campaign referencing it. With `validateOnly` nothing is created.
+   *
+   * basis: Google Ads API v26 Discovery (revision 20261208),
+   * `customers.googleAds.mutate` (POST `v26/customers/{+customerId}/googleAds:mutate`):
+   * "This method supports atomic transactions with multiple types of resources
+   * … you can atomically create a campaign and a campaign budget";
+   * "Resources must be created with a temp name before the name can be
+   * reused", so the budget operation comes first. `Services__MutateGoogleAdsRequest`
+   * = { mutateOperations[], partialFailure, validateOnly, responseContentType };
+   * `partialFailure` "If false, all operations will be carried out in one
+   * transaction if and only if they are all valid. Default is false." It is
+   * not sent, so a refused campaign create leaves no budget behind.
+   * `Services__MutateOperation` carries `campaignBudgetOperation` /
+   * `campaignOperation`; the answer's `mutateOperationResponses[]` carry
+   * `campaignBudgetResult` / `campaignResult`, each with a `resourceName`.
+   */
+  async createCampaignWithNewBudget(
+    customerId: string,
+    budget: Record<string, unknown>,
+    campaign: Record<string, unknown>,
+    context?: RequestContext,
+    validateOnly = false
+  ): Promise<unknown> {
+    await this.rateLimiter.consume(`gads:${customerId}`);
+    this.logger.debug(
+      { customerId, validateOnly },
+      "Creating a Google Ads campaign with a new campaign budget"
+    );
+    const tempBudget = tempCampaignBudgetResourceName(customerId);
+    return this.httpClient.fetch(`/customers/${customerId}/googleAds:mutate`, context, {
+      method: "POST",
+      body: JSON.stringify({
+        mutateOperations: [
+          { campaignBudgetOperation: { create: { ...budget, resourceName: tempBudget } } },
+          { campaignOperation: { create: { ...campaign, campaignBudget: tempBudget } } },
+        ],
+        ...(validateOnly ? { validateOnly: true } : {}),
+      }),
+    });
+  }
+
+  /**
+   * Validate {@link createCampaignWithNewBudget} with `validateOnly: true`.
+   * A failing field is named relative to the campaign (the budget's as
+   * `campaign_budget.<field>`).
+   */
+  async validateCampaignWithNewBudget(
+    customerId: string,
+    budget: Record<string, unknown>,
+    campaign: Record<string, unknown>,
+    context?: RequestContext
+  ): Promise<GAdsValidationVerdict> {
+    try {
+      await this.createCampaignWithNewBudget(customerId, budget, campaign, context, true);
+      return { valid: true };
+    } catch (error: unknown) {
+      return validationVerdictOf(error, campaignWithBudgetFieldPath);
     }
   }
 
@@ -861,4 +937,36 @@ export class GAdsService {
       };
     }
   }
+}
+
+/**
+ * A thrown `validateOnly` mutate as a verdict. Only a 400 is Google Ads
+ * judging the payload. A 401/403/429/5xx says nothing about validity, so it is
+ * rethrown instead of being reported as "payload invalid" (the governed dry
+ * runs already treat a thrown validate as a failure to validate, not a
+ * verdict). One entry per Google Ads error, each naming the failing field
+ * (through `fieldOf`) when Google gives one. Without the parsed errors, the
+ * message carries parseGAdsErrors' summary ("[code] message (at path); …").
+ */
+function validationVerdictOf(
+  error: unknown,
+  fieldOf: (fieldPath: string) => string
+): GAdsValidationVerdict {
+  const httpStatus = (error as { data?: { httpStatus?: number } } | null)?.data?.httpStatus;
+  if (httpStatus !== 400) {
+    throw error;
+  }
+  const details = (error as { data?: { googleAdsErrors?: unknown } }).data?.googleAdsErrors;
+  if (Array.isArray(details) && details.length > 0) {
+    const issues = (details as GAdsErrorDetail[]).map((d) => {
+      const field = d.fieldPath ? fieldOf(d.fieldPath) : "";
+      return {
+        field,
+        message: `[${d.code}] ${d.message}${d.fieldPath ? ` (at ${d.fieldPath})` : ""}`,
+      };
+    });
+    return { valid: false, errors: issues.map((i) => i.message), issues };
+  }
+  const errorMessage = (error as { message?: string })?.message ?? String(error);
+  return { valid: false, errors: [errorMessage] };
 }

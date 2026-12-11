@@ -665,6 +665,58 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
       expect(writes(stub)).toHaveLength(2); // one per call, none re-sent
       expect(outcomeOf(result).state).toBe("unknown");
     });
+
+    describe("with a new budget (the source's is not explicitly shared)", () => {
+      const sourceWithUnsharedBudget = () =>
+        stub.route({
+          method: "POST",
+          host: GADS_HOST,
+          path: `/v26/customers/${CID}/googleAds:search`,
+          response: {
+            results: [
+              {
+                campaign: SOURCE,
+                campaignBudget: {
+                  amountMicros: "10000000",
+                  period: "DAILY",
+                  explicitlyShared: false,
+                },
+              },
+            ],
+          },
+        });
+      const atomic = (route: Record<string, unknown>) => mutate(route, "googleAds");
+
+      it("is applied only when the answer names both the budget and the copy", async () => {
+        sourceWithUnsharedBudget();
+        atomic({
+          response: {
+            mutateOperationResponses: [
+              { campaignBudgetResult: { resourceName: `customers/${CID}/campaignBudgets/445` } },
+              { campaignResult: { resourceName: `customers/${CID}/campaigns/322` } },
+            ],
+          },
+        });
+        expect(outcomeOf(await call(app, "gads_duplicate_entity", args)).state).toBe("applied");
+
+        atomic({
+          response: {
+            mutateOperationResponses: [
+              { campaignBudgetResult: { resourceName: `customers/${CID}/campaignBudgets/446` } },
+            ],
+          },
+        });
+        expect(outcomeOf(await call(app, "gads_duplicate_entity", args)).state).toBe("unknown");
+      });
+
+      it("is refused for Google's rejection of the atomic request (nothing applied)", async () => {
+        sourceWithUnsharedBudget();
+        atomic({ status: 400, response: googleError("INVALID_ARGUMENT", 400) });
+        const result = await call(app, "gads_duplicate_entity", args);
+        expect(writes(stub)).toHaveLength(1);
+        expect(outcomeOf(result).state).toBe("refused");
+      });
+    });
   });
 
   describe("gads_attach_creative", () => {

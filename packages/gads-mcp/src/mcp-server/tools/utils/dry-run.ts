@@ -57,6 +57,17 @@ export interface GAdsDryRunServiceLike extends GAdsServiceLike {
     errors?: string[];
     issues?: Array<{ field: string; message: string }>;
   }>;
+  /** Native validateOnly of a campaign created with a new budget (duplicate). */
+  validateCampaignWithNewBudget?: (
+    customerId: string,
+    budget: Record<string, unknown>,
+    campaign: Record<string, unknown>,
+    context?: RequestContext
+  ) => Promise<{
+    valid: boolean;
+    errors?: string[];
+    issues?: Array<{ field: string; message: string }>;
+  }>;
 }
 
 /**
@@ -267,22 +278,41 @@ export function resolveGAdsDuplicateCapability(entityType: string): DispatchedCa
  * the create dry-run — only the governed tool name differs.
  */
 export async function runGAdsDuplicateDryRun(
-  args: GAdsCreateDryRunArgs,
+  args: GAdsCreateDryRunArgs & {
+    /**
+     * The new budget the copy is created with (the source's is not explicitly
+     * shared). Validated with the campaign in one validateOnly
+     * `googleAds:mutate`, and the expected post-state's budget.
+     */
+    newBudget?: Record<string, unknown>;
+  },
   gadsService: GAdsDryRunServiceLike,
   context: RequestContext
 ): Promise<DryRunResult> {
   let validationErrors: DryRunValidationError[] = [];
   let validationSource: DryRunResult["validationSource"] = "none";
-  if (gadsService.validateEntity) {
-    const verdict = await gadsService.validateEntity(
-      args.entityType,
-      args.customerId,
-      args.data,
-      "create",
-      undefined,
-      undefined,
-      context
-    );
+  const validate = args.newBudget
+    ? gadsService.validateCampaignWithNewBudget &&
+      ((ctx: RequestContext) =>
+        gadsService.validateCampaignWithNewBudget!(
+          args.customerId,
+          args.newBudget!,
+          args.data,
+          ctx
+        ))
+    : gadsService.validateEntity &&
+      ((ctx: RequestContext) =>
+        gadsService.validateEntity!(
+          args.entityType,
+          args.customerId,
+          args.data,
+          "create",
+          undefined,
+          undefined,
+          ctx
+        ));
+  if (validate) {
+    const verdict = await validate(context);
     validationSource = "native_validator";
     if (!verdict.valid) {
       validationErrors = verdictErrors(verdict, "Google Ads rejected the duplication");
@@ -293,12 +323,14 @@ export async function runGAdsDuplicateDryRun(
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
     const currency = await resolveGAdsCurrency(gadsService, args.customerId, context);
-    // A campaign's budget is the existing budget `data.campaignBudget` names;
-    // unresolvable means unknown (null), never invented.
+    // A campaign's budget is the new budget created with it, or the existing
+    // budget `data.campaignBudget` names; unresolvable means unknown (null),
+    // never invented.
     const linkedBudget =
-      args.entityType === "campaign"
-        ? await readReferencedCampaignBudget(gadsService, args.customerId, args.data, context)
-        : undefined;
+      args.entityType !== "campaign"
+        ? undefined
+        : (args.newBudget ??
+          (await readReferencedCampaignBudget(gadsService, args.customerId, args.data, context)));
     const snapshot = buildGAdsSnapshot(
       args.entityType,
       args.customerId,

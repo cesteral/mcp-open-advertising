@@ -254,3 +254,95 @@ export function buildGAdsDuplicateCopy(
     ? { payload, ignoredStatus: requested, adjustments }
     : { payload, adjustments };
 }
+
+/**
+ * GAQL fields the duplicate read adds so the copy's budget can be decided:
+ * whether the source's budget is explicitly shared, and what a new budget of
+ * the same kind needs beyond the amount and period the campaign read already
+ * selects (gaql-helpers).
+ * basis: Google Ads API v26 field reference
+ * (https://developers.google.com/google-ads/api/fields/v26/campaign_budget,
+ * read 2026-12-11): `campaign_budget.explicitly_shared`, `.delivery_method`
+ * and `.type` are "Selectable: True", selectable with the `campaign` resource.
+ */
+export const CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS: readonly string[] = [
+  "campaign_budget.explicitly_shared",
+  "campaign_budget.delivery_method",
+  "campaign_budget.type",
+];
+
+/**
+ * What the copy's budget is: the source's (an explicitly shared budget, a
+ * budget the caller names in `options`, or none read), or a new budget created
+ * with the copy.
+ */
+export type DuplicateBudgetPlan =
+  | { kind: "reuse" }
+  | {
+      kind: "new";
+      /** The `CampaignBudget` create body (no resource name, no name). */
+      budget: Record<string, unknown>;
+      adjustment: string;
+    };
+
+/**
+ * Decide the copy's budget from the source row's attributed `campaignBudget`.
+ *
+ * basis: `Resources__CampaignBudget.explicitlyShared`, Google Ads API v26
+ * Discovery (revision 20261208): "If false, the budget was created with the
+ * intention of only being used with a single campaign. … Attempting to share
+ * the budget with a second campaign will result in an error." Live on
+ * 2026-12-11, a copy that reused such a budget was refused with
+ * `campaignBudgetError CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS`.
+ * So unless the budget is explicitly shared, the copy gets its own budget:
+ *
+ * - `explicitlyShared: false` is sent, because the field "Defaults to true if
+ *   unspecified in a create operation";
+ * - no `name`: "Campaign budgets that are not explicitly shared derive their
+ *   name from the attached campaign's name";
+ * - the amount: `amountMicros` for a `DAILY` period (the default), or
+ *   `totalAmountMicros` for `CUSTOM_PERIOD` ("mutually exclusive … Only one …
+ *   should be set"), plus the source's `period`, `deliveryMethod` and `type`
+ *   as read.
+ *
+ * A budget the caller sets in `options.campaignBudget` is the caller's. A row
+ * without the attributed budget (nothing read) keeps the source's reference.
+ */
+export function planDuplicateBudget(
+  row: Record<string, unknown>,
+  payload: Record<string, unknown>,
+  options: Record<string, unknown> = {}
+): DuplicateBudgetPlan {
+  if ("campaignBudget" in options) return { kind: "reuse" };
+  if (typeof payload.campaignBudget !== "string") return { kind: "reuse" };
+  const source = row.campaignBudget ?? row.campaign_budget;
+  if (!source || typeof source !== "object") return { kind: "reuse" };
+  const b = source as Record<string, unknown>;
+  const shared = b.explicitlyShared ?? b.explicitly_shared;
+  if (shared === true) return { kind: "reuse" };
+
+  const period = typeof b.period === "string" ? b.period : undefined;
+  const customPeriod = period === "CUSTOM_PERIOD";
+  const amountKey = customPeriod ? "totalAmountMicros" : "amountMicros";
+  const amount = customPeriod
+    ? (b.totalAmountMicros ?? b.total_amount_micros)
+    : (b.amountMicros ?? b.amount_micros);
+  if (amount === undefined || amount === null || amount === "") {
+    refuse(
+      `The source campaign's budget is not explicitly shared, so the copy needs its own budget, but the source budget's ${amountKey} could not be read. Pass options.campaignBudget with the resource name of an explicitly shared budget or of a new, unused budget.`
+    );
+  }
+  const deliveryMethod = b.deliveryMethod ?? b.delivery_method;
+  const budget: Record<string, unknown> = {
+    explicitlyShared: false,
+    [amountKey]: amount,
+    ...(period ? { period } : {}),
+    ...(typeof deliveryMethod === "string" ? { deliveryMethod } : {}),
+    ...(typeof b.type === "string" ? { type: b.type } : {}),
+  };
+  return {
+    kind: "new",
+    budget,
+    adjustment: `campaignBudget: the source's budget is not explicitly shared, and Google lets only an explicitly shared budget serve more than one campaign, so the copy gets its own new budget with the same amount (${amountKey} ${String(amount)}${period ? `, period ${period}` : ""}). Set options.campaignBudget to use another budget.`,
+  };
+}
