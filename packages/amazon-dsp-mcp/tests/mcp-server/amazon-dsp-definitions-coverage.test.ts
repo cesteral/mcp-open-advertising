@@ -20,7 +20,11 @@ const amazonDspService = {
   getEntity: vi.fn(async () => ({ campaignId: "cmp_123" })),
   createEntity: vi.fn(async () => ({ campaignId: "cmp_new" })),
   updateEntity: vi.fn(async () => ({})),
-  deleteEntity: vi.fn(async () => ({ mode: "unified_delete", entity: {} })),
+  deleteEntity: vi.fn(async () => ({})),
+  listProductCategories: vi.fn(async () => ({
+    categories: [{ id: "351221714828292141", name: "Accessories", parentId: "358205388281561617" }],
+    nextToken: undefined,
+  })),
   listAdvertisers: vi.fn(async () => ({
     accounts: [
       {
@@ -58,7 +62,6 @@ const amazonDspService = {
     audienceSegments: [{ id: "seg-1", name: "Gamers" }],
   })),
   duplicateEntity: vi.fn(async () => ({ campaignId: "cmp_copy" })),
-  getAdPreviews: vi.fn(async () => ({ previews: [{ html: "<div></div>" }] })),
   uploadCreativeAsset: vi.fn(async () => ({
     uploadUrl: "https://s3.example/u",
     asset: { assetId: "asset_new" },
@@ -165,12 +168,13 @@ describe("Amazon DSP MCP definitions coverage", () => {
 
   it("exposes expected definitions", () => {
     const conformanceEnabled = process.env.MCP_INCLUDE_CONFORMANCE_TOOLS === "true";
-    // 28 business = 18 entity tools + amazon_dsp_get_pacing_status +
+    // 29 business = 18 entity tools + amazon_dsp_get_pacing_status +
+    // amazon_dsp_list_product_categories +
     // amazon_dsp_upload_video + amazon_dsp_search_tools + 7 v1 commitment tools
     // (list/get-batch/get-singular/create/update + get-campaign-forecast +
     // get-commitment-spend).
     // +6 conformance when MCP_INCLUDE_CONFORMANCE_TOOLS=true.
-    expect(allTools).toHaveLength(conformanceEnabled ? 34 : 28);
+    expect(allTools).toHaveLength(conformanceEnabled ? 35 : 29);
     expect(allResources.length).toBeGreaterThan(4);
     // 10: the TikTok-copied targeting-discovery prompt was removed (#235) — Amazon DSP
     // has no targeting search, options or audience-estimate tool for it to call.

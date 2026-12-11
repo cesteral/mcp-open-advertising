@@ -720,7 +720,7 @@
       "loadBearing": true,
       "codeRefs": ["packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:67"],
       "verificationBasis": "vendor-spec",
-      "note": "Read 2026-09-30 off Amazon's machine-readable Unified DSP spec, amzn/ads-advanced-tools-docs @ e25aace0ec07997c113dac48f333298472243558 (2026-09-30), unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json (OpenAPI 3.0.1, 'Amazon Ads API DSP Merged' 3.0), and the DSP migration guide beside it (skills/unified-dsp-cm-migration/SKILL.md). The spec is a vendor-published artifact, not the API reference on advertising.amazon.com (blocked by this repo's egress policy), and nothing here has been called against Amazon: no request on this surface has ever succeeded live. Operations used: DSPQueryCampaign/DSPCreateCampaign/DSPUpdateCampaign, DSPQueryAdGroup/DSPCreateAdGroup/DSPUpdateAdGroup, DSPQueryAd/DSPCreateAd/DSPUpdateAd, DSPQueryTarget/DSPCreateTarget/DSPDeleteTarget, and DSPQueryAdAssociation/DSPCreateAdAssociation/DSPUpdateAdAssociation/DSPDeleteAdAssociation. Conflict on the scope header: the spec declares only AccountIdHeader + ClientIdHeader and the DSP migration guide §2 says Amazon-Advertising-API-Scope is 'Not used ... Remove it', but the generic Unified Postman collection (postman/Amazon_Ads_Unified_API.postman_collection.json, same commit) sends it on every request; this server follows the spec and the DSP guide. Which ID goes in Amazon-Ads-AccountId is recorded in amazon_dsp.account_id_header_value; the advertiser listing that supplies it is amazon_dsp.advertiser_accounts_api. Live reads, 2026-12-11 (EU host, a test LwA app, one test advertiser): POST /adsApi/v1/query/campaigns, /adGroups, /ads, /targets and /adAssociations answered 200 with Amazon-Ads-AccountId (the dspAdvertiserId) and Amazon-Ads-ClientId and no scope header, through amazon_dsp_list_entities and amazon_dsp_get_entity. No create, update or delete has been sent, so the fact stays unverified."
+      "note": "Read 2026-09-30 off Amazon's machine-readable Unified DSP spec, amzn/ads-advanced-tools-docs @ e25aace0ec07997c113dac48f333298472243558 (2026-09-30), unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json (OpenAPI 3.0.1, 'Amazon Ads API DSP Merged' 3.0), and the DSP migration guide beside it (skills/unified-dsp-cm-migration/SKILL.md). The spec is a vendor-published artifact, not the API reference on advertising.amazon.com (blocked by this repo's egress policy), and when it was read nothing on this surface had been called against Amazon. Operations used: DSPQueryCampaign/DSPCreateCampaign/DSPUpdateCampaign, DSPQueryAdGroup/DSPCreateAdGroup/DSPUpdateAdGroup, DSPQueryAd/DSPCreateAd/DSPUpdateAd, DSPQueryTarget/DSPCreateTarget/DSPDeleteTarget, and DSPQueryAdAssociation/DSPCreateAdAssociation/DSPUpdateAdAssociation/DSPDeleteAdAssociation. Conflict on the scope header: the spec declares only AccountIdHeader + ClientIdHeader and the DSP migration guide §2 says Amazon-Advertising-API-Scope is 'Not used ... Remove it', but the generic Unified Postman collection (postman/Amazon_Ads_Unified_API.postman_collection.json, same commit) sends it on every request; this server follows the spec and the DSP guide. Which ID goes in Amazon-Ads-AccountId is recorded in amazon_dsp.account_id_header_value; the advertiser listing that supplies it is amazon_dsp.advertiser_accounts_api. Live reads, 2026-12-11 (EU host, a test LwA app, one test advertiser): POST /adsApi/v1/query/campaigns, /adGroups, /ads, /targets and /adAssociations answered 200 with Amazon-Ads-AccountId (the dspAdvertiserId) and Amazon-Ads-ClientId and no scope header, through amazon_dsp_list_entities and amazon_dsp_get_entity. No create, update or delete has been sent, so the fact stays unverified. Live 2026-12-11 on the EU host with a test LwA app, under a test advertiser: campaign and ad-group create (PAUSED), update, bulk create, bulk update, bulk status, adjust bids and duplicate all succeeded through this surface, with Amazon-Ads-AccountId and no scope header, and answered 207 { success[{ index, <item> }] }; refused creates answered 207 { error[{ index, errors[{ code, message, fieldLocation }] }] } and created nothing. Ads, targets and ad associations were not written. The claim stays unverified until those are."
     },
     {
       "id": "amazon_dsp.advertiser_accounts_api",
@@ -763,7 +763,7 @@
       "id": "amazon_dsp.unified_entity_gaps",
       "package": "amazon-dsp-mcp",
       "class": "behavioral-constraint",
-      "claim": "The Unified DSP spec offers no delete for campaigns, ad groups or ads (delete exists only for targets and adAssociations), its DSPUpdateState enum is ENABLED | PAUSED (ARCHIVED is read-only, 'Terminal end state'), DSP campaigns and ad groups can only be created PAUSED (DSPCreateState description), DSPQueryTargetRequest has no targetId filter, and there is no update operation for targets. So amazon_dsp_delete_entity archives orders / line items through the legacy PUT /dsp/orders|lineItems/{id} { state: ARCHIVED } call (kept from before #234, never verified), refuses creatives, and targets cannot be read by ID or updated.",
+      "claim": "The Unified DSP spec offers no delete for campaigns, ad groups or ads (delete exists only for targets and adAssociations), its DSPUpdateState enum is ENABLED | PAUSED (ARCHIVED is read-only, 'Terminal end state'), DSP campaigns and ad groups can only be created PAUSED (DSPCreateState description), DSPQueryTargetRequest has no targetId filter, and there is no update operation for targets. So amazon_dsp_delete_entity removes only targets and creative associations, refuses orders, line items and creatives (see amazon_dsp.campaign_adgroup_not_removable), and targets cannot be read by ID or updated.",
       "value": null,
       "sourceUrl": "https://github.com/amzn/ads-advanced-tools-docs/blob/e25aace0ec07997c113dac48f333298472243558/unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json",
       "status": "unverified",
@@ -773,14 +773,14 @@
       "loadBearing": true,
       "codeRefs": [
         "packages/amazon-dsp-mcp/src/services/amazon-dsp/unified-payload.ts:46",
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:191",
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:193",
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:353",
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:406",
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:408"
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:202",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:203",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:371",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:424",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:426"
       ],
       "verificationBasis": "vendor-spec",
-      "note": "Read 2026-09-30 off Amazon's machine-readable Unified DSP spec, amzn/ads-advanced-tools-docs @ e25aace0ec07997c113dac48f333298472243558 (2026-09-30), unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json (OpenAPI 3.0.1, 'Amazon Ads API DSP Merged' 3.0), and the DSP migration guide beside it (skills/unified-dsp-cm-migration/SKILL.md). The spec is a vendor-published artifact, not the API reference on advertising.amazon.com (blocked by this repo's egress policy), and nothing here has been called against Amazon: no request on this surface has ever succeeded live. The spec's only /delete/ paths are DSPDeleteAdAssociation and DSPDeleteTarget; the Unified Postman collection's delete/campaigns|adGroups|ads requests are Sponsored Products / Sponsored Brands operations (unified-api-sp.json SPDeleteCampaign etc., unified-api-sb.json), not DSP. First things a live run must establish: whether the legacy archive PUT still answers and accepts a Unified campaignId / adGroupId as its order / line item ID, and whether Amazon exposes another DSP archive path."
+      "note": "Read 2026-09-30 off Amazon's machine-readable Unified DSP spec, amzn/ads-advanced-tools-docs @ e25aace0ec07997c113dac48f333298472243558 (2026-09-30), unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json (OpenAPI 3.0.1, 'Amazon Ads API DSP Merged' 3.0), and the DSP migration guide beside it (skills/unified-dsp-cm-migration/SKILL.md). The spec is a vendor-published artifact, not the API reference on advertising.amazon.com (blocked by this repo's egress policy), and when it was read nothing on this surface had been called against Amazon. The spec's only /delete/ paths are DSPDeleteAdAssociation and DSPDeleteTarget; the Unified Postman collection's delete/campaigns|adGroups|ads requests are Sponsored Products / Sponsored Brands operations (unified-api-sp.json SPDeleteCampaign etc., unified-api-sb.json), not DSP. First things a live run must establish: whether the legacy archive PUT still answers and accepts a Unified campaignId / adGroupId as its order / line item ID, and whether Amazon exposes another DSP archive path."
     },
     {
       "id": "amazon_dsp.commitments_profile_scope_header",
@@ -796,9 +796,62 @@
       "loadBearing": true,
       "codeRefs": [
         "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-v1-api-contract.ts:73",
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-http-client.ts:229"
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-http-client.ts:239",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-http-client.ts:189"
       ],
-      "note": "Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app: the list and both retrieve calls, each sent without and with the scope header, and with Amazon-Ads-AccountId set to the profile id and to a dspAdvertiserId. With the scope header every call answered 401 Unauthorized on every agency profile the app reaches, so no commitment has been read successfully; the 401 is read as the app lacking commitments access, not as the header being wrong, because the 400 names the missing profile. Create and update were not sent (writes). The sourceUrl is the spec this contradicts; the Unified Postman collection sends the scope header on these requests."
+      "note": "Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app: the list and both retrieve calls, each sent without and with the scope header, and with Amazon-Ads-AccountId set to the profile id and to a dspAdvertiserId. With the scope header every call answered 401 Unauthorized on every profile the app reaches, so no commitment has been read successfully; the 401 is read as the app lacking commitments access, not as the header being wrong, because the 400 names the missing profile. Create and update were not sent (writes). The sourceUrl is the spec this contradicts; the Unified Postman collection sends the scope header on these requests. Because Amazon answers that missing entitlement with 401 rather than 403, the HTTP client re-validates the credential on any 401 and answers Forbidden when it still works, so a permission 401 does not drop the session (amazon-dsp-http-client.ts reclassifyPermissionDenial)."
+    },
+    {
+      "id": "amazon_dsp.campaign_adgroup_not_removable",
+      "package": "amazon-dsp-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Amazon offers no way to delete or archive a DSP campaign (order) or ad group (line item). An update with state ARCHIVED is refused (Amazon names the enum DRAFT | ENABLED | PAUSED), and the legacy PUT /dsp/orders/{id} and PUT /dsp/lineItems/{id} archive calls are no longer routed: Amazon's gateway answers them, like the legacy GET /dsp/creatives/{id}/preview and POST /dsp/productCategories/list, with HTTP 403 'Invalid key=value pair (missing equal-sign) in Authorization header', its answer for a route it does not have. So amazon_dsp_delete_entity refuses orders and line items, and amazon_dsp_get_ad_preview reads the ad through the Unified query instead of a rendered preview.",
+      "value": null,
+      "sourceUrl": "https://github.com/amzn/ads-advanced-tools-docs/blob/e25aace0ec07997c113dac48f333298472243558/unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json",
+      "status": "verified",
+      "verifiedAt": "2026-12-11",
+      "verifyBy": "2027-06-09",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": [
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:166",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:203",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:292"
+      ],
+      "note": "Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app under a test advertiser: the connector's legacy archive PUT on a paused test ad group, a raw Unified update setting state ARCHIVED on the same ad group (refused, read back still PAUSED), and the legacy preview and product-category paths. The same token succeeded on every Unified call in the same session, so the 403 is not an auth failure. The sourceUrl is the spec whose DSPUpdateState (ENABLED | PAUSED) and delete operations (targets and adAssociations only) this agrees with."
+    },
+    {
+      "id": "amazon_dsp.ad_group_create_live_requirements",
+      "package": "amazon-dsp-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Amazon refuses a DSP ad-group (line item) create without advertisedProductCategoryIds or without a LIFETIME MONETARY budget in budgets[], although DSPAdGroupCreate marks both optional, and accepts targetingSettings.userLocationSignal only from its enum (CURRENT, MULTIPLE_SIGNALS; ANYWHERE is refused). It answers such a create with a 207 whose only entry for the item is in error[] with a code, and creates nothing. amazon-dsp-mcp refuses the first two before dispatch (liveRequiredOnCreate) and reads a 207 item error with a code as refused (upstream_envelope_rejection).",
+      "value": null,
+      "sourceUrl": "https://github.com/amzn/ads-advanced-tools-docs/blob/e25aace0ec07997c113dac48f333298472243558/unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json",
+      "status": "verified",
+      "verifiedAt": "2026-12-11",
+      "verifyBy": "2027-06-09",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": [
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-api-contract.ts:288",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/write-outcome.ts:48"
+      ],
+      "note": "Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app under a test advertiser: three ad-group creates were refused in turn (no category ids, userLocationSignal ANYWHERE, no LIFETIME budget), each with a 207 error entry naming the field, and a read-back found no new ad group; the fourth, with all three fixed, was created PAUSED. The sourceUrl is the spec these requirements go beyond."
+    },
+    {
+      "id": "amazon_dsp.product_categories_api",
+      "package": "amazon-dsp-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Amazon's advertised-product category taxonomy (the ids an ad group's advertisedProductCategoryIds takes) is listed by POST /dsp/v1/advertisedProductCategories/list with Amazon-Advertising-API-Scope and the legacy client-id header. The body is { maxResults (1..1000, default 100), nextToken }; the answer is { categories: [{ id, name, parentId, internalFlag }], nextToken }, with parentId absent on a top-level category. Amazon ignores filter keys (parentIds, categoryIds, textQuery). The older POST /dsp/productCategories/list is no longer routed.",
+      "value": "/dsp/v1/advertisedProductCategories/list",
+      "sourceUrl": "https://www.withone.ai/knowledge/amazon-ads/conn_mod_def%3A%3AGJz3dlWaTNE%3A%3AH0vHEqeXT0azIwSdh-ADnw/md",
+      "status": "verified",
+      "verifiedAt": "2026-12-11",
+      "verifyBy": "2027-06-09",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-service.ts:58"],
+      "note": "Neither of Amazon's published Unified specs nor its Postman collection includes this endpoint; the sourceUrl is a third-party connector's description of it (method, path, headers, maxResults 1..1000, nextToken, the response fields). Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app: {} answered 200 with 100 categories and a nextToken, maxResults 10 answered 10, the nextToken returned the next page, and the three filter keys changed nothing. The taxonomy is Amazon's own and the same for every advertiser."
     },
     {
       "id": "cm360.rate_limit_default",

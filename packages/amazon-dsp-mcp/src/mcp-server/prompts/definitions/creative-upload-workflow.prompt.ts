@@ -99,11 +99,12 @@ amazon_dsp_create_entity({
 \`\`\`json
 amazon_dsp_get_ad_preview({
   "profileId": "${profileId}",
+  "accountId": "${accountId}",
   "adId": "{adId_from_step_2}"
 })
 \`\`\`
 
-The preview tool uses a legacy \`/dsp/creatives\` endpoint; whether it accepts a Unified \`adId\` is unverified.
+Amazon has no rendered preview for DSP ads: \`amazon_dsp_get_ad_preview\` returns the ad's creative definition.
 
 ## Success Criteria
 - [ ] Video uploaded (\`assetId\` obtained)

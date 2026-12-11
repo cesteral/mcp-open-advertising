@@ -19,52 +19,95 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  * There is NO definitive-rejection set. A 4xx is a refusal only when it is in
  * the platform's own error format AND carries a code the repo can cite as one
  * Amazon answers without running the request. Nothing the repo cites does:
- * - `amazon_dsp.unified_entity_api` (the only fact describing the write
- *   surface's answers) is `unverified` in platform-facts.json, and no request
- *   on that surface has ever succeeded live;
+ * - `amazon_dsp.unified_entity_api` (the fact describing the write surface's
+ *   answers) is `unverified` in platform-facts.json, and no 4xx on a write
+ *   has been observed live (Amazon refuses a bad item with a 207, below);
  * - the client re-sends nothing after a 429 (`isAmazonDspRetryable` is 5xx
  *   only), so its retry logic names no code as safe;
  * - the vendor's OpenAPI specs declare only 429 (platform-facts
  *   `amazon_dsp.rate_limit_default`, unverified).
  * With `definitiveRejection` absent, `classifyUpstreamWriteError` reads every
- * upstream 4xx as `unknown`. Only a check that ran before any request left is
+ * upstream 4xx as `unknown`. A check that ran before any request left is
  * `refused` (`pre_dispatch`).
+ *
+ * The one upstream refusal is a 207 multi-status whose only entry for the item
+ * is in `error[]` with Amazon's code (`DSP<Entity>MultiStatusResponse`,
+ * unified-api-dsp.json; live 2026-12-11 every line-item create Amazon answered
+ * that way created nothing, and a read-back found no new entity;
+ * `amazon_dsp.ad_group_create_live_requirements`):
+ * `upstream_envelope_rejection` evidence with the 207 and Amazon's code.
+ * Except when any of the item's codes is one Amazon documents as a condition
+ * on its side rather than a verdict on the item ({@link AMAZON_AMBIGUOUS_ITEM_ERROR_CODES}):
+ * that answer does not show the item was not applied, so it stays `unknown`.
  *
  * Amazon states no request id the repo cites (no `x-amzn-requestid` or similar
  * header is named anywhere in the package), so no outcome carries an
  * `operationId` from a write's own answer.
  */
-export const AMAZON_DSP_WRITE_OUTCOME: UpstreamWriteErrorOptions = {};
+export const AMAZON_DSP_WRITE_OUTCOME: UpstreamWriteErrorOptions = {
+  envelopeRejection: (data) => data[AMAZON_MULTI_STATUS_KEY] === "item_error",
+  ambiguous: (data) => itemErrorCodes(data).some((c) => AMAZON_AMBIGUOUS_ITEM_ERROR_CODES.has(c)),
+  platformCode: (data) =>
+    typeof data[AMAZON_ITEM_ERROR_CODE_KEY] === "string" && data[AMAZON_ITEM_ERROR_CODE_KEY] !== ""
+      ? (data[AMAZON_ITEM_ERROR_CODE_KEY] as string)
+      : undefined,
+};
 
 /**
  * `McpError.data` key marking an error raised from a 2xx multi-status answer
- * (207) whose body did not confirm the item: a per-item `error[]` entry, or a
- * shape with no success entry for it. The request was answered, so it has no
- * `httpStatus`, and the answer is not a 4xx: the write is `unknown`.
+ * (207) whose body did not confirm the item. `item_error`: the item's only
+ * entry is in `error[]` (no success entry for it); the error carries
+ * `httpStatus: 207` and Amazon's first error code under
+ * {@link AMAZON_ITEM_ERROR_CODE_KEY}, and reads as a refusal. `unexpected_shape`:
+ * anything else (no entry for the item, or both a success and an error); the
+ * write is not confirmed, so it is `unknown`.
  */
 export const AMAZON_MULTI_STATUS_KEY = "amazonMultiStatus";
+
+/** `McpError.data` key holding Amazon's first error code from an `item_error` entry. */
+export const AMAZON_ITEM_ERROR_CODE_KEY = "amazonErrorCode";
+
+/** `McpError.data` key holding every error code of an `item_error` entry. */
+export const AMAZON_ITEM_ERROR_CODES_KEY = "amazonErrorCodes";
+
+/**
+ * Amazon `ErrorCode`s that describe a condition on Amazon's side, not a
+ * verdict on the item, so a 207 carrying one does not show the item was left
+ * unapplied: `INTERNAL_ERROR` ("an unexpected condition"), `CONFLICT` ("could
+ * not be completed due to a conflict. Please retry") and `TOO_MANY_REQUESTS`.
+ * basis: the `ErrorCode` table of the Amazon Ads API v1 spec
+ * (src/generated/v1/types.ts). A write answered with one is `unknown`.
+ */
+export const AMAZON_AMBIGUOUS_ITEM_ERROR_CODES: ReadonlySet<string> = new Set([
+  "INTERNAL_ERROR",
+  "CONFLICT",
+  "TOO_MANY_REQUESTS",
+]);
+
+function itemErrorCodes(data: Record<string, unknown>): string[] {
+  const all = data[AMAZON_ITEM_ERROR_CODES_KEY];
+  const codes = Array.isArray(all) ? all.filter((c): c is string => typeof c === "string") : [];
+  const first = data[AMAZON_ITEM_ERROR_CODE_KEY];
+  return typeof first === "string" ? [first, ...codes] : codes;
+}
 
 export type AmazonMultiStatusKind = "item_error" | "unexpected_shape";
 
 /**
  * Attach the outcome of a failed write to `error` and return it, for a tool's
  * `catch` block. Before dispatch (`dispatched: false`) the failure is a
- * `pre_dispatch` refusal; from it on the failure is `unknown` unless the shared
- * classifier finds a definitive rejection (it never does here, see above).
+ * `pre_dispatch` refusal; from it on the shared classifier decides, which
+ * finds only a 207 `item_error` with Amazon's code, none of them ambiguous, a
+ * refusal (see above).
  */
 export function attachAmazonDspFailureOutcome<E>(error: E, state: { dispatched: boolean }): E {
-  if (state.dispatched) {
-    const kind = multiStatusKindOf(error);
-    if (kind !== undefined) {
-      return attachWriteOutcome(
-        error,
-        writeOutcomeUnknown(
-          kind === "item_error"
-            ? "Amazon answered 2xx (multi-status) with an error entry for the item: not a 4xx, so the write is not shown to have been rejected"
-            : "Amazon answered 2xx (multi-status) without a success entry for the item, so the write is not confirmed"
-        )
-      );
-    }
+  if (state.dispatched && multiStatusKindOf(error) === "unexpected_shape") {
+    return attachWriteOutcome(
+      error,
+      writeOutcomeUnknown(
+        "Amazon answered 2xx (multi-status) without a single success or error entry for the item, so the write is not confirmed"
+      )
+    );
   }
   return attachWriteFailureOutcome(error, {
     dispatched: state.dispatched,
@@ -87,7 +130,7 @@ export function amazonDspRowFailureOutcome(
   error: unknown,
   dispatched: boolean
 ): Exclude<BulkRowOutcome, "applied"> {
-  if (dispatched && multiStatusKindOf(error) !== undefined) return "unknown";
+  if (dispatched && multiStatusKindOf(error) === "unexpected_shape") return "unknown";
   return bulkRowOutcomeOfFailure(error, { dispatched, upstream: AMAZON_DSP_WRITE_OUTCOME });
 }
 
