@@ -15,4 +15,5 @@ export {
   dispatchedCapabilitySchema as DispatchedCapabilitySchema,
   effectResultSchema as EffectResultSchema,
   effectDryRunResultSchema as EffectDryRunResultSchema,
+  nativeEffectDryRunResultSchema as NativeEffectDryRunResultSchema,
 } from "@cesteral/contract-schema";

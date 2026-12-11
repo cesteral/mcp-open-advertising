@@ -14,4 +14,5 @@ export type {
   DispatchedCapability,
   EffectResult,
   EffectDryRunResult,
+  NativeEffectDryRunResult,
 } from "@cesteral/contract-schema";
