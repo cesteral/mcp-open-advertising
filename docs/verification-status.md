@@ -17,7 +17,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Server | Tools | Live-verified | Changed since test | Partly tested | Not verified |
 | --- | --- | --- | --- | --- | --- |
-| [amazon-dsp-mcp](#amazon-dsp-mcp) | 28 | 1 | 0 | 8 | 19 |
+| [amazon-dsp-mcp](#amazon-dsp-mcp) | 29 | 4 | 0 | 15 | 10 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 6 | 0 | 0 | 0 | 6 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
@@ -35,32 +35,33 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `amazon_dsp_adjust_bids` | Not verified |  |  |
-| `amazon_dsp_bulk_create_entities` | Not verified |  | The 2026-05-15 report records this PASS and then contradicts it: the inner item POST failed with a 403, and the envelope was 200 only because the bulk wrapper did not crash. Explicitly NOT evidence of a working write. That run called the pre-#234 /dsp/orders surface; the tool now writes to POST /adsApi/v1/create/* and has never been exercised live. |
-| `amazon_dsp_bulk_update_entities` | Not verified |  |  |
-| `amazon_dsp_bulk_update_status` | Not verified |  |  |
+| `amazon_dsp_adjust_bids` | ✅ Live-verified | 2026-12-11 | Raised a test ad group's base bid from 3.5 to 4 and read it back. |
+| `amazon_dsp_bulk_create_entities` | ◐ Partly tested | 2026-12-11 | Two ad groups created PAUSED in one call under the test advertiser; each row returned the created entity with its id. Other entity types have not been bulk-created. |
+| `amazon_dsp_bulk_update_entities` | ◐ Partly tested | 2026-12-11 | Renamed the two bulk-created ad groups and read them back. Campaigns and ads have not been bulk-updated. |
+| `amazon_dsp_bulk_update_status` | ◐ Partly tested | 2026-12-11 | Set test ad groups PAUSED (they already were). ENABLED and the other entity types have not been sent. |
 | `amazon_dsp_check_report_status` | Not verified |  | Exercised live 2026-05-15, polled to SUCCESS. Unbound: no definitionHash recorded. |
 | `amazon_dsp_create_commitment` | Not verified |  |  |
-| `amazon_dsp_create_entity` | Not verified |  | FAIL on 2026-05-15 (#4, Amazon LwA enrollment) against the pre-#234 /dsp/orders surface. Governed write, not verified; since #234 it writes to POST /adsApi/v1/create/* and has never been exercised live. |
-| `amazon_dsp_delete_entity` | Not verified |  |  |
+| `amazon_dsp_create_entity` | ◐ Partly tested | 2026-12-11 | A campaign and an ad group created PAUSED under the test advertiser, both with after snapshots. Three earlier ad-group creates were refused with 207 error entries (no category ids, an invalid userLocationSignal, no LIFETIME budget), which this PR's dry run now catches. Ads, targets and ad associations have not been created. |
+| `amazon_dsp_delete_entity` | ◐ Partly tested | 2026-12-11 | The run tried to archive a test ad group through the legacy PUT /dsp/lineItems/{id}, which Amazon no longer routes, and a Unified ARCHIVED update was refused; this PR removes orders and line items from the tool. Deleting a target or an ad association has not been run. |
 | `amazon_dsp_download_report` | Not verified |  | Exercised live 2026-05-15 against real campaign performance data. Unbound: no definitionHash recorded. |
-| `amazon_dsp_duplicate_entity` | Not verified |  |  |
-| `amazon_dsp_get_ad_preview` | Not verified |  |  |
+| `amazon_dsp_duplicate_entity` | ◐ Partly tested | 2026-12-11 | Duplicated a test campaign: the copy was created PAUSED with the source's flights and budget. Its dry run labelled the budget USD instead of the advertiser's currency, fixed in this PR and not yet run again. Ad groups and ads have not been duplicated. |
+| `amazon_dsp_get_ad_preview` | ✅ Live-verified | 2026-12-11 | Run after this PR's rebuild on a delivering advertiser's video ad: the Unified ad read returned its type and creative definition, rendered false. |
 | `amazon_dsp_get_campaign_forecast` | ◐ Partly tested | 2026-12-11 | Only a campaign with no active flights (a 207 carrying one ORDER_FORECAST_NO_ACTIVE_FLIGHTS warning), run again after this PR's schema fix. No forecast with metrics has been returned. |
-| `amazon_dsp_get_commitment` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
-| `amazon_dsp_get_commitment_spend` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
-| `amazon_dsp_get_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_get_commitment` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
+| `amazon_dsp_get_commitment_spend` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
+| `amazon_dsp_get_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
 | `amazon_dsp_get_entity` | ◐ Partly tested | 2026-12-11 | A campaign only, including its snapshot (lifetime budget from the flight budget, run again after this PR's fix). No ad group or ad has been read. |
 | `amazon_dsp_get_pacing_status` | Not verified |  |  |
 | `amazon_dsp_get_report` | ◐ Partly tested | 2026-12-11 | Submit, poll and download completed on a test advertiser with no delivery, so the report had no rows; real rows have not been parsed on the current definition. |
 | `amazon_dsp_get_report_breakdowns` | Not verified |  |  |
 | `amazon_dsp_list_advertisers` | ✅ Live-verified | 2026-12-11 | Global accounts (a full page, each with a dspAdvertiserId per region) and the non-global filter (an empty page carrying a nextToken). Run again after this PR's change to the text. |
-| `amazon_dsp_list_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_list_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
 | `amazon_dsp_list_entities` | ◐ Partly tested | 2026-12-11 | All five kinds answered 200 on a test advertiser, but only campaigns returned a row; ad group, ad, target and ad association rows have never been parsed. |
+| `amazon_dsp_list_product_categories` | ✅ Live-verified | 2026-12-11 | First page and the next page by nextToken (different categories), each honouring pageSize. |
 | `amazon_dsp_search_tools` | Not verified |  |  |
 | `amazon_dsp_submit_report` | Not verified |  | Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download). Unbound: no definitionHash recorded. |
 | `amazon_dsp_update_commitment` | Not verified |  |  |
-| `amazon_dsp_update_entity` | Not verified |  |  |
+| `amazon_dsp_update_entity` | ◐ Partly tested | 2026-12-11 | A campaign rename and an ad-group update under the test advertiser, read back. Budget and state updates through this tool, and ads, have not been run. |
 | `amazon_dsp_upload_video` | Not verified |  |  |
 | `amazon_dsp_validate_entity` | Not verified |  | Exercised live 2026-05-15. Unbound: no definitionHash recorded. Its rules moved to the Unified API payload translation in #234, so that run says nothing about the current definition. |
 

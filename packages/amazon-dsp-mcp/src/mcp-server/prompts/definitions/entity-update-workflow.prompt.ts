@@ -153,7 +153,7 @@ Re-run \`amazon_dsp_get_entity\` (Step 1) and compare. \`amazon_dsp_update_entit
 
 ## Gotchas
 
-- **Removal is permanent**: \`amazon_dsp_delete_entity\` deletes targets / creative associations and archives orders / line items through a legacy call — none of it can be undone.
+- **Removal is permanent**: \`amazon_dsp_delete_entity\` deletes targets / creative associations and cannot be undone. Orders, line items and creatives cannot be deleted or archived at all; pause them.
 - **Budget values are major currency units**, not micros; the currency is the advertiser account's.
 - **Read-only fields are rejected**: IDs, \`creationDateTime\`, \`lastUpdatedDateTime\`, \`status\` and a campaign's \`startDateTime\` / \`endDateTime\` (set dates on \`flights[]\`).
 - **Line items cannot change \`campaignId\` or \`inventoryType\`** (absent from the Unified ad group update).

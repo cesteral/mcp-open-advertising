@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import type { AmazonDspAuthAdapter } from "../../auth/amazon-dsp-auth-adapter.js";
-import { fetchWithTimeout, executeWithRetry } from "@cesteral/shared";
+import { fetchWithTimeout, executeWithRetry, McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withAmazonDspApiSpan } from "../../utils/platform.js";
 import {
@@ -23,7 +23,8 @@ export const AMAZON_DSP_RETRY_CONFIG: RetryConfig = {
   maxBackoffMs: 30_000,
   timeoutMs: 30_000,
   platformName: "AmazonDsp",
-  tokenExpiryHint: "Amazon DSP token expired. Regenerate via Login with Amazon.",
+  tokenExpiryHint:
+    "Amazon rejected the credential. The access token renews itself from the refresh token, so a 401 that persists means the refresh token was revoked or has expired: the advertiser must re-consent through Login with Amazon.",
 };
 
 /**
@@ -45,7 +46,7 @@ function buildAmazonDspNextAction(
   defaultHint: string | undefined
 ): string | undefined {
   if (status === 401) {
-    return "Renew the Amazon DSP access token via Login with Amazon (LWA) using the configured refresh token, then update AMAZON_DSP_ACCESS_TOKEN.";
+    return "Re-authorize the Amazon DSP connection through Login with Amazon (LwA): the refresh token was revoked or has expired. A static AMAZON_DSP_ACCESS_TOKEN lasts 60 minutes and must be replaced.";
   }
   if (status === 403) {
     return "Verify the Amazon-Advertising-API-Scope (profileId) and ClientId headers correspond to a profile the user has access to. Profile IDs come from Amazon's GET /v2/profiles (this server has no profile-listing tool); use amazon_dsp_list_advertisers to confirm the profile can see the expected DSP advertisers.";
@@ -104,13 +105,8 @@ export class AmazonDspHttpClient {
   }
 
   /**
-   * Make an authenticated POST request with JSON body.
-   *
-   * The legacy `/dsp/orders` and `/dsp/lineItems` endpoints (still used for
-   * the archive fallback, see `put`) route Bearer-authenticated writes via a
-   * vendor media type (e.g. application/vnd.dsporders.v2.2+json) — plain
-   * `application/json` there was observed to fall through to SigV4 and 403.
-   * The Unified API (`/adsApi/v1/*`) is plain `application/json` throughout
+   * Make an authenticated POST request with JSON body. The Unified API
+   * (`/adsApi/v1/*`) is plain `application/json` throughout
    * (unified-api-dsp.json request bodies).
    *
    * @param contentType - Override Content-Type. Defaults to application/json.
@@ -153,35 +149,6 @@ export class AmazonDspHttpClient {
     );
   }
 
-  /**
-   * Make an authenticated PUT request with JSON body.
-   * Since #234 used only for the LEGACY order / line-item archive
-   * (`PUT /dsp/orders|lineItems/{id} { state: "ARCHIVED" }`) — the Unified
-   * API has no archive for campaigns / ad groups. See `post` for the
-   * vendor media type background.
-   */
-  async put(
-    path: string,
-    data?: Record<string, unknown>,
-    context?: RequestContext,
-    contentType?: string
-  ): Promise<unknown> {
-    const url = this.buildUrl(path);
-    const body = JSON.stringify(data ?? {});
-    const headers: Record<string, string> = {
-      "Content-Type": contentType ?? "application/json",
-    };
-    if (contentType) {
-      headers.Accept = contentType;
-    }
-
-    return this.executeRequest(path, url, context, {
-      method: "PUT",
-      headers,
-      body,
-    });
-  }
-
   private buildUrl(path: string, params?: Record<string, string>): string {
     const url = new URL(`${this.baseUrl}${path}`);
     if (params) {
@@ -195,6 +162,54 @@ export class AmazonDspHttpClient {
   }
 
   private async executeRequest(
+    path: string,
+    url: string,
+    context?: RequestContext,
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
+  ): Promise<unknown> {
+    try {
+      return await this.send(path, url, context, options, retry);
+    } catch (error) {
+      throw await this.reclassifyPermissionDenial(error);
+    }
+  }
+
+  /**
+   * Amazon answers some calls the credential is not entitled to with 401, not
+   * 403: live 2026-12-11 the commitment paths returned 401 for an app without
+   * commitments access while every other call on the same token succeeded. An
+   * Unauthorized error drops the session (`dropSessionOnAuthError`), which in
+   * stdio mode leaves the server unusable until restart, so a 401 is checked
+   * against the credential's own validation call first: when that still
+   * succeeds the credential is alive and the 401 is a permission denial,
+   * answered Forbidden. When validation fails too, the original Unauthorized
+   * stands.
+   *
+   * The Forbidden error's `data` drops `httpStatus` and keeps the status as
+   * `amazonHttpStatus`: a client that reads `data.httpStatus` before the code
+   * (governance's upstream-unauthorized check) would otherwise take the 401 as
+   * a dead credential, spend a renewal and mark a working connection
+   * Reconnect required. A write that ends here is `unknown`, as before.
+   */
+  private async reclassifyPermissionDenial(error: unknown): Promise<unknown> {
+    if (!(error instanceof McpError) || error.code !== JsonRpcErrorCode.Unauthorized) {
+      return error;
+    }
+    try {
+      await this.authAdapter.validate();
+    } catch {
+      return error;
+    }
+    return new McpError(
+      JsonRpcErrorCode.Forbidden,
+      `Amazon answered 401 for this call, but the credential is valid (its advertiser-account query still succeeds): the Login with Amazon app or user is not entitled to this API or advertiser. Re-authorizing will not help; ask Amazon to grant the app access.\n\nAmazon's answer: ${error.message.split("\n\nAction required:")[0]}`,
+      permissionDenialData(error.data),
+      { cause: error }
+    );
+  }
+
+  private async send(
     path: string,
     url: string,
     context?: RequestContext,
@@ -264,4 +279,11 @@ function normalizeHeaders(headers?: RequestInit["headers"]): Record<string, stri
     normalized[key] = Array.isArray(value) ? value.join(", ") : String(value);
   }
   return normalized;
+}
+
+/** `data` of a reclassified 401: everything but `httpStatus`, which moves to `amazonHttpStatus`. */
+function permissionDenialData(data: unknown): Record<string, unknown> | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const { httpStatus, ...rest } = data as Record<string, unknown>;
+  return httpStatus === undefined ? rest : { ...rest, amazonHttpStatus: httpStatus };
 }

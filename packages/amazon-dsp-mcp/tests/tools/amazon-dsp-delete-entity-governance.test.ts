@@ -25,10 +25,10 @@ const ctx = { requestId: "r" } as any;
 const sdk = { sessionId: "s" } as any;
 
 const baseInput = {
-  entityType: "order",
+  entityType: "target",
   profileId: "1234567890",
   accountId: "5550001112223",
-  entityIds: ["cmp_111111", "cmp_222222"],
+  entityIds: ["tgt_111111", "tgt_222222"],
 };
 
 describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
@@ -40,8 +40,8 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
       // first id succeeds, second throws -> partial success
       deleteEntity: vi
         .fn()
-        .mockResolvedValueOnce({ mode: "legacy_archive", entity: { state: "ARCHIVED" } })
-        .mockRejectedValueOnce(new Error("archive failed")),
+        .mockResolvedValueOnce({ targetId: "tgt_111111" })
+        .mockRejectedValueOnce(new Error("delete failed")),
     };
     mockResolveSessionServices.mockReturnValue({
       amazonDspService: svc,
@@ -57,7 +57,7 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
     expect(result.results).toEqual([]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entities_deleted",
-      summary: { entity_kind: "order", requested: 2 },
+      summary: { entity_kind: "target", requested: 2 },
     });
     expect(result.dispatchedCapability).toEqual({
       operation: "bulk_job",
@@ -80,19 +80,18 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
   it("execute returns the batch effect identity + null-kind capability", async () => {
     const result = await deleteEntityLogic({ ...baseInput } as any, ctx, sdk);
     expect(svc.deleteEntity).toHaveBeenCalledTimes(2);
-    expect(svc.deleteEntity).toHaveBeenCalledWith("order", "5550001112223", "cmp_111111", ctx, {
+    expect(svc.deleteEntity).toHaveBeenCalledWith("target", "5550001112223", "tgt_111111", ctx, {
       onDispatch: expect.any(Function),
     });
     expect(result.results[0]).toEqual({
-      entityId: "cmp_111111",
+      entityId: "tgt_111111",
       success: true,
       outcome: "applied",
-      mode: "legacy_archive",
     });
     expect(result.effect).toEqual({
       effectKind: "entities_deleted",
       summary: {
-        entity_kind: "order",
+        entity_kind: "target",
         requested: 2,
         succeeded: 1,
         failed: 1,
@@ -116,7 +115,7 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
   it("formatter renders a dry-run message without a false success", () => {
     const content = deleteEntityResponseFormatter({
       confirmed: true,
-      entityType: "order",
+      entityType: "target",
       totalRequested: 0,
       successCount: 0,
       failureCount: 0,
@@ -130,11 +129,11 @@ describe("amazon_dsp_delete_entity governance contract (effect class)", () => {
         expectedEffectSource: "symbolic",
         expectedEffect: {
           effectKind: "entities_deleted",
-          summary: { entity_kind: "order", requested: 2 },
+          summary: { entity_kind: "target", requested: 2 },
         },
       },
     } as any);
-    expect(content[0].text).toContain("Dry run: removing 2 order(s) would succeed");
+    expect(content[0].text).toContain("Dry run: removing 2 target(s) would succeed");
     expect(content[0].text).not.toContain("deletions:");
   });
 });
