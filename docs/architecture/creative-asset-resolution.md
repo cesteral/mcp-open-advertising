@@ -54,8 +54,11 @@ their own governed write:
 - They are effect-class writes (`<slug>.attach_creative.v1`, operation `create`, `entityKinds: []`,
   `entityIdArgs` = the parent), not a canonical creative entity kind (owner ruling 2026-11-17). Their
   `effect` is `creative_attached` with the parent, the asset handle and the created id.
-- `dry_run` is symbolic and sends no write (`EffectDryRunResult` admits no native source); it may read the DV360 parent and an existing creative, so a missing one fails the dry run (an uploaded asset id cannot be read: DV360 has none). Meta
-  (`execution_options: ["validate_only"]`) and Google Ads (`validateOnly`) have native validation.
+- `dry_run` on DV360 and Meta is symbolic and sends no write (`EffectDryRunResult`); DV360's may read the parent and an existing creative, so a missing one fails the dry run (an uploaded asset id cannot be read: DV360 has none). Meta
+  (`execution_options: ["validate_only"]`) has native validation as well.
+  `gads_attach_creative` (#525) sends the exact create with `validateOnly: true` once its local checks
+  pass and answers `native_validator` (`NativeEffectDryRunResult`, contract-schema 2.9.0); a local
+  refusal is `symbolic` and calls nothing, and an answer that is not Google's verdict fails the dry run.
 - What they create is paused (on DV360 the creative; the line item's own status is untouched), so an
   attach never starts delivery by itself.
 - DV360's attach is two upstream writes. If the line-item update fails after the creative was created,

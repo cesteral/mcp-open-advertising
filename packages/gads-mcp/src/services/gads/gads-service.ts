@@ -53,6 +53,13 @@ export interface GAdsValidationVerdict {
   valid: boolean;
   errors?: string[];
   issues?: Array<{ field: string; message: string }>;
+  /**
+   * On a refusal: whether the 400's body was the Google Ads error envelope
+   * carrying a `GoogleAdsFailure` (the error Google documents for a rejected
+   * request), as `googleAdsErrorFields` recognises it. A bare or unrecognised
+   * 400 (a front end's or proxy's) is `false`.
+   */
+  googleAdsFailure?: boolean;
 }
 
 /**
@@ -956,7 +963,9 @@ function validationVerdictOf(
   if (httpStatus !== 400) {
     throw error;
   }
-  const details = (error as { data?: { googleAdsErrors?: unknown } }).data?.googleAdsErrors;
+  const data = (error as { data?: { googleAdsErrors?: unknown; googleStatus?: unknown } }).data;
+  const googleAdsFailure = typeof data?.googleStatus === "string";
+  const details = data?.googleAdsErrors;
   if (Array.isArray(details) && details.length > 0) {
     const issues = (details as GAdsErrorDetail[]).map((d) => {
       const field = d.fieldPath ? fieldOf(d.fieldPath) : "";
@@ -965,8 +974,8 @@ function validationVerdictOf(
         message: `[${d.code}] ${d.message}${d.fieldPath ? ` (at ${d.fieldPath})` : ""}`,
       };
     });
-    return { valid: false, errors: issues.map((i) => i.message), issues };
+    return { valid: false, errors: issues.map((i) => i.message), issues, googleAdsFailure };
   }
   const errorMessage = (error as { message?: string })?.message ?? String(error);
-  return { valid: false, errors: [errorMessage] };
+  return { valid: false, errors: [errorMessage], googleAdsFailure };
 }
