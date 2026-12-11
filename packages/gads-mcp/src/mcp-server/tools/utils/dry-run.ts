@@ -29,6 +29,8 @@ import {
   buildGAdsSnapshot,
   captureGAdsSnapshot,
   ENTITY_KIND_MAP,
+  linkedCampaignBudget,
+  readReferencedCampaignBudget,
   resolveGAdsCurrency,
   unwrapResource,
   type GAdsServiceLike,
@@ -53,6 +55,13 @@ export interface GAdsDryRunServiceLike extends GAdsServiceLike {
   ) => Promise<{ valid: boolean; errors?: string[] }>;
 }
 
+function maskFieldsOf(updateMask: string): string[] {
+  return updateMask
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean);
+}
+
 /**
  * Symbolic apply: overlay the fields named in `updateMask` from `data` onto a
  * clone of `preState`, then normalize. Pure (no I/O). Used by the testkit's
@@ -67,19 +76,24 @@ export function applyGAdsPatch(
   preState: Record<string, unknown>,
   data: Record<string, unknown>,
   updateMask: string,
-  currency: string
+  currency: string,
+  linkedBudget?: Record<string, unknown>
 ): NormalizedEntitySnapshot | undefined {
   const applied: Record<string, any> = structuredClone(preState);
-  const maskFields = updateMask
-    .split(",")
-    .map((f) => f.trim())
-    .filter(Boolean);
+  const maskFields = maskFieldsOf(updateMask);
   for (const field of maskFields) {
     if (Object.prototype.hasOwnProperty.call(data, field)) {
       applied[field] = (data as Record<string, any>)[field];
     }
   }
-  const snapshot = buildGAdsSnapshot(entityType, customerId, entityId, applied, currency);
+  const snapshot = buildGAdsSnapshot(
+    entityType,
+    customerId,
+    entityId,
+    applied,
+    currency,
+    linkedBudget
+  );
   return snapshot ?? undefined;
 }
 
@@ -260,7 +274,20 @@ export async function runGAdsDuplicateDryRun(
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
     const currency = await resolveGAdsCurrency(gadsService, args.customerId, context);
-    const snapshot = buildGAdsSnapshot(args.entityType, args.customerId, "", args.data, currency);
+    // A campaign's budget is the existing budget `data.campaignBudget` names;
+    // unresolvable means unknown (null), never invented.
+    const linkedBudget =
+      args.entityType === "campaign"
+        ? await readReferencedCampaignBudget(gadsService, args.customerId, args.data, context)
+        : undefined;
+    const snapshot = buildGAdsSnapshot(
+      args.entityType,
+      args.customerId,
+      "",
+      args.data,
+      currency,
+      linkedBudget
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -316,7 +343,20 @@ export async function runGAdsCreateDryRun(
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
     const currency = await resolveGAdsCurrency(gadsService, args.customerId, context);
-    const snapshot = buildGAdsSnapshot(args.entityType, args.customerId, "", args.data, currency);
+    // A campaign's budget is the existing budget `data.campaignBudget` names;
+    // unresolvable means unknown (null), never invented.
+    const linkedBudget =
+      args.entityType === "campaign"
+        ? await readReferencedCampaignBudget(gadsService, args.customerId, args.data, context)
+        : undefined;
+    const snapshot = buildGAdsSnapshot(
+      args.entityType,
+      args.customerId,
+      "",
+      args.data,
+      currency,
+      linkedBudget
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -390,6 +430,15 @@ export async function runGAdsUpdateDryRun(
     if (row && typeof row === "object") {
       const resource = unwrapResource(input.entityType, row);
       if (resource) {
+        // A campaign's budget: the one it references now, or, when the patch
+        // moves it to another budget, that budget (unknown if unreadable).
+        const movesBudget =
+          input.entityType === "campaign" &&
+          maskFieldsOf(input.updateMask).includes("campaignBudget") &&
+          Object.prototype.hasOwnProperty.call(input.data, "campaignBudget");
+        const linkedBudget = movesBudget
+          ? await readReferencedCampaignBudget(gadsService, input.customerId, input.data, context)
+          : linkedCampaignBudget(input.entityType, row);
         const snapshot = applyGAdsPatch(
           input.entityType,
           input.customerId,
@@ -397,7 +446,8 @@ export async function runGAdsUpdateDryRun(
           resource,
           input.data,
           input.updateMask,
-          await resolveGAdsCurrency(gadsService, input.customerId, context)
+          await resolveGAdsCurrency(gadsService, input.customerId, context),
+          linkedBudget
         );
         if (snapshot) {
           expectedPostState = snapshot;
