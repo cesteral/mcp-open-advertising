@@ -93,7 +93,7 @@
   },
   "gads-mcp": {
     "gads_adjust_bids": "67ab383fb69bedcb42b1a942db90c48568ce667e49b97d37ba344e103a16c083",
-    "gads_attach_creative": "08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10",
+    "gads_attach_creative": "7a4ace0422b29c03ae16bdb62ea8fcf2ed8a053dc1d02d01d1a43128b6a2374e",
     "gads_bulk_create_entities": "e5982997420de15e97dc88f5c77ae114fe6608c2bb7e6a10fb8be91337f64eec",
     "gads_bulk_mutate": "b6e08dbe2678d01181e70ad0a55cc32c1b70dc95e59de54779981d807e1aa4d9",
     "gads_bulk_update_status": "69eb385686ef5fddce8a7566af41aefc5bafb0b877dea99239b6e45692cc16e6",

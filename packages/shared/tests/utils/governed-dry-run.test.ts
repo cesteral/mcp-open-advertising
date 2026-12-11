@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from "vitest";
 import { assertGovernedEffectDryRun } from "../../src/index.js";
-import type { EffectDryRunResult } from "../../src/index.js";
+import type { EffectDryRunResult, NativeEffectDryRunResult } from "../../src/index.js";
 
 const ok: EffectDryRunResult = {
   wouldSucceed: true,
@@ -61,5 +61,24 @@ describe("assertGovernedEffectDryRun", () => {
         requiresSimulation: false,
       })
     ).toEqual(r);
+  });
+
+  it("accepts a native_validator source as satisfying requiresValidation, keeping the type", () => {
+    const r: NativeEffectDryRunResult = { ...ok, validationSource: "native_validator" };
+    const out: NativeEffectDryRunResult = assertGovernedEffectDryRun(r, "gads_attach_creative", {
+      requiresValidation: true,
+      requiresSimulation: true,
+    });
+    expect(out).toBe(r);
+  });
+
+  it("still throws on a native-variant result whose validationSource is none", () => {
+    const r: NativeEffectDryRunResult = { ...ok, validationSource: "none" };
+    expect(() =>
+      assertGovernedEffectDryRun(r, "gads_attach_creative", {
+        requiresValidation: true,
+        requiresSimulation: true,
+      })
+    ).toThrow(/validationSource "none"/);
   });
 });
