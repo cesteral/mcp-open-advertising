@@ -191,8 +191,29 @@ export function runInHeadersScope<T>(fn: () => T): T {
   return dispatchScope.run("headers", fn);
 }
 
-export function runInAttemptScope<T>(fn: () => T): T {
-  return dispatchScope.run("attempt", fn);
+/**
+ * What `executeWithRetry`'s attempt is: a POST can be a read (`readOnly`), which
+ * the method alone does not show. `fetchWithTimeout` reads it to give a read's
+ * body the same post-write reserve as the read's request.
+ */
+const attemptKind = new AsyncLocalStorage<BudgetRequestKind>();
+
+export function currentAttemptKind(): BudgetRequestKind | undefined {
+  return dispatchScope.getStore() === "attempt" ? attemptKind.getStore() : undefined;
+}
+
+export function runInAttemptScope<T>(fn: () => T, kind?: BudgetRequestKind): T {
+  return dispatchScope.run("attempt", () =>
+    kind === undefined ? fn() : attemptKind.run(kind, fn)
+  );
+}
+
+/**
+ * The time a read made after a write may have left must leave free for the
+ * write's own answer to travel back ({@link claimAttemptMs}); zero otherwise.
+ */
+export function postWriteReserveMs(budget: TimeBudget, kind: BudgetRequestKind): number {
+  return kind === "read" && budget.writeMayHaveLeft ? TIME_BUDGET_MIN_ATTEMPT_MS : 0;
 }
 
 const READ_ONLY_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -322,8 +343,7 @@ export interface AttemptRequest {
 export function claimAttemptMs(timeoutMs: number, request: AttemptRequest): number {
   const budget = getTimeBudget();
   if (!budget) return timeoutMs;
-  const reserveMs =
-    request.kind === "read" && budget.writeMayHaveLeft ? TIME_BUDGET_MIN_ATTEMPT_MS : 0;
+  const reserveMs = postWriteReserveMs(budget, request.kind);
   const usableMs = remainingBudgetMs(budget) - reserveMs;
   if (usableMs < TIME_BUDGET_MIN_ATTEMPT_MS) {
     throw budgetStop(budget, {

@@ -30,7 +30,7 @@ import {
 } from "../../src/utils/http/time-budget.js";
 import { executeWithRetry } from "../../src/utils/http/retryable-fetch.js";
 import type { FetchWithTimeoutFn } from "../../src/utils/http/retryable-fetch.js";
-import { fetchWithTimeout } from "../../src/utils/http/fetch-with-timeout.js";
+import { fetchWithTimeout, readErrorBody } from "../../src/utils/http/fetch-with-timeout.js";
 import { RateLimiter } from "../../src/utils/http/rate-limiter.js";
 import { pollUntilComplete, ReportTimeoutError } from "../../src/utils/reporting/report-polling.js";
 import { executeBulkConcurrent } from "../../src/utils/mcp/bulk-executor.js";
@@ -324,7 +324,8 @@ describe("the deadline stays armed while the body is read", () => {
   /** A 200 whose body sends a first chunk and then stalls; records cancellation and abort. */
   function stalledBody(
     seen: { cancelled: boolean; signal?: AbortSignal },
-    headersTake: () => void
+    headersTake: () => void,
+    status = 200
   ) {
     return vi.fn(async (_u: string, init: RequestInit) => {
       seen.signal = init.signal as AbortSignal;
@@ -337,7 +338,7 @@ describe("the deadline stays armed while the body is read", () => {
           seen.cancelled = true;
         },
       });
-      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(body, { status, headers: { "content-type": "application/json" } });
     });
   }
 
@@ -439,6 +440,138 @@ describe("the deadline stays armed while the body is read", () => {
       vi.fn(async () => original)
     );
     await expect(fetchWithTimeout("https://x.test/a", 1_000)).resolves.toBe(original);
+  });
+
+  /** A budget on the real clock, for the tests that measure elapsed time. */
+  function withRealBudget<T>(budgetMs: number, fn: (budget: TimeBudget) => Promise<T>): Promise<T> {
+    const budget = startTimeBudget(budgetMs);
+    const ctx = { ...createRequestContext("test"), timeBudget: budget };
+    return runWithRequestContext(ctx, () => fn(budget));
+  }
+
+  it("a snapshot read after a write stops with the 2 s reserve left for the write's answer (real clock)", async () => {
+    const seen: { cancelled: boolean; signal?: AbortSignal } = { cancelled: false };
+    const stalled = stalledBody(seen, () => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: string, init: RequestInit) =>
+        (init.method ?? "GET") === "PUT" ? answer(200, { id: "1" }) : stalled(u, init)
+      )
+    );
+    const started = performance.now();
+    const { error, leftAtStop } = await withRealBudget(4_200, async () => {
+      // The write itself, answered at once.
+      await (
+        await fetchWithTimeout("https://x.test/a", 60_000, undefined, { method: "PUT" })
+      ).json();
+      // The after-write snapshot: a POST read (`readOnly`), so only the attempt
+      // kind, not the method, says it is a read.
+      const error = await executeWithRetry(config, {
+        url: "https://x.test/a/read",
+        fetchOptions: { method: "POST", body: "{}" },
+        readOnly: true,
+        logger,
+        getHeaders: async () => noop(),
+      }).catch((e: unknown) => e);
+      return { error, leftAtStop: currentRemainingBudgetMs() };
+    });
+    const elapsed = performance.now() - started;
+    // 4.2 s budget minus the 2 s reserve: the read stops at about 2.2 s, never at 4.2 s.
+    expect(elapsed).toBeGreaterThanOrEqual(2_150);
+    expect(elapsed).toBeLessThan(2_900);
+    expect(leftAtStop).toBeGreaterThanOrEqual(TIME_BUDGET_MIN_ATTEMPT_MS - 700);
+    expect(isTimeBudgetStop(error)).toBe(true);
+    expect((error as McpError).data).toMatchObject({
+      reason: DEADLINE_AFTER_DISPATCH,
+      stage: "body",
+      requiredMs: TIME_BUDGET_MIN_ATTEMPT_MS,
+    });
+    expect(seen.cancelled).toBe(true);
+  });
+
+  it("a GET read after a write keeps the same reserve on the test clock", async () => {
+    let headersTake = () => {};
+    const seen: { cancelled: boolean; signal?: AbortSignal } = { cancelled: false };
+    vi.stubGlobal(
+      "fetch",
+      stalledBody(seen, () => headersTake())
+    );
+    const started = Date.now();
+    const error = await withBudget(60_000, async (clock, budget) => {
+      budget.writeMayHaveLeft = true;
+      // 2.3 s left when the headers arrive: 300 ms of body time, then the reserve.
+      headersTake = () => clock.advance(60_000 - 2_300);
+      const response = await fetchWithTimeout("https://x.test/a", 60_000);
+      return response.text().catch((e: unknown) => e);
+    });
+    expect(Date.now() - started).toBeLessThan(1_500);
+    expect((error as McpError).data).toMatchObject({
+      reason: DEADLINE_AFTER_DISPATCH,
+      stage: "body",
+      requiredMs: TIME_BUDGET_MIN_ATTEMPT_MS,
+    });
+  });
+
+  it("a write answered 400 whose error body stalls: DeadlineExceeded, unknown, never a plain HTTP 400", async () => {
+    const seen: { cancelled: boolean; signal?: AbortSignal } = { cancelled: false };
+    let headersTake = () => {};
+    vi.stubGlobal(
+      "fetch",
+      stalledBody(seen, () => headersTake(), 400)
+    );
+    const started = Date.now();
+    const error = await withBudget(2_100, (clock) => {
+      headersTake = () => clock.advance(1_900);
+      return executeWithRetry(config, {
+        url: "https://x.test/a",
+        fetchOptions: { method: "POST", body: "{}" },
+        logger,
+        getHeaders: async () => noop(),
+      }).catch((e: unknown) => e);
+    });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(isTimeBudgetStop(error)).toBe(true);
+    expect((error as McpError).code).toBe(JsonRpcErrorCode.DeadlineExceeded);
+    expect((error as McpError).data).toMatchObject({
+      reason: DEADLINE_AFTER_DISPATCH,
+      stage: "body",
+      lastHttpStatus: 400,
+    });
+    expect((error as McpError).data?.httpStatus).toBeUndefined();
+    expect(seen.cancelled).toBe(true);
+    // A classifier that would refuse this 400 by its status never sees one.
+    expect(classifyUpstreamWriteError(error, { definitiveRejection: () => true })).toMatchObject({
+      state: "unknown",
+    });
+  });
+
+  it("readErrorBody: an unreadable body is empty, a deadline stop is thrown", async () => {
+    const broken = new Response(
+      new ReadableStream({
+        start(c) {
+          c.error(new TypeError("socket hang up"));
+        },
+      }),
+      { status: 502 }
+    );
+    await expect(readErrorBody(broken)).resolves.toBe("");
+    await expect(readErrorBody(new Response("nope", { status: 400 }))).resolves.toBe("nope");
+
+    const seen: { cancelled: boolean; signal?: AbortSignal } = { cancelled: false };
+    let headersTake = () => {};
+    vi.stubGlobal(
+      "fetch",
+      stalledBody(seen, () => headersTake(), 400)
+    );
+    const stop = await withBudget(2_100, async (clock) => {
+      headersTake = () => clock.advance(1_900);
+      const response = await fetchWithTimeout("https://x.test/a", 60_000, undefined, {
+        method: "DELETE",
+      });
+      return readErrorBody(response).catch((e: unknown) => e);
+    });
+    expect(isTimeBudgetStop(stop)).toBe(true);
+    expect((stop as McpError).data?.reason).toBe(DEADLINE_AFTER_DISPATCH);
   });
 });
 

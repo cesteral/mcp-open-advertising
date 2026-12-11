@@ -8,6 +8,7 @@ import {
   fingerprintCredentials,
   JsonRpcErrorCode,
   McpError,
+  readErrorBody,
 } from "@cesteral/shared";
 
 /**
@@ -77,7 +78,7 @@ export class MsAdsAccessTokenAdapter implements MsAdsAuthAdapter {
     );
 
     if (!response.ok) {
-      const errorBody = await response.text().catch(() => "");
+      const errorBody = await readErrorBody(response);
       throw new McpError(
         JsonRpcErrorCode.Unauthorized,
         `Microsoft Ads token validation failed: ${response.status} ${response.statusText}`,

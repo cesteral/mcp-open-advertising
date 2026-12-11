@@ -9,6 +9,7 @@ import {
   executeWithRetry,
   McpError,
   mapHttpStatusToJsonRpc,
+  readErrorBody,
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withPinterestApiSpan } from "../../utils/platform.js";
@@ -206,7 +207,7 @@ export class PinterestHttpClient {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           mapHttpStatusToJsonRpc(response.status),
           `Pinterest S3 upload failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`

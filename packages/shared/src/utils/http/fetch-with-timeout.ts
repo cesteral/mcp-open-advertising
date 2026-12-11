@@ -5,13 +5,16 @@ import { redactUrl } from "../observability/secret-redaction.js";
 import {
   budgetStop,
   claimAttemptMs,
+  currentAttemptKind,
   currentDispatchScope,
+  isTimeBudgetStop,
   getTimeBudget,
   isReadOnlyMethod,
   noteWriteDispatch,
+  postWriteReserveMs,
   remainingBudgetMs,
 } from "./time-budget.js";
-import type { TimeBudget } from "./time-budget.js";
+import type { BudgetRequestKind, TimeBudget } from "./time-budget.js";
 
 /**
  * Fetch with timeout support
@@ -81,8 +84,10 @@ export async function fetchWithTimeout(
     });
 
     if (budget && currentDispatchScope() !== "headers") {
+      const method = (options?.method ?? "GET").toUpperCase();
       return armBodyDeadline(response, budget, {
-        method: (options?.method ?? "GET").toUpperCase(),
+        method,
+        kind: currentAttemptKind() ?? (isReadOnlyMethod(method) ? "read" : "write"),
         url,
         abort: () => controller.abort(),
       });
@@ -114,11 +119,15 @@ const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 103, 204, 205, 304
  * budget stop, and the source stream is cancelled (and the request aborted).
  * The timer is cleared as soon as the body ends, errors or is cancelled. `url`
  * and `redirected` are kept, because the #493 classifiers read them.
+ *
+ * A read made after a write may have left (the after-write snapshot) stops
+ * {@link postWriteReserveMs} before the deadline, as its request did: the
+ * write's own answer still needs that time to travel back.
  */
 function armBodyDeadline(
   response: Response,
   budget: TimeBudget,
-  request: { method: string; url: string; abort: () => void }
+  request: { method: string; kind: BudgetRequestKind; url: string; abort: () => void }
 ): Response {
   const source = response.body;
   if (!source || NULL_BODY_STATUSES.has(response.status)) return response;
@@ -133,13 +142,16 @@ function armBodyDeadline(
     timer = undefined;
   };
 
+  // Fixed when the body is armed: a write that leaves later does not shorten a
+  // body already being read, and this read's own reserve is the one its request had.
+  const reserveMs = postWriteReserveMs(budget, request.kind);
   let failPending: ((error: Error) => void) | undefined;
   const fire = (): void => {
     if (finished) return;
     stopped = budgetStop(budget, {
       stage: "body",
-      requiredMs: 0,
-      kind: isReadOnlyMethod(request.method) ? "read" : "write",
+      requiredMs: reserveMs,
+      kind: request.kind,
       method: request.method,
       url: request.url,
     });
@@ -152,7 +164,7 @@ function armBodyDeadline(
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       failPending = (error) => controller.error(error);
-      const leftMs = Math.max(0, Math.floor(remainingBudgetMs(budget)));
+      const leftMs = Math.max(0, Math.floor(remainingBudgetMs(budget) - reserveMs));
       timer = setTimeout(fire, leftMs);
       // A body nobody reads must not hold the process open until the deadline.
       (timer as { unref?: () => void }).unref?.();
@@ -198,4 +210,20 @@ function armBodyDeadline(
   Object.defineProperty(bounded, "url", { value: response.url });
   Object.defineProperty(bounded, "redirected", { value: response.redirected });
   return bounded;
+}
+
+/**
+ * The text of an error answer's body, for a message or evidence: `""` when it
+ * cannot be read, as the callers' `.catch(() => "")` gave, except that a stop
+ * at the call's time budget is thrown. Swallowing it would turn a body cut
+ * short at the deadline into a plain HTTP error, which a write's outcome reads
+ * by its status (a 4xx can be `refused`) instead of `deadline_after_dispatch`.
+ */
+export async function readErrorBody(response: Response): Promise<string> {
+  try {
+    return await response.text();
+  } catch (error) {
+    if (isTimeBudgetStop(error)) throw error;
+    return "";
+  }
 }

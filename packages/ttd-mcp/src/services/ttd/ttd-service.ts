@@ -4,7 +4,12 @@
 import type { Logger } from "pino";
 import type { TtdHttpClient } from "./ttd-http-client.js";
 import type { BulkCapacityCheck, RateLimiter } from "@cesteral/shared";
-import { type RequestContext, executeBulkConcurrent, fetchWithTimeout } from "@cesteral/shared";
+import {
+  type RequestContext,
+  executeBulkConcurrent,
+  fetchWithTimeout,
+  readErrorBody,
+} from "@cesteral/shared";
 import { McpError, JsonRpcErrorCode, attachWriteOutcome } from "@cesteral/shared";
 import {
   getEntityConfig,
@@ -255,7 +260,7 @@ export class TtdService {
       },
     });
     if (!putResponse.ok) {
-      const errBody = await putResponse.text().catch(() => "");
+      const errBody = await readErrorBody(putResponse);
       throw new McpError(
         JsonRpcErrorCode.InternalError,
         `TTD video upload failed: PUT to presigned URL returned HTTP ${putResponse.status}. ${errBody.substring(0, 200)}`

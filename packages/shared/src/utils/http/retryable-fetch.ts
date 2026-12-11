@@ -11,7 +11,7 @@
 
 import type { Logger } from "pino";
 import { McpError, ErrorHandler, JsonRpcErrorCode } from "../mcp-errors.js";
-import { fetchWithTimeout } from "./fetch-with-timeout.js";
+import { fetchWithTimeout, readErrorBody } from "./fetch-with-timeout.js";
 import {
   assertWaitFits,
   awaitWithinBudget,
@@ -590,14 +590,16 @@ export async function executeWithRetry(
     const attemptStart = Date.now();
     let response: Response;
     try {
-      response = await runInAttemptScope(() =>
-        doFetch(url, attemptTimeoutMs, context, {
-          ...fetchOptions,
-          headers: {
-            ...headers,
-            ...fetchOptions?.headers,
-          },
-        })
+      response = await runInAttemptScope(
+        () =>
+          doFetch(url, attemptTimeoutMs, context, {
+            ...fetchOptions,
+            headers: {
+              ...headers,
+              ...fetchOptions?.headers,
+            },
+          }),
+        isWrite ? "write" : "read"
       );
     } catch (networkError) {
       // Network error / timeout — record and rethrow; callers already handle this.
@@ -751,7 +753,31 @@ export async function executeWithRetry(
       return body;
     }
 
-    const errorBody = await response.text().catch(() => "");
+    // An unreadable error body is "" as before, except a stop at the call's time
+    // budget: that is the call's answer (`deadline_after_dispatch` for a write
+    // that left), never a plain HTTP error a classifier would read by its status.
+    let errorBody: string;
+    try {
+      errorBody = await readErrorBody(response);
+    } catch (bodyStop) {
+      recordUpstreamRequest({
+        method,
+        url,
+        status: response.status,
+        durationMs: Date.now() - attemptStart,
+        attempt,
+        requestBodyRedacted,
+        requestHeadersRedacted,
+        responseHeadersRedacted: redactHeaders(response.headers),
+        responseBodyError: "response body was still arriving when the call's time budget ran out",
+      });
+      // The status that answered, for the message reader; never `httpStatus`,
+      // which would make the stop read as that upstream answer.
+      if (bodyStop instanceof McpError && bodyStop.data && typeof bodyStop.data === "object") {
+        (bodyStop.data as Record<string, unknown>).lastHttpStatus ??= response.status;
+      }
+      throw bodyStop;
+    }
 
     // Capture the upstream failure so downstream analysis has the platform's
     // response body — the main gap we're closing.
