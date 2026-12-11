@@ -158,7 +158,7 @@ export async function bulkMutateLogic(
     const dryRun = buildBulkEffectDryRun(input);
     return {
       mutateResult: {},
-      operationCount: 0,
+      operationCount: input.operations.length,
       successCount: 0,
       failureCount: 0,
       timestamp: new Date().toISOString(),
