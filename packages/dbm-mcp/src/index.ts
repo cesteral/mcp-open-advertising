@@ -18,39 +18,41 @@ import {
 } from "@cesteral/shared";
 import { sessionServiceStore } from "./services/session-services.js";
 import { buildSessionServices } from "./services/session-wiring.js";
+import { DBM_SCOPE, selectStdioCredentials } from "./utils/stdio-credentials.js";
 import { rateLimiter } from "./utils/platform.js";
 import { allTools } from "./mcp-server/tools/definitions/index.js";
 
 const transportMode = detectTransportMode();
 const logger = createServerLogger("dbm-mcp", transportMode, otelLogMixin());
 
-/** Stdio credentials come from a service account in env vars (file path or base64 JSON). */
+/** Stdio credentials come from env vars: a service account (file path or base64 JSON) or an OAuth2 user refresh token. */
 const setupStdioCredentials = createStdioSessionSetup({
   sessionServiceStore,
   logger,
   buildEnvAdapter: () => {
-    let credentialsJson: string | undefined;
+    const selection = selectStdioCredentials(mcpConfig);
 
-    if (mcpConfig.serviceAccountFile) {
-      logger.info(
-        { file: mcpConfig.serviceAccountFile },
-        "Loading service account from file (stdio mode)"
-      );
-      credentialsJson = readFileSync(mcpConfig.serviceAccountFile, "utf-8");
-    } else if (mcpConfig.serviceAccountJson) {
-      credentialsJson = Buffer.from(mcpConfig.serviceAccountJson, "base64").toString();
+    if (selection.kind === "none") return undefined;
+
+    if (selection.kind === "oauth2") {
+      logger.info("Using OAuth2 user refresh token credentials (stdio mode)");
+      return createGoogleAuthAdapter(selection.credentials, [DBM_SCOPE]);
     }
 
-    if (!credentialsJson) return undefined;
+    let credentialsJson: string;
+    if (selection.source === "file") {
+      logger.info({ file: selection.file }, "Loading service account from file (stdio mode)");
+      credentialsJson = readFileSync(selection.file, "utf-8");
+    } else {
+      credentialsJson = Buffer.from(selection.base64Json, "base64").toString();
+    }
 
     const credentials = JSON.parse(credentialsJson) as ServiceAccountCredentials;
-    return createGoogleAuthAdapter(credentials, [
-      "https://www.googleapis.com/auth/doubleclickbidmanager",
-    ]);
+    return createGoogleAuthAdapter(credentials, [DBM_SCOPE]);
   },
   buildServices: (adapter) => buildSessionServices(mcpConfig, adapter, logger),
   missingCredentialsWarning:
-    "No service account credentials found in env vars. Set SERVICE_ACCOUNT_JSON or SERVICE_ACCOUNT_FILE for stdio mode.",
+    "No DBM credentials found in env vars. Set SERVICE_ACCOUNT_FILE or SERVICE_ACCOUNT_JSON, or DBM_CLIENT_ID, DBM_CLIENT_SECRET and DBM_REFRESH_TOKEN for stdio mode.",
 });
 
 bootstrapMcpServer({

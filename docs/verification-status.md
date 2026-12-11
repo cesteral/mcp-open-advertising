@@ -19,7 +19,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | --- | --- | --- | --- | --- | --- |
 | [amazon-dsp-mcp](#amazon-dsp-mcp) | 29 | 4 | 0 | 15 | 10 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
-| [dbm-mcp](#dbm-mcp) | 6 | 0 | 0 | 0 | 6 |
+| [dbm-mcp](#dbm-mcp) | 6 | 6 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
 | [gads-mcp](#gads-mcp) | 20 | 18 | 1 | 1 | 0 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
@@ -96,12 +96,12 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `dbm_get_campaign_delivery` | Not verified |  |  |
-| `dbm_get_historical_metrics` | Not verified |  |  |
-| `dbm_get_pacing_status` | Not verified |  |  |
-| `dbm_get_performance_metrics` | Not verified |  |  |
-| `dbm_run_custom_query` | Not verified |  |  |
-| `dbm_search_tools` | Not verified |  |  |
+| `dbm_get_campaign_delivery` | ✅ Live-verified | 2026-12-11 | On a real advertiser with delivery: 7-day campaign totals. The first run summed the report's footer lines into the totals; after the fix, impressions and clicks matched the same report's raw rows exactly. |
+| `dbm_get_historical_metrics` | ✅ Live-verified | 2026-12-11 | Daily over 7 days and weekly over 10 weeks (monthly ran before the fix only). After the fix there is no footer period, dates are ISO, and the daily series equals the raw report rows. |
+| `dbm_get_pacing_status` | ✅ Live-verified | 2026-12-11 | A month flight with a caller-supplied budget: spend, expected and actual percent and projection are plausible after the fix, and an omitted currency is reported as XXX instead of USD. |
+| `dbm_get_performance_metrics` | ✅ Live-verified | 2026-12-11 | Same campaign and dates: CPM, CTR, CPC and CPA derived from the corrected totals and checked by hand. No revenue is tracked on the advertiser, so ROAS is 0. |
+| `dbm_run_custom_query` | ✅ Live-verified | 2026-12-11 | rows mode with columns, summary mode, aggregateBy (dimension columns no longer summed), a cost metric without the currency dimension (Bid Manager's 400 now carries the hint), and an unknown metric (-32602). Every temporary query was deleted afterwards; none was left in the account. |
+| `dbm_search_tools` | ✅ Live-verified | 2026-12-11 | Ran a natural-language query and got ranked results; for 'overspending its budget' delivery ranks above pacing, the same ranking issue as #513. |
 
 ## dv360-mcp
 

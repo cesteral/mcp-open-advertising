@@ -148,5 +148,11 @@ describe("dbm transport error propagation", () => {
     expect(response.status).toBe(200);
     expect(text).toContain("isError");
     expect(text).toContain("FILTER_NOT_REAL");
+    // A strict-validation refusal comes from the input schema's superRefine,
+    // which the SDK's own validation does not run: it is the caller's
+    // mistake (InvalidParams), not a server fault (InternalError -32603).
+    expect(text).toContain('\\"code\\":-32602');
+    expect(text).not.toContain("-32603");
+    expect(mockState.bidManagerService.executeCustomQuery).not.toHaveBeenCalled();
   });
 });

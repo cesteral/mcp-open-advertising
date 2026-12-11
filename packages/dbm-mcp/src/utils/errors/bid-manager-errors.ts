@@ -71,20 +71,49 @@ export function jsonRpcCodeForHttpStatus(status: number | undefined): JsonRpcErr
 }
 
 /**
+ * Bid Manager rejects a query that requests a metric in advertiser or partner
+ * currency (METRIC_*_ADVERTISER / METRIC_*_PARTNER, e.g.
+ * METRIC_TOTAL_MEDIA_COST_ADVERTISER) without grouping by that currency:
+ * queries.create answers HTTP 400 "Advertiser Currency must be included as a
+ * dimension." (or "Partner Currency ..."), seen live on 2026-12-11.
+ */
+const CURRENCY_DIMENSION_REQUIRED =
+  /\b(Advertiser|Partner) Currency must be included as a dimension/i;
+
+/** What the caller can change to get past a known query-creation refusal. */
+export function queryCreationNextAction(message: string): string | undefined {
+  const currency = CURRENCY_DIMENSION_REQUIRED.exec(message)?.[1]?.toLowerCase();
+  if (currency) {
+    const filter =
+      currency === "partner" ? "FILTER_PARTNER_CURRENCY" : "FILTER_ADVERTISER_CURRENCY";
+    return `Add ${filter} to groupBys: Bid Manager requires it whenever a metric is in ${currency} currency.`;
+  }
+  return undefined;
+}
+
+/**
  * Error when query creation fails
  *
  * Carries the upstream HTTP status (when there was one) both as `httpStatus`
  * and as the JSON-RPC code, so a 400 invalid-query reaches the client as
  * InvalidParams with Google's own message rather than a generic internal error.
+ * A refusal with a known fix also carries `nextAction`, appended to the message.
  */
 export class QueryCreationError extends BidManagerError {
   constructor(message: string, cause?: unknown) {
     const httpStatus = upstreamHttpStatus(cause);
-    super(`Failed to create Bid Manager query: ${message}`, {
+    const nextAction = queryCreationNextAction(message);
+    super(`Failed to create Bid Manager query: ${message}${nextAction ? ` ${nextAction}` : ""}`, {
       code: jsonRpcCodeForHttpStatus(httpStatus),
       httpStatus,
       cause,
-      data: httpStatus !== undefined ? { httpStatus } : undefined,
+      data:
+        httpStatus !== undefined || nextAction
+          ? {
+              ...(httpStatus !== undefined ? { httpStatus } : {}),
+              ...(nextAction ? { nextAction } : {}),
+            }
+          : undefined,
     });
     this.name = "QueryCreationError";
   }
@@ -185,7 +214,7 @@ export class AuthenticationError extends BidManagerError {
 export class CredentialsNotConfiguredError extends BidManagerError {
   constructor() {
     super(
-      "Bid Manager API credentials not configured. Set SERVICE_ACCOUNT_JSON or SERVICE_ACCOUNT_FILE.",
+      "Bid Manager API credentials not configured. Set SERVICE_ACCOUNT_FILE or SERVICE_ACCOUNT_JSON, or DBM_CLIENT_ID, DBM_CLIENT_SECRET and DBM_REFRESH_TOKEN.",
       {
         code: JsonRpcErrorCode.Unauthorized,
       }

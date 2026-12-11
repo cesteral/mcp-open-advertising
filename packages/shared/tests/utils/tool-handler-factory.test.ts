@@ -294,6 +294,47 @@ describe("registerToolsFromDefinitions", () => {
     expect(result.content[0].text).toContain("Tool exploded");
   });
 
+  it("answers a refinement failure as InvalidParams, not InternalError", async () => {
+    // The SDK validates against the transformed schema, which drops
+    // .superRefine(), so a refinement failure first surfaces in the factory.
+    const logic = vi.fn();
+    registerToolsFromDefinitions({
+      server,
+      tools: [
+        {
+          name: "refined_tool",
+          description: "Has a refinement",
+          inputSchema: z.object({ metric: z.string() }).superRefine((input, ctx) => {
+            if (input.metric !== "METRIC_OK") {
+              ctx.addIssue({
+                code: "custom",
+                path: ["metric"],
+                message: `Unknown metric: ${input.metric}`,
+              });
+            }
+          }),
+          logic,
+        },
+      ],
+      logger,
+      transformSchema: (schema) => schema,
+      createRequestContext,
+    });
+
+    const result = await server.getHandler("refined_tool")!({ metric: "METRIC_NOPE" });
+
+    expect(result.isError).toBe(true);
+    const payload = JSON.parse(result.content[0].text);
+    expect(payload.code).toBe(-32602);
+    expect(payload.error).toBe(
+      "Invalid arguments for tool refined_tool: metric: Unknown metric: METRIC_NOPE"
+    );
+    expect(payload.data.issues).toEqual([
+      { path: ["metric"], message: "Unknown metric: METRIC_NOPE", code: "custom" },
+    ]);
+    expect(logic).not.toHaveBeenCalled();
+  });
+
   it("marks an error result as carrying untrusted text (#204)", async () => {
     // An upstream failure's message embeds the platform's response body, so the
     // factory marks every error result it builds.

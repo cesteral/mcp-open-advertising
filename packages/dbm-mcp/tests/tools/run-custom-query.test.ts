@@ -161,3 +161,172 @@ describe("runCustomQueryLogic", () => {
     expect(result.warnings.some((w) => w.includes("200"))).toBe(true);
   });
 });
+
+describe("aggregateBy over dimension columns", () => {
+  // Bid Manager writes groupBy columns first, then metrics (seen live).
+  const columns = ["Date", "Line Item ID", "Impressions", "Clicks"];
+  const data = [
+    { Date: "2026/09/01", "Line Item ID": "111", Impressions: "100", Clicks: "1" },
+    { Date: "2026/09/01", "Line Item ID": "222", Impressions: "200", Clicks: "2" },
+    { Date: "2026/09/02", "Line Item ID": "111", Impressions: "300", Clicks: "3" },
+  ];
+  const input = (extra: Record<string, unknown>) =>
+    RunCustomQueryInputSchema.parse({
+      groupBys: ["FILTER_DATE", "FILTER_LINE_ITEM"],
+      metrics: ["METRIC_IMPRESSIONS", "METRIC_CLICKS"],
+      dateRange: { preset: "LAST_7_DAYS" },
+      ...extra,
+    });
+
+  beforeEach(() => {
+    mockResolveSessionServices.mockReturnValue({
+      bidManagerService: {
+        executeCustomQuery: vi.fn().mockResolvedValue({
+          queryId: "q-1",
+          reportId: "r-1",
+          status: "DONE",
+          rowCount: data.length,
+          columns,
+          data,
+        }),
+      },
+    });
+  });
+
+  it("leaves a dimension column out instead of summing it, and says so", async () => {
+    const result = await runCustomQueryLogic(input({ aggregateBy: ["Date"] }), createMockContext());
+
+    expect(result.headers).toEqual(["Date", "Impressions", "Clicks"]);
+    expect(result.previewRows).toEqual([
+      { Date: "2026/09/01", Impressions: 300, Clicks: 3 },
+      { Date: "2026/09/02", Impressions: 300, Clicks: 3 },
+    ]);
+    expect(result.warnings).toContain(
+      "Dimension columns not in aggregateBy were left out of the aggregated rows: Line Item ID. " +
+        "Add them to aggregateBy to group by them, or name them in aggregateMetrics (e.g. count) to aggregate them."
+    );
+  });
+
+  it("aggregates a dimension column the caller names in aggregateMetrics", async () => {
+    const result = await runCustomQueryLogic(
+      input({ aggregateBy: ["Date"], aggregateMetrics: { "Line Item ID": "count" } }),
+      createMockContext()
+    );
+
+    expect(result.previewRows?.[0]).toEqual({
+      Date: "2026/09/01",
+      "Line Item ID": 2,
+      Impressions: 300,
+      Clicks: 3,
+    });
+    expect(result.warnings.some((w) => w.startsWith("Dimension columns"))).toBe(false);
+  });
+
+  it("returns every column when not aggregating", async () => {
+    const result = await runCustomQueryLogic(input({}), createMockContext());
+    expect(result.headers).toEqual(columns);
+  });
+
+  it("keeps every column when aggregateBy names no report column (aggregation skipped)", async () => {
+    const result = await runCustomQueryLogic(
+      input({ aggregateBy: ["FILTER_DATE"] }),
+      createMockContext()
+    );
+
+    expect(result.headers).toEqual(columns);
+    expect(result.previewRows).toEqual(data);
+    expect(result.warnings).toContain(
+      "aggregateBy did not match any known columns; aggregation skipped."
+    );
+    expect(result.warnings.some((w) => w.startsWith("Dimension columns"))).toBe(false);
+  });
+});
+
+describe("aggregateBy never sums cost across currencies", () => {
+  const columns = [
+    "Date",
+    "Advertiser ID",
+    "Advertiser Currency",
+    "Impressions",
+    "Total Media Cost (Advertiser Currency)",
+  ];
+  // Placeholder currencies: XTS is ISO 4217's testing code.
+  const data = [
+    {
+      Date: "2026/09/01",
+      "Advertiser ID": "111",
+      "Advertiser Currency": "XTS",
+      Impressions: "100",
+      "Total Media Cost (Advertiser Currency)": "1.5",
+    },
+    {
+      Date: "2026/09/01",
+      "Advertiser ID": "222",
+      "Advertiser Currency": "XXX",
+      Impressions: "200",
+      "Total Media Cost (Advertiser Currency)": "2",
+    },
+    {
+      Date: "2026/09/01",
+      "Advertiser ID": "333",
+      "Advertiser Currency": "XTS",
+      Impressions: "300",
+      "Total Media Cost (Advertiser Currency)": "3",
+    },
+  ];
+
+  beforeEach(() => {
+    mockResolveSessionServices.mockReturnValue({
+      bidManagerService: {
+        executeCustomQuery: vi.fn().mockResolvedValue({
+          queryId: "q-1",
+          reportId: "r-1",
+          status: "DONE",
+          rowCount: data.length,
+          columns,
+          data,
+        }),
+      },
+    });
+  });
+
+  it("adds the currency column to aggregateBy and says so", async () => {
+    const result = await runCustomQueryLogic(
+      RunCustomQueryInputSchema.parse({
+        groupBys: ["FILTER_DATE", "FILTER_ADVERTISER", "FILTER_ADVERTISER_CURRENCY"],
+        metrics: ["METRIC_IMPRESSIONS", "METRIC_TOTAL_MEDIA_COST_ADVERTISER"],
+        dateRange: { preset: "LAST_7_DAYS" },
+        aggregateBy: ["Date"],
+      }),
+      createMockContext()
+    );
+
+    expect(result.headers).toEqual([
+      "Date",
+      "Advertiser Currency",
+      "Impressions",
+      "Total Media Cost (Advertiser Currency)",
+    ]);
+    expect(result.previewRows).toEqual([
+      {
+        Date: "2026/09/01",
+        "Advertiser Currency": "XTS",
+        Impressions: 400,
+        "Total Media Cost (Advertiser Currency)": 4.5,
+      },
+      {
+        Date: "2026/09/01",
+        "Advertiser Currency": "XXX",
+        Impressions: 200,
+        "Total Media Cost (Advertiser Currency)": 2,
+      },
+    ]);
+    expect(result.warnings).toContain(
+      "Added Advertiser Currency to aggregateBy: cost metrics are in that currency and are never summed across currencies."
+    );
+    expect(result.warnings).toContain(
+      "Dimension columns not in aggregateBy were left out of the aggregated rows: Advertiser ID. " +
+        "Add them to aggregateBy to group by them, or name them in aggregateMetrics (e.g. count) to aggregate them."
+    );
+  });
+});
