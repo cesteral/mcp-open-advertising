@@ -214,6 +214,58 @@ describe("GAdsHttpClient", () => {
       await expect(client.fetch("/test")).rejects.toThrow("DUPLICATE_CAMPAIGN_NAME");
     });
 
+    it("names each error's field path in the message and in data.googleAdsErrors", async () => {
+      // basis: Google Ads API reference, ErrorLocation
+      // (https://developers.google.com/google-ads/api/reference/rpc/latest/ErrorLocation):
+      // field_path_elements of FieldPathElement { field_name, index }. Body shape
+      // as answered live to an image ad create without display_url.
+      const errorBody = {
+        error: {
+          code: 400,
+          status: "INVALID_ARGUMENT",
+          message: "Request contains an invalid argument.",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { fieldError: "REQUIRED" },
+                  message: "The required field was not present.",
+                  location: {
+                    fieldPathElements: [
+                      { fieldName: "operations", index: 0 },
+                      { fieldName: "create" },
+                      { fieldName: "ad" },
+                      { fieldName: "display_url" },
+                    ],
+                  },
+                },
+                { errorCode: { urlFieldError: "INVALID_URL" }, message: "Bad URL." },
+              ],
+              requestId: "req-1",
+            },
+          ],
+        },
+      };
+      mockFetchWithTimeout.mockResolvedValueOnce(mockResponse(400, errorBody));
+
+      const error = (await client.fetch("/test").catch((e: unknown) => e)) as {
+        message: string;
+        data: { googleAdsErrors?: unknown };
+      };
+      expect(error.message).toContain(
+        "[fieldError=REQUIRED] The required field was not present. (at operations[0].create.ad.display_url); [urlFieldError=INVALID_URL] Bad URL."
+      );
+      expect(error.data.googleAdsErrors).toEqual([
+        {
+          code: "fieldError=REQUIRED",
+          message: "The required field was not present.",
+          fieldPath: "operations[0].create.ad.display_url",
+        },
+        { code: "urlFieldError=INVALID_URL", message: "Bad URL." },
+      ]);
+    });
+
     it("points CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION at the Cloud project's access level", async () => {
       // basis: Google Ads API reference, AuthorizationErrorEnum
       // (https://developers.google.com/google-ads/api/reference/rpc/latest/AuthorizationErrorEnum.AuthorizationError).

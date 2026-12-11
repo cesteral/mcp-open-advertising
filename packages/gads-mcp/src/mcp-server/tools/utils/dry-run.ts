@@ -52,7 +52,34 @@ export interface GAdsDryRunServiceLike extends GAdsServiceLike {
     entityId?: string,
     updateMask?: string,
     context?: RequestContext
-  ) => Promise<{ valid: boolean; errors?: string[] }>;
+  ) => Promise<{
+    valid: boolean;
+    errors?: string[];
+    issues?: Array<{ field: string; message: string }>;
+  }>;
+}
+
+/**
+ * A failed validateOnly verdict as dry-run validation errors: one per Google
+ * Ads error, with `field` the failing field as a path into the call's `data`
+ * (Google's snake_case path in the payload's camelCase), when Google names one.
+ */
+function verdictErrors(
+  verdict: { errors?: string[]; issues?: Array<{ field: string; message: string }> },
+  fallback: string
+): DryRunValidationError[] {
+  if (verdict.issues && verdict.issues.length > 0) {
+    return verdict.issues.map(({ field, message }) => ({
+      code: "GOOGLE_ADS_VALIDATION",
+      message,
+      ...(field
+        ? { field: `data.${field.replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}` }
+        : {}),
+    }));
+  }
+  return (verdict.errors && verdict.errors.length > 0 ? verdict.errors : [fallback]).map(
+    (message) => ({ code: "GOOGLE_ADS_VALIDATION", message })
+  );
 }
 
 function maskFieldsOf(updateMask: string): string[] {
@@ -176,11 +203,7 @@ export async function runGAdsRemoveDryRun(
     );
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the removal"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the removal");
     }
   }
 
@@ -262,11 +285,7 @@ export async function runGAdsDuplicateDryRun(
     );
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the duplication"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the duplication");
     }
   }
 
@@ -331,11 +350,7 @@ export async function runGAdsCreateDryRun(
     );
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the creation"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the creation");
     }
   }
 
@@ -411,11 +426,7 @@ export async function runGAdsUpdateDryRun(
     );
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the mutation"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the mutation");
     }
   }
 

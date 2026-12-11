@@ -16,6 +16,7 @@ import {
 import { buildListQuery, buildGetByIdQuery } from "../../mcp-server/tools/utils/gaql-helpers.js";
 import { CAMPAIGN_BIDDING_SELECT_FIELDS } from "../../mcp-server/tools/utils/duplicate-copy.js";
 import type { GoogleAdsQueryRow } from "./types.js";
+import type { GAdsErrorDetail } from "./gads-http-client.js";
 import { bulkRowOutcomeOfFailure } from "@cesteral/shared";
 import type { BulkRowOutcome } from "@cesteral/shared";
 import {
@@ -38,6 +39,26 @@ export interface AdjustBidsRow {
   newCpcBidMicros?: string;
   newCpmBidMicros?: string;
   error?: string;
+}
+
+/**
+ * A `validateOnly` verdict. `errors` holds one message per Google Ads error;
+ * `issues` (when Google's error body was parsed) pairs each with the failing
+ * field, relative to the entity (`entityFieldPath`), or "" when none is named.
+ */
+export interface GAdsValidationVerdict {
+  valid: boolean;
+  errors?: string[];
+  issues?: Array<{ field: string; message: string }>;
+}
+
+/**
+ * A Google Ads request field path relative to the operation's entity:
+ * `operations[0].create.ad.display_url` → `ad.display_url`. A path that does
+ * not start at an operation is returned unchanged.
+ */
+export function entityFieldPath(fieldPath: string): string {
+  return fieldPath.replace(/^operations(\[\d+\])?\.(create|update|remove)\.?/, "");
 }
 
 /** One entity of `bulkUpdateStatus`; `outcome` is what its write did (#444). */
@@ -484,7 +505,7 @@ export class GAdsService {
     entityId?: string,
     updateMask?: string,
     context?: RequestContext
-  ): Promise<{ valid: boolean; errors?: string[] }> {
+  ): Promise<GAdsValidationVerdict> {
     try {
       assertMutateOpSupported(entityType, mode);
     } catch (err) {
@@ -539,8 +560,20 @@ export class GAdsService {
       if (httpStatus !== 400) {
         throw error;
       }
-      // The error message carries parseGAdsErrors' summary ("[code] message; …")
-      // rather than the raw, truncated JSON body.
+      // One entry per Google Ads error, each naming the failing field when
+      // Google gives one. Without the parsed errors, the message carries
+      // parseGAdsErrors' summary ("[code] message (at path); …").
+      const details = (error as { data?: { googleAdsErrors?: unknown } }).data?.googleAdsErrors;
+      if (Array.isArray(details) && details.length > 0) {
+        const issues = (details as GAdsErrorDetail[]).map((d) => {
+          const field = d.fieldPath ? entityFieldPath(d.fieldPath) : "";
+          return {
+            field,
+            message: `[${d.code}] ${d.message}${d.fieldPath ? ` (at ${d.fieldPath})` : ""}`,
+          };
+        });
+        return { valid: false, errors: issues.map((i) => i.message), issues };
+      }
       const errorMessage = (error as { message?: string })?.message ?? String(error);
       return { valid: false, errors: [errorMessage] };
     }

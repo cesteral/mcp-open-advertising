@@ -14,6 +14,9 @@
  * `v26/customers/{+customerId}/<collection>:mutate`, and
  * `Services__Mutate<Collection>Request.validateOnly` — "If true, the request is
  * validated but not executed."
+ * basis: Google Ads API reference, ErrorLocation
+ * (https://developers.google.com/google-ads/api/reference/rpc/latest/ErrorLocation)
+ * — `field_path_elements` name the invalid request field.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -29,6 +32,10 @@ import {
   removeEntityLogic,
   RemoveEntityInputSchema,
 } from "../../src/mcp-server/tools/definitions/remove-entity.tool.js";
+import {
+  validateEntityLogic,
+  ValidateEntityInputSchema,
+} from "../../src/mcp-server/tools/definitions/validate-entity.tool.js";
 import {
   installFetchStub,
   createWireSession,
@@ -140,7 +147,45 @@ describe("out-of-scope kinds: dry run is native validateOnly, no snapshot", () =
       sdk
     );
     expect(out.dryRun?.wouldSucceed).toBe(false);
-    expect(out.dryRun?.validationErrors[0]?.message).toContain("fieldError=REQUIRED");
+    // One error per GoogleAdsError, naming the field Google points at.
+    expect(out.dryRun?.validationErrors).toEqual([
+      {
+        code: "GOOGLE_ADS_VALIDATION",
+        message:
+          "[fieldError=REQUIRED] The required field was not present. (at operations[0].create.ad.display_url)",
+        field: "data.ad.displayUrl",
+      },
+    ]);
+  });
+
+  it("gads_validate_entity puts Google's field path in issues[].field", async () => {
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroupAds:mutate`,
+      status: 400,
+      response: REQUIRED_FIELD_400,
+    });
+    const out = await validateEntityLogic(
+      ValidateEntityInputSchema.parse({
+        entityType: "ad",
+        customerId: CID,
+        mode: "create",
+        data: { adGroup: `customers/${CID}/adGroups/1`, ad: { name: "A" } },
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.valid).toBe(false);
+    expect(out.issues).toEqual([
+      {
+        field: "ad.display_url",
+        code: "custom",
+        message:
+          "[fieldError=REQUIRED] The required field was not present. (at operations[0].create.ad.display_url)",
+        severity: "error",
+      },
+    ]);
   });
 
   it.each([

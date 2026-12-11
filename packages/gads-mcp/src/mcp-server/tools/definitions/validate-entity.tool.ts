@@ -110,8 +110,12 @@ export async function validateEntityLogic(
     context
   );
 
-  const issues: ValidationIssue[] = (result.errors ?? []).map((message) => ({
-    field: "",
+  // `field` is the failing field Google Ads names (`ad.display_url`), relative
+  // to the entity; "" when the error names none or was not parsed.
+  const issues: ValidationIssue[] = (
+    result.issues ?? (result.errors ?? []).map((message) => ({ field: "", message }))
+  ).map(({ field, message }) => ({
+    field,
     code: "custom" as const,
     message,
     severity: "error" as const,
