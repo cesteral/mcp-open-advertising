@@ -53,6 +53,8 @@ Fetch time-series historical metrics for trend analysis.
 - `endDate` (string): End date (YYYY-MM-DD)
 - `granularity` (string, optional): `daily`, `weekly` or `monthly` (default: `daily`)
 
+Each point's `date` is the start of its period in ISO 8601: `YYYY-MM-DD` for a day or a week (Bid Manager's week start, which can fall before `startDate`), `YYYY-MM` for a month.
+
 ### 4. `dbm_get_pacing_status`
 
 Pacing status for a campaign (actual vs expected delivery) from Bid Manager report data.
@@ -63,7 +65,7 @@ Pacing status for a campaign (actual vs expected delivery) from Bid Manager repo
 - `campaignId` (string): Campaign ID
 - `budgetTotal` (number): Total campaign budget in advertiser currency
 - `flightStartDate` / `flightEndDate` (string): Flight dates (YYYY-MM-DD); a flight that has not started is refused
-- `currency` (string, optional): Currency code printed with amounts (default: `USD`)
+- `currency` (string, optional): ISO 4217 code of the advertiser currency, printed with amounts. No default: when omitted the result's currency is `XXX` (unknown) and amounts print without a code
 
 ### 5. `dbm_run_custom_query`
 
@@ -78,6 +80,9 @@ Compose and execute a custom Bid Manager report with specified metrics, group-by
 - `dateRange` (object): `{ preset }` (e.g. `LAST_7_DAYS`) or `{ startDate, endDate }`
 - `strictValidation` (boolean, default `true`): reject report types, filters and metrics missing from the bundled catalogue
 - `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params — `mode` is `"summary"` (default — headers + counts + 10-row preview) or `"rows"` (paginated rows page); `columns` projects to selected columns; `offset` paginates; `maxRows` caps page size (default 10/50; hard cap 200).
+- `aggregateBy`, `aggregateMetrics` (optional): group rows by report columns; metric columns are summed unless `aggregateMetrics` says otherwise, and a dimension column not in `aggregateBy` is left out unless `aggregateMetrics` names it (e.g. `count`). A currency column (`Advertiser Currency`, `Partner Currency`) is always grouped by, so costs in different currencies are never summed together. If no `aggregateBy` entry names a report column, rows are returned unaggregated with every column.
+
+A metric in advertiser currency (`METRIC_*_ADVERTISER`) needs `FILTER_ADVERTISER_CURRENCY` in `groupBys`, and one in partner currency (`METRIC_*_PARTNER`) needs `FILTER_PARTNER_CURRENCY`; Bid Manager rejects the query otherwise. Rows are the report's data rows only: Bid Manager's totals row and metadata footer are not returned.
 
 The call waits at most `REPORT_SYNC_MAX_WALL_TIME_MS` (default 240 s) for the report.
 
@@ -112,7 +117,7 @@ Prefer the category templates to the full catalogs: they keep the context small.
 | `oauth`                    | `Authorization: Bearer <JWT>` | Access token from an external OAuth server (JWKS) |
 | `none`                     | —                             | No authentication (development only)              |
 
-Set via `MCP_AUTH_MODE` environment variable. The `google-headers` headers are listed under Features above. In stdio mode the server reads a service account from `SERVICE_ACCOUNT_FILE` (path) or `SERVICE_ACCOUNT_JSON` (base64).
+Set via `MCP_AUTH_MODE` environment variable. The `google-headers` headers are listed under Features above. In stdio mode the server reads a service account from `SERVICE_ACCOUNT_FILE` (path) or `SERVICE_ACCOUNT_JSON` (base64). To run as your own Google user instead, set `DBM_CLIENT_ID`, `DBM_CLIENT_SECRET` and `DBM_REFRESH_TOKEN` (all three, and no service account); see [OAUTH_USER_SETUP.md](./docs/OAUTH_USER_SETUP.md).
 
 ## Architecture
 
@@ -171,6 +176,7 @@ See the root `.env.example` and [ENV-VARIABLES-GUIDE.md](../../docs/guides/ENV-V
 - `DBM_MCP_PORT`: Server port (default: 3001)
 - `DBM_MCP_HOST`: Server host (default: `127.0.0.1`, or `0.0.0.0` when `NODE_ENV=production`; `MCP_HTTP_HOST` overrides)
 - `SERVICE_ACCOUNT_FILE` / `SERVICE_ACCOUNT_JSON`: Service account for stdio mode (file path, or base64 JSON)
+- `DBM_CLIENT_ID` / `DBM_CLIENT_SECRET` / `DBM_REFRESH_TOKEN`: OAuth2 user refresh token for stdio mode, instead of a service account (all three, or none)
 - `DBM_RATE_LIMIT_PER_MINUTE`: Bid Manager calls per minute, per process (default: 10)
 - `REPORT_POLL_MAX_RETRIES` (30), `REPORT_POLL_INITIAL_DELAY_MS` (5000), `REPORT_POLL_MAX_DELAY_MS` (30000), `REPORT_QUERY_RETRIES` (5), `REPORT_RETRY_COOLDOWN_MS` (60000): report polling and retry
 - `REPORT_SYNC_MAX_WALL_TIME_MS`: Longest a `dbm_run_custom_query` call waits for its report (default: 240000)

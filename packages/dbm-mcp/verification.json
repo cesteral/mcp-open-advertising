@@ -1,0 +1,43 @@
+{
+  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. dbm-mcp is ungoverned, so these entries only feed docs/verification-status.md.",
+  "package": "dbm-mcp",
+  "$evidence": "A supervised live run on 2026-12-11 against the Bid Manager API v2, using the operator's own OAuth login in stdio mode. All six tools are read-only; they ran against a real advertiser with delivery, because the test advertiser has none. Fixes found during the run are in the same PR, and every tool was re-run live on the fixed definitions it is bound to here.",
+  "tools": {
+    "dbm_get_campaign_delivery": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "9e248c6d8ad1b36208f7a69edecee070c9a98138bb14748bd9d6382adfc441be",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On a real advertiser with delivery: 7-day campaign totals. The first run summed the report's footer lines into the totals; after the fix, impressions and clicks matched the same report's raw rows exactly."
+    },
+    "dbm_get_historical_metrics": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "1e6e05833fc6a2e4ae8ba534d75b4fd3f9e3a2e7835414721dac2b15346d3781",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Daily over 7 days and weekly over 10 weeks (monthly ran before the fix only). After the fix there is no footer period, dates are ISO, and the daily series equals the raw report rows."
+    },
+    "dbm_get_pacing_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "4e8faa1bac35fcd9aa40ea61d04c59e80e0686bcf16bfeea7c820701cdf6f120",
+      "verifiedAt": "2026-12-11",
+      "evidence": "A month flight with a caller-supplied budget: spend, expected and actual percent and projection are plausible after the fix, and an omitted currency is reported as XXX instead of USD."
+    },
+    "dbm_get_performance_metrics": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "2744c6bd146954720403a17bd9e0d3346c2aff01bdcfe4e4f5bdbeb1540185b9",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Same campaign and dates: CPM, CTR, CPC and CPA derived from the corrected totals and checked by hand. No revenue is tracked on the advertiser, so ROAS is 0."
+    },
+    "dbm_run_custom_query": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "c314037025ef64b15dd9f10332da85c25bdfe5d5ad1590ad7ec5295a65298275",
+      "verifiedAt": "2026-12-11",
+      "evidence": "rows mode with columns, summary mode, aggregateBy (dimension columns no longer summed), a cost metric without the currency dimension (Bid Manager's 400 now carries the hint), and an unknown metric (-32602). Every temporary query was deleted afterwards; none was left in the account."
+    },
+    "dbm_search_tools": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "1d0db734156a876f611ff68b8f2cf3e06874229ed88c246a3b925fe36836a2f1",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Ran a natural-language query and got ranked results; for 'overspending its budget' delivery ranks above pacing, the same ranking issue as #513."
+    }
+  }
+}

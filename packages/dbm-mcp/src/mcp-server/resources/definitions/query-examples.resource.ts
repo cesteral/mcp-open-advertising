@@ -26,7 +26,7 @@ export const QUERY_EXAMPLES = {
       },
       params: {
         type: "STANDARD",
-        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN"],
+        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN", "FILTER_ADVERTISER_CURRENCY"],
         metrics: [
           "METRIC_IMPRESSIONS",
           "METRIC_CLICKS",
@@ -55,7 +55,7 @@ export const QUERY_EXAMPLES = {
       },
       params: {
         type: "STANDARD",
-        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN"],
+        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN", "FILTER_ADVERTISER_CURRENCY"],
         metrics: [
           "METRIC_IMPRESSIONS",
           "METRIC_CLICKS",
@@ -84,7 +84,7 @@ export const QUERY_EXAMPLES = {
       },
       params: {
         type: "STANDARD",
-        groupBys: ["FILTER_LINE_ITEM"],
+        groupBys: ["FILTER_LINE_ITEM", "FILTER_ADVERTISER_CURRENCY"],
         metrics: [
           "METRIC_IMPRESSIONS",
           "METRIC_CLICKS",
@@ -112,7 +112,7 @@ export const QUERY_EXAMPLES = {
       },
       params: {
         type: "STANDARD",
-        groupBys: ["FILTER_DEVICE_TYPE"],
+        groupBys: ["FILTER_DEVICE_TYPE", "FILTER_ADVERTISER_CURRENCY"],
         metrics: [
           "METRIC_IMPRESSIONS",
           "METRIC_CLICKS",
@@ -140,7 +140,7 @@ export const QUERY_EXAMPLES = {
       },
       params: {
         type: "STANDARD",
-        groupBys: ["FILTER_COUNTRY"],
+        groupBys: ["FILTER_COUNTRY", "FILTER_ADVERTISER_CURRENCY"],
         metrics: [
           "METRIC_IMPRESSIONS",
           "METRIC_CLICKS",
@@ -224,7 +224,7 @@ This resource provides curated example queries for common Bid Manager API use ca
 
 1. Replace placeholder values (e.g., \`{advertiserId}\`, \`{campaignId}\`) with actual IDs
 2. Adjust the \`dataRange\` to your desired time period
-3. Modify \`metrics\` and \`groupBys\` as needed
+3. Modify \`metrics\` and \`groupBys\` as needed. A metric in advertiser currency (\`METRIC_*_ADVERTISER\`) needs \`FILTER_ADVERTISER_CURRENCY\` in \`groupBys\`, and one in partner currency (\`METRIC_*_PARTNER\`) needs \`FILTER_PARTNER_CURRENCY\`: Bid Manager rejects the query otherwise
 
 ---
 
