@@ -154,7 +154,8 @@ describe("AmazonDspService (Unified API)", () => {
         name: "AG",
         orderId: "c1",
         advertiserId: ACCOUNT,
-        budget: { budgetType: "DAILY", budget: 20 },
+        advertisedProductCategoryIds: ["351221714828292141"],
+        budget: { budgetType: "LIFETIME", budget: 20 },
       });
       expect(mockHttpClient.post).toHaveBeenCalledWith(
         "/adsApi/v1/create/adGroups",
@@ -163,11 +164,12 @@ describe("AmazonDspService (Unified API)", () => {
             {
               name: "AG",
               campaignId: "c1",
+              advertisedProductCategoryIds: ["351221714828292141"],
               budgets: [
                 {
                   budgetType: "MONETARY",
                   budgetValue: { monetaryBudgetValue: { monetaryBudget: { value: 20 } } },
-                  recurrenceTimePeriod: "DAILY",
+                  recurrenceTimePeriod: "LIFETIME",
                 },
               ],
               adProduct: "AMAZON_DSP",
@@ -212,7 +214,17 @@ describe("AmazonDspService (Unified API)", () => {
         ],
       });
       const err = (await service
-        .createEntity("lineItem", ACCOUNT, { name: "x" })
+        .createEntity("lineItem", ACCOUNT, {
+          name: "x",
+          advertisedProductCategoryIds: ["1"],
+          budgets: [
+            {
+              budgetType: "MONETARY",
+              budgetValue: { monetaryBudgetValue: { monetaryBudget: { value: 10 } } },
+              recurrenceTimePeriod: "LIFETIME",
+            },
+          ],
+        })
         .catch((e) => e)) as McpError;
       expect(err.code).toBe(JsonRpcErrorCode.InvalidParams);
       expect(err.message).toContain("[FIELD_VALUE_IS_INVALID] bad bid (at adGroups[0].bid)");
@@ -264,35 +276,24 @@ describe("AmazonDspService (Unified API)", () => {
         { targetIds: ["t1"] },
         ...V1_ARGS
       );
-      expect(res.mode).toBe("unified_delete");
-      expect(mockHttpClient.put).not.toHaveBeenCalled();
+      expect(res).toEqual({ targetId: "t1", state: "ARCHIVED" });
     });
 
-    it("archives an order through the LEGACY PUT (no Unified delete for campaigns)", async () => {
-      mockHttpClient.put.mockResolvedValueOnce({});
-      const res = await service.deleteEntity("order", ACCOUNT, "c1");
-      expect(mockHttpClient.put).toHaveBeenCalledWith(
-        "/dsp/orders/c1",
-        { state: "ARCHIVED" },
-        undefined,
-        "application/vnd.dsporders.v2.2+json"
-      );
-      expect(res.mode).toBe("legacy_archive");
-      expect(mockHttpClient.post).not.toHaveBeenCalled();
-    });
-
-    it("URI-encodes IDs in the legacy archive path", async () => {
-      mockHttpClient.put.mockResolvedValueOnce({});
-      await service.deleteEntity("lineItem", ACCOUNT, "../advertisers");
-      expect(mockHttpClient.put.mock.calls[0][0]).toBe("/dsp/lineItems/..%2Fadvertisers");
-    });
+    it.each(["order", "lineItem"] as const)(
+      "refuses a %s (no Unified delete, no ARCHIVED state, legacy route gone)",
+      async (entityType) => {
+        await expect(service.deleteEntity(entityType, ACCOUNT, "c1")).rejects.toThrow(
+          /no way to delete or archive/
+        );
+        expect(mockHttpClient.post).not.toHaveBeenCalled();
+      }
+    );
 
     it("refuses a creative (no delete/ads, no ARCHIVED update state)", async () => {
       await expect(service.deleteEntity("creative", ACCOUNT, "ad1")).rejects.toThrow(
         /no delete for ads/
       );
       expect(mockHttpClient.post).not.toHaveBeenCalled();
-      expect(mockHttpClient.put).not.toHaveBeenCalled();
     });
   });
 
@@ -413,18 +414,6 @@ describe("AmazonDspService (Unified API)", () => {
         { readOnly: true }
       );
       expect(r).toEqual({ accounts: [], nextToken: undefined });
-    });
-  });
-
-  describe("legacy calls kept (no Unified equivalent)", () => {
-    it("URI-encodes the creative ID in the preview path", async () => {
-      mockHttpClient.get.mockResolvedValueOnce({});
-      await service.getAdPreviews("../../dsp/advertisers?x=1");
-      expect(mockHttpClient.get).toHaveBeenCalledWith(
-        "/dsp/creatives/..%2F..%2Fdsp%2Fadvertisers%3Fx%3D1/preview",
-        undefined,
-        undefined
-      );
     });
   });
 });

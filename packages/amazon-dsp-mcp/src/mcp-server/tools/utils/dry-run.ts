@@ -28,6 +28,7 @@ import type {
 } from "@cesteral/shared";
 import {
   buildAmazonDspSnapshot,
+  entityCurrency,
   ENTITY_KIND_MAP,
   type AmazonDspServiceLike,
 } from "./capture-snapshot.js";
@@ -107,7 +108,9 @@ export function resolveAmazonDspDispatchedCapability(
   } else if (state) {
     // Any other state value (refused by validation — DSPUpdateState is ENABLED | PAUSED).
     operation = "update_status";
-  } else if ("budgets" in data || "budget" in data) {
+  } else if ("budgets" in data || "budget" in data || "flights" in data) {
+    // A campaign's money also sits on `flights[].budget` (the snapshot's lifetime
+    // is their sum when `budgets[]` names none), so a flights change is a budget change.
     operation = "update_budget";
   } else {
     operation = "update";
@@ -140,12 +143,14 @@ export interface AmazonDspCreateDryRunArgs {
 /**
  * Symbolic create dry-run: validation is the create translation; the expected
  * post-state is the would-be-created entity (the translated create item over
- * an empty base — create has no `before`). Pure (no I/O).
+ * an empty base — create has no `before`). A create payload names no currency
+ * (`currencyCode` is read-only), so a line item's is read from its parent
+ * campaign; an order has nothing to read and keeps the USD fallback.
  */
 export async function runAmazonDspCreateDryRun(
   input: AmazonDspCreateDryRunArgs,
-  _service: AmazonDspServiceLike,
-  _context: RequestContext
+  service: AmazonDspServiceLike,
+  context: RequestContext
 ): Promise<DryRunResult> {
   const t = normalizeAmazonDspEntityType(input.entityType);
   const { item, issues } = translateCreatePayload(t, input.data, input.accountId);
@@ -154,7 +159,18 @@ export async function runAmazonDspCreateDryRun(
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[input.entityType]) {
-    const snapshot = buildAmazonDspSnapshot(input.entityType, "", {}, item, input.accountId);
+    const currency =
+      t === "lineItem"
+        ? await parentCampaignCurrency(service, input.accountId, item.campaignId, context)
+        : undefined;
+    const snapshot = buildAmazonDspSnapshot(
+      input.entityType,
+      "",
+      {},
+      item,
+      input.accountId,
+      currency
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -175,6 +191,28 @@ export async function runAmazonDspCreateDryRun(
     ...(expectedPostState ? { expectedPostState } : {}),
   };
   return inScope ? assertGovernedDryRunResult(result, "amazon_dsp_create_entity") : result;
+}
+
+/**
+ * The currency a line item's parent campaign names, or undefined when there is
+ * no campaign id, no read, or the read fails: the dry run then keeps the
+ * documented USD fallback rather than failing over a label.
+ */
+async function parentCampaignCurrency(
+  service: AmazonDspServiceLike,
+  accountId: string,
+  campaignId: unknown,
+  context: RequestContext
+): Promise<string | undefined> {
+  if (typeof campaignId !== "string" || campaignId === "" || !service.getEntity) return undefined;
+  try {
+    const campaign = await service.getEntity("order", accountId, campaignId, context);
+    return campaign && typeof campaign === "object"
+      ? entityCurrency(campaign as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface AmazonDspDryRunArgs {
@@ -288,7 +326,16 @@ export async function runAmazonDspDuplicateDryRun(
       const copy = buildDuplicatePayload(t, source, args.options);
       const { item, issues } = translateCreatePayload(t, copy, args.accountId);
       validationErrors = toValidationErrors(issues);
-      const snapshot = buildAmazonDspSnapshot(args.entityType, "", {}, item, args.accountId);
+      // The copy is projected onto the create schema, which drops the read-only
+      // currency codes; the source names the advertiser's currency.
+      const snapshot = buildAmazonDspSnapshot(
+        args.entityType,
+        "",
+        {},
+        item,
+        args.accountId,
+        entityCurrency(source)
+      );
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";

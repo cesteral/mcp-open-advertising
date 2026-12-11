@@ -14,7 +14,11 @@ import {
   ONE_WRITE_PER_ITEM,
 } from "../utils/bulk-capacity.js";
 import { assertAccountScope } from "@cesteral/shared";
-import { getCreatableEntityTypeEnum, type AmazonDspEntityType } from "../utils/entity-mapping.js";
+import {
+  getCreatableEntityTypeEnum,
+  getEntityContract,
+  type AmazonDspEntityType,
+} from "../utils/entity-mapping.js";
 import { AccountIdSchema } from "../utils/account-id.js";
 import { symbolicValidateCreate } from "../utils/dry-run.js";
 import {
@@ -275,9 +279,16 @@ export function bulkCreateEntitiesResponseFormatter(
     "",
   ];
 
+  // The new id first: a created entity is several KB of JSON, and the full
+  // record stays in the structured result.
+  const kind = result.effect?.summary.entity_kind;
+  const idField =
+    typeof kind === "string" ? getEntityContract(kind as AmazonDspEntityType).idField : "id";
   for (const r of result.results) {
     if (r.success) {
-      lines.push(`  [${r.index}]: SUCCESS - ${JSON.stringify(r.entity)}`);
+      const id = r.entity?.[idField];
+      const name = typeof r.entity?.name === "string" ? ` — ${r.entity.name}` : "";
+      lines.push(`  [${r.index}]: created ${idField} ${String(id ?? "(not stated)")}${name}`);
     } else {
       lines.push(`  [${r.index}]: FAILED - ${r.error}`);
     }

@@ -259,6 +259,14 @@ describe("resolveAmazonDspDispatchedCapability", () => {
     ).toEqual({ operation: "update_budget", canonicalEntityKind: "line_item" });
   });
 
+  it("maps a campaign flights change to update_budget (flights carry the campaign's money)", () => {
+    expect(
+      resolveAmazonDspDispatchedCapability("order", {
+        flights: [{ flightId: "f1", budget: budget(500, "LIFETIME") }],
+      })
+    ).toEqual({ operation: "update_budget", canonicalEntityKind: "order" });
+  });
+
   it("falls back to update for a non-state, non-budget patch", () => {
     expect(resolveAmazonDspDispatchedCapability("order", { name: "Renamed" })).toEqual({
       operation: "update",

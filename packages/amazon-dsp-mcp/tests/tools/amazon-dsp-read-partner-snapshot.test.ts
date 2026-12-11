@@ -186,3 +186,24 @@ describe("Amazon DSP campaign flight budgets", () => {
     expect(snap?.budget.lifetime).toBeNull();
   });
 });
+
+describe("Amazon DSP snapshot parents", () => {
+  it("names a line item's campaign (Unified campaignId)", () => {
+    const snap = buildAmazonDspSnapshot(
+      "lineItem",
+      "592345678901234",
+      { adGroupId: "592345678901234", campaignId: "581234567890123", state: "PAUSED" },
+      {},
+      "5550001112223"
+    );
+    expect(snap?.parents).toEqual([{ kind: "campaign", id: "581234567890123" }]);
+    expect(() => NormalizedEntitySnapshotSchema.parse(snap)).not.toThrow();
+  });
+
+  it("omits parents when the line item names no campaign, and on an order", () => {
+    const lineItem = buildAmazonDspSnapshot("lineItem", "1", { state: "PAUSED" }, {});
+    expect(lineItem).not.toHaveProperty("parents");
+    const order = buildAmazonDspSnapshot("order", "2", { state: "PAUSED" }, {});
+    expect(order).not.toHaveProperty("parents");
+  });
+});

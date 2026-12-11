@@ -293,7 +293,14 @@ export const createEntityTool = {
           endDateTime: "2026-07-31T23:59:59Z",
           optimization: { bidStrategy: "SPEND_BUDGET_IN_FULL" },
           pacing: { deliveryProfile: "EVEN" },
-          targetingSettings: { timeZoneType: "VIEWER", userLocationSignal: "ANYWHERE" },
+          budgets: [
+            {
+              budgetType: "MONETARY",
+              budgetValue: { monetaryBudgetValue: { monetaryBudget: { value: 5000 } } },
+              recurrenceTimePeriod: "LIFETIME",
+            },
+          ],
+          targetingSettings: { timeZoneType: "VIEWER", userLocationSignal: "CURRENT" },
         },
       },
     },

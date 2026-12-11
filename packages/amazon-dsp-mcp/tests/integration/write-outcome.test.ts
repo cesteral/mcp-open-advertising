@@ -214,7 +214,9 @@ describe("Amazon DSP write outcome (#444)", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
 
-    it("is unknown when the 207 carries an error entry for the item (not a 4xx)", async () => {
+    it("is refused when the 207's only entry for the item is an error with Amazon's code", async () => {
+      // basis: unified-api-dsp.json DSP<Entity>MultiStatusResponse { success[], error[] };
+      // live 2026-12-11 a create Amazon answered this way created nothing.
       route(UPDATE_PATH, {
         status: 207,
         response: {
@@ -230,6 +232,20 @@ describe("Amazon DSP write outcome (#444)", () => {
       const result = await update();
       expect(result.isError).toBe(true);
       const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("refused");
+      expect(outcome.evidence).toMatchObject({
+        kind: "upstream_envelope_rejection",
+        httpStatus: 207,
+        platformCode: "INVALID_ARGUMENT",
+      });
+    });
+
+    it("is unknown when the 207 error entry carries no code", async () => {
+      route(UPDATE_PATH, {
+        status: 207,
+        response: { success: [], error: [{ index: 0, errors: [{ message: "bad" }] }] },
+      });
+      const outcome = outcomeOf(await update());
       expect(outcome.state).toBe("unknown");
       expect(outcome.evidence).toBeUndefined();
     });
@@ -342,7 +358,7 @@ describe("Amazon DSP write outcome (#444)", () => {
     });
   });
 
-  // ── delete (unified + legacy archive) ────────────────────────────────────
+  // ── delete (unified) ─────────────────────────────────────────────────────
   describe("amazon_dsp_delete_entity", () => {
     const del = (entityType: string, entityIds = ["603456789012345"]) =>
       callTool(app, "amazon_dsp_delete_entity", { entityType, ...scope, entityIds });
@@ -355,44 +371,6 @@ describe("Amazon DSP write outcome (#444)", () => {
       const result = await del("target");
       expect(outcomeOf(result).state).toBe("applied");
       expect(result.structuredContent?.results[0].outcome).toBe("applied");
-    });
-
-    it("is applied for a legacy archive that echoes state ARCHIVED", async () => {
-      route(/^\/dsp\/orders\//, { response: { orderId: "o1", state: "ARCHIVED" } }, "PUT");
-      const result = await del("order", ["o1"]);
-      expect(outcomeOf(result).state).toBe("applied");
-    });
-
-    it("is unknown for a legacy archive 2xx that does not confirm ARCHIVED", async () => {
-      route(/^\/dsp\/orders\//, { response: {} }, "PUT");
-      const result = await del("order", ["o1"]);
-      expect(result.structuredContent?.results[0]).toMatchObject({
-        success: false,
-        outcome: "unknown",
-      });
-      expect(outcomeOf(result).state).toBe("unknown");
-    });
-
-    it("re-sends a legacy PUT after a 5xx (idempotent), and the row stays unknown", async () => {
-      let n = 0;
-      route(
-        /^\/dsp\/orders\//,
-        {
-          status: 503,
-          response: () => {
-            n++;
-            return { message: "unavailable" };
-          },
-        },
-        "PUT"
-      );
-      const result = await del("order", ["o1"]);
-      expect(n).toBeGreaterThan(1);
-      expect(result.structuredContent?.results[0]).toMatchObject({
-        success: false,
-        outcome: "unknown",
-      });
-      expect(outcomeOf(result).state).toBe("unknown");
     });
 
     it("is unknown for a row whose request timed out", async () => {
@@ -470,13 +448,13 @@ describe("Amazon DSP write outcome (#444)", () => {
       expect(outcomeOf(result).state).toBe("unknown");
     });
 
-    it("a row whose 207 carries an error entry is unknown, and the batch is unknown", async () => {
+    it("a row whose 207 carries an error entry is refused; the batch stays unknown (evidence is per row)", async () => {
       route(UPDATE_PATH, {
         status: 207,
         response: { success: [], error: [{ index: 0, errors: [{ code: "X", message: "no" }] }] },
       });
       const result = await updateStatus(["c1"]);
-      expect(result.structuredContent?.results[0].outcome).toBe("unknown");
+      expect(result.structuredContent?.results[0].outcome).toBe("refused");
       expect(outcomeOf(result).state).toBe("unknown");
     });
 

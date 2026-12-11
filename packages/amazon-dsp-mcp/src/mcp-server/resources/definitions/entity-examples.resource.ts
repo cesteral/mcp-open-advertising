@@ -63,7 +63,7 @@ Orders are created PAUSED; enable delivery once ad groups, ads and targets are i
   lineItem: `# Amazon DSP Line Item (Unified ad group) Examples
 
 ## Create a Line Item
-Sent as \`POST /adsApi/v1/create/adGroups\`. Legacy \`orderId\` is accepted for \`campaignId\`.
+Sent as \`POST /adsApi/v1/create/adGroups\`. Legacy \`orderId\` is accepted for \`campaignId\`. Amazon requires \`advertisedProductCategoryIds\` (ids from \`amazon_dsp_list_product_categories\`) and a LIFETIME budget although the spec marks both optional.
 \`\`\`json
 {
   "entityType": "lineItem",
@@ -80,10 +80,17 @@ Sent as \`POST /adsApi/v1/create/adGroups\`. Legacy \`orderId\` is accepted for 
     "endDateTime": "2026-09-30T23:59:59Z",
     "optimization": { "bidStrategy": "SPEND_BUDGET_IN_FULL" },
     "pacing": { "deliveryProfile": "EVEN" },
+    "budgets": [
+      {
+        "budgetType": "MONETARY",
+        "budgetValue": { "monetaryBudgetValue": { "monetaryBudget": { "value": 5000 } } },
+        "recurrenceTimePeriod": "LIFETIME"
+      }
+    ],
     "targetingSettings": {
       "amazonViewability": { "viewabilityTier": "ALL_TIERS", "includeUnmeasurableImpressions": false },
       "timeZoneType": "VIEWER",
-      "userLocationSignal": "ANYWHERE"
+      "userLocationSignal": "CURRENT"
     }
   }
 }
