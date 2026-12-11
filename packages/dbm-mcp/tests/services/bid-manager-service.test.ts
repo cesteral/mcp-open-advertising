@@ -6,10 +6,13 @@ import type { AppConfig } from "../../src/config/index.js";
 // ---------------------------------------------------------------------------
 
 vi.mock("../../src/services/bid-manager/report-parser.js", () => ({
-  csvToJson: vi.fn().mockReturnValue([
-    { impressions: "1000", clicks: "50" },
-    { impressions: "2000", clicks: "100" },
-  ]),
+  parseBidManagerReport: vi.fn().mockReturnValue({
+    headers: ["impressions", "clicks"],
+    rows: [
+      { impressions: "1000", clicks: "50" },
+      { impressions: "2000", clicks: "100" },
+    ],
+  }),
   parseCSVToDeliveryMetrics: vi.fn().mockReturnValue({
     impressions: 10000,
     clicks: 200,
