@@ -45,6 +45,36 @@
       "codeRefs": ["packages/dbm-mcp/src/services/session-services.ts:42"]
     },
     {
+      "id": "dbm.report_csv_end_of_data",
+      "package": "dbm-mcp",
+      "class": "behavioral-constraint",
+      "claim": "A Bid Manager v2 report file in CSV format is a header row, the data rows, a totals row whose dimension (groupBy) columns are empty and whose metrics are summed (a metric that cannot be summed, such as cost across currencies, is empty too), then a blank line, then a comma-separated key/value footer: Report Time, Date Range, one Group By line per groupBy, an MRC accreditation line, a billing-finalisation notice and Filter by ... lines. A report with no rows is the header, the blank line and \"No data returned by the reporting service.\" before the same footer. Columns are one per groupBy, then one per metric, in request order. dbm-mcp ends the data at the first blank line, drops the totals row by position, and reads the columns before the metrics as dimensions when aggregating.",
+      "value": "line.trim() === \"\"",
+      "sourceUrl": "https://developers.google.com/bid-manager/reference/rest/v2/queries.reports",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-06-09",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/dbm-mcp/src/services/bid-manager/report-parser.ts:105"],
+      "note": "Observed live on 2026-12-11 on reports downloaded from googleCloudStoragePath for STANDARD queries run against the test account (LAST_7_DAYS by FILTER_DATE, with and without FILTER_ADVERTISER_CURRENCY; a range with no data; a previous-day report with four groupBys and three metrics). No vendor page describing the file layout was found, so unverified."
+    },
+    {
+      "id": "dbm.currency_dimension_required",
+      "package": "dbm-mcp",
+      "class": "behavioral-constraint",
+      "claim": "queries.create refuses a query with a metric in advertiser currency (METRIC_*_ADVERTISER) unless FILTER_ADVERTISER_CURRENCY is in groupBys, answering HTTP 400 \"Advertiser Currency must be included as a dimension.\", and one in partner currency (METRIC_*_PARTNER) unless FILTER_PARTNER_CURRENCY is (\"Partner Currency must be included as a dimension.\"). A USD metric (METRIC_TOTAL_MEDIA_COST_USD) needs neither. dbm-mcp adds the dimension to name to that refusal, its fixed delivery queries group by FILTER_ADVERTISER_CURRENCY, and every published example query includes it.",
+      "value": "Currency must be included as a dimension",
+      "sourceUrl": "https://developers.google.com/bid-manager/reference/rest/v2/queries/create",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-06-09",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/dbm-mcp/src/utils/errors/bid-manager-errors.ts:81"],
+      "note": "Observed live on 2026-12-11 with the test account: queries.create grouped by FILTER_DATE only refused METRIC_TOTAL_MEDIA_COST_ADVERTISER, METRIC_REVENUE_ADVERTISER, METRIC_TOTAL_MEDIA_COST_ECPM_ADVERTISER and METRIC_TRUEVIEW_CPV_ADVERTISER (advertiser message) and METRIC_TOTAL_MEDIA_COST_PARTNER (partner message), and accepted METRIC_TOTAL_MEDIA_COST_USD (the query was deleted at once). The rule is not stated on a vendor page found, so unverified; the METRIC_*_ADVERTISER / *_PARTNER generalisation beyond those metrics is inferred."
+    },
+    {
       "id": "cm360.api_version",
       "package": "cm360-mcp",
       "class": "versioned-base-url",
