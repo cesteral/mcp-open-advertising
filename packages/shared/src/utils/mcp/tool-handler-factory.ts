@@ -666,6 +666,51 @@ export function truncateTextContent(
 }
 
 /**
+ * Parse a tool's arguments with its full input schema, answering a failure as
+ * InvalidParams.
+ *
+ * The SDK validates `tools/call` arguments against the schema it was given,
+ * which is the TRANSFORMED one (`transformSchema` / `extractZodShape` drop
+ * `.superRefine()` / `.refine()`). A refinement failure therefore first
+ * surfaces here, as a ZodError; left to the generic catch it became an
+ * InternalError (-32603), telling the caller the server broke when the
+ * arguments were wrong. The ZodError is recognised structurally, not with
+ * `instanceof`, because a server package can resolve its own copy of zod.
+ */
+function parseToolInput(toolName: string, schema: z.ZodTypeAny, args: unknown): unknown {
+  try {
+    return schema.parse(args);
+  } catch (error) {
+    if (isZodErrorLike(error)) {
+      const issues = error.issues.map((issue) => ({
+        path: issue.path.map((part) => (typeof part === "symbol" ? String(part) : part)),
+        message: issue.message,
+        code: issue.code,
+      }));
+      const summary = issues
+        .map((issue) => (issue.path.length > 0 ? `${issue.path.join(".")}: ` : "") + issue.message)
+        .join("; ");
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid arguments for tool ${toolName}: ${summary}`,
+        { issues }
+      );
+    }
+    throw error;
+  }
+}
+
+function isZodErrorLike(error: unknown): error is {
+  issues: Array<{ path: PropertyKey[]; message: string; code: string }>;
+} {
+  return (
+    error instanceof Error &&
+    error.name === "ZodError" &&
+    Array.isArray((error as { issues?: unknown }).issues)
+  );
+}
+
+/**
  * The validator the MCP SDK builds from a registered `outputSchema`, rebuilt
  * here so the factory can run the same check inside its own try/catch (#204).
  *
@@ -988,7 +1033,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
               );
             }
 
-            const validatedInput = tool.inputSchema.parse(args);
+            const validatedInput = parseToolInput(tool.name, tool.inputSchema, args);
             setSpanAttribute("tool.input.validated", true);
 
             // ── Authorization check ──────────────────────────────────────
