@@ -24,7 +24,10 @@ import type { TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
 import { sessionServiceStore } from "../../services/session-services.js";
 import { buildEnvAuthAdapter, buildSessionServices } from "../../services/session-wiring.js";
 import { rateLimiter } from "../../utils/platform.js";
-import { TIKTOK_RETRY_CONFIG } from "../../services/tiktok/tiktok-http-client.js";
+import {
+  TIKTOK_RETRY_CONFIG,
+  isTikTokRetryable,
+} from "../../services/tiktok/tiktok-http-client.js";
 
 function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactoryConfig {
   return {
@@ -58,6 +61,7 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     // amazon-dsp's budget is 2, not 3, and its predicate omits 429.
     retryDescriptor: {
       maxRetries: TIKTOK_RETRY_CONFIG.maxRetries,
+      isRetryable: isTikTokRetryable,
     },
     // cesteral-governance-layer#3689: the card's worst-case write duration is derived from this config.
     writeDuration: { retryConfig: TIKTOK_RETRY_CONFIG },
