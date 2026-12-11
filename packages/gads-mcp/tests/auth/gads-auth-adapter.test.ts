@@ -11,7 +11,6 @@ const VALID_CREDENTIALS: GAdsCredentials = {
   clientId: "test-client-id.apps.googleusercontent.com",
   clientSecret: "test-client-secret",
   refreshToken: "1//test-refresh-token",
-  developerToken: "dev-token-22chars-test",
   loginCustomerId: "1234567890",
 };
 
@@ -205,11 +204,6 @@ describe("GAdsRefreshTokenAuthAdapter", () => {
   });
 
   describe("credential properties", () => {
-    it("exposes developerToken", () => {
-      const adapter = new GAdsRefreshTokenAuthAdapter(VALID_CREDENTIALS);
-      expect(adapter.developerToken).toBe(VALID_CREDENTIALS.developerToken);
-    });
-
     it("exposes loginCustomerId", () => {
       const adapter = new GAdsRefreshTokenAuthAdapter(VALID_CREDENTIALS);
       expect(adapter.loginCustomerId).toBe("1234567890");
@@ -226,14 +220,12 @@ describe("GAdsRefreshTokenAuthAdapter", () => {
 describe("parseGAdsCredentialsFromHeaders", () => {
   it("parses all required headers", () => {
     const headers = {
-      "x-gads-developer-token": "dev-token",
       "x-gads-client-id": "client-id",
       "x-gads-client-secret": "client-secret",
       "x-gads-refresh-token": "refresh-token",
     };
 
     const creds = parseGAdsCredentialsFromHeaders(headers);
-    expect(creds.developerToken).toBe("dev-token");
     expect(creds.clientId).toBe("client-id");
     expect(creds.clientSecret).toBe("client-secret");
     expect(creds.refreshToken).toBe("refresh-token");
@@ -242,7 +234,6 @@ describe("parseGAdsCredentialsFromHeaders", () => {
 
   it("includes optional loginCustomerId when present", () => {
     const headers = {
-      "x-gads-developer-token": "dev-token",
       "x-gads-client-id": "client-id",
       "x-gads-client-secret": "client-secret",
       "x-gads-refresh-token": "refresh-token",
@@ -253,20 +244,24 @@ describe("parseGAdsCredentialsFromHeaders", () => {
     expect(creds.loginCustomerId).toBe("9876543210");
   });
 
-  it("throws when developer token is missing", () => {
-    expect(() =>
-      parseGAdsCredentialsFromHeaders({
-        "x-gads-client-id": "id",
-        "x-gads-client-secret": "secret",
-        "x-gads-refresh-token": "token",
-      })
-    ).toThrow("Missing required header: X-GAds-Developer-Token");
+  it("needs no developer token and ignores one a client still sends", () => {
+    const creds = parseGAdsCredentialsFromHeaders({
+      "x-gads-developer-token": "legacy-token",
+      "x-gads-client-id": "id",
+      "x-gads-client-secret": "secret",
+      "x-gads-refresh-token": "token",
+    });
+    expect(creds).toEqual({
+      clientId: "id",
+      clientSecret: "secret",
+      refreshToken: "token",
+      loginCustomerId: undefined,
+    });
   });
 
   it("throws when client id is missing", () => {
     expect(() =>
       parseGAdsCredentialsFromHeaders({
-        "x-gads-developer-token": "token",
         "x-gads-client-secret": "secret",
         "x-gads-refresh-token": "token",
       })
@@ -276,7 +271,6 @@ describe("parseGAdsCredentialsFromHeaders", () => {
   it("throws when client secret is missing", () => {
     expect(() =>
       parseGAdsCredentialsFromHeaders({
-        "x-gads-developer-token": "token",
         "x-gads-client-id": "id",
         "x-gads-refresh-token": "token",
       })
@@ -300,7 +294,6 @@ describe("parseGAdsCredentialsFromHeaders", () => {
         attempt({
           "x-gads-client-secret": "s",
           "x-gads-refresh-token": "r",
-          "x-gads-client-id": "i",
         })
       )
     ).toBe(true);
@@ -309,7 +302,6 @@ describe("parseGAdsCredentialsFromHeaders", () => {
   it("throws when refresh token is missing", () => {
     expect(() =>
       parseGAdsCredentialsFromHeaders({
-        "x-gads-developer-token": "token",
         "x-gads-client-id": "id",
         "x-gads-client-secret": "secret",
       })
@@ -318,14 +310,13 @@ describe("parseGAdsCredentialsFromHeaders", () => {
 
   it("handles array header values (takes first)", () => {
     const headers = {
-      "x-gads-developer-token": ["token1", "token2"],
-      "x-gads-client-id": "id",
+      "x-gads-client-id": ["id1", "id2"],
       "x-gads-client-secret": "secret",
       "x-gads-refresh-token": "refresh",
     } as Record<string, string | string[] | undefined>;
 
     const creds = parseGAdsCredentialsFromHeaders(headers);
-    expect(creds.developerToken).toBe("token1");
+    expect(creds.clientId).toBe("id1");
   });
 });
 

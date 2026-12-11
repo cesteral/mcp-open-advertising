@@ -12,7 +12,7 @@ const { responseFormatter: getPacingStatusResponseFormatter } = getPacingStatusT
 const logger: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
 function makeService(fetch: ReturnType<typeof vi.fn>) {
-  const httpClient: any = { fetch, developerToken: "d", loginCustomerId: undefined };
+  const httpClient: any = { fetch, loginCustomerId: undefined };
   const rateLimiter = createSpiedRateLimiter();
   return new GAdsService(logger, rateLimiter, httpClient);
 }

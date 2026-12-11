@@ -11,7 +11,7 @@ import {
 } from "../utils/entity-mapping.js";
 import { runGAdsDuplicateDryRun, resolveGAdsDuplicateCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
-import { buildGAdsDuplicateCopy } from "../utils/duplicate-copy.js";
+import { buildGAdsDuplicateCopy, planDuplicateBudget } from "../utils/duplicate-copy.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -26,7 +26,9 @@ import {
 import {
   gadsRequestId,
   gadsWriteOutcomeOptions,
+  googleAdsMutateAnswerOutcome,
   mutateAnswerOutcome,
+  resourceNameOfMutateResult,
 } from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
@@ -47,8 +49,13 @@ const TOOL_DESCRIPTION = `Duplicate a Google Ads entity (copy it).
 
 Creates a copy of the entity (clone via read + create — Google Ads has no native copy op).
 Reads the source with GAQL, strips the server-assigned id/resourceName, and creates a new
-entity via the :mutate endpoint. The copy reuses the source's shared budget. Use \`options\`
-(e.g. \`{ "name": "Copy of …" }\`) to rename or re-state the copy; a \`null\` value removes a field.
+entity via the :mutate endpoint. Use \`options\` (e.g. \`{ "name": "Copy of …" }\`) to rename or
+re-state the copy; a \`null\` value removes a field.
+
+**Budget:** an explicitly shared source budget is reused. Otherwise (Google lets only a shared
+budget serve more than one campaign) the copy gets its own new budget with the source's amount,
+created together with the copy in one atomic request. \`options.campaignBudget\` (a budget
+resource name) overrides both.
 
 **The copy is always created \`PAUSED\`**, whatever the source's status, so it cannot spend
 until you enable it with \`gads_update_entity\` or \`gads_bulk_update_status\`. A \`status\` in
@@ -63,10 +70,22 @@ its default start). A source \`endDateTime\` that may already have passed is ref
 \`options.endDateTime\` sets a future end, or \`null\` to run indefinitely. Every change made
 to the source's values is listed in \`copyAdjustments\`.`;
 
-/** Extract the new numeric ID from a mutate result's resourceName. */
+/**
+ * Extract the new campaign's numeric ID from the create answer: a
+ * `campaigns:mutate` answer's `results[0]`, or the `campaignResult` of a
+ * `googleAds:mutate` answer's `mutateOperationResponses` (the budget's result
+ * comes first).
+ */
 function extractNewId(result: unknown): string {
-  const results = (result as { results?: Array<{ resourceName?: string }> })?.results;
-  const resourceName = results?.[0]?.resourceName;
+  const answer = result as {
+    results?: unknown[];
+    mutateOperationResponses?: Array<{ campaignResult?: unknown }>;
+  };
+  const resourceName = Array.isArray(answer?.mutateOperationResponses)
+    ? resourceNameOfMutateResult(
+        answer.mutateOperationResponses.find((r) => r?.campaignResult !== undefined)?.campaignResult
+      )
+    : resourceNameOfMutateResult(answer?.results?.[0]);
   if (typeof resourceName !== "string") return "";
   const tail = resourceName.split("/").pop() ?? "";
   // Composite IDs (e.g. adGroupId~adId) — take the last segment.
@@ -161,6 +180,11 @@ async function runDuplicateEntity(
     row,
     input.options
   );
+  // The source's budget is reused only when it is explicitly shared; otherwise
+  // the copy is created with a new budget of the same amount, atomically.
+  const budgetPlan = planDuplicateBudget(row, payload, input.options);
+  if (budgetPlan.kind === "new") adjustments.push(budgetPlan.adjustment);
+  const newBudget = budgetPlan.kind === "new" ? budgetPlan.budget : undefined;
   const copyAdjustments = adjustments.length > 0 ? { copyAdjustments: adjustments } : {};
   if (ignoredStatus !== undefined) {
     logger.warn(
@@ -177,7 +201,12 @@ async function runDuplicateEntity(
 
   if (input.dry_run === true) {
     const dryRun = await runGAdsDuplicateDryRun(
-      { entityType: input.entityType, customerId: input.customerId, data: payload },
+      {
+        entityType: input.entityType,
+        customerId: input.customerId,
+        data: payload,
+        ...(newBudget ? { newBudget } : {}),
+      },
       gadsService,
       context
     );
@@ -195,13 +224,22 @@ async function runDuplicateEntity(
   assertMutateOpSupported(input.entityType as GAdsEntityType, "create");
 
   const since = markDispatched();
-  const result = (await gadsService.createEntity(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    payload,
-    context
-  )) as Record<string, unknown>;
-  const writeOutcome = mutateAnswerOutcome(result, 1, gadsRequestId(since));
+  // A new budget and the campaign go in one atomic googleAds:mutate (sent
+  // without partialFailure), so a refused campaign create leaves no budget
+  // behind and the answer applies both or neither.
+  const result = (
+    newBudget
+      ? await gadsService.createCampaignWithNewBudget(input.customerId, newBudget, payload, context)
+      : await gadsService.createEntity(
+          input.entityType as GAdsEntityType,
+          input.customerId,
+          payload,
+          context
+        )
+  ) as Record<string, unknown>;
+  const writeOutcome = newBudget
+    ? googleAdsMutateAnswerOutcome(result, 2, gadsRequestId(since))
+    : mutateAnswerOutcome(result, 1, gadsRequestId(since));
 
   // Re-read the created copy by its new ID for the canonical `after` snapshot.
   // Duplicate has no `before`. Best-effort: undefined on read failure.
