@@ -1293,6 +1293,53 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
     expectOneTokenPerApiCall();
   });
 
+  it("dry_run: rows for the same ad group project in order, each from what the earlier rows leave", async () => {
+    // The write applies rows in order and each reads the ad group afresh, so a
+    // CPM-only row after a CPC raise keeps the raised CPC.
+    routeSearch([
+      {
+        adGroup: {
+          id: "777",
+          name: "AG 7",
+          status: "PAUSED",
+          cpcBidMicros: "1000000",
+          cpmBidMicros: "2000000",
+        },
+      },
+    ]);
+    routeMutate("adGroups", {});
+
+    const out = await adjustBidsLogic(
+      AdjustBidsInputSchema.parse({
+        customerId: CID,
+        adjustments: [
+          { adGroupId: "777", cpcBidMicros: "1500000" },
+          { adGroupId: "777", cpmBidMicros: "3000000" },
+          { adGroupId: "777", cpcBidMicros: "2000000" },
+        ],
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+
+    // One read for the repeated id.
+    expect(searches()[0]!.body).toMatchObject({ query: READ_QUERY("777") });
+    expect(
+      out.projectedBids?.map((p) => [
+        p.currentCpcBidMicros,
+        p.currentCpmBidMicros,
+        p.projectedCpcBidMicros,
+        p.projectedCpmBidMicros,
+      ])
+    ).toEqual([
+      ["1000000", "2000000", "1500000", "2000000"],
+      ["1500000", "2000000", "1500000", "3000000"],
+      ["1500000", "3000000", "2000000", "3000000"],
+    ]);
+    expect(out.dryRun?.validationSource).toBe("native_validator");
+  });
+
   it("dry_run: a GoogleAdsFailure is Google's no, each error mapped to its row", async () => {
     routeSearch([
       { adGroup: { id: "777", status: "PAUSED", cpcBidMicros: "1000000" } },

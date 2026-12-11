@@ -137,7 +137,7 @@ export const AdjustBidsOutputSchema = z
       )
       .optional()
       .describe(
-        "Dry run only, a preview: each ad group found, with its current bids as read and the bids it would have after the adjustment (the new value where one is given, else the current one). Nothing was changed."
+        "Dry run only, a preview: one entry per adjustment whose ad group was found, in input order, as the write applies them. `current*` are the ad group's bids before that adjustment: as read, or as an earlier adjustment of the same ad group in this batch leaves them. `projected*` are its bids after it: the new value where one is given, else the `current*` one. Nothing was changed."
       ),
     effect: EffectResultSchema.optional().describe(
       "Effect-class result identity (effectKind `bids_adjusted` + scalar audit summary). Present on a confirmed execute."
@@ -392,6 +392,10 @@ async function runAdjustBidsEffectDryRun(
   );
   const projectedBids: NonNullable<AdjustBidsOutput["projectedBids"]> = [];
   const readErrors: DryRunValidationError[] = [];
+  // The write applies rows in order, each reading the ad group afresh, so a
+  // later row for the same ad group starts from what the earlier rows left:
+  // carry each ad group's bids forward from row to row.
+  const bidsAfter = new Map<string, { cpc?: string; cpm?: string }>();
   adjustments.forEach((a, i) => {
     const bids: AdGroupBids | undefined = current.get(a.adGroupId);
     if (!bids) {
@@ -409,16 +413,20 @@ async function runAdjustBidsEffectDryRun(
         field: `adjustments.${i}.adGroupId`,
       });
     }
-    const projectedCpc = a.cpcBidMicros ?? bids.cpcBidMicros;
-    const projectedCpm = a.cpmBidMicros ?? bids.cpmBidMicros;
+    const before = bidsAfter.get(a.adGroupId) ?? {
+      cpc: bids.cpcBidMicros,
+      cpm: bids.cpmBidMicros,
+    };
+    const after = { cpc: a.cpcBidMicros ?? before.cpc, cpm: a.cpmBidMicros ?? before.cpm };
+    bidsAfter.set(a.adGroupId, after);
     projectedBids.push({
       adGroupId: a.adGroupId,
       ...(bids.name !== undefined ? { adGroupName: bids.name } : {}),
       ...(bids.status !== undefined ? { adGroupStatus: bids.status } : {}),
-      ...(bids.cpcBidMicros !== undefined ? { currentCpcBidMicros: bids.cpcBidMicros } : {}),
-      ...(bids.cpmBidMicros !== undefined ? { currentCpmBidMicros: bids.cpmBidMicros } : {}),
-      ...(projectedCpc !== undefined ? { projectedCpcBidMicros: projectedCpc } : {}),
-      ...(projectedCpm !== undefined ? { projectedCpmBidMicros: projectedCpm } : {}),
+      ...(before.cpc !== undefined ? { currentCpcBidMicros: before.cpc } : {}),
+      ...(before.cpm !== undefined ? { currentCpmBidMicros: before.cpm } : {}),
+      ...(after.cpc !== undefined ? { projectedCpcBidMicros: after.cpc } : {}),
+      ...(after.cpm !== undefined ? { projectedCpmBidMicros: after.cpm } : {}),
     });
   });
   if (readErrors.length > 0) return { dryRun: symbolic(readErrors), projectedBids };

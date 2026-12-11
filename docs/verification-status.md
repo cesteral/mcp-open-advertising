@@ -21,7 +21,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 6 | 0 | 0 | 0 | 6 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
-| [gads-mcp](#gads-mcp) | 20 | 20 | 0 | 0 | 0 |
+| [gads-mcp](#gads-mcp) | 20 | 19 | 1 | 0 | 0 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
 | [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 |
@@ -138,7 +138,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
-| `gads_adjust_bids` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash (#526): a dry run on one manual-CPC Search ad group read its current bids (CPC 5, major units) and returned them under projectedBids with the projected CPC 6; the batched validateOnly request got Google's yes (native_validator). A dry run of three rows, two of them ad groups under removed campaigns, got one GoogleAdsFailure with an OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE error for each of those two operations, mapped to rows 0 and 2; the read shows such an ad group as PAUSED, so only Google's verdict catches it. The real adjustment then raised the CPC from 5 to 6, captured the previous bid, and a read-back agreed. An earlier run the same day, at 67ab383fb69bedcb42b1a942db90c48568ce667e49b97d37ba344e103a16c083 (symbolic dry run), made the same change. |
+| `gads_adjust_bids` | ⚠️ Changed since test | 2026-12-11 | On the test account, at this hash (#526): a dry run on one manual-CPC Search ad group read its current bids (CPC 5, major units) and returned them under projectedBids with the projected CPC 6; the batched validateOnly request got Google's yes (native_validator). A dry run of three rows, two of them ad groups under removed campaigns, got one GoogleAdsFailure with an OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE error for each of those two operations, mapped to rows 0 and 2; the read shows such an ad group as PAUSED, so only Google's verdict catches it. The real adjustment then raised the CPC from 5 to 6, captured the previous bid, and a read-back agreed. An earlier run the same day, at 67ab383fb69bedcb42b1a942db90c48568ce667e49b97d37ba344e103a16c083 (symbolic dry run), made the same change. |
 | `gads_attach_creative` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash: a dry run on a Display ad group with a 300x250 image asset got Google's yes from validateOnly (native_validator); the real call then created the image ad (PAUSED), and a read-back showed an IMAGE_AD referencing the asset. An earlier dry run at this hash, on an ad group whose campaign had been removed, returned Google's GoogleAdsFailure (OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE, field path operations[0] only) as native_validator, wouldSucceed: false, with no input field. Before the native dry run and the size guidance, at 08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10, the create needed a fix that sends the display URL Google requires (display_url REQUIRED); a 1200x628 asset is refused by Google as UNEXPECTED_SIZE for a classic image ad. |
 | `gads_bulk_create_entities` | ✅ Live-verified | 2026-12-11 | On the test account: two exact-match keywords created in one call. |
 | `gads_bulk_mutate` | ✅ Live-verified | 2026-12-11 | On the test account: one atomic call updating a keyword's status and removing another keyword. |
