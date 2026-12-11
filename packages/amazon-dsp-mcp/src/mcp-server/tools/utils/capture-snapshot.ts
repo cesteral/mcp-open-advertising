@@ -26,6 +26,8 @@
  * read-only (absent on create payloads); when no budget or bid carries one the
  * snapshot falls back to "USD", as before #234: nothing a create can read names
  * the advertiser's currency, and "XXX" would refuse every budgeted create.
+ * A caller that has read an entity naming it passes it as `currencyHint`
+ * instead: a duplicate its source, a line-item create its parent campaign.
  *
  * A campaign also carries money on its `flights[]`: each flight's `budget` is
  * a MONETARY budget of the same shape, and a campaign's total is the sum of
@@ -39,7 +41,7 @@
  * aggregates and absent from create payloads; ad groups carry top-level dates.
  */
 
-import { majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
+import { buildSnapshotParents, majorToMinorUnits, snapshotCurrency } from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -90,7 +92,7 @@ function monetaryBudget(budget: unknown): { value?: unknown; currencyCode?: unkn
  * budget, a flight budget, an ad group bid). A patch's budgets carry only
  * `value` (create/update schemas), so the current entity's currency is used.
  */
-function entityCurrency(entity: Record<string, any>): string | undefined {
+export function entityCurrency(entity: Record<string, any>): string | undefined {
   const candidates: unknown[] = [];
   if (Array.isArray(entity.budgets)) {
     for (const b of entity.budgets) candidates.push(monetaryBudget(b).currencyCode);
@@ -154,7 +156,8 @@ export function buildAmazonDspSnapshot(
   entityId: string,
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
-  accountId: string | null = null
+  accountId: string | null = null,
+  currencyHint?: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -163,7 +166,8 @@ export function buildAmazonDspSnapshot(
 
   let daily: { amountMinor: number; currency: string } | null = null;
   let lifetime: { amountMinor: number; currency: string } | null = null;
-  const fallbackCurrency = entityCurrency(current) ?? entityCurrency(merged) ?? "USD";
+  const fallbackCurrency =
+    entityCurrency(current) ?? entityCurrency(merged) ?? currencyHint ?? "USD";
   if (Array.isArray(merged.budgets)) {
     for (const b of merged.budgets) {
       const mb = monetaryBudget(b);
@@ -187,6 +191,15 @@ export function buildAmazonDspSnapshot(
   const endAt =
     flights?.end ?? (typeof merged.endDateTime === "string" ? merged.endDateTime : null);
 
+  // A line item (Unified ad group) sits under one campaign, which the Unified API
+  // names `campaignId` and this connector uses as the order's `platformEntityId`.
+  // An order's only ancestor is the advertiser, which is `accountId`. A create
+  // payload's legacy `orderId` is already renamed to `campaignId` here.
+  const parents =
+    entityKind === "line_item"
+      ? buildSnapshotParents([{ kind: "campaign", id: merged.campaignId }])
+      : undefined;
+
   return {
     schemaVersion: 1,
     platform: "amazon_dsp",
@@ -197,6 +210,7 @@ export function buildAmazonDspSnapshot(
     status: normalizeStatus(merged.state),
     budget: { daily, lifetime },
     schedule: { startAt, endAt },
+    ...(parents ? { parents } : {}),
   };
 }
 

@@ -9,7 +9,7 @@
  * many requests left the process.
  */
 
-import { writeOutcomeSchema } from "@cesteral/contract-schema";
+import { writeOutcomeReaderSchema } from "@cesteral/contract-schema";
 import { mcpConfig } from "../../src/config/index.js";
 import { createMcpHttpServer } from "../../src/mcp-server/transports/streamable-http-transport.js";
 import {
@@ -106,7 +106,7 @@ export const writeRequests = (stub: FetchStub) =>
   );
 
 export const outcomeOf = (result: { structuredContent?: Record<string, any> }) =>
-  writeOutcomeSchema.parse(result.structuredContent?.writeOutcome);
+  writeOutcomeReaderSchema.parse(result.structuredContent?.writeOutcome);
 
 /** A Unified multi-status answer for a one-item write. */
 export const multiStatus = (itemKey: string, item: Record<string, unknown>, index = 0) => ({

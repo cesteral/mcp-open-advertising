@@ -39,11 +39,6 @@ function formatEntityHierarchyMarkdown(): string {
           `| \`POST\` | \`${unifiedEntityPath("delete", r)}\` | Delete ${name} (${c.unified.operations.delete}) |`
         );
       }
-      if (c.legacyArchive) {
-        out.push(
-          `| \`PUT\` | \`${c.legacyArchive.pathTemplate}\` | LEGACY archive of ${name} (no Unified equivalent; unverified) |`
-        );
-      }
       return out;
     })
     .join("\n");
@@ -89,7 +84,7 @@ ${pathRows}
 - The entity-type names (\`order\`, \`lineItem\`, \`creative\`, \`target\`, \`creativeAssociation\`) are kept from the pre-Unified surface; responses use Unified field names.
 - Queries paginate with \`nextToken\`; list responses carry the resource key (e.g. \`campaigns\`) plus \`nextToken\`.
 - Writes answer a 207 multi-status \`{ success: [{ index, <item> }], error: [{ index, errors: [...] }] }\`.
-- \`state\` on update is ENABLED | PAUSED only. Removal: Unified delete for targets and ad associations; orders and line items fall back to the LEGACY archive call; ads cannot be removed.
+- \`state\` on update is ENABLED | PAUSED only. Removal: Unified delete for targets and ad associations only; Amazon offers no way to delete or archive an order, line item or ad (pause it instead).
 - Targets cannot be read or updated one at a time (no targetId query filter, no update operation).
 - Amazon DSP reporting uses DSP reports v3: \`POST /accounts/{accountId}/dsp/reports\` and \`GET /accounts/{accountId}/dsp/reports/{reportId}\`, where \`accountId\` is the DSP advertiser ID (see \`reporting-reference://amazon_dsp\`).
 `;

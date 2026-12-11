@@ -47,7 +47,7 @@
       "contentBlocks": [0]
     },
     "amazon_dsp_get_ad_preview": {
-      "structuredPaths": ["$.preview"],
+      "structuredPaths": ["$.name", "$.creative", "$.ad"],
       "contentBlocks": [0]
     },
     "amazon_dsp_get_campaign_forecast": {
@@ -104,6 +104,10 @@
     },
     "amazon_dsp_list_entities": {
       "structuredPaths": ["$.entities"],
+      "contentBlocks": [0]
+    },
+    "amazon_dsp_list_product_categories": {
+      "structuredPaths": ["$.categories"],
       "contentBlocks": [0]
     },
     "amazon_dsp_search_tools": {

@@ -14,8 +14,6 @@ import {
 import {
   getCanonicalEntityType,
   getEntityContract,
-  interpolatePath,
-  encodePathSegment,
   type AmazonDspEntityType,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
 import { unifiedEntityPath, type AmazonDspEntityContract } from "./amazon-dsp-api-contract.js";
@@ -30,7 +28,13 @@ import {
   translateUpdatePayload,
   type UnifiedPayloadIssue,
 } from "./unified-payload.js";
-import { AMAZON_MULTI_STATUS_KEY, outcomeOfRowError, runOutcomeRow } from "./write-outcome.js";
+import {
+  AMAZON_ITEM_ERROR_CODE_KEY,
+  AMAZON_ITEM_ERROR_CODES_KEY,
+  AMAZON_MULTI_STATUS_KEY,
+  outcomeOfRowError,
+  runOutcomeRow,
+} from "./write-outcome.js";
 import type { BulkRowOutcome } from "@cesteral/shared";
 import type {
   WriteHooks,
@@ -50,8 +54,20 @@ export type {
   AmazonDspUnifiedPage,
 };
 
-/** How `deleteEntity` removed an entity. */
-export type AmazonDspRemovalMode = "unified_delete" | "legacy_archive";
+/** `POST /dsp/v1/advertisedProductCategories/list` (see `listProductCategories`). */
+export const AMAZON_DSP_PRODUCT_CATEGORIES_PATH = "/dsp/v1/advertisedProductCategories/list";
+
+export interface AmazonDspProductCategory {
+  id: string;
+  name?: string;
+  /** Absent on a top-level category. */
+  parentId?: string | null;
+}
+
+export interface AmazonDspProductCategoryPage {
+  categories: AmazonDspProductCategory[];
+  nextToken?: string;
+}
 
 /**
  * Parse the `/assets/upload` response into the presigned upload URL. Amazon's
@@ -109,9 +125,9 @@ export function unwrapSingleMultiStatus(
   if (errors.length === 0 && item && typeof item === "object") {
     return item as AmazonDspUnifiedEntity;
   }
-  if (errors.length > 0) {
-    const detail = errors
-      .flatMap((e) => (Array.isArray(e?.errors) ? e.errors : []))
+  if (errors.length > 0 && !item) {
+    const entries = errors.flatMap((e) => (Array.isArray(e?.errors) ? e.errors : []));
+    const detail = entries
       .map(
         (e) =>
           `[${e.code ?? "ERROR"}] ${e.message ?? "rejected"}${e.fieldLocation ? ` (at ${e.fieldLocation})` : ""}`
@@ -120,7 +136,17 @@ export function unwrapSingleMultiStatus(
     throw new McpError(
       JsonRpcErrorCode.InvalidParams,
       `Amazon DSP rejected the ${op} ${contract.displayName.toLowerCase()} request: ${detail || "no error detail"}`,
-      { error: errors, [AMAZON_MULTI_STATUS_KEY]: "item_error" }
+      {
+        error: errors,
+        // A 207 whose only entry for the item is an error: Amazon refused it
+        // (write-outcome.ts reads this as `refused` with Amazon's code).
+        httpStatus: 207,
+        [AMAZON_ITEM_ERROR_CODE_KEY]: entries.find((e) => typeof e?.code === "string")?.code,
+        [AMAZON_ITEM_ERROR_CODES_KEY]: entries
+          .map((e) => e?.code)
+          .filter((c): c is string => typeof c === "string"),
+        [AMAZON_MULTI_STATUS_KEY]: "item_error",
+      }
     );
   }
   throw new McpError(
@@ -397,14 +423,11 @@ export class AmazonDspService {
   }
 
   /**
-   * Remove one entity.
-   * - target / creativeAssociation → `POST /adsApi/v1/delete/{resource}`
-   *   `{ targetIds | adAssociationIds: [id] }` (DSPDeleteTarget /
-   *   DSPDeleteAdAssociation).
-   * - order / lineItem → LEGACY `PUT /dsp/orders|lineItems/{id} { state: "ARCHIVED" }`:
-   *   the Unified DSP spec has neither a delete for campaigns / ad groups nor
-   *   ARCHIVED in `DSPUpdateState`. Kept from before #234, never verified live.
-   * - creative → refused (no Unified delete/ads, no ARCHIVED update state).
+   * Remove one entity: target / creativeAssociation through
+   * `POST /adsApi/v1/delete/{resource}` `{ targetIds | adAssociationIds: [id] }`
+   * (DSPDeleteTarget / DSPDeleteAdAssociation). Every other type is refused
+   * (`deleteUnsupportedReason`): Amazon has no way to remove a campaign, ad
+   * group or ad.
    */
   async deleteEntity(
     entityType: AmazonDspEntityType,
@@ -412,39 +435,26 @@ export class AmazonDspService {
     entityId: string,
     context?: RequestContext,
     hooks?: WriteHooks
-  ): Promise<{ mode: AmazonDspRemovalMode; entity: unknown }> {
+  ): Promise<unknown> {
     const contract = getEntityContract(entityType);
     unsupported(contract.deleteUnsupportedReason, `Removing a ${entityType}`);
 
-    if (contract.unified.deleteIdsKey) {
-      hooks?.onDispatch?.();
-      await this.rateLimiter.consume("amazon_dsp:write", 3);
-      const raw = await this.unifiedPost(
-        unifiedEntityPath("delete", contract.unified.resource),
-        { [contract.unified.deleteIdsKey]: [entityId] },
-        accountId,
-        context
+    const deleteIdsKey = contract.unified.deleteIdsKey;
+    if (!deleteIdsKey) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Removing a ${entityType} is not supported on the Unified DSP API`
       );
-      return { mode: "unified_delete", entity: unwrapSingleMultiStatus(raw, contract, "delete") };
     }
-
-    if (contract.legacyArchive) {
-      const path = interpolatePath(contract.legacyArchive.pathTemplate, { entityId });
-      hooks?.onDispatch?.();
-      await this.rateLimiter.consume("amazon_dsp:write", 3);
-      const entity = await this.httpClient.put(
-        path,
-        { state: "ARCHIVED" },
-        context,
-        contract.legacyArchive.mediaType
-      );
-      return { mode: "legacy_archive", entity };
-    }
-
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Removing a ${entityType} is not supported on the Unified DSP API`
+    hooks?.onDispatch?.();
+    await this.rateLimiter.consume("amazon_dsp:write", 3);
+    const raw = await this.unifiedPost(
+      unifiedEntityPath("delete", contract.unified.resource),
+      { [deleteIdsKey]: [entityId] },
+      accountId,
+      context
     );
+    return unwrapSingleMultiStatus(raw, contract, "delete");
   }
 
   // ─── Advertiser accounts ────────────────────────────────────────
@@ -495,20 +505,46 @@ export class AmazonDspService {
     return { accounts, nextToken };
   }
 
-  // ─── Ad Previews (LEGACY — no Unified DSP equivalent) ───────────
+  // ─── Advertised product categories ─────────────────────────────
 
   /**
-   * `GET /dsp/creatives/{id}/preview` — kept from before #234; the Unified DSP
-   * spec has no preview operation. Whether a Unified `adId` is accepted here
-   * as a legacy creative ID is unverified.
+   * One page of `POST /dsp/v1/advertisedProductCategories/list`: Amazon's
+   * product category taxonomy, which a line-item create must name in
+   * `advertisedProductCategoryIds`. The call takes the profile scope header
+   * (it is not under `/adsApi/v1/`). Body `{ maxResults (1..1000, default 100),
+   * nextToken }`; answer `{ categories: [{ id, name, parentId? }], nextToken }`.
+   * basis: live 2026-12-11 (shape, maxResults and nextToken honoured; filter
+   * keys ignored), and a third-party description of the endpoint, since
+   * Amazon's public specs do not include it (`amazon_dsp.product_categories_api`).
    */
-  async getAdPreviews(creativeId: string, context?: RequestContext): Promise<unknown> {
+  async listProductCategories(
+    params: { maxResults?: number; nextToken?: string } = {},
+    context?: RequestContext
+  ): Promise<AmazonDspProductCategoryPage> {
+    const body: Record<string, unknown> = {};
+    if (params.maxResults !== undefined) body.maxResults = params.maxResults;
+    if (params.nextToken) body.nextToken = params.nextToken;
+
     await this.rateLimiter.consume("amazon_dsp:read");
-    return this.httpClient.get(
-      `/dsp/creatives/${encodePathSegment(creativeId, "creativeId")}/preview`,
+    const result = (await this.httpClient.post(
+      AMAZON_DSP_PRODUCT_CATEGORIES_PATH,
+      body,
+      context,
       undefined,
-      context
-    );
+      undefined,
+      undefined,
+      // A taxonomy list reads; it writes nothing.
+      { readOnly: true }
+    )) as Record<string, unknown> | undefined;
+
+    const categories = Array.isArray(result?.categories)
+      ? (result.categories as AmazonDspProductCategory[])
+      : [];
+    const nextToken =
+      typeof result?.nextToken === "string" && result.nextToken !== ""
+        ? result.nextToken
+        : undefined;
+    return { categories, nextToken };
   }
 
   // ─── Duplicate ──────────────────────────────────────────────────
