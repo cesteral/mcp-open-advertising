@@ -1579,6 +1579,7 @@
         "amazon_dsp_update_entity",
         "amazon_dsp_delete_entity",
         "amazon_dsp_list_advertisers",
+        "amazon_dsp_list_product_categories",
         "amazon_dsp_get_report",
         "amazon_dsp_get_report_breakdowns",
         "amazon_dsp_submit_report",

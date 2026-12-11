@@ -55,7 +55,7 @@ amazon_dsp_bulk_update_status({
 })
 \`\`\`
 
-**Status values:** \`ENABLED\`, \`PAUSED\`. ARCHIVED is not an update state on the Unified API — remove entities with \`amazon_dsp_delete_entity\`. Targets have no update at all.
+**Status values:** \`ENABLED\`, \`PAUSED\`. ARCHIVED is not an update state on the Unified API, and orders / line items / creatives cannot be deleted: pause them. \`amazon_dsp_delete_entity\` removes targets and creative associations. Targets have no update at all.
 
 ---
 

@@ -36,7 +36,7 @@ const TOOL_DESCRIPTION = `Update an Amazon DSP entity via the Amazon Ads Unified
 **Supported entity types:** ${getUpdatableEntityTypeEnum().join(", ")} (targets have no Unified update — delete and recreate)
 
 **Gotchas:**
-- \`state\` accepts ENABLED or PAUSED only; ARCHIVED is not an update state — use \`amazon_dsp_delete_entity\`
+- \`state\` accepts ENABLED or PAUSED only; ARCHIVED is not an update state, and Amazon has no way to delete or archive an order, line item or creative: pause it
 - Budgets are \`budgets[]\` of \`{ budgetType: "MONETARY", budgetValue: { monetaryBudgetValue: { monetaryBudget: { value } } }, recurrenceTimePeriod: "DAILY" | "LIFETIME" }\`; a legacy DAILY/LIFETIME \`budget\` is mapped
 - Use \`amazon_dsp_bulk_update_status\` for status-only changes`;
 
