@@ -28,10 +28,13 @@ Bid Manager reporting and query workflows for DV360 campaign performance analysi
 
 ### Credentials (stdio)
 
-| Variable               | Needed                              | Secret | What it is                                                         |
-| ---------------------- | ----------------------------------- | ------ | ------------------------------------------------------------------ |
-| `SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Bid Manager access. |
-| `SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.           |
+| Variable               | Needed                              | Secret | What it is                                                                                                                                |
+| ---------------------- | ----------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Bid Manager access.                                                                        |
+| `SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                                                                                  |
+| `DBM_CLIENT_ID`        | one of: oauth-user                  | no     | OAuth2 client ID (Desktop app), to run as your own Google user. Set with DBM_CLIENT_SECRET and DBM_REFRESH_TOKEN, and no service account. |
+| `DBM_CLIENT_SECRET`    | one of: oauth-user                  | yes    | OAuth2 client secret.                                                                                                                     |
+| `DBM_REFRESH_TOKEN`    | one of: oauth-user                  | yes    | OAuth2 refresh token for scope https://www.googleapis.com/auth/doubleclickbidmanager.                                                     |
 
 ### Claude Code, stdio
 

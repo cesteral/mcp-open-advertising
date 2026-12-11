@@ -185,7 +185,7 @@ export class AuthenticationError extends BidManagerError {
 export class CredentialsNotConfiguredError extends BidManagerError {
   constructor() {
     super(
-      "Bid Manager API credentials not configured. Set SERVICE_ACCOUNT_JSON or SERVICE_ACCOUNT_FILE.",
+      "Bid Manager API credentials not configured. Set SERVICE_ACCOUNT_FILE or SERVICE_ACCOUNT_JSON, or DBM_CLIENT_ID, DBM_CLIENT_SECRET and DBM_REFRESH_TOKEN.",
       {
         code: JsonRpcErrorCode.Unauthorized,
       }

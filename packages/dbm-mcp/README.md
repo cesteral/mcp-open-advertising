@@ -112,7 +112,7 @@ Prefer the category templates to the full catalogs: they keep the context small.
 | `oauth`                    | `Authorization: Bearer <JWT>` | Access token from an external OAuth server (JWKS) |
 | `none`                     | —                             | No authentication (development only)              |
 
-Set via `MCP_AUTH_MODE` environment variable. The `google-headers` headers are listed under Features above. In stdio mode the server reads a service account from `SERVICE_ACCOUNT_FILE` (path) or `SERVICE_ACCOUNT_JSON` (base64).
+Set via `MCP_AUTH_MODE` environment variable. The `google-headers` headers are listed under Features above. In stdio mode the server reads a service account from `SERVICE_ACCOUNT_FILE` (path) or `SERVICE_ACCOUNT_JSON` (base64). To run as your own Google user instead, set `DBM_CLIENT_ID`, `DBM_CLIENT_SECRET` and `DBM_REFRESH_TOKEN` (all three, and no service account); see [OAUTH_USER_SETUP.md](./docs/OAUTH_USER_SETUP.md).
 
 ## Architecture
 
@@ -171,6 +171,7 @@ See the root `.env.example` and [ENV-VARIABLES-GUIDE.md](../../docs/guides/ENV-V
 - `DBM_MCP_PORT`: Server port (default: 3001)
 - `DBM_MCP_HOST`: Server host (default: `127.0.0.1`, or `0.0.0.0` when `NODE_ENV=production`; `MCP_HTTP_HOST` overrides)
 - `SERVICE_ACCOUNT_FILE` / `SERVICE_ACCOUNT_JSON`: Service account for stdio mode (file path, or base64 JSON)
+- `DBM_CLIENT_ID` / `DBM_CLIENT_SECRET` / `DBM_REFRESH_TOKEN`: OAuth2 user refresh token for stdio mode, instead of a service account (all three, or none)
 - `DBM_RATE_LIMIT_PER_MINUTE`: Bid Manager calls per minute, per process (default: 10)
 - `REPORT_POLL_MAX_RETRIES` (30), `REPORT_POLL_INITIAL_DELAY_MS` (5000), `REPORT_POLL_MAX_DELAY_MS` (30000), `REPORT_QUERY_RETRIES` (5), `REPORT_RETRY_COOLDOWN_MS` (60000): report polling and retry
 - `REPORT_SYNC_MAX_WALL_TIME_MS`: Longest a `dbm_run_custom_query` call waits for its report (default: 240000)

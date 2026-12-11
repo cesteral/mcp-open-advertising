@@ -778,7 +778,7 @@
       "verifyBy": "2027-03-24",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/dbm-mcp/src/config/index.ts:41"]
+      "codeRefs": ["packages/dbm-mcp/src/config/index.ts:45"]
     },
     {
       "id": "dv360.rate_limit_default",
