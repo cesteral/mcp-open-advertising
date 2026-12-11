@@ -29,6 +29,8 @@ import {
   buildGAdsSnapshot,
   captureGAdsSnapshot,
   ENTITY_KIND_MAP,
+  linkedCampaignBudget,
+  readReferencedCampaignBudget,
   resolveGAdsCurrency,
   unwrapResource,
   type GAdsServiceLike,
@@ -50,7 +52,52 @@ export interface GAdsDryRunServiceLike extends GAdsServiceLike {
     entityId?: string,
     updateMask?: string,
     context?: RequestContext
-  ) => Promise<{ valid: boolean; errors?: string[] }>;
+  ) => Promise<{
+    valid: boolean;
+    errors?: string[];
+    issues?: Array<{ field: string; message: string }>;
+  }>;
+  /** Native validateOnly of a campaign created with a new budget (duplicate). */
+  validateCampaignWithNewBudget?: (
+    customerId: string,
+    budget: Record<string, unknown>,
+    campaign: Record<string, unknown>,
+    context?: RequestContext
+  ) => Promise<{
+    valid: boolean;
+    errors?: string[];
+    issues?: Array<{ field: string; message: string }>;
+  }>;
+}
+
+/**
+ * A failed validateOnly verdict as dry-run validation errors: one per Google
+ * Ads error, with `field` the failing field as a path into the call's `data`
+ * (Google's snake_case path in the payload's camelCase), when Google names one.
+ */
+function verdictErrors(
+  verdict: { errors?: string[]; issues?: Array<{ field: string; message: string }> },
+  fallback: string
+): DryRunValidationError[] {
+  if (verdict.issues && verdict.issues.length > 0) {
+    return verdict.issues.map(({ field, message }) => ({
+      code: "GOOGLE_ADS_VALIDATION",
+      message,
+      ...(field
+        ? { field: `data.${field.replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}` }
+        : {}),
+    }));
+  }
+  return (verdict.errors && verdict.errors.length > 0 ? verdict.errors : [fallback]).map(
+    (message) => ({ code: "GOOGLE_ADS_VALIDATION", message })
+  );
+}
+
+function maskFieldsOf(updateMask: string): string[] {
+  return updateMask
+    .split(",")
+    .map((f) => f.trim())
+    .filter(Boolean);
 }
 
 /**
@@ -67,19 +114,24 @@ export function applyGAdsPatch(
   preState: Record<string, unknown>,
   data: Record<string, unknown>,
   updateMask: string,
-  currency: string
+  currency: string,
+  linkedBudget?: Record<string, unknown>
 ): NormalizedEntitySnapshot | undefined {
   const applied: Record<string, any> = structuredClone(preState);
-  const maskFields = updateMask
-    .split(",")
-    .map((f) => f.trim())
-    .filter(Boolean);
+  const maskFields = maskFieldsOf(updateMask);
   for (const field of maskFields) {
     if (Object.prototype.hasOwnProperty.call(data, field)) {
       applied[field] = (data as Record<string, any>)[field];
     }
   }
-  const snapshot = buildGAdsSnapshot(entityType, customerId, entityId, applied, currency);
+  const snapshot = buildGAdsSnapshot(
+    entityType,
+    customerId,
+    entityId,
+    applied,
+    currency,
+    linkedBudget
+  );
   return snapshot ?? undefined;
 }
 
@@ -162,11 +214,7 @@ export async function runGAdsRemoveDryRun(
     );
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the removal"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the removal");
     }
   }
 
@@ -230,29 +278,44 @@ export function resolveGAdsDuplicateCapability(entityType: string): DispatchedCa
  * the create dry-run — only the governed tool name differs.
  */
 export async function runGAdsDuplicateDryRun(
-  args: GAdsCreateDryRunArgs,
+  args: GAdsCreateDryRunArgs & {
+    /**
+     * The new budget the copy is created with (the source's is not explicitly
+     * shared). Validated with the campaign in one validateOnly
+     * `googleAds:mutate`, and the expected post-state's budget.
+     */
+    newBudget?: Record<string, unknown>;
+  },
   gadsService: GAdsDryRunServiceLike,
   context: RequestContext
 ): Promise<DryRunResult> {
   let validationErrors: DryRunValidationError[] = [];
   let validationSource: DryRunResult["validationSource"] = "none";
-  if (gadsService.validateEntity) {
-    const verdict = await gadsService.validateEntity(
-      args.entityType,
-      args.customerId,
-      args.data,
-      "create",
-      undefined,
-      undefined,
-      context
-    );
+  const validate = args.newBudget
+    ? gadsService.validateCampaignWithNewBudget &&
+      ((ctx: RequestContext) =>
+        gadsService.validateCampaignWithNewBudget!(
+          args.customerId,
+          args.newBudget!,
+          args.data,
+          ctx
+        ))
+    : gadsService.validateEntity &&
+      ((ctx: RequestContext) =>
+        gadsService.validateEntity!(
+          args.entityType,
+          args.customerId,
+          args.data,
+          "create",
+          undefined,
+          undefined,
+          ctx
+        ));
+  if (validate) {
+    const verdict = await validate(context);
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the duplication"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the duplication");
     }
   }
 
@@ -260,7 +323,22 @@ export async function runGAdsDuplicateDryRun(
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
     const currency = await resolveGAdsCurrency(gadsService, args.customerId, context);
-    const snapshot = buildGAdsSnapshot(args.entityType, args.customerId, "", args.data, currency);
+    // A campaign's budget is the new budget created with it, or the existing
+    // budget `data.campaignBudget` names; unresolvable means unknown (null),
+    // never invented.
+    const linkedBudget =
+      args.entityType !== "campaign"
+        ? undefined
+        : (args.newBudget ??
+          (await readReferencedCampaignBudget(gadsService, args.customerId, args.data, context)));
+    const snapshot = buildGAdsSnapshot(
+      args.entityType,
+      args.customerId,
+      "",
+      args.data,
+      currency,
+      linkedBudget
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -304,11 +382,7 @@ export async function runGAdsCreateDryRun(
     );
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the creation"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the creation");
     }
   }
 
@@ -316,23 +390,39 @@ export async function runGAdsCreateDryRun(
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[args.entityType]) {
     const currency = await resolveGAdsCurrency(gadsService, args.customerId, context);
-    const snapshot = buildGAdsSnapshot(args.entityType, args.customerId, "", args.data, currency);
+    // A campaign's budget is the existing budget `data.campaignBudget` names;
+    // unresolvable means unknown (null), never invented.
+    const linkedBudget =
+      args.entityType === "campaign"
+        ? await readReferencedCampaignBudget(gadsService, args.customerId, args.data, context)
+        : undefined;
+    const snapshot = buildGAdsSnapshot(
+      args.entityType,
+      args.customerId,
+      "",
+      args.data,
+      currency,
+      linkedBudget
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
     }
   }
 
-  return assertGovernedDryRunResult(
-    {
-      wouldSucceed: validationErrors.length === 0 && expectedPostState !== undefined,
-      validationErrors,
-      validationSource,
-      expectedStateSource,
-      ...(expectedPostState ? { expectedPostState } : {}),
-    },
-    "gads_create_entity"
-  );
+  // Out-of-scope kinds (ad, keyword, asset) are token-gated but not
+  // snapshot-governed: they honestly produce no expected post-state, so the
+  // in-scope simulation guard is skipped for them (as in the remove dry run)
+  // and the native validateOnly verdict alone decides wouldSucceed.
+  const inScope = Boolean(ENTITY_KIND_MAP[args.entityType]);
+  const result: DryRunResult = {
+    wouldSucceed: validationErrors.length === 0 && (!inScope || expectedPostState !== undefined),
+    validationErrors,
+    validationSource,
+    expectedStateSource,
+    ...(expectedPostState ? { expectedPostState } : {}),
+  };
+  return inScope ? assertGovernedDryRunResult(result, "gads_create_entity") : result;
 }
 
 export interface GAdsDryRunArgs {
@@ -368,11 +458,7 @@ export async function runGAdsUpdateDryRun(
     );
     validationSource = "native_validator";
     if (!verdict.valid) {
-      validationErrors = (
-        verdict.errors && verdict.errors.length > 0
-          ? verdict.errors
-          : ["Google Ads rejected the mutation"]
-      ).map((message) => ({ code: "GOOGLE_ADS_VALIDATION", message }));
+      validationErrors = verdictErrors(verdict, "Google Ads rejected the mutation");
     }
   }
 
@@ -390,6 +476,15 @@ export async function runGAdsUpdateDryRun(
     if (row && typeof row === "object") {
       const resource = unwrapResource(input.entityType, row);
       if (resource) {
+        // A campaign's budget: the one it references now, or, when the patch
+        // moves it to another budget, that budget (unknown if unreadable).
+        const movesBudget =
+          input.entityType === "campaign" &&
+          maskFieldsOf(input.updateMask).includes("campaignBudget") &&
+          Object.prototype.hasOwnProperty.call(input.data, "campaignBudget");
+        const linkedBudget = movesBudget
+          ? await readReferencedCampaignBudget(gadsService, input.customerId, input.data, context)
+          : linkedCampaignBudget(input.entityType, row);
         const snapshot = applyGAdsPatch(
           input.entityType,
           input.customerId,
@@ -397,7 +492,8 @@ export async function runGAdsUpdateDryRun(
           resource,
           input.data,
           input.updateMask,
-          await resolveGAdsCurrency(gadsService, input.customerId, context)
+          await resolveGAdsCurrency(gadsService, input.customerId, context),
+          linkedBudget
         );
         if (snapshot) {
           expectedPostState = snapshot;
@@ -407,14 +503,15 @@ export async function runGAdsUpdateDryRun(
     }
   }
 
-  return assertGovernedDryRunResult(
-    {
-      wouldSucceed: validationErrors.length === 0,
-      validationErrors,
-      validationSource,
-      expectedStateSource,
-      ...(expectedPostState ? { expectedPostState } : {}),
-    },
-    "gads_update_entity"
-  );
+  // Out-of-scope kinds (ad, keyword) emit no snapshot; skip the in-scope guard.
+  const result: DryRunResult = {
+    wouldSucceed: validationErrors.length === 0,
+    validationErrors,
+    validationSource,
+    expectedStateSource,
+    ...(expectedPostState ? { expectedPostState } : {}),
+  };
+  return ENTITY_KIND_MAP[input.entityType]
+    ? assertGovernedDryRunResult(result, "gads_update_entity")
+    : result;
 }

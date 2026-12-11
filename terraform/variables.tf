@@ -263,10 +263,6 @@ variable "mcp_secret_env_vars" {
         secret_name = "cesteral-jwt-secret-key"
         version     = "latest"
       }
-      GADS_DEVELOPER_TOKEN = {
-        secret_name = "cesteral-gads-developer-token"
-        version     = "latest"
-      }
       GADS_CLIENT_ID = {
         secret_name = "cesteral-gads-client-id"
         version     = "latest"

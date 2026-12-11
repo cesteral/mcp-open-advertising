@@ -29,7 +29,6 @@
       "args": ["-y", "@cesteral/gads-mcp"],
       "env": {
         "MCP_TRANSPORT_MODE": "stdio",
-        "GADS_DEVELOPER_TOKEN": "${GADS_DEVELOPER_TOKEN}",
         "GADS_CLIENT_ID": "${GADS_CLIENT_ID}",
         "GADS_CLIENT_SECRET": "${GADS_CLIENT_SECRET}",
         "GADS_REFRESH_TOKEN": "${GADS_REFRESH_TOKEN}"

@@ -24,7 +24,7 @@ describe("Google Ads POST reads are re-sent after a 429 (readOnly)", () => {
   it("re-sends a GAQL search (POST googleAds:search) after a 429", async () => {
     const logger = pino({ level: "silent" });
     const client = new GAdsHttpClient(
-      { getAccessToken: async () => "t", developerToken: "d", loginCustomerId: undefined } as never,
+      { getAccessToken: async () => "t", loginCustomerId: undefined } as never,
       "https://googleads.googleapis.com/v26",
       logger
     );
@@ -42,7 +42,7 @@ describe("Google Ads POST reads are re-sent after a 429 (readOnly)", () => {
   it("does not re-send a mutate (a write) after the same 429", async () => {
     const logger = pino({ level: "silent" });
     const client = new GAdsHttpClient(
-      { getAccessToken: async () => "t", developerToken: "d", loginCustomerId: undefined } as never,
+      { getAccessToken: async () => "t", loginCustomerId: undefined } as never,
       "https://googleads.googleapis.com/v26",
       logger
     );

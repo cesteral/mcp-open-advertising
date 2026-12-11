@@ -17,20 +17,14 @@ export function buildSessionServices(
 }
 
 /**
- * Adapter from env vars, for stdio and none/jwt-mode HTTP. Needs the developer
- * token plus the OAuth2 client id, client secret and refresh token.
+ * Adapter from env vars, for stdio and none/jwt-mode HTTP. Needs the OAuth2
+ * client id, client secret and refresh token.
  */
 export function buildEnvAuthAdapter(cfg: AppConfig): GAdsAuthAdapter | undefined {
-  if (
-    !cfg.gadsDeveloperToken ||
-    !cfg.gadsClientId ||
-    !cfg.gadsClientSecret ||
-    !cfg.gadsRefreshToken
-  ) {
+  if (!cfg.gadsClientId || !cfg.gadsClientSecret || !cfg.gadsRefreshToken) {
     return undefined;
   }
   return new GAdsRefreshTokenAuthAdapter({
-    developerToken: cfg.gadsDeveloperToken,
     clientId: cfg.gadsClientId,
     clientSecret: cfg.gadsClientSecret,
     refreshToken: cfg.gadsRefreshToken,

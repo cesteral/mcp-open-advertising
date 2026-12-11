@@ -17,7 +17,7 @@ credential acquisition is different.
 | ---------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | **Meta Ads** _(recommended)_ | ~2 min _if_ you have Graph API Explorer access + ad-account permissions | Fastest evaluation. Token from Graph API Explorer.               |
 | **DV360**                    | ~15 min                                                                 | You already have a GCP project and can create a service account. |
-| **Google Ads**               | Hours to days                                                           | You've already been approved for a Google Ads developer token.   |
+| **Google Ads**               | ~30 min for test accounts; days for production access                   | Your Google Cloud project has Google Ads API access.             |
 
 If you don't have any of these credentials yet and just want to see the server
 work, jump to [No-credential evaluation](#no-credential-evaluation).
@@ -149,12 +149,17 @@ Connect it as in Path A, with port `3002` and a name like `dv360`.
 
 ---
 
-## Path C: Google Ads (hours to days for credentials)
+## Path C: Google Ads (minutes for test accounts, days for production)
 
-Pick this only if you already have a Google Ads developer token. New developer
-tokens require manual Google approval and can take days. The remaining
-credentials (OAuth2 client + refresh token) take another 15-30 min once you
-have the developer token.
+Google Ads needs no developer token: Google sunset them on 2026-09-09. API
+access belongs to the Google Cloud project that owns your OAuth2 client
+([access levels](https://developers.google.com/google-ads/api/docs/api-policy/access-levels)).
+A project that enables the Google Ads API gets Test access, which reaches test
+accounts only; production accounts need Explorer, Basic or Standard access,
+which you apply for on the
+[Google Ads API overview](https://console.cloud.google.com/google/ads-apis/overview)
+page in the Cloud Console and which can take days. The credentials themselves
+(OAuth2 client + refresh token) take 15-30 min.
 
 ### 1. Collect credentials
 
@@ -163,7 +168,6 @@ value comes from. You need:
 
 | Variable                 | Description                              |
 | ------------------------ | ---------------------------------------- |
-| `GADS_DEVELOPER_TOKEN`   | Google Ads developer token               |
 | `GADS_CLIENT_ID`         | OAuth2 client ID                         |
 | `GADS_CLIENT_SECRET`     | OAuth2 client secret                     |
 | `GADS_REFRESH_TOKEN`     | OAuth2 refresh token                     |

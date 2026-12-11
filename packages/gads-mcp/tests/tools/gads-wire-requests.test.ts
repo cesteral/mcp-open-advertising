@@ -20,13 +20,16 @@
  * `create` / `update` (+ `updateMask`, format `google-fieldmask`) / `remove`
  * (a resource-name string).
  *
- * Request headers (`developer-token`, `login-customer-id`) are not described
- * by the Discovery document, and the Google Ads REST auth guide
- * (developers.google.com) is unreachable from this repo's egress policy, so
- * those assertions are `basis: unverified (code-only)`.
+ * The `login-customer-id` request header is not described by the Discovery
+ * document, so that assertion is `basis: unverified (code-only)`. No
+ * `developer-token` header is sent. basis: Google Ads API, "Developer token"
+ * (https://developers.google.com/google-ads/api/docs/api-policy/developer-token):
+ * developer tokens were sunset on 2026-09-09; sending one "is optional and
+ * ignored by the API servers", and a future major version will reject it.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { writeOutcomeOf } from "@cesteral/shared";
 import { mcpConfig } from "../../src/config/index.js";
 import {
   createEntityLogic,
@@ -138,12 +141,12 @@ function searches(): WireRequest[] {
 
 /**
  * basis: Authorization is the OAuth2 bearer from the refresh exchange;
- * `developer-token` / `login-customer-id` header names — unverified (code-only),
- * see the file header.
+ * `login-customer-id` header name — unverified (code-only); no
+ * `developer-token` header (sunset 2026-09-09) — see the file header.
  */
 function expectGAdsHeaders(req: WireRequest) {
   expect(req.headers["authorization"]).toBe(`Bearer ${TEST_ACCESS_TOKEN}`);
-  expect(req.headers["developer-token"]).toBe(TEST_CREDENTIALS.developerToken);
+  expect(req.headers).not.toHaveProperty("developer-token");
   expect(req.headers["login-customer-id"]).toBe(TEST_CREDENTIALS.loginCustomerId);
   expect(req.headers["content-type"]).toBe("application/json");
 }
@@ -619,6 +622,333 @@ describe("gads_duplicate_entity → googleAds.search then campaigns.mutate (crea
     expect(executingMutates()).toHaveLength(0);
     const validate = apiRequests().find((r) => r.path.endsWith(":mutate"));
     expect((validate?.body as { validateOnly?: boolean }).validateOnly).toBe(true);
+  });
+});
+
+describe("gads_duplicate_entity → the copy's own budget when the source's is not shared", () => {
+  const SOURCE = {
+    resourceName: `customers/${CID}/campaigns/321`,
+    id: "321",
+    name: "Source",
+    status: "PAUSED",
+    advertisingChannelType: "SEARCH",
+    containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+    campaignBudget: `customers/${CID}/campaignBudgets/444`,
+    biddingStrategyType: "MANUAL_CPC",
+    manualCpc: {},
+  };
+  /** The attributed `campaign_budget` the duplicate read selects beside the campaign. */
+  const BUDGET = {
+    resourceName: `customers/${CID}/campaignBudgets/444`,
+    amountMicros: "10000000",
+    period: "DAILY",
+    deliveryMethod: "STANDARD",
+    type: "STANDARD",
+    explicitlyShared: false,
+  };
+  const TEMP_BUDGET = `customers/${CID}/campaignBudgets/-1`;
+
+  function routeGoogleAdsMutate(response: unknown, status?: number) {
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/googleAds:mutate`,
+      response,
+      ...(status ? { status } : {}),
+    });
+  }
+
+  const ATOMIC_OK = {
+    mutateOperationResponses: [
+      { campaignBudgetResult: { resourceName: `customers/${CID}/campaignBudgets/445` } },
+      { campaignResult: { resourceName: `customers/${CID}/campaigns/322` } },
+    ],
+  };
+
+  it("creates a new budget and the copy in one atomic googleAds:mutate", async () => {
+    routeSearch([{ campaign: SOURCE, campaignBudget: BUDGET }]);
+    routeGoogleAdsMutate(ATOMIC_OK);
+
+    const result = await duplicateEntityLogic(
+      DuplicateEntityInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityId: "321",
+        options: { name: "Source (copy)" },
+      }),
+      ctx,
+      sdk
+    );
+
+    // basis: Google Ads API v26 field reference
+    // (https://developers.google.com/google-ads/api/fields/v26/campaign_budget):
+    // `campaign_budget.explicitly_shared`, `.delivery_method`, `.type` are
+    // selectable with `campaign`.
+    const [read] = searches();
+    expect((read?.body as { query: string }).query).toMatch(
+      /campaign_budget\.explicitly_shared, campaign_budget\.delivery_method, campaign_budget\.type FROM campaign /
+    );
+
+    const req = onlyExecutingMutate();
+    expectGAdsHeaders(req);
+    // basis: Google Ads API v26 Discovery (revision 20261208),
+    // `customers.googleAds.mutate` — POST `v26/customers/{+customerId}/googleAds:mutate`;
+    // "you can atomically create a campaign and a campaign budget"; a temp
+    // resource name puts "a negative number in the part of the name that the
+    // server would normally allocate", and "Resources must be created with a
+    // temp name before the name can be reused", so the budget comes first.
+    // `Services__MutateGoogleAdsRequest.partialFailure` defaults to false (one
+    // transaction), so it is not sent. `Resources__CampaignBudget.explicitlyShared`
+    // "Defaults to true if unspecified in a create operation", so false is
+    // sent; `name` is omitted: "Campaign budgets that are not explicitly
+    // shared derive their name from the attached campaign's name".
+    expect(req.method).toBe("POST");
+    expect(req.url).toBe(`${API}/customers/${CID}/googleAds:mutate`);
+    expect(req.body).toEqual({
+      mutateOperations: [
+        {
+          campaignBudgetOperation: {
+            create: {
+              explicitlyShared: false,
+              amountMicros: "10000000",
+              period: "DAILY",
+              deliveryMethod: "STANDARD",
+              type: "STANDARD",
+              resourceName: TEMP_BUDGET,
+            },
+          },
+        },
+        {
+          campaignOperation: {
+            create: {
+              name: "Source (copy)",
+              status: "PAUSED",
+              advertisingChannelType: "SEARCH",
+              containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+              campaignBudget: TEMP_BUDGET,
+              manualCpc: {},
+            },
+          },
+        },
+      ],
+    });
+    expect(executingMutates().filter((r) => r.path.endsWith("/campaigns:mutate"))).toHaveLength(0);
+    expect(result.writeOutcome?.state).toBe("applied");
+    expect(result.copyAdjustments).toEqual([
+      expect.stringMatching(/^campaignBudget: the source's budget is not explicitly shared/),
+    ]);
+    // The copy is re-read by the campaign id from `campaignResult`.
+    expect(
+      searches().some((r) => /WHERE campaign\.id = 322\b/.test((r.body as { query: string }).query))
+    ).toBe(true);
+    expect(result.after?.budget.daily).toEqual({ amountMinor: 1000, currency: "USD" });
+  });
+
+  it("a CUSTOM_PERIOD budget is copied as totalAmountMicros only", async () => {
+    routeSearch([
+      {
+        campaign: SOURCE,
+        campaignBudget: {
+          ...BUDGET,
+          amountMicros: undefined,
+          period: "CUSTOM_PERIOD",
+          totalAmountMicros: "500000000",
+        },
+      },
+    ]);
+    routeGoogleAdsMutate(ATOMIC_OK);
+    await duplicateEntityLogic(
+      DuplicateEntityInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityId: "321",
+      }),
+      ctx,
+      sdk
+    );
+    // basis: `Resources__CampaignBudget.totalAmountMicros` — "used *only* when
+    // the CampaignBudget `period` is set to `CUSTOM_PERIOD`"; "mutually
+    // exclusive with 'amount_micros'".
+    const body = onlyExecutingMutate().body as {
+      mutateOperations: Array<{ campaignBudgetOperation?: { create: Record<string, unknown> } }>;
+    };
+    expect(body.mutateOperations[0]?.campaignBudgetOperation?.create).toEqual({
+      explicitlyShared: false,
+      totalAmountMicros: "500000000",
+      period: "CUSTOM_PERIOD",
+      deliveryMethod: "STANDARD",
+      type: "STANDARD",
+      resourceName: TEMP_BUDGET,
+    });
+  });
+
+  it("an explicitly shared budget is reused through campaigns:mutate", async () => {
+    routeSearch([{ campaign: SOURCE, campaignBudget: { ...BUDGET, explicitlyShared: true } }]);
+    routeMutate("campaigns", { results: [{ resourceName: `customers/${CID}/campaigns/322` }] });
+    const result = await duplicateEntityLogic(
+      DuplicateEntityInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityId: "321",
+      }),
+      ctx,
+      sdk
+    );
+    // basis: `Resources__CampaignBudget.explicitlyShared` — "If true, the
+    // budget was created with the purpose of sharing across one or more campaigns."
+    const req = onlyExecutingMutate();
+    expect(req.url).toBe(`${API}/customers/${CID}/campaigns:mutate`);
+    const create = (req.body as { operations: Array<{ create: Record<string, unknown> }> })
+      .operations[0]?.create;
+    expect(create?.campaignBudget).toBe(`customers/${CID}/campaignBudgets/444`);
+    expect(result.copyAdjustments).toBeUndefined();
+  });
+
+  it("a budget named in options is the caller's, whatever the source's", async () => {
+    routeSearch([{ campaign: SOURCE, campaignBudget: BUDGET }]);
+    routeMutate("campaigns", { results: [{ resourceName: `customers/${CID}/campaigns/322` }] });
+    await duplicateEntityLogic(
+      DuplicateEntityInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityId: "321",
+        options: { campaignBudget: `customers/${CID}/campaignBudgets/555` },
+      }),
+      ctx,
+      sdk
+    );
+    // basis: `Services__CampaignOperation.create` with `Resources__Campaign.campaignBudget`
+    // ("The resource name of the campaign budget of the campaign").
+    const req = onlyExecutingMutate();
+    expect(req.url).toBe(`${API}/customers/${CID}/campaigns:mutate`);
+    const create = (req.body as { operations: Array<{ create: Record<string, unknown> }> })
+      .operations[0]?.create;
+    expect(create?.campaignBudget).toBe(`customers/${CID}/campaignBudgets/555`);
+  });
+
+  it("a refused atomic mutate is refused as a whole: nothing else is sent", async () => {
+    routeSearch([{ campaign: SOURCE, campaignBudget: BUDGET }]);
+    routeGoogleAdsMutate(
+      {
+        error: {
+          code: 400,
+          message: "Request contains an invalid argument.",
+          status: "INVALID_ARGUMENT",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { campaignError: "DUPLICATE_CAMPAIGN_NAME" },
+                  message: "Campaign name is already assigned to another campaign.",
+                  location: {
+                    fieldPathElements: [
+                      { fieldName: "mutate_operations", index: 1 },
+                      { fieldName: "campaign_operation" },
+                      { fieldName: "create" },
+                      { fieldName: "name" },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+      400
+    );
+    // basis: `Services__MutateGoogleAdsRequest.partialFailure` — "If false,
+    // all operations will be carried out in one transaction if and only if
+    // they are all valid", so the new budget was not created either.
+    const err = await duplicateEntityLogic(
+      DuplicateEntityInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityId: "321",
+      }),
+      ctx,
+      sdk
+    ).catch((e: unknown) => e);
+    expect(writeOutcomeOf(err)?.state).toBe("refused");
+    expect(executingMutates()).toHaveLength(1);
+  });
+
+  it("dry_run validates budget + copy in one validateOnly googleAds:mutate", async () => {
+    routeSearch([{ campaign: SOURCE, campaignBudget: BUDGET }]);
+    routeGoogleAdsMutate({});
+    const result = await duplicateEntityLogic(
+      DuplicateEntityInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityId: "321",
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    expect(executingMutates()).toHaveLength(0);
+    const validates = apiRequests().filter((r) => r.path.endsWith(":mutate"));
+    expect(validates).toHaveLength(1);
+    // basis: `Services__MutateGoogleAdsRequest.validateOnly` — "If true, the
+    // request is validated but not executed."
+    expect(validates[0]?.url).toBe(`${API}/customers/${CID}/googleAds:mutate`);
+    expect((validates[0]?.body as { validateOnly?: boolean }).validateOnly).toBe(true);
+    expect((validates[0]?.body as { mutateOperations: unknown[] }).mutateOperations).toHaveLength(
+      2
+    );
+    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.dryRun?.validationSource).toBe("native_validator");
+    // The expected post-state carries the source budget's amount, in minor units.
+    expect(result.dryRun?.expectedPostState?.budget.daily).toEqual({
+      amountMinor: 1000,
+      currency: "USD",
+    });
+    expect(result.copyAdjustments?.[0]).toMatch(/^campaignBudget:/);
+  });
+
+  it("dry_run reports a validateOnly rejection with the failing campaign field", async () => {
+    routeSearch([{ campaign: SOURCE, campaignBudget: BUDGET }]);
+    routeGoogleAdsMutate(
+      {
+        error: {
+          code: 400,
+          message: "Request contains an invalid argument.",
+          status: "INVALID_ARGUMENT",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { campaignBudgetError: "NON_MULTIPLE_OF_MINIMUM_CURRENCY_UNIT" },
+                  message: "The budget amount is not a multiple of the minimum unit.",
+                  location: {
+                    fieldPathElements: [
+                      { fieldName: "mutate_operations", index: 0 },
+                      { fieldName: "campaign_budget_operation" },
+                      { fieldName: "create" },
+                      { fieldName: "amount_micros" },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+      400
+    );
+    const result = await duplicateEntityLogic(
+      DuplicateEntityInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityId: "321",
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    expect(result.dryRun?.wouldSucceed).toBe(false);
+    expect(result.dryRun?.validationErrors[0]?.field).toBe("data.campaignBudget.amountMicros");
   });
 });
 

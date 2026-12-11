@@ -571,12 +571,6 @@
         "stdio": {
           "env": [
             {
-              "name": "GADS_DEVELOPER_TOKEN",
-              "requirement": "required",
-              "secret": true,
-              "description": "Google Ads developer token."
-            },
-            {
               "name": "GADS_CLIENT_ID",
               "requirement": "required",
               "secret": false,
@@ -604,12 +598,6 @@
         },
         "http": {
           "headers": [
-            {
-              "name": "X-Gads-Developer-Token",
-              "requirement": "required",
-              "env": "GADS_DEVELOPER_TOKEN",
-              "description": "Google Ads developer token."
-            },
             {
               "name": "X-Gads-Client-Id",
               "requirement": "required",
