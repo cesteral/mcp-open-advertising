@@ -184,6 +184,8 @@ describe("Bid Manager report footer is not data", () => {
       sdk()
     );
     expect(result.budget.spent).toBe(16.5);
+    // No currency given: unknown (ISO XXX), never a USD default.
+    expect(result.budget.currency).toBe("XXX");
     expect(result.pacing.actualSpendPercent).toBe(16.5);
   });
 
