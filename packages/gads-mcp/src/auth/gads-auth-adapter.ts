@@ -8,14 +8,19 @@
  * Uses OAuth2 refresh token flow to obtain access tokens.
  * Token endpoint: https://oauth2.googleapis.com/token
  *
- * Google Ads API requires three credentials per request:
+ * Google Ads API requests carry:
  *  1. OAuth2 access token (via refresh token exchange)
- *  2. Developer token (static 22-char string, per company)
- *  3. Login customer ID (optional, for manager account access)
+ *  2. Login customer ID (optional, for manager account access)
+ *
+ * No developer token: Google sunset them on 2026-09-09 ("optional and ignored
+ * by the API servers", and to be rejected in a future major version;
+ * https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
+ * API access levels now belong to the Google Cloud project that owns the OAuth
+ * client (https://developers.google.com/google-ads/api/docs/api-policy/access-levels).
  *
  * Caching + single-flight refresh live in OAuth2RefreshAdapterBase; this
  * subclass owns the Google-specific exchange request and exposes the
- * developer-token / login-customer-id carrier fields.
+ * login-customer-id carrier field.
  */
 
 import {
@@ -38,8 +43,6 @@ export interface GAdsCredentials {
   clientSecret: string;
   /** OAuth2 refresh token */
   refreshToken: string;
-  /** Google Ads developer token (required for all API calls) */
-  developerToken: string;
   /** Login customer ID for manager account access (optional, no dashes) */
   loginCustomerId?: string;
 }
@@ -50,7 +53,6 @@ export interface GAdsCredentials {
 export interface GAdsAuthAdapter {
   getAccessToken(): Promise<string>;
   validate(): Promise<void>;
-  readonly developerToken: string;
   readonly loginCustomerId: string | undefined;
 }
 
@@ -65,7 +67,6 @@ export class GAdsRefreshTokenAuthAdapter
   private static readonly TOKEN_URL = "https://oauth2.googleapis.com/token";
   private static readonly TOKEN_TIMEOUT_MS = 10_000;
 
-  private readonly _developerToken: string;
   private readonly _loginCustomerId: string | undefined;
 
   constructor(credentials: GAdsCredentials) {
@@ -117,12 +118,7 @@ export class GAdsRefreshTokenAuthAdapter
         };
       },
     });
-    this._developerToken = credentials.developerToken;
     this._loginCustomerId = credentials.loginCustomerId;
-  }
-
-  get developerToken(): string {
-    return this._developerToken;
   }
 
   get loginCustomerId(): string | undefined {
@@ -137,7 +133,6 @@ export class GAdsRefreshTokenAuthAdapter
 /**
  * Parse Google Ads credentials from HTTP headers.
  * Expects:
- *   X-GAds-Developer-Token
  *   X-GAds-Client-Id
  *   X-GAds-Client-Secret
  *   X-GAds-Refresh-Token
@@ -146,7 +141,6 @@ export class GAdsRefreshTokenAuthAdapter
 export function parseGAdsCredentialsFromHeaders(
   headers: Record<string, string | string[] | undefined>
 ): GAdsCredentials {
-  const developerToken = extractHeader(headers, "x-gads-developer-token");
   const clientId = extractHeader(headers, "x-gads-client-id");
   const clientSecret = extractHeader(headers, "x-gads-client-secret");
   const refreshToken = extractHeader(headers, "x-gads-refresh-token");
@@ -162,15 +156,11 @@ export function parseGAdsCredentialsFromHeaders(
     throw new Error("Missing required header: X-GAds-Refresh-Token");
   }
 
-  if (!developerToken) {
-    throw authSettingError("Missing required header: X-GAds-Developer-Token");
-  }
-
   if (!clientId) {
     throw authSettingError("Missing required header: X-GAds-Client-Id");
   }
 
-  return { developerToken, clientId, clientSecret, refreshToken, loginCustomerId };
+  return { clientId, clientSecret, refreshToken, loginCustomerId };
 }
 
 /**

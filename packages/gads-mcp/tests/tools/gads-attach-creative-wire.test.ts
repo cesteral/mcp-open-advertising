@@ -10,9 +10,10 @@
  *   https://googleads.googleapis.com/$discovery/rest?version=v26
  *   revision 20261110 (read 2026-11-17; the revision gads-wire-requests.test.ts
  *   cites). Schema names drop the `GoogleAdsGoogleadsV26` prefix.
- * Header names (`developer-token`, `login-customer-id`) are not described by
- * the Discovery document: `basis: unverified (code-only)`, as in
- * gads-wire-requests.test.ts.
+ * The `login-customer-id` header name is not described by the Discovery
+ * document: `basis: unverified (code-only)`, as in gads-wire-requests.test.ts.
+ * No `developer-token` header is sent (sunset 2026-09-09; basis:
+ * https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -97,12 +98,17 @@ describe("gads_attach_creative → customers.adGroupAds.mutate create", () => {
     // ad `Resources__Ad` }. `Resources__Ad` has `name` ("currently only
     // supported for … ImageAd …"), `finalUrls` (string[]) and `imageAd`
     // `Common__ImageAdInfo`, whose `imageAsset` is `Common__AdImageAsset`
-    // { asset: string (the asset resource name) }.
+    // { asset: string (the asset resource name) }. `Resources__Ad.displayUrl`
+    // ("The URL that appears in the ad description for some ad formats"):
+    // basis: live validateOnly probe 2026-12-11 — an image ad without it is
+    // answered `fieldError REQUIRED` at `operations[0].create.ad.display_url`,
+    // and the same create with the final URL's hostname as displayUrl passes.
     expect(req.method).toBe("POST");
     expect(req.url).toBe(`${API}/customers/${CID}/adGroupAds:mutate`);
-    // basis: unverified (code-only) for the developer-token / login-customer-id names.
+    // basis: unverified (code-only) for the login-customer-id name; no
+    // developer-token (sunset, see the file header).
     expect(req.headers["authorization"]).toBe(`Bearer ${TEST_ACCESS_TOKEN}`);
-    expect(req.headers["developer-token"]).toBe(TEST_CREDENTIALS.developerToken);
+    expect(req.headers).not.toHaveProperty("developer-token");
     expect(req.headers["login-customer-id"]).toBe(TEST_CREDENTIALS.loginCustomerId);
     expect(req.body).toEqual({
       operations: [
@@ -113,6 +119,7 @@ describe("gads_attach_creative → customers.adGroupAds.mutate create", () => {
             ad: {
               name: "Banner 300x250",
               finalUrls: ["https://example.com/sale"],
+              displayUrl: "example.com",
               imageAd: { imageAsset: { asset: ASSET } },
             },
           },

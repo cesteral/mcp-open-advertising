@@ -81,6 +81,8 @@ describe("the shipped ledger", () => {
     ["ttd.bulk_job_poll_fields", "2026-10-01"],
     ["ttd.bulk_mutation_limits", "2026-10-01"],
     ["google_ads.api_version", "2026-11-13"],
+    // Read with curl from Google's Developer token, Access levels and AuthorizationErrorEnum pages.
+    ["google_ads.developer_token_sunset", "2026-12-10"],
     ["dv360.api_version", "2026-11-13"],
     ["dbm.api_version", "2026-11-13"],
     ["cm360.api_version", "2026-11-13"],

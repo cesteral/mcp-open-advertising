@@ -92,7 +92,7 @@ curl -X POST http://localhost:3010/mcp \
 
 ## Authentication
 
-SA360 uses OAuth2 refresh token authentication. Unlike Google Ads, **no developer token** is required.
+SA360 uses OAuth2 refresh token authentication. No developer token is required.
 
 ### HTTP Mode (sa360-headers)
 
@@ -392,7 +392,7 @@ Prompts: `sa360_tool_schema_exploration`, `sa360_query_language_workflow`, `sa36
 | **cost_micros convention**       | All monetary values are in micros (1,000,000 = 1 currency unit). Divide by 1M for display.                                                       |
 | **Dual API**                     | Reporting API v0 for reads, legacy v2 API for conversions and async reports. Both take the same Bearer token; only v0 sends `login-customer-id`. |
 | **login-customer-id**            | Required for MCC (manager) accounts to access sub-accounts. Set via `SA360_LOGIN_CUSTOMER_ID`.                                                   |
-| **No developer token**           | Unlike Google Ads, SA360 does not require a developer token — just OAuth2 credentials.                                                           |
+| **No developer token**           | SA360 does not require a developer token — just OAuth2 credentials.                                                                              |
 | **90-day conversion window**     | Conversions older than 90 days are rejected by the v2 API.                                                                                       |
 
 ## Rate Limiting

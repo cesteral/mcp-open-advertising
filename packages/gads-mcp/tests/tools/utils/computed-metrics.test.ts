@@ -8,6 +8,22 @@ import {
 } from "../../../src/mcp-server/tools/utils/computed-metrics.js";
 
 describe("computeMetrics", () => {
+  it("reads the camelCase names the REST answer uses", () => {
+    // basis: a live googleAds:search row (2026-12-11) carried
+    // { clicks, conversions, costMicros, impressions } — camelCase JSON names.
+    const result = computeMetrics({
+      costMicros: "5000000",
+      conversions: "10",
+      conversionsValue: "100",
+      impressions: "1000",
+    });
+    expect(result).toEqual({ cpa: 0.5, roas: 20, cpm: 5 });
+  });
+
+  it("ROAS is unknown (null) when conversions_value was not selected", () => {
+    expect(computeMetrics({ costMicros: "5000000", impressions: "1" }).roas).toBeNull();
+  });
+
   it("computes CPA correctly", () => {
     const result = computeMetrics({
       cost_micros: "5000000",
