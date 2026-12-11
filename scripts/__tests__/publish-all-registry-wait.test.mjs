@@ -347,8 +347,10 @@ describe("publish-all.sh --registry-only against a lagging npm", () => {
 
   it("shares one retry deadline across all servers instead of N x the delays", () => {
     // Every server keeps failing with the npm 404. Per-server delays of
-    // 1+1+1+1 s would sleep 4 s for each of the 13 servers (52 s); the shared
-    // 2 s budget ends the whole step in about 2 s of sleep.
+    // 1+1+1+1 s would sleep 4 s for each server (52 s for 13); the shared 2 s
+    // budget ends the whole step in about 2 s of sleep. The count of servers
+    // comes from registry.json: the scaffold smoke job adds one.
+    const n = servers().length;
     const { code, out, ms } = run(
       {
         PUBLISHER_404: "99",
@@ -359,15 +361,15 @@ describe("publish-all.sh --registry-only against a lagging npm", () => {
     );
 
     expect(code).not.toBe(0);
-    expect(out).toContain("MCP Registry publish failed for 13 package(s)");
+    expect(out).toContain(`MCP Registry publish failed for ${n} package(s)`);
     expect(out).toContain("retry budget (2s, shared by all servers) is spent");
     const pub = calls("pub-");
-    expect(Object.keys(pub)).toHaveLength(13);
+    expect(Object.keys(pub)).toHaveLength(n);
     // one call each, plus at most one retry per second of budget (+1 for
     // SECONDS' whole-second ticks)
     const total = Object.values(pub).reduce((a, b) => a + b, 0);
-    expect(total).toBeLessThanOrEqual(13 + 3);
-    expect(Object.values(pub).filter((n) => n === 1).length).toBeGreaterThanOrEqual(11);
+    expect(total).toBeLessThanOrEqual(n + 3);
+    expect(Object.values(pub).filter((c) => c === 1).length).toBeGreaterThanOrEqual(n - 2);
     expect(ms).toBeLessThan(10_000);
   });
 
