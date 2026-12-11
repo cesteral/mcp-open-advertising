@@ -22,7 +22,9 @@ Pass a \`dspAdvertiserId\` as \`accountId\` to the entity and reporting tools (i
 
 By default Amazon returns **global accounts only**. Set \`isGlobalAccount: false\` to list non-global (single-marketplace) accounts; to see every account, run both.
 
-Pagination is cursor-based: when \`pagination.nextCursor\` is non-null, call again with \`nextToken\` set to it. A page can be empty and still carry a next cursor, so keep going until it is null.`;
+Pagination is cursor-based: when \`pagination.nextCursor\` is non-null, call again with \`nextToken\` set to it. A page can be empty and still carry a next cursor, so keep going until it is null. Amazon does not hold to the page size: a page can hold more accounts than \`pageSize\`.
+
+The text lists one line per account with its DSP advertiser ID in each region; the full accounts, including every country's \`profileId\` in \`alternateIds\`, are in the structured result.`;
 
 export const ListAdvertisersInputSchema = z
   .object({
@@ -39,7 +41,7 @@ export const ListAdvertisersInputSchema = z
       .max(100)
       .optional()
       .describe(
-        "Maximum accounts per page (Amazon's maxResults: 10-100, default 100). A page may hold fewer."
+        "Amazon's maxResults (10-100, default 100). Amazon treats it as a hint: a page can hold fewer accounts, or more."
       ),
     nextToken: z
       .string()
@@ -93,28 +95,48 @@ export async function listAdvertisersLogic(
   };
 }
 
-/** One line per DSP advertiser ID: the value the model passes as `accountId`. */
-function dspAdvertiserLines(accounts: AmazonDspAdvertiserAccount[]): string[] {
-  const lines: string[] = [];
+/**
+ * One line per account: its DSP advertiser ID in each region (the value the
+ * model passes as `accountId`), or a separate line when it has none. The full
+ * accounts stay in the structured result only: an account's `alternateIds`
+ * also list a `profileId` for every country it sells in. Live, 2026-12-11, one
+ * page printed as JSON was more than ten times the 25,000-character response
+ * limit and was cut, and one line per DSP ID per region nearly reached it.
+ */
+function accountLines(accounts: AmazonDspAdvertiserAccount[]): {
+  dsp: string[];
+  other: string[];
+} {
+  const dsp: string[] = [];
+  const other: string[] = [];
   for (const account of accounts) {
-    for (const alt of account.alternateIds ?? []) {
-      if (!alt.dspAdvertiserId) continue;
-      const name = account.displayName ? ` — ${account.displayName}` : "";
-      lines.push(
-        `accountId ${alt.dspAdvertiserId} (region ${alt.region ?? "?"}, ${account.advertiserAccountId})${name}`
-      );
+    const name = account.displayName ? ` — ${account.displayName}` : "";
+    const ids = (account.alternateIds ?? [])
+      .filter((alt) => alt.dspAdvertiserId)
+      .map((alt) => `${alt.dspAdvertiserId} (${alt.region ?? "?"})`);
+    if (ids.length > 0) {
+      dsp.push(`accountId ${ids.join(", ")} — ${account.advertiserAccountId}${name}`);
+    } else {
+      other.push(`${account.advertiserAccountId}${name}`);
     }
   }
-  return lines;
+  return { dsp, other };
 }
 
 export function listAdvertisersResponseFormatter(result: ListAdvertisersOutput): McpTextContent[] {
-  const lines = dspAdvertiserLines(result.advertiserAccounts as AmazonDspAdvertiserAccount[]);
-  const summary = lines.length > 0 ? `\nDSP advertiser IDs:\n${lines.join("\n")}\n` : "";
+  const { dsp, other } = accountLines(result.advertiserAccounts as AmazonDspAdvertiserAccount[]);
+  const sections: string[] = [];
+  if (dsp.length > 0) {
+    sections.push(
+      `DSP advertiser IDs (pass the one for this server's region as accountId):\n${dsp.join("\n")}`
+    );
+  }
+  if (other.length > 0) sections.push(`Accounts with no DSP advertiser ID:\n${other.join("\n")}`);
+  const body = sections.length > 0 ? `\n\n${sections.join("\n\n")}` : "";
   return [
     {
       type: "text" as const,
-      text: `Found ${result.count} advertiser account(s)\n${summary}\n${JSON.stringify(result.advertiserAccounts, null, 2)}${formatPaginationHint(result.pagination)}\n\nTimestamp: ${result.timestamp}`,
+      text: `Found ${result.count} advertiser account(s)${body}${formatPaginationHint(result.pagination)}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }

@@ -114,6 +114,24 @@ describe("AmazonDspHttpClient", () => {
     expect(mockFetch.mock.calls[1][3].headers["Amazon-Advertising-API-Scope"]).toBe("profile_123");
   });
 
+  it("sends Amazon-Advertising-API-Scope on the Unified commitment paths", async () => {
+    // basis: live Amazon, 2026-12-11 — the commitment and commitment-spend
+    // operations answer 400 "profile ID required" without the scope header,
+    // which unified-api-dsp.json does not declare.
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({}),
+    });
+    await client.get("/adsApi/v1/commitments/dsp");
+    await client.post("/adsApi/v1/retrieve/commitmentSpends/dsp", { commitmentIds: [] });
+    await client.post("/adsApi/v1/retrieve/campaignForecasts/dsp", {});
+    expect(mockFetch.mock.calls[0][3].headers["Amazon-Advertising-API-Scope"]).toBe("profile_123");
+    expect(mockFetch.mock.calls[1][3].headers["Amazon-Advertising-API-Scope"]).toBe("profile_123");
+    expect(mockFetch.mock.calls[2][3].headers["Amazon-Advertising-API-Scope"]).toBeUndefined();
+  });
+
   it("keeps the legacy Amazon-Advertising-API-ClientId header on /dsp/* and reporting paths", async () => {
     mockFetch.mockResolvedValue({
       ok: true,

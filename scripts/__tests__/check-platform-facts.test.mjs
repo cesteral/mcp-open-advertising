@@ -90,6 +90,7 @@ describe("the shipped ledger", () => {
     ["sa360.legacy_api_version", "2026-11-13"],
     ["ttd.api_version", "2026-11-13"],
     ["amazon_dsp.refresh_token_expires_at_365_days", "2026-11-13"],
+    ["amazon_dsp.commitments_profile_scope_header", "2026-12-11"],
     ["linkedin.api_version", "2026-11-13"],
     ["linkedin.rest_is_the_versioned_surface", "2026-10-01"],
     ["linkedin.campaigns_are_account_scoped", "2026-10-01"],

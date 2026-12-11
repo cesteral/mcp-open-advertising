@@ -2,6 +2,7 @@
   "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`.",
   "package": "amazon-dsp-mcp",
   "$backfill": "Everything starts at `declared`. The 2026-05-15 live run (7 PASS / 2 FAIL / 13 SKIP) recorded no definitionHash, so none of its results can be bound to a definition. It also flags one of its own passes as false, which is why a green row in a live-test report is not by itself promotable evidence.",
+  "$evidence": "A supervised read-only run on 2026-12-11 against the Amazon Ads API EU host (advertising-api-eu.amazon.com), using a test LwA app with the refresh-token flow and an agency DSP profile. Entity reads went to one test advertiser holding one paused campaign and no ad groups or ads; nothing was written. Fixes found during the run are in the same PR, and a tool whose definition changed was run again after the fix.",
   "tools": {
     "amazon_dsp_submit_report": {
       "status": "declared",
@@ -26,6 +27,52 @@
     "amazon_dsp_create_entity": {
       "status": "declared",
       "note": "FAIL on 2026-05-15 (#4, Amazon LwA enrollment) against the pre-#234 /dsp/orders surface. Governed write, not verified; since #234 it writes to POST /adsApi/v1/create/* and has never been exercised live."
+    },
+    "amazon_dsp_get_campaign_forecast": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "Only a campaign with no active flights (a 207 carrying one ORDER_FORECAST_NO_ACTIVE_FLIGHTS warning), run again after this PR's schema fix. No forecast with metrics has been returned."
+    },
+    "amazon_dsp_get_commitment": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 \"profile ID required\"."
+    },
+    "amazon_dsp_get_commitment_spend": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 \"profile ID required\"."
+    },
+    "amazon_dsp_get_commitments": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 \"profile ID required\"."
+    },
+    "amazon_dsp_get_entity": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "A campaign only, including its snapshot (lifetime budget from the flight budget, run again after this PR's fix). No ad group or ad has been read."
+    },
+    "amazon_dsp_get_report": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "Submit, poll and download completed on a test advertiser with no delivery, so the report had no rows; real rows have not been parsed on the current definition."
+    },
+    "amazon_dsp_list_advertisers": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "9282c7209a205d6b0644eee69d7af272b62e853decb08c7c448345c06e34c9ca",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Global accounts (a full page, each with a dspAdvertiserId per region) and the non-global filter (an empty page carrying a nextToken). Run again after this PR's change to the text."
+    },
+    "amazon_dsp_list_commitments": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 \"profile ID required\"."
+    },
+    "amazon_dsp_list_entities": {
+      "status": "declared",
+      "testedAt": "2026-12-11",
+      "note": "All five kinds answered 200 on a test advertiser, but only campaigns returned a row; ad group, ad, target and ad association rows have never been parsed."
     }
   }
 }

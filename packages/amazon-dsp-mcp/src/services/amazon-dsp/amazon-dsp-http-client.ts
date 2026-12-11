@@ -9,6 +9,7 @@ import {
   AMAZON_ADS_V1_HEADERS,
   AMAZON_LEGACY_CLIENT_ID_HEADER,
   isAmazonAdsV1Path,
+  needsProfileScopeHeader,
 } from "./amazon-dsp-v1-api-contract.js";
 
 // Amazon DSP returns bare `{"message":"Too Many Requests"}` on 429 with NO
@@ -69,8 +70,9 @@ function buildAmazonDspNextAction(
  *   reporting carry `Amazon-Advertising-API-Scope: {profileId}` and
  *   `Amazon-Advertising-API-ClientId`. The Unified API (`/adsApi/v1/*` —
  *   entity management since #234, commitments, forecasts) carries
- *   `Amazon-Ads-ClientId` and no scope header (see
- *   amazon-dsp-v1-api-contract.ts for the spec reference)
+ *   `Amazon-Ads-ClientId`, and the scope header only on the commitment paths,
+ *   which Amazon refuses without it although the spec declares none (see
+ *   amazon-dsp-v1-api-contract.ts)
  * - Per-call headers (e.g. `Amazon-Ads-AccountId`) are passed via `extraHeaders`
  * - Response is raw JSON (no TikTok-style { code: 0, data: ... } envelope)
  */
@@ -222,8 +224,9 @@ export class AmazonDspHttpClient {
           // and Amazon-Ads-AccountId (unified-api-dsp.json), and the DSP
           // migration guide §2 lists Amazon-Advertising-API-Scope as "Not used"
           // (amzn/ads-advanced-tools-docs @ e25aace0). Legacy `/dsp/*` and DSP
-          // reporting keep the profile scope header.
-          if (!v1) {
+          // reporting keep the profile scope header, and so do the Unified
+          // commitment paths, which Amazon refuses without it.
+          if (needsProfileScopeHeader(path)) {
             headers["Amazon-Advertising-API-Scope"] = this.profileId;
           }
           if (options?.body && !headers["Content-Type"]) {

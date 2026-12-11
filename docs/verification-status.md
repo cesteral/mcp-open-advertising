@@ -17,7 +17,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Server | Tools | Live-verified | Changed since test | Partly tested | Not verified |
 | --- | --- | --- | --- | --- | --- |
-| [amazon-dsp-mcp](#amazon-dsp-mcp) | 28 | 0 | 0 | 0 | 28 |
+| [amazon-dsp-mcp](#amazon-dsp-mcp) | 28 | 1 | 0 | 8 | 19 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 6 | 0 | 0 | 0 | 6 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
@@ -46,17 +46,17 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `amazon_dsp_download_report` | Not verified |  | Exercised live 2026-05-15 against real campaign performance data. Unbound: no definitionHash recorded. |
 | `amazon_dsp_duplicate_entity` | Not verified |  |  |
 | `amazon_dsp_get_ad_preview` | Not verified |  |  |
-| `amazon_dsp_get_campaign_forecast` | Not verified |  |  |
-| `amazon_dsp_get_commitment` | Not verified |  |  |
-| `amazon_dsp_get_commitment_spend` | Not verified |  |  |
-| `amazon_dsp_get_commitments` | Not verified |  |  |
-| `amazon_dsp_get_entity` | Not verified |  |  |
+| `amazon_dsp_get_campaign_forecast` | ◐ Partly tested | 2026-12-11 | Only a campaign with no active flights (a 207 carrying one ORDER_FORECAST_NO_ACTIVE_FLIGHTS warning), run again after this PR's schema fix. No forecast with metrics has been returned. |
+| `amazon_dsp_get_commitment` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_get_commitment_spend` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_get_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_get_entity` | ◐ Partly tested | 2026-12-11 | A campaign only, including its snapshot (lifetime budget from the flight budget, run again after this PR's fix). No ad group or ad has been read. |
 | `amazon_dsp_get_pacing_status` | Not verified |  |  |
-| `amazon_dsp_get_report` | Not verified |  |  |
+| `amazon_dsp_get_report` | ◐ Partly tested | 2026-12-11 | Submit, poll and download completed on a test advertiser with no delivery, so the report had no rows; real rows have not been parsed on the current definition. |
 | `amazon_dsp_get_report_breakdowns` | Not verified |  |  |
-| `amazon_dsp_list_advertisers` | Not verified |  |  |
-| `amazon_dsp_list_commitments` | Not verified |  |  |
-| `amazon_dsp_list_entities` | Not verified |  |  |
+| `amazon_dsp_list_advertisers` | ✅ Live-verified | 2026-12-11 | Global accounts (a full page, each with a dspAdvertiserId per region) and the non-global filter (an empty page carrying a nextToken). Run again after this PR's change to the text. |
+| `amazon_dsp_list_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_list_entities` | ◐ Partly tested | 2026-12-11 | All five kinds answered 200 on a test advertiser, but only campaigns returned a row; ad group, ad, target and ad association rows have never been parsed. |
 | `amazon_dsp_search_tools` | Not verified |  |  |
 | `amazon_dsp_submit_report` | Not verified |  | Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download). Unbound: no definitionHash recorded. |
 | `amazon_dsp_update_commitment` | Not verified |  |  |
