@@ -19,7 +19,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | --- | --- | --- | --- | --- | --- |
 | [amazon-dsp-mcp](#amazon-dsp-mcp) | 29 | 4 | 0 | 15 | 10 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
-| [dbm-mcp](#dbm-mcp) | 6 | 6 | 0 | 0 | 0 |
+| [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
 | [gads-mcp](#gads-mcp) | 20 | 19 | 1 | 0 | 0 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
@@ -100,6 +100,8 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `dbm_get_historical_metrics` | ✅ Live-verified | 2026-12-11 | Daily over 7 days and weekly over 10 weeks (monthly ran before the fix only). After the fix there is no footer period, dates are ISO, and the daily series equals the raw report rows. |
 | `dbm_get_pacing_status` | ✅ Live-verified | 2026-12-11 | A month flight with a caller-supplied budget: spend, expected and actual percent and projection are plausible after the fix, and an omitted currency is reported as XXX instead of USD. |
 | `dbm_get_performance_metrics` | ✅ Live-verified | 2026-12-11 | Same campaign and dates: CPM, CTR, CPC and CPA derived from the corrected totals and checked by hand. No revenue is tracked on the advertiser, so ROAS is 0. |
+| `dbm_list_advertisers` | ✅ Live-verified | 2026-12-11 | Listed a partner's advertisers with id, partner, name, status and currency; pageSize 1 paged through with the returned cursor, the last page ended with no cursor, and a partner with no visible advertisers returned an empty page. A partner id the credential cannot use was refused by DV360 with HTTP 400, returned as -32602. |
+| `dbm_list_partners` | ✅ Live-verified | 2026-12-11 | Listed the partners the test credential can access, with id, name, status and currency; a small pageSize returned a cursor and the next page returned the following partners. With a token issued for Bid Manager alone, the call refused with HTTP 403 (-32005) and the hint to re-authorize with the display-video scope. |
 | `dbm_run_custom_query` | ✅ Live-verified | 2026-12-11 | rows mode with columns, summary mode, aggregateBy (dimension columns no longer summed), a cost metric without the currency dimension (Bid Manager's 400 now carries the hint), and an unknown metric (-32602). Every temporary query was deleted afterwards; none was left in the account. |
 | `dbm_search_tools` | ✅ Live-verified | 2026-12-11 | Ran a natural-language query and got ranked results; for 'overspending its budget' delivery ranks above pacing, the same ranking issue as #513. |
 

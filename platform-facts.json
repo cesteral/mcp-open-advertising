@@ -42,7 +42,7 @@
       "verifyBy": "2027-02-11",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/dbm-mcp/src/services/session-services.ts:42"]
+      "codeRefs": ["packages/dbm-mcp/src/services/session-services.ts:45"]
     },
     {
       "id": "dbm.report_csv_end_of_data",
@@ -71,7 +71,7 @@
       "verifyBy": "2027-06-09",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/dbm-mcp/src/utils/errors/bid-manager-errors.ts:81"],
+      "codeRefs": ["packages/dbm-mcp/src/utils/errors/bid-manager-errors.ts:82"],
       "note": "Observed live on 2026-12-11 with the test account: queries.create grouped by FILTER_DATE only refused METRIC_TOTAL_MEDIA_COST_ADVERTISER, METRIC_REVENUE_ADVERTISER, METRIC_TOTAL_MEDIA_COST_ECPM_ADVERTISER and METRIC_TRUEVIEW_CPV_ADVERTISER (advertiser message) and METRIC_TOTAL_MEDIA_COST_PARTNER (partner message), and accepted METRIC_TOTAL_MEDIA_COST_USD (the query was deleted at once). The rule is not stated on a vendor page found, so unverified; the METRIC_*_ADVERTISER / *_PARTNER generalisation beyond those metrics is inferred."
     },
     {

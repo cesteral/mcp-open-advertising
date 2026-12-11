@@ -15,6 +15,7 @@ import type { GoogleAuthAdapter, RateLimiter } from "@cesteral/shared";
 import { SessionServiceStore } from "@cesteral/shared";
 export { SessionServiceStore } from "@cesteral/shared";
 import { BidManagerService } from "./bid-manager/BidManagerService.js";
+import { DisplayVideoService } from "./display-video/DisplayVideoService.js";
 import { createGoogleAuthFromAdapter } from "./bid-manager/auth-bridge.js";
 import type { AppConfig } from "../config/index.js";
 
@@ -23,6 +24,8 @@ import type { AppConfig } from "../config/index.js";
  */
 export interface SessionServices {
   bidManagerService: BidManagerService;
+  /** DV360 API reads for account discovery (partners, advertisers). */
+  displayVideoService: DisplayVideoService;
 }
 
 /**
@@ -46,8 +49,13 @@ export function createSessionServices(
   // Create BidManagerService with the pre-initialized client
   const bidManagerService = new BidManagerService(config, logger, bidManagerClient, rateLimiter);
 
+  // DV360 API (v4) client on the same credential, for account listing only.
+  const displayVideoClient = google.displayvideo({ version: "v4", auth: googleAuth });
+  const displayVideoService = new DisplayVideoService(logger, displayVideoClient, rateLimiter);
+
   return {
     bidManagerService,
+    displayVideoService,
   };
 }
 

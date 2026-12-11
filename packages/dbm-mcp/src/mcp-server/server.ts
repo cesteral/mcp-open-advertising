@@ -22,6 +22,8 @@ export const dbmWorkflowIdByToolName: Record<string, string> = {
   dbm_get_historical_metrics: "mcp.troubleshoot.delivery",
   dbm_get_pacing_status: "mcp.troubleshoot.delivery",
   dbm_run_custom_query: "mcp.execute.dbm_custom_query",
+  dbm_list_partners: "mcp.execute.dbm_entity_read",
+  dbm_list_advertisers: "mcp.execute.dbm_entity_read",
 };
 
 /**
@@ -44,7 +46,7 @@ export async function createMcpServer(
       "DV360 reporting and metrics via Bid Manager API v2. Provides read-only access to campaign delivery, performance, pacing, and historical data.",
     instructions:
       "DV360 reporting server. Provides read-only access to campaign delivery metrics, performance data, pacing, and historical trends via Bid Manager API v2. " +
-      "Start with dbm_get_campaign_delivery or dbm_get_pacing_status. Use dbm_run_custom_query for advanced Bid Manager reports. " +
+      "Use dbm_list_partners and dbm_list_advertisers to discover advertiser IDs, then dbm_get_campaign_delivery or dbm_get_pacing_status. Use dbm_run_custom_query for advanced Bid Manager reports. " +
       "See MCP Resources for metric/filter references and query examples.",
     tools: allTools,
     resources: allResources,

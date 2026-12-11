@@ -1,7 +1,7 @@
 {
   "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. dbm-mcp is ungoverned, so these entries only feed docs/verification-status.md.",
   "package": "dbm-mcp",
-  "$evidence": "A supervised live run on 2026-12-11 against the Bid Manager API v2, using the operator's own OAuth login in stdio mode. All six tools are read-only; they ran against a real advertiser with delivery, because the test advertiser has none. Fixes found during the run are in the same PR, and every tool was re-run live on the fixed definitions it is bound to here.",
+  "$evidence": "A supervised live run on 2026-12-11 against the Bid Manager API v2, using the operator's own OAuth login in stdio mode. All six reporting tools are read-only; they ran against a real advertiser with delivery, because the test advertiser has none. Fixes found during the run are in the same PR, and every tool was re-run live on the fixed definitions it is bound to here. The two account-listing tools (dbm_list_partners, dbm_list_advertisers) were run the same day against the Display & Video 360 API v4, with the same login re-authorized for the display-video scope.",
   "tools": {
     "dbm_get_campaign_delivery": {
       "status": "live-verified",
@@ -26,6 +26,18 @@
       "verifiedDefinitionHash": "2744c6bd146954720403a17bd9e0d3346c2aff01bdcfe4e4f5bdbeb1540185b9",
       "verifiedAt": "2026-12-11",
       "evidence": "Same campaign and dates: CPM, CTR, CPC and CPA derived from the corrected totals and checked by hand. No revenue is tracked on the advertiser, so ROAS is 0."
+    },
+    "dbm_list_advertisers": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "bda259ce5eefc88d31c24d79d2b00e0174e3f80dba8ba8c091e930352cd12d40",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Listed a partner's advertisers with id, partner, name, status and currency; pageSize 1 paged through with the returned cursor, the last page ended with no cursor, and a partner with no visible advertisers returned an empty page. A partner id the credential cannot use was refused by DV360 with HTTP 400, returned as -32602."
+    },
+    "dbm_list_partners": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "6e0cc1eda8c90fde974cf332981a9a943f634bd0cfe32d0fad63d3c8814de46d",
+      "verifiedAt": "2026-12-11",
+      "evidence": "Listed the partners the test credential can access, with id, name, status and currency; a small pageSize returned a cursor and the next page returned the following partners. With a token issued for Bid Manager alone, the call refused with HTTP 403 (-32005) and the hint to re-authorize with the display-video scope."
     },
     "dbm_run_custom_query": {
       "status": "live-verified",

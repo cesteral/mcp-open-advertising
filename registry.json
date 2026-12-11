@@ -20,6 +20,8 @@
       "platform_display_name": "DBM",
       "documentation_url": "https://developers.google.com/bid-manager",
       "tools": [
+        "dbm_list_partners",
+        "dbm_list_advertisers",
         "dbm_get_campaign_delivery",
         "dbm_get_performance_metrics",
         "dbm_get_historical_metrics",
@@ -91,7 +93,7 @@
               "requirement": "alternative",
               "secret": true,
               "group": "oauth-user",
-              "description": "OAuth2 refresh token for scope https://www.googleapis.com/auth/doubleclickbidmanager."
+              "description": "OAuth2 refresh token for scopes https://www.googleapis.com/auth/doubleclickbidmanager and https://www.googleapis.com/auth/display-video (the second only for dbm_list_partners and dbm_list_advertisers)."
             }
           ]
         },
