@@ -28,7 +28,8 @@ For available options, fetch these MCP Resources:
 - query-examples://dbm - Example queries for common use cases
 
 Common groupBys: FILTER_DATE, FILTER_MEDIA_PLAN, FILTER_LINE_ITEM, FILTER_DEVICE_TYPE
-Common metrics: METRIC_IMPRESSIONS, METRIC_CLICKS, METRIC_CTR, METRIC_TOTAL_MEDIA_COST_ADVERTISER`;
+Common metrics: METRIC_IMPRESSIONS, METRIC_CLICKS, METRIC_CTR, METRIC_TOTAL_MEDIA_COST_ADVERTISER
+A METRIC_*_ADVERTISER metric needs FILTER_ADVERTISER_CURRENCY in groupBys (METRIC_*_PARTNER: FILTER_PARTNER_CURRENCY), or Bid Manager rejects the query.`;
 
 /**
  * Input schema - uses simplified string types to stay under stdio limits
@@ -267,7 +268,7 @@ export const runCustomQueryTool: ToolDefinition<
       label: "Campaign delivery with preset date range",
       input: {
         reportType: "STANDARD",
-        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN"],
+        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN", "FILTER_ADVERTISER_CURRENCY"],
         metrics: ["METRIC_IMPRESSIONS", "METRIC_CLICKS", "METRIC_TOTAL_MEDIA_COST_ADVERTISER"],
         dateRange: { preset: "LAST_7_DAYS" },
       },
@@ -276,7 +277,7 @@ export const runCustomQueryTool: ToolDefinition<
       label: "Custom date range with advertiser filter",
       input: {
         reportType: "STANDARD",
-        groupBys: ["FILTER_ADVERTISER", "FILTER_LINE_ITEM"],
+        groupBys: ["FILTER_ADVERTISER", "FILTER_LINE_ITEM", "FILTER_ADVERTISER_CURRENCY"],
         metrics: ["METRIC_IMPRESSIONS", "METRIC_REVENUE_ADVERTISER"],
         filters: [{ type: "FILTER_ADVERTISER", value: "1234567" }],
         dateRange: { startDate: "2025-01-01", endDate: "2025-01-31" },
