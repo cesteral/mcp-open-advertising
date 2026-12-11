@@ -256,6 +256,11 @@ describe("AmazonDspHttpClient", () => {
       expect(err.message).toContain("Not authorized to access this resource");
       expect(err.message).not.toMatch(/re-consent/);
       expect(mockAdapter.validate).toHaveBeenCalledTimes(1);
+      // A consumer that reads data.httpStatus before the code (governance) must
+      // not see a 401 here, or it treats a live credential as dead.
+      const data = err.data as Record<string, unknown>;
+      expect(data.httpStatus).toBeUndefined();
+      expect(data.amazonHttpStatus).toBe(401);
     });
 
     it("keeps Unauthorized when the credential fails validation too", async () => {

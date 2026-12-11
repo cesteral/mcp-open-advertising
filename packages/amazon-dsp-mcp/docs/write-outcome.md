@@ -39,6 +39,7 @@ None of these says that the request was not processed or that nothing was applie
 - No answer (a timeout, a dropped connection), a 5xx, a 408, a 2xx whose body is not JSON, or does not parse as the expected shape.
 - A 207 with no success or error entry for the item, with both, with an error entry that carries no code, or with an ambiguous code (above).
 - A failure raised locally after the tool started but before a request left (the token fetch, the local rate limiter), as for Meta.
+- A 401 on a credential that still validates, answered Forbidden as a permission denial. Its `data` carries the status as `amazonHttpStatus`, not `httpStatus`, so a consumer does not read it as a dead credential; with no `httpStatus` the write is `unknown`.
 - A 2xx that does not confirm the write:
   - a create must name the created item with its own id (`campaignId`, `adGroupId`, ...);
   - a commitment create must name `commitmentId`; a commitment update must name the commitment that was asked to change (a different id leaves `updated: false`);

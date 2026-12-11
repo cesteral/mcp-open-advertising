@@ -183,8 +183,14 @@ export class AmazonDspHttpClient {
    * stdio mode leaves the server unusable until restart, so a 401 is checked
    * against the credential's own validation call first: when that still
    * succeeds the credential is alive and the 401 is a permission denial,
-   * answered Forbidden with the same `data`. When validation fails too, the
-   * original Unauthorized stands.
+   * answered Forbidden. When validation fails too, the original Unauthorized
+   * stands.
+   *
+   * The Forbidden error's `data` drops `httpStatus` and keeps the status as
+   * `amazonHttpStatus`: a client that reads `data.httpStatus` before the code
+   * (governance's upstream-unauthorized check) would otherwise take the 401 as
+   * a dead credential, spend a renewal and mark a working connection
+   * Reconnect required. A write that ends here is `unknown`, as before.
    */
   private async reclassifyPermissionDenial(error: unknown): Promise<unknown> {
     if (!(error instanceof McpError) || error.code !== JsonRpcErrorCode.Unauthorized) {
@@ -198,7 +204,7 @@ export class AmazonDspHttpClient {
     return new McpError(
       JsonRpcErrorCode.Forbidden,
       `Amazon answered 401 for this call, but the credential is valid (its advertiser-account query still succeeds): the Login with Amazon app or user is not entitled to this API or advertiser. Re-authorizing will not help; ask Amazon to grant the app access.\n\nAmazon's answer: ${error.message.split("\n\nAction required:")[0]}`,
-      error.data,
+      permissionDenialData(error.data),
       { cause: error }
     );
   }
@@ -273,4 +279,11 @@ function normalizeHeaders(headers?: RequestInit["headers"]): Record<string, stri
     normalized[key] = Array.isArray(value) ? value.join(", ") : String(value);
   }
   return normalized;
+}
+
+/** `data` of a reclassified 401: everything but `httpStatus`, which moves to `amazonHttpStatus`. */
+function permissionDenialData(data: unknown): Record<string, unknown> | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const { httpStatus, ...rest } = data as Record<string, unknown>;
+  return httpStatus === undefined ? rest : { ...rest, amazonHttpStatus: httpStatus };
 }
