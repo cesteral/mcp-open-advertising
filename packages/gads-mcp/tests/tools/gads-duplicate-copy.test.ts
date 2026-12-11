@@ -100,6 +100,13 @@ describe("buildGAdsDuplicateCopy — bidding", () => {
         "campaign.manual_cpc.enhanced_cpc_enabled",
       ])
     );
+    // basis: v26 answers PROHIBITED_FIELD_IN_SELECT_CLAUSE for these four
+    // (live 400, 2026-12-11); the v26 campaign field reference lists none of them.
+    for (const scheme of ["maximize_conversions", "maximize_conversion_value"]) {
+      for (const p of ["cpc_bid_ceiling_micros", "cpc_bid_floor_micros"]) {
+        expect(CAMPAIGN_BIDDING_SELECT_FIELDS).not.toContain(`campaign.${scheme}.${p}`);
+      }
+    }
     // Parameterless schemes are identified by the type alone, never selected.
     expect(CAMPAIGN_BIDDING_SELECT_FIELDS.some((f) => f.startsWith("campaign.manual_cpm"))).toBe(
       false

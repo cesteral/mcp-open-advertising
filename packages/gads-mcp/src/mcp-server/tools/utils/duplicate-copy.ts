@@ -39,18 +39,14 @@ const STANDARD_SCHEMES: Record<string, { field: string; params: readonly string[
   MANUAL_CPV: { field: "manualCpv", params: [] },
   MANUAL_CPA: { field: "manualCpa", params: [] },
   TARGET_CPV: { field: "targetCpv", params: [] },
-  MAXIMIZE_CONVERSIONS: {
-    field: "maximizeConversions",
-    params: ["targetCpaMicros", "cpcBidCeilingMicros", "cpcBidFloorMicros"],
-  },
+  // `cpcBidCeilingMicros` / `cpcBidFloorMicros` of these two schemes are not
+  // campaign GAQL fields: v26 answers PROHIBITED_FIELD_IN_SELECT_CLAUSE for
+  // them (live, 2026-12-11) and the v26 campaign field reference lists only the
+  // parameters below. They cannot be read, so a copy cannot carry them.
+  MAXIMIZE_CONVERSIONS: { field: "maximizeConversions", params: ["targetCpaMicros"] },
   MAXIMIZE_CONVERSION_VALUE: {
     field: "maximizeConversionValue",
-    params: [
-      "targetRoas",
-      "targetRoasTolerancePercentMillis",
-      "cpcBidCeilingMicros",
-      "cpcBidFloorMicros",
-    ],
+    params: ["targetRoas", "targetRoasTolerancePercentMillis"],
   },
   TARGET_CPA: {
     field: "targetCpa",
@@ -91,12 +87,15 @@ const ALL_SCHEME_FIELDS: readonly string[] = [
 const toSnake = (camel: string): string => camel.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /**
- * GAQL fields the duplicate read adds to the campaign's default SELECT.
- * basis: unverified — field names are the snake_case of the Discovery
- * properties above; that each is GAQL-selectable could not be checked
- * (developers.google.com's field reference is unreachable from here).
- * `campaign.bidding_strategy_type` / `campaign.bidding_strategy` are also
- * selected by the sa360 v0 catalog and Google's client examples.
+ * GAQL fields the duplicate read adds to the campaign's default SELECT: the
+ * snake_case of the scheme parameters above.
+ * basis: Google Ads API v26 campaign field reference
+ * (https://developers.google.com/google-ads/api/fields/v26/campaign, read
+ * 2026-12-11) lists every one of them, plus `campaign.bidding_strategy_type`
+ * and `campaign.bidding_strategy`. It lists no `cpc_bid_ceiling_micros` /
+ * `cpc_bid_floor_micros` under `maximize_conversions` or
+ * `maximize_conversion_value`, and v26 rejected selecting those four with
+ * `queryError PROHIBITED_FIELD_IN_SELECT_CLAUSE` (live 400, 2026-12-11).
  */
 export const CAMPAIGN_BIDDING_SELECT_FIELDS: readonly string[] = [
   "campaign.bidding_strategy_type",
