@@ -363,16 +363,19 @@ export async function runGAdsCreateDryRun(
     }
   }
 
-  return assertGovernedDryRunResult(
-    {
-      wouldSucceed: validationErrors.length === 0 && expectedPostState !== undefined,
-      validationErrors,
-      validationSource,
-      expectedStateSource,
-      ...(expectedPostState ? { expectedPostState } : {}),
-    },
-    "gads_create_entity"
-  );
+  // Out-of-scope kinds (ad, keyword, asset) are token-gated but not
+  // snapshot-governed: they honestly produce no expected post-state, so the
+  // in-scope simulation guard is skipped for them (as in the remove dry run)
+  // and the native validateOnly verdict alone decides wouldSucceed.
+  const inScope = Boolean(ENTITY_KIND_MAP[args.entityType]);
+  const result: DryRunResult = {
+    wouldSucceed: validationErrors.length === 0 && (!inScope || expectedPostState !== undefined),
+    validationErrors,
+    validationSource,
+    expectedStateSource,
+    ...(expectedPostState ? { expectedPostState } : {}),
+  };
+  return inScope ? assertGovernedDryRunResult(result, "gads_create_entity") : result;
 }
 
 export interface GAdsDryRunArgs {
@@ -457,14 +460,15 @@ export async function runGAdsUpdateDryRun(
     }
   }
 
-  return assertGovernedDryRunResult(
-    {
-      wouldSucceed: validationErrors.length === 0,
-      validationErrors,
-      validationSource,
-      expectedStateSource,
-      ...(expectedPostState ? { expectedPostState } : {}),
-    },
-    "gads_update_entity"
-  );
+  // Out-of-scope kinds (ad, keyword) emit no snapshot; skip the in-scope guard.
+  const result: DryRunResult = {
+    wouldSucceed: validationErrors.length === 0,
+    validationErrors,
+    validationSource,
+    expectedStateSource,
+    ...(expectedPostState ? { expectedPostState } : {}),
+  };
+  return ENTITY_KIND_MAP[input.entityType]
+    ? assertGovernedDryRunResult(result, "gads_update_entity")
+    : result;
 }
