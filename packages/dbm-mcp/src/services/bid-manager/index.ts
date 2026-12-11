@@ -74,8 +74,10 @@ export type {
 
 // Report parser utilities
 export {
-  // Generic CSV parser
+  // Report CSV parser (data rows only)
+  parseBidManagerReport,
   csvToJson,
+  type BidManagerReportTable,
   // Value parsers
   parseNumericValue,
   parseIntValue,

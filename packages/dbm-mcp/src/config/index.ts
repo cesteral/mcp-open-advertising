@@ -33,6 +33,10 @@ const ConfigSchema = BaseConfigSchema.extend({
   // Stdio-mode fallback credentials (env vars only, not used in HTTP mode)
   serviceAccountJson: z.string().optional(), // Base64 encoded service account JSON
   serviceAccountFile: z.string().optional(), // Path to service account JSON file
+  // Stdio alternative: a Google OAuth2 user refresh token (a developer's own Google login)
+  dbmClientId: z.string().optional(),
+  dbmClientSecret: z.string().optional(),
+  dbmRefreshToken: z.string().optional(),
 
   // Rate Limiting
   // Conservative default: platform_quota / max_instances (10).
@@ -88,6 +92,9 @@ export function parseConfig(): AppConfig {
     // Stdio-mode fallback credentials
     serviceAccountJson: process.env.SERVICE_ACCOUNT_JSON,
     serviceAccountFile: process.env.SERVICE_ACCOUNT_FILE,
+    dbmClientId: process.env.DBM_CLIENT_ID,
+    dbmClientSecret: process.env.DBM_CLIENT_SECRET,
+    dbmRefreshToken: process.env.DBM_REFRESH_TOKEN,
 
     // Rate Limiting. DBM_RATE_LIMIT_PER_MINUTE matches the fleet's
     // <PLATFORM>_RATE_LIMIT_PER_MINUTE; the unprefixed RATE_LIMIT_PER_MINUTE

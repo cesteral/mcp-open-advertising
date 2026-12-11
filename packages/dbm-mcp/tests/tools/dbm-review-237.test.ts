@@ -179,4 +179,47 @@ describe("dbm review #15: pacing is not real-time and not always in dollars", ()
     expect(block.text).toContain("Projected End Spend: 1120.00 GBP");
     expect(block.text).not.toContain("$");
   });
+
+  // Never default to USD (live test 2026-12-11; same rule as the shared
+  // pacing factory's currencyOptional): an unstated currency is ISO XXX.
+  it("prints amounts without a code when the currency is unknown", () => {
+    const [block] = getPacingStatusResponseFormatter(
+      {
+        advertiserId: "1",
+        campaignId: "2",
+        budget: { total: 1000, spent: 400, remaining: 600, currency: "XXX" },
+        flight: {
+          startDate: "2026-02-01",
+          endDate: "2026-02-28",
+          daysElapsed: 10,
+          daysRemaining: 18,
+          totalDays: 28,
+        },
+        pacing: {
+          expectedSpendPercent: 35.7,
+          actualSpendPercent: 40,
+          pacingRatio: 1.12,
+          status: "AHEAD",
+          projectedEndSpend: 1120,
+        },
+        timestamp: "2026-02-10T00:00:00.000Z",
+      },
+      {} as any
+    );
+    expect(block.text).toContain("Total: 1,000\n");
+    expect(block.text).not.toContain("XXX");
+    expect(block.text).not.toContain("USD");
+  });
+
+  it("does not default the currency to USD", () => {
+    const parsed = GetPacingStatusInputSchema.parse({
+      advertiserId: "1",
+      campaignId: "2",
+      budgetTotal: 1000,
+      flightStartDate: "2026-02-01",
+      flightEndDate: "2026-02-28",
+    });
+    expect(parsed.currency).toBeUndefined();
+    expect(JSON.stringify(getPacingStatusTool.inputExamples)).not.toContain("default USD");
+  });
 });
