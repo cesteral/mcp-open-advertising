@@ -78,11 +78,13 @@ export {
   dispatchedCapabilitySchema,
   effectResultSchema,
   effectDryRunResultSchema,
+  nativeEffectDryRunResultSchema,
   type DryRunValidationError,
   type DryRunResult,
   type DispatchedCapability,
   type EffectResult,
   type EffectDryRunResult,
+  type NativeEffectDryRunResult,
 } from "./dry-run.js";
 
 // First-party write outcome (applied / refused with evidence / unknown)
