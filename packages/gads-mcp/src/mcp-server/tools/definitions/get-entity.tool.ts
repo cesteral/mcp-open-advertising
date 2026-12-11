@@ -8,6 +8,7 @@ import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import {
   buildGAdsSnapshot,
+  linkedCampaignBudget,
   ENTITY_KIND_MAP,
   resolveGAdsCurrency,
   unwrapResource,
@@ -84,7 +85,8 @@ export async function getEntityLogic(
         input.customerId,
         input.entityId,
         resource,
-        currency
+        currency,
+        linkedCampaignBudget(input.entityType, row)
       );
     }
   }

@@ -70,7 +70,6 @@ create_or_update_secret "cesteral-meta-app-id" "Meta app ID for token introspect
 create_or_update_secret "cesteral-meta-app-secret" "Meta app secret for token introspection/refresh flows" "Enter Meta app secret"
 create_or_update_secret "cesteral-ttd-partner-id" "The Trade Desk partner ID" "Enter TTD partner ID"
 create_or_update_secret "cesteral-ttd-api-secret" "The Trade Desk API secret" "Enter TTD API secret"
-create_or_update_secret "cesteral-gads-developer-token" "Google Ads developer token" "Enter Google Ads developer token"
 create_or_update_secret "cesteral-gads-client-id" "Google Ads OAuth client ID" "Enter Google Ads client ID"
 create_or_update_secret "cesteral-gads-client-secret" "Google Ads OAuth client secret" "Enter Google Ads client secret"
 create_or_update_secret "cesteral-gads-refresh-token" "Google Ads refresh token" "Enter Google Ads refresh token"

@@ -18,7 +18,7 @@ Management and reporting server for Google Ads. Provides CRUD on Google Ads camp
 ## Features
 
 - **Per-session authentication** via `SessionServiceStore` pattern
-- **OAuth2 refresh token auth** using `X-GAds-*` headers (developer token, client ID, client secret, refresh token)
+- **OAuth2 refresh token auth** using `X-GAds-*` headers (client ID, client secret, refresh token). No developer token: Google sunset them on 2026-09-09, and API access levels now belong to the Google Cloud project that owns the OAuth client
 - **OpenTelemetry** instrumentation for traces and metrics
 - **Rate limiting** via shared `RateLimiter` class
 - **MCP protocol** with Streamable HTTP (Hono) and stdio transports
@@ -252,7 +252,11 @@ Prompts: `gads_campaign_setup_workflow`, `gads_tool_schema_exploration`, `gads_t
 | `oauth`                  | `Authorization: Bearer <JWT>` | Access token from an external OAuth server (JWKS) |
 | `none`                   | —                             | No authentication (development only)              |
 
-`gads-headers` reads `X-GAds-Developer-Token`, `X-GAds-Client-Id`, `X-GAds-Client-Secret`, `X-GAds-Refresh-Token` and, optionally, `X-GAds-Login-Customer-Id`. In `jwt`, `oauth`, `none` and stdio mode the server uses the `GADS_*` environment credentials below.
+`gads-headers` reads `X-GAds-Client-Id`, `X-GAds-Client-Secret`, `X-GAds-Refresh-Token` and, optionally, `X-GAds-Login-Customer-Id`. In `jwt`, `oauth`, `none` and stdio mode the server uses the `GADS_*` environment credentials below.
+
+### Google Ads API access level
+
+The server sends no developer token. Google sunset developer tokens on 2026-09-09: the API ignores the header and will reject it in a future major version ([Developer token](https://developers.google.com/google-ads/api/docs/api-policy/developer-token)). The [access level](https://developers.google.com/google-ads/api/docs/api-policy/access-levels) now belongs to the Google Cloud project that owns the OAuth client. A new project has Test access, which reaches test accounts only; a call to a production account then fails with `AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION`. Apply for Explorer, Basic or Standard access on the [Google Ads API overview](https://console.cloud.google.com/google/ads-apis/overview) page in the Cloud Console.
 
 ## Development
 
@@ -282,7 +286,6 @@ pnpm run test
 - `GADS_MCP_HOST`: Server host (default: `127.0.0.1`, or `0.0.0.0` when `NODE_ENV=production`; `MCP_HTTP_HOST` overrides)
 - `GADS_API_BASE_URL`: API base URL (default: `https://googleads.googleapis.com/v26`)
 - `GADS_RATE_LIMIT_PER_MINUTE`: Requests per minute, per process (default: 10)
-- `GADS_DEVELOPER_TOKEN`: Google Ads developer token (required for stdio mode)
 - `GADS_CLIENT_ID`: OAuth2 client ID (required for stdio mode)
 - `GADS_CLIENT_SECRET`: OAuth2 client secret (required for stdio mode)
 - `GADS_REFRESH_TOKEN`: OAuth2 refresh token (required for stdio mode)

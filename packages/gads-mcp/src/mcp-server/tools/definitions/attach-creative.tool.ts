@@ -108,14 +108,25 @@ export const AttachCreativeOutputSchema = z
 type AttachCreativeInput = z.infer<typeof AttachCreativeInputSchema>;
 type AttachCreativeOutput = z.infer<typeof AttachCreativeOutputSchema>;
 
-/** The `AdGroupAd` create operation: one PAUSED image ad referencing the asset. */
+/**
+ * The `AdGroupAd` create operation: one PAUSED image ad referencing the asset.
+ *
+ * `ad.displayUrl` is the final URL's hostname as written (`www.` kept).
+ * `Resources__Ad.displayUrl` is "The URL that appears in the ad description for
+ * some ad formats"; the reference does not say which formats require it, but
+ * Google Ads answers an image ad without it with `fieldError REQUIRED` at
+ * `operations[0].create.ad.display_url`, and accepts it with the bare hostname
+ * (basis: live validateOnly probe against a test account, 2026-12-11).
+ */
 export function buildImageAdGroupAd(input: AttachCreativeInput): Record<string, unknown> {
+  const host = new URL(input.finalUrl).hostname;
   return {
     adGroup: `customers/${input.customerId}/adGroups/${input.adGroupId}`,
     status: "PAUSED",
     ad: {
       name: input.name,
       finalUrls: [input.finalUrl],
+      ...(host ? { displayUrl: host } : {}),
       imageAd: { imageAsset: { asset: input.imageAssetResourceName } },
     },
   };

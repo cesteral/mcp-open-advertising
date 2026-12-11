@@ -869,7 +869,7 @@
       "id": "google_ads.rate_limit_default",
       "package": "gads-mcp",
       "class": "behavioral-constraint",
-      "claim": "The per-process default of 10 requests/min stays within the platform's API quota across the fleet's assumed 10 instances. Corroboration only: daily operations by developer-token access level (Explorer 2,880 / Basic 15,000 / Standard unlimited); short-term rate unpublished. Primary: the throttle error shape (QuotaError RESOURCE_EXHAUSTED / RESOURCE_TEMPORARILY_EXHAUSTED, QuotaErrorDetails.retry_delay) from googleapis v23 protos. A Basic-access token needs ~1/min via GADS_RATE_LIMIT_PER_MINUTE. Recorded 2026-09-24 from a quota sweep that found no primary source (vendor doc hosts blocked); the figures below are CORROBORATION ONLY (search snippets / third-party mirrors) and the default was deliberately NOT raised on them. Re-verify on the vendor page before changing the default.",
+      "claim": "The per-process default of 10 requests/min stays within the platform's API quota across the fleet's assumed 10 instances. Daily operations are capped by the access level of the Google Cloud project that owns the OAuth client (developer tokens no longer set it since their 2026-09-09 sunset), read from Google's Access levels page (https://developers.google.com/google-ads/api/docs/api-policy/access-levels) 2026-12-10: Test 15,000 (test accounts only) / Explorer 2,880 production, 15,000 test / Basic 15,000 / Standard unlimited, over a sliding 24 hours; the short-term rate is unpublished. Primary: the throttle error shape (QuotaError RESOURCE_EXHAUSTED / RESOURCE_TEMPORARILY_EXHAUSTED, QuotaErrorDetails.retry_delay) from googleapis v23 protos. Across 10 instances a Basic-access project needs ~1/min and an Explorer-access project ~0.2/min via GADS_RATE_LIMIT_PER_MINUTE. Recorded 2026-09-24 from a quota sweep that found no primary source for a short-term rate (vendor doc hosts blocked); the default was deliberately NOT raised. Re-verify on the vendor page before changing the default.",
       "value": "default(10)",
       "sourceUrl": "https://developers.google.com/google-ads/api/docs/best-practices/quotas",
       "status": "unverified",
@@ -878,6 +878,20 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": ["packages/gads-mcp/src/config/index.ts:30"]
+    },
+    {
+      "id": "google_ads.developer_token_sunset",
+      "package": "gads-mcp",
+      "class": "auth-requirement",
+      "claim": "The Google Ads API needs no developer token: Google sunset developer tokens on 2026-09-09, and sending one \"is optional and ignored by the API servers\"; a future major version will reject it. API access levels now belong to the Google Cloud project that owns the OAuth client. In v25 and later a call to a production account from a project with Test access fails with AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION (superseding the deprecated DEVELOPER_TOKEN_NOT_APPROVED). gads-mcp therefore sends no developer-token header and accepts no developer-token credential, and its error hint for that code points at the project's access level in the Cloud Console. Read from Google's Developer token page, its Access levels page and the AuthorizationErrorEnum reference, 2026-12-10.",
+      "value": "CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION",
+      "sourceUrl": "https://developers.google.com/google-ads/api/docs/api-policy/developer-token",
+      "status": "verified",
+      "verifiedAt": "2026-12-10",
+      "verifyBy": "2027-06-08",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/gads-mcp/src/services/gads/gads-http-client.ts:154"]
     },
     {
       "id": "linkedin.rate_limit_default",

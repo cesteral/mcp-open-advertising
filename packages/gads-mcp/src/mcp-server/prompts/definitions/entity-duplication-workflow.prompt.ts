@@ -4,16 +4,16 @@
 /**
  * Google Ads Entity Duplication Workflow Prompt
  *
- * Guides AI agents through duplicating Google Ads entities using the get-then-create
- * pattern. Google Ads has no native "duplicate" API, so duplication requires reading
- * the source entity, stripping immutable/ID fields, and creating a new entity.
+ * Guides AI agents through duplicating Google Ads entities. Campaigns go through
+ * gads_duplicate_entity (dry run first), which handles the budget atomically; ad groups,
+ * ads and keywords are copied by reading the source and creating a new entity.
  */
 import type { Prompt } from "@modelcontextprotocol/server";
 
 export const entityDuplicationWorkflowPrompt: Prompt = {
   name: "gads_entity_duplication_workflow",
   description:
-    "Step-by-step guide for duplicating Google Ads entities (campaigns, adGroups, ads, keywords) using the get-then-create pattern. Covers field stripping, naming conventions, and budget handling.",
+    "Step-by-step guide for duplicating Google Ads entities: campaigns with gads_duplicate_entity (dry run first, budget handled atomically), ad groups, ads and keywords by reading the source and creating a copy.",
   arguments: [
     {
       name: "customerId",
@@ -46,13 +46,61 @@ export function getEntityDuplicationWorkflowMessage(args?: Record<string, string
 - Source Entity ID: \`${sourceEntityId}\`
 - Platform: Google Ads API v26
 
-Google Ads has no native "duplicate" endpoint. Duplication is done by reading the source entity and creating a new one with adjusted fields.
+Google Ads has no native "duplicate" endpoint. **Campaigns** are copied with \`gads_duplicate_entity\`, which reads the source, handles the budget and bidding, and creates the copy \`PAUSED\`. **Ad groups, ads and keywords** are copied by reading the source and creating a new entity with \`gads_create_entity\`.
 
 ---
 
-## Step 1: Fetch the Source Entity
+## Duplicate a Campaign
 
-Retrieve the full source entity using GAQL to get all relevant fields:
+### Step 1: Dry run
+
+\`\`\`
+Tool: gads_duplicate_entity
+Input: {
+  "entityType": "campaign",
+  "customerId": "${customerId}",
+  "entityId": "${sourceEntityId}",
+  "options": { "name": "{original name} — Copy" },
+  "dry_run": true
+}
+\`\`\`
+
+The dry run validates the copy with Google (\`validateOnly\`) and creates nothing. Check:
+- \`dryRun.wouldSucceed\` and \`dryRun.validationErrors\`
+- \`dryRun.expectedPostState\`: name, \`PAUSED\` status and budget amount
+- \`copyAdjustments\`: every value changed from the source (an omitted start date, a new budget, …)
+
+### Step 2: Budget
+
+Do **not** create a budget yourself first: if the campaign create then failed, that budget would be left unused.
+- An **explicitly shared** source budget is reused.
+- Otherwise the copy gets its own new budget with the source's amount, created in the same atomic request as the copy, so nothing is left behind if Google refuses it.
+- To use a different, existing budget, pass its resource name as \`options.campaignBudget\` (\`customers/${customerId}/campaignBudgets/{budgetId}\`). A budget that is not explicitly shared can serve only one campaign.
+
+### Step 3: Create the copy
+
+Repeat the call without \`dry_run\`. The copy is always created \`PAUSED\`; a \`status\` in \`options\` is ignored. The response carries the new campaign's resource name, an \`after\` snapshot and \`copyAdjustments\`.
+
+### Step 4: Copy child entities (if needed)
+
+\`gads_duplicate_entity\` copies the campaign only. To copy its ad groups, ads and keywords, list them under the source and recreate each under the copy with the steps in the next section:
+
+\`\`\`
+Tool: gads_list_entities
+Input: {
+  "entityType": "adGroup",
+  "customerId": "${customerId}",
+  "filters": {
+    "ad_group.campaign": "= 'customers/${customerId}/campaigns/${sourceEntityId}'"
+  }
+}
+\`\`\`
+
+---
+
+## Duplicate an Ad Group, Ad or Keyword
+
+### Step 1: Fetch the source
 
 \`\`\`
 Tool: gads_get_entity
@@ -63,85 +111,14 @@ Input: {
 }
 \`\`\`
 
-**Save the full response** — you will use it as the template for the new entity.
+### Step 2: Strip server-assigned fields
 
----
+Remove \`id\` and \`resourceName\` (and \`ad.id\` for an ad). Set \`status\` to \`PAUSED\`, and give an ad group a new \`name\` that tells the copy from the original.
 
-## Step 2: Strip Immutable and ID Fields
+### Step 3: Dry run, then create
 
-Before creating the copy, remove the following fields from the response:
-- \`id\` — auto-assigned by the API
-- \`resource_name\` — auto-assigned by the API
-- \`status\` — set explicitly to \`PAUSED\` for safety
+Call \`gads_create_entity\` with \`dry_run: true\` first, then without it:
 
-### Fields to strip by entity type
-
-| Entity Type | Fields to Remove |
-|-------------|-----------------|
-| campaign | \`id\`, \`resource_name\`, \`campaign_budget\` (recreate separately) |
-| adGroup | \`id\`, \`resource_name\` |
-| ad | \`id\`, \`resource_name\`, \`ad.id\` |
-| keyword | \`id\`, \`resource_name\` |
-
----
-
-## Step 3: Adjust Name and Settings
-
-Update the \`name\` to distinguish the copy from the original. Common conventions:
-- Append " — Copy" (e.g., \`"Q1 Search Campaign — Copy"\`)
-- Append a date or variant label (e.g., \`"Q1 Search Campaign — Q2"\`)
-
-Set \`status\` to \`"PAUSED"\` initially — enable after verifying the copy is correct.
-
----
-
-## Step 4: Handle Campaign Budget (Campaign Duplication Only)
-
-⚠️ **GOTCHA**: Campaigns cannot share a \`campaignBudget\` resource directly — each campaign needs its own budget resource or should link to an existing shared budget.
-
-If duplicating a **campaign**, first create a new budget:
-
-\`\`\`
-Tool: gads_create_entity
-Input: {
-  "entityType": "campaignBudget",
-  "customerId": "${customerId}",
-  "data": {
-    "name": "Q2 Search Campaign Budget — Copy",
-    "amountMicros": "{original amountMicros}",
-    "deliveryMethod": "STANDARD"
-  }
-}
-\`\`\`
-
-Save the returned resource name — you will reference it in the campaign creation step.
-
----
-
-## Step 5: Create the Duplicate
-
-Create the new entity with the cleaned payload:
-
-### Duplicate a Campaign
-\`\`\`
-Tool: gads_create_entity
-Input: {
-  "entityType": "campaign",
-  "customerId": "${customerId}",
-  "data": {
-    "name": "{original name} — Copy",
-    "advertisingChannelType": "{original advertisingChannelType}",
-    "status": "PAUSED",
-    "campaignBudget": "customers/${customerId}/campaignBudgets/{newBudgetId}",
-    "containsEuPoliticalAdvertising": "{original containsEuPoliticalAdvertising}",
-    "startDateTime": "{desired start, yyyy-MM-dd HH:mm:ss}",
-    "networkSettings": "{original networkSettings}",
-    "biddingStrategyType": "{original biddingStrategyType}"
-  }
-}
-\`\`\`
-
-### Duplicate an Ad Group
 \`\`\`
 Tool: gads_create_entity
 Input: {
@@ -153,11 +130,11 @@ Input: {
     "status": "PAUSED",
     "type": "{original type}",
     "cpcBidMicros": "{original cpcBidMicros}"
-  }
+  },
+  "dry_run": true
 }
 \`\`\`
 
-### Duplicate an Ad
 \`\`\`
 Tool: gads_create_entity
 Input: {
@@ -173,60 +150,38 @@ Input: {
       },
       "finalUrls": "{original finalUrls}"
     }
-  }
+  },
+  "dry_run": true
 }
 \`\`\`
 
----
-
-## Step 6: Duplicate Child Entities (if needed)
-
-When duplicating a campaign or ad group, you may also want to copy its children:
-
-1. **Campaign → Ad Groups**: List all ad groups under the source campaign, then duplicate each
-2. **Ad Group → Ads**: List all ads under the source ad group, then duplicate each
-3. **Ad Group → Keywords**: List all keywords under the source ad group, then duplicate each
-
-\`\`\`
-Tool: gads_list_entities
-Input: {
-  "entityType": "adGroup",
-  "customerId": "${customerId}",
-  "filters": {
-    "ad_group.campaign": "= 'customers/${customerId}/campaigns/${sourceEntityId}'"
-  }
-}
-\`\`\`
+For several keywords or ads at once, use \`gads_bulk_create_entities\`.
 
 ---
 
-## Step 7: Verify the Duplicate
-
-Confirm the new entity was created correctly:
+## Verify the Duplicate
 
 \`\`\`
-Tool: gads_list_entities
+Tool: gads_get_entity
 Input: {
   "entityType": "${entityType}",
-  "customerId": "${customerId}"
+  "customerId": "${customerId}",
+  "entityId": "{newEntityId}"
 }
 \`\`\`
 
-Review the new entity's name, status, and settings. Enable it when satisfied.
+Review the name, status, budget and settings. Enable the copy with \`gads_update_entity\` or \`gads_bulk_update_status\` when it is ready.
 
 ---
 
 ## Success Checklist
 
-- [ ] Source entity fetched and saved
-- [ ] ID/resource_name fields stripped from template
-- [ ] Name updated to distinguish copy from original
-- [ ] Status set to PAUSED for initial creation
-- [ ] For campaigns: new budget created separately and linked
-- [ ] New entity created via \`gads_create_entity\`
-- [ ] Child entities duplicated if needed (ad groups, ads, keywords)
-- [ ] Duplicate verified via \`gads_list_entities\`
-- [ ] Duplicate enabled when ready
+- [ ] Campaign: \`gads_duplicate_entity\` dry run checked (\`wouldSucceed\`, \`expectedPostState\`, \`copyAdjustments\`)
+- [ ] Campaign: copy created by \`gads_duplicate_entity\`, with no budget created by hand beforehand
+- [ ] Ad group / ad / keyword: server-assigned fields stripped, \`gads_create_entity\` dry run, then create
+- [ ] Child entities copied if needed
+- [ ] Copy verified with \`gads_get_entity\` and still \`PAUSED\`
+- [ ] Copy enabled when ready
 
 ## Related Resources
 - \`entity-schema://gads/${entityType}\` — Full field reference for this entity type

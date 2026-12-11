@@ -351,3 +351,26 @@ export function mutateAnswerOutcome(
   }
   return writeOutcomeApplied(operationId);
 }
+
+/**
+ * {@link mutateAnswerOutcome} for a 2xx answer to an atomic
+ * `googleAds:mutate` of `operations` operations: its results are
+ * `mutateOperationResponses[]`, each holding one typed result (e.g.
+ * `campaignResult: { resourceName }`).
+ * basis: Google Ads API v26 Discovery, `Services__MutateGoogleAdsResponse`
+ * (`mutateOperationResponses`, "All responses for the mutate";
+ * `partialFailureError`) and `Services__MutateOperationResponse`.
+ */
+export function googleAdsMutateAnswerOutcome(
+  result: unknown,
+  operations: number,
+  operationId?: string
+): WriteOutcome {
+  if (!isObject(result)) return mutateAnswerOutcome(result, operations, operationId);
+  const { mutateOperationResponses, ...rest } = result;
+  return mutateAnswerOutcome(
+    { ...rest, results: Array.isArray(mutateOperationResponses) ? mutateOperationResponses : [] },
+    operations,
+    operationId
+  );
+}

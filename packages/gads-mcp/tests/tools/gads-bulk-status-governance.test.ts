@@ -53,6 +53,9 @@ describe("gads_bulk_update_status governance contract (effect class)", () => {
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.bulkUpdateStatus).not.toHaveBeenCalled();
     expect(result.results).toEqual([]);
+    // The requested count, not a result count (live, it read 0 for 1 entity).
+    expect(result.totalRequested).toBe(2);
+    expect(result.successCount).toBe(0);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entity_statuses_updated",
       summary: { entity_kind: "campaign", requested: 2, target_status: "PAUSED" },
