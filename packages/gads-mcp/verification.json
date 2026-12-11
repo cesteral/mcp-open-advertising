@@ -40,9 +40,10 @@
       "evidence": "On the test account: campaign budget; Search and Display campaigns (PAUSED, manual CPC, EU political advertising declared); Search and Display ad groups; a responsive search ad. Dry-run expected post-state, the after snapshot and a read-back agreed. The ad dry run threw before a fix in the same branch; re-checked live after it."
     },
     "gads_duplicate_entity": {
-      "status": "declared",
-      "testedAt": "2026-12-11",
-      "note": "Live run on 2026-12-11: the source read failed on four maximize_* bid fields that v26 prohibits in SELECT; fixed in the same branch, after which a campaign copy was created when options.campaignBudget named a new budget. Without it, Google refused to reuse the source's budget because it was not explicitly shared (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS). Fixed afterwards to give the copy its own budget in one atomic googleAds:mutate; that fix, the default path, was not re-run live."
+      "status": "live-verified",
+      "verifiedDefinitionHash": "ee6bd5f8bfa50967fcdb0cec3831329b3df12dc635b441e35366c9fb184fa170",
+      "verifiedAt": "2026-12-11",
+      "evidence": "On the test account: a Search campaign with a non-shared budget duplicated without options.campaignBudget. One atomic googleAds:mutate created the copy (PAUSED) and its own non-shared budget with the source's daily amount; the dry run (native validateOnly), the after snapshot and a read-back agreed. Earlier runs the same day failed on four maximize_* bid fields v26 prohibits in SELECT, and on Google refusing to reuse a non-shared budget (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS); both fixed in the same branch before this run."
     },
     "gads_gaql_search": {
       "status": "live-verified",
