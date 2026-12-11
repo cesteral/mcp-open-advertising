@@ -148,6 +148,28 @@ A caller may send `X-Cesteral-Allowed-Accounts: <id>,<id>,...` on any `/mcp` req
 - **Not yet covered.** A tool that states no account in its input and relies on the session-bound account is checked only on tiktok, pinterest, snapchat and amazon-dsp (they call `assertAccountScope`), and on msads. On the other platforms such a tool (for example `meta_get_entity`, and most cm360 tools, which name a `profileId`) is checked only for the empty-header case. Closing that needs each platform's bound account exposed to the guard.
 - **msads.** Microsoft Ads pins the account in the `CustomerAccountId` header; a tool's `accountId` argument (or a body `AccountId` in `data` / `additionalParams`) must equal it, else the call is refused before any upstream request.
 
+## Per-call time budget (`cesteral/timeBudgetMs`)
+
+A caller may send how much time a governed write has left in the `tools/call` request's `params._meta`, under `cesteral/timeBudgetMs` (`TIME_BUDGET_META_KEY` in `@cesteral/shared`, beside `UNTRUSTED_RESULT_META_KEY`). The connector then stops queueing and retrying once a further step cannot finish in time, instead of working on after the caller has given up (it does not cancel when the client disconnects).
+
+| Value                                                     | Effect                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| absent                                                    | No budget. Behaviour is exactly as before, so older clients keep working. |
+| a whole number of milliseconds, `1` to `900000` (15 min)  | The budget. It is **relative**, so the two clocks never have to agree.    |
+| anything else (string, float, `0`, negative, over 15 min) | Ignored, as if absent. Never clamped, never an error.                     |
+
+- **Clock.** The connector starts its own monotonic clock (`performance.now()`, never `Date.now()`) when the request arrives. It works on both protocol eras: the key is read from `params._meta`, which both carry.
+- **Where it is enforced** (the shared layer, so a tool passes nothing by hand; the budget travels in the request's `AsyncLocalStorage` context): `RateLimiter.consume` refuses a queue wait that would cross the deadline, before it reserves a slot. `executeWithRetry` checks before every attempt, clamps each attempt's fetch timeout to the time left and never sleeps a backoff past the deadline. `fetchWithTimeout` (every upstream request) clamps its timeout and will not start with too little time. `pollUntilComplete` stops polling at the deadline. "Too little" is under 2 s (`TIME_BUDGET_MIN_ATTEMPT_MS`).
+- **Token refresh.** A token fetch keeps its own timeout, because one refresh is shared by every caller waiting on it. Only a caller's wait for it is bounded by its budget.
+- **Reads.** A read made after a write may have left (the after-snapshot read) must leave 2 s for the answer to travel, so a short budget skips it instead of losing the write's answer. A skipped read is logged (`time_budget_reads_skipped`) and counted on the tool span; the write's outcome is unchanged.
+- **How a stop is answered.** `DeadlineExceeded`, JSON-RPC code **-32008**, with `data.reason`:
+  - `deadline_before_dispatch`: no request that could change anything had been sent. A declared write tool states `refused` with `pre_dispatch` evidence.
+  - `deadline_after_dispatch`: a write request may have left (a stop before a re-send, a poll after the write). `unknown`, never `applied`. A multi-step upload that stops polling answers `unknown` with its media or job id as the `operationId`.
+  - `data` also carries `stage`, `budgetMs`, `elapsedMs`, `remainingMs`, `requiredMs` and `nextAction`.
+- **Bulk rows** track on their own whether a write left, so a row stopped before its own request is `refused` while a sibling that already wrote is not.
+- **Card.** `operational.writeDuration.honoursTimeBudget` says whether the server does all of this, and `timeBudgetMetaKey` names the key. It is false only for a server with no write tool (`dbm-mcp`). `scripts/lib/time-budget-coverage.test.mjs` keeps a server that claims it from sending a request past the shared layer.
+- **Contract schema.** The key lives on the request, not in a tool annotation, a snapshot or the manifest, so `@cesteral/contract-schema` is unchanged and no tool definition hash moves.
+
 ## Required Tool Structure
 
 Every tool definition object passed to `registerToolsFromDefinitions()` must include these required fields:

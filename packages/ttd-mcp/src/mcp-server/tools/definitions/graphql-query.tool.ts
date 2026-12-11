@@ -97,7 +97,7 @@ export const GraphqlQueryOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "Stated only for a document that defines a mutation (a query writes nothing and states none): `applied` (TTD answered 200 with mutation data and no errors), `refused` (with evidence: a declined confirmation or a bulk-job document refused before any TTD request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 200 with errors or partial or null data)."
+        "Stated only for a document that defines a mutation (a query writes nothing and states none): `applied` (TTD answered 200 with mutation data and no errors), `refused` (with evidence: a declined confirmation or a bulk-job document refused before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with errors or partial or null data)."
       ),
     timestamp: z.string().datetime(),
   })

@@ -9,6 +9,7 @@ import {
   executeWithRetry,
   McpError,
   mapHttpStatusToJsonRpc,
+  readErrorBody,
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withPinterestApiSpan } from "../../utils/platform.js";
@@ -124,7 +125,7 @@ export class PinterestHttpClient {
   /**
    * Make an authenticated POST request with JSON body.
    * Body can be an object or an array (Pinterest v5 create/update use array bodies).
-   * `retry.readOnly` marks a POST that carries no write (audience sizing, ad preview).
+   * `retry.readOnly` marks a POST that carries no write (audience sizing).
    */
   async post(
     path: string,
@@ -206,7 +207,7 @@ export class PinterestHttpClient {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           mapHttpStatusToJsonRpc(response.status),
           `Pinterest S3 upload failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`

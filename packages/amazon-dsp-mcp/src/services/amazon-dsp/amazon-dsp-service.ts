@@ -9,6 +9,7 @@ import {
   fetchWithTimeout,
   McpError,
   JsonRpcErrorCode,
+  readErrorBody,
 } from "@cesteral/shared";
 import {
   getCanonicalEntityType,
@@ -222,7 +223,7 @@ export class AmazonDspService {
       headers: { "Content-Type": contentType },
     });
     if (!putResponse.ok) {
-      const errBody = await putResponse.text().catch(() => "");
+      const errBody = await readErrorBody(putResponse);
       throw new McpError(
         JsonRpcErrorCode.InternalError,
         `Amazon asset upload failed: PUT to presigned URL returned HTTP ${putResponse.status}. ${errBody.substring(0, 200)}`

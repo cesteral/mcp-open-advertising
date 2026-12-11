@@ -22,6 +22,7 @@ import {
   JsonRpcErrorCode,
   McpError,
   OAuth2RefreshAdapterBase,
+  readErrorBody,
 } from "@cesteral/shared";
 
 /**
@@ -66,7 +67,7 @@ async function fetchMetaUserId(token: string, baseUrl: string): Promise<string> 
   });
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     throw new McpError(
       JsonRpcErrorCode.Unauthorized,
       `Meta token validation failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -182,7 +183,7 @@ export class MetaRefreshTokenAdapter
         );
 
         if (!response.ok) {
-          const errorBody = await response.text().catch(() => "");
+          const errorBody = await readErrorBody(response);
           throw new McpError(
             JsonRpcErrorCode.InternalError,
             `Meta token exchange failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`

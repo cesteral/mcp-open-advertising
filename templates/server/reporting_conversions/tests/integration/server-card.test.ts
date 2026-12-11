@@ -13,4 +13,7 @@ describeServerCard({
     port: {{port}},
     apiBaseUrl: "{{baseUrl}}",
   },
+  // {{^writes}}
+  noWriteTools: true,
+  // {{/writes}}
 });

@@ -22,6 +22,13 @@ import { McpError } from "@cesteral/shared";
  * is verified it can ground 429 `QUOTA_EXCEEDED` here (`linkedinCode` is already
  * kept on the error data by `linkedin-http-client.ts`). A wrong `refused` would
  * release a hold, so nothing is added without a cited basis.
+ *
+ * Checked for #493 (2026-12-10): LinkedIn's "Rate Limiting" and "Error Handling"
+ * pages (learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/) document
+ * a 429 with the message "Resource level throttle limit for calls to this
+ * resource is reached." Neither names `QUOTA_EXCEEDED`, and neither says the
+ * request was not processed. "Rate Limiting" adds that LinkedIn may "return a
+ * 429 response as part of infrastructure protection". The set stays empty.
  */
 export const LINKEDIN_DEFINITIVE_REJECTION_CODES: ReadonlySet<string> = new Set();
 

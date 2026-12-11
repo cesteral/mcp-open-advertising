@@ -105,7 +105,10 @@ function fakeServerFactory(received: unknown[]) {
               transports: [{ type: "streamable_http", endpoint: "/mcp" }],
               operational: {
                 rollback: { terminalOperations: [{ tool: "dv360_update_entity" }] },
-                writeDuration: describeWriteDuration({ retryConfig: fixtureRetryConfig }),
+                writeDuration: describeWriteDuration({
+                  retryConfig: fixtureRetryConfig,
+                  honoursTimeBudget: true,
+                }),
               },
             }),
             { status: 200 }

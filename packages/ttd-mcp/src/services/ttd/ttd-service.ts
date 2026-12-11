@@ -4,7 +4,12 @@
 import type { Logger } from "pino";
 import type { TtdHttpClient } from "./ttd-http-client.js";
 import type { BulkCapacityCheck, RateLimiter } from "@cesteral/shared";
-import { type RequestContext, executeBulkConcurrent, fetchWithTimeout } from "@cesteral/shared";
+import {
+  type RequestContext,
+  executeBulkConcurrent,
+  fetchWithTimeout,
+  readErrorBody,
+} from "@cesteral/shared";
 import { McpError, JsonRpcErrorCode, attachWriteOutcome } from "@cesteral/shared";
 import {
   getEntityConfig,
@@ -15,6 +20,7 @@ import { throwIfGraphqlErrors } from "../../mcp-server/tools/utils/graphql-error
 import { consumeTtdQuota, ttdQuotaBucket } from "./rate-limit-keys.js";
 import {
   assertRowConfirmed,
+  markLaterUploadStep,
   outcomeOfBidListMutation,
   refusedRow,
   ttdRowFailureOutcome,
@@ -254,7 +260,7 @@ export class TtdService {
       },
     });
     if (!putResponse.ok) {
-      const errBody = await putResponse.text().catch(() => "");
+      const errBody = await readErrorBody(putResponse);
       throw new McpError(
         JsonRpcErrorCode.InternalError,
         `TTD video upload failed: PUT to presigned URL returned HTTP ${putResponse.status}. ${errBody.substring(0, 200)}`
@@ -272,10 +278,17 @@ export class TtdService {
       },
     };
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
-    return this.httpClient.fetch("/creative", context, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }) as Promise<TtdCreative>;
+    try {
+      return (await this.httpClient.fetch("/creative", context, {
+        method: "POST",
+        body: JSON.stringify(body),
+      })) as TtdCreative;
+    } catch (error) {
+      // Steps 1 and 2 already ran (TTD issued an upload URL and the bytes are
+      // stored), so even TTD's own 429 here does not show the upload did not
+      // happen: the marker keeps this failure `unknown` (#493).
+      throw markLaterUploadStep(error);
+    }
   }
 
   /**

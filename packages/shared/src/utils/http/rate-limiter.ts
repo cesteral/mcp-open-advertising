@@ -33,6 +33,7 @@
 
 import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
 import { recordRateLimitHit } from "../observability/metrics.js";
+import { assertWaitFits } from "./time-budget.js";
 
 const CLEANUP_INTERVAL_MS = 300_000;
 const TIMESTAMP_GC_AGE_MS = 3_600_000;
@@ -178,6 +179,11 @@ export class RateLimiter {
     const timestamps = (this.requests.get(key) ?? []).filter((ts) => now - ts < windowMs);
     const admitAt = RateLimiter.earliestAdmission(timestamps, now, limit, windowMs, tokens);
     const waitMs = admitAt - now;
+
+    // The caller will not wait past its own deadline. Refused before a slot is
+    // reserved, so the stop costs the limiter nothing; no request has left yet
+    // unless the call already wrote (`deadline_before_dispatch` vs `after`).
+    assertWaitFits(waitMs, { stage: "rate_limiter" });
 
     if (waitMs > maxWaitMs) {
       // Not reserved: a rejected caller must not hold a slot it will never use.

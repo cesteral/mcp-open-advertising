@@ -283,6 +283,12 @@ export function buildOperationalEnvelope(input: OperationalEnvelopeInput): Opera
     writeDuration: describeWriteDuration({
       ...input.writeDuration,
       rateLimiter: input.rateLimiter,
+      // Honoured by the shared layer (`time-budget.ts`) for every server that
+      // sends its writes through it. A server with no write tool (it states
+      // `unboundedReason`) or outside the shared retry layer has nothing to
+      // honour it with, and says so.
+      honoursTimeBudget:
+        input.usesSharedRetryLayer !== false && input.writeDuration?.unboundedReason === undefined,
     }),
   };
 }

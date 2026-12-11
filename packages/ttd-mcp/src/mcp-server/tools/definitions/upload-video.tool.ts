@@ -111,7 +111,7 @@ export const UploadVideoOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the upload did: `applied` (TTD answered 2xx to the creative POST with the new CreativeId), `refused` (with evidence: a failure before any request to TTD, such as an unreadable `mediaUrl`) or `unknown` (any failure from the first TTD request on, a timeout, a lost reply, a 5xx, any 4xx, a 2xx without the CreativeId). Present on every answer of a real upload, error answers included; absent on a dry run, which uploads nothing."
+        "What the upload did: `applied` (TTD answered 2xx to the creative POST with the new CreativeId), `refused` (with evidence: a failure before any request to TTD, such as an unreadable `mediaUrl`; or an HTTP 429 from TTD to the first upload request, which TTD documents blocks the request) or `unknown` (any failure from the first TTD request on, a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 2xx without the CreativeId). Present on every answer of a real upload, error answers included; absent on a dry run, which uploads nothing."
       ),
   })
   .describe("Uploaded The Trade Desk hosted video creative");

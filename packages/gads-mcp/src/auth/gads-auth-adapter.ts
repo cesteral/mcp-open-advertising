@@ -30,6 +30,7 @@ import {
   fetchWithTimeout,
   fingerprintCredentials,
   OAuth2RefreshAdapterBase,
+  readErrorBody,
 } from "@cesteral/shared";
 
 /**
@@ -96,7 +97,7 @@ export class GAdsRefreshTokenAuthAdapter
         );
 
         if (!response.ok) {
-          const errorBody = await response.text().catch(() => "");
+          const errorBody = await readErrorBody(response);
           // A dead grant (`invalid_grant` — refresh token expired/revoked —
           // `invalid_client`, `unauthorized_client`) becomes Unauthorized so
           // the transport answers 401 and the session is dropped; transient

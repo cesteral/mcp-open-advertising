@@ -46,8 +46,18 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     rateLimiter,
     // The server card publishes the retry policy callers actually meet.
     retryDescriptor: { maxRetries: {{ENV}}_RETRY_CONFIG.maxRetries },
+    // {{#writes}}
     // The card's worst-case write duration is derived from the same config.
     writeDuration: { retryConfig: {{ENV}}_RETRY_CONFIG },
+    // {{/writes}}
+    // {{^writes}}
+    // No write tool, so no governed write to bound and no time budget to
+    // honour (cesteral-governance-layer#3689). Adding write stubs replaces this.
+    writeDuration: {
+      unboundedReason:
+        "{{package}} exposes no write tool: all its tools are reads, so no governed write can run on this server.",
+    },
+    // {{/writes}}
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,
       adapterFromAuth: (authResult) =>

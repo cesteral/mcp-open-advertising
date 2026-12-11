@@ -13,6 +13,9 @@ describeServerCard({
     port: {{port}},
     apiBaseUrl: "{{baseUrl}}",
   },
+  // {{^writes}}
+  noWriteTools: true,
+  // {{/writes}}
   // {{#writes}}
   terminalTools: ["{{key}}_delete_entity"],
   // {{/writes}}

@@ -174,7 +174,7 @@ export const GraphqlMutationBulkOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the submission did. Never `applied`: a submitted job has not yet run its mutations, and it cannot be cancelled, so anything short of a confirmed result from `ttd_graphql_bulk_job` is `unknown` (a submitted job carries its id as `operationId`). `refused` (with evidence) when a check before any TTD request stopped it (the production gate, a declined confirmation). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+        "What the submission did. Never `applied`: a submitted job has not yet run its mutations, and it cannot be cancelled, so anything short of a confirmed result from `ttd_graphql_bulk_job` is `unknown` (a submitted job carries its id as `operationId`). `refused` (with evidence) when a check before any TTD request stopped it (the production gate, a declined confirmation), or when TTD answered the submission with an HTTP 429, which TTD documents blocks the request. Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
       ),
     timestamp: z.string().datetime(),
   })

@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import type { Logger } from "pino";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { McpError, JsonRpcErrorCode, readErrorBody } from "@cesteral/shared";
 import { RateLimiter } from "@cesteral/shared";
 import { getEntityConfigDynamic, getEntitySchemaForOperation } from "../domain/entity-mapping.js";
 import { extractEntitiesFromListResponse } from "./entity-response-parser.js";
@@ -816,7 +816,7 @@ export class DV360Service {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           response.status >= 500
             ? JsonRpcErrorCode.ServiceUnavailable
@@ -990,7 +990,7 @@ export class DV360Service {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           response.status >= 500
             ? JsonRpcErrorCode.ServiceUnavailable
@@ -1166,7 +1166,7 @@ export class DV360Service {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           response.status >= 500
             ? JsonRpcErrorCode.ServiceUnavailable
