@@ -53,6 +53,8 @@ Fetch time-series historical metrics for trend analysis.
 - `endDate` (string): End date (YYYY-MM-DD)
 - `granularity` (string, optional): `daily`, `weekly` or `monthly` (default: `daily`)
 
+Each point's `date` is the start of its period in ISO 8601: `YYYY-MM-DD` for a day or a week (Bid Manager's week start, which can fall before `startDate`), `YYYY-MM` for a month.
+
 ### 4. `dbm_get_pacing_status`
 
 Pacing status for a campaign (actual vs expected delivery) from Bid Manager report data.
@@ -63,7 +65,7 @@ Pacing status for a campaign (actual vs expected delivery) from Bid Manager repo
 - `campaignId` (string): Campaign ID
 - `budgetTotal` (number): Total campaign budget in advertiser currency
 - `flightStartDate` / `flightEndDate` (string): Flight dates (YYYY-MM-DD); a flight that has not started is refused
-- `currency` (string, optional): Currency code printed with amounts (default: `USD`)
+- `currency` (string, optional): ISO 4217 code of the advertiser currency, printed with amounts. No default: when omitted the result's currency is `XXX` (unknown) and amounts print without a code
 
 ### 5. `dbm_run_custom_query`
 
@@ -78,6 +80,9 @@ Compose and execute a custom Bid Manager report with specified metrics, group-by
 - `dateRange` (object): `{ preset }` (e.g. `LAST_7_DAYS`) or `{ startDate, endDate }`
 - `strictValidation` (boolean, default `true`): reject report types, filters and metrics missing from the bundled catalogue
 - `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params — `mode` is `"summary"` (default — headers + counts + 10-row preview) or `"rows"` (paginated rows page); `columns` projects to selected columns; `offset` paginates; `maxRows` caps page size (default 10/50; hard cap 200).
+- `aggregateBy`, `aggregateMetrics` (optional): group rows by report columns; metric columns are summed unless `aggregateMetrics` says otherwise, and a dimension column not in `aggregateBy` is left out unless `aggregateMetrics` names it (e.g. `count`).
+
+A metric in advertiser currency (`METRIC_*_ADVERTISER`) needs `FILTER_ADVERTISER_CURRENCY` in `groupBys`, and one in partner currency (`METRIC_*_PARTNER`) needs `FILTER_PARTNER_CURRENCY`; Bid Manager rejects the query otherwise. Rows are the report's data rows only: Bid Manager's totals row and metadata footer are not returned.
 
 The call waits at most `REPORT_SYNC_MAX_WALL_TIME_MS` (default 240 s) for the report.
 
