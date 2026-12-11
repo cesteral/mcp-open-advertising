@@ -56,7 +56,7 @@ Fetch these resources for detailed schema information:
 ### Write Operations
 - \`amazon_dsp_create_entity\` — Create entity
 - \`amazon_dsp_update_entity\` — Update entity fields
-- \`amazon_dsp_delete_entity\` — Delete targets / creative associations; archive orders / line items (legacy call)
+- \`amazon_dsp_delete_entity\` — Delete targets / creative associations (orders, line items and creatives cannot be removed)
 
 ### Reporting (Async)
 - \`amazon_dsp_get_report\` — Submit async report and download results
@@ -71,7 +71,7 @@ Fetch these resources for detailed schema information:
 ### Specialized
 - \`amazon_dsp_duplicate_entity\` — Copy orders, line items, creatives, creative associations
 - \`amazon_dsp_get_campaign_forecast\` — Delivery forecast for one campaign, with forecast warnings
-- \`amazon_dsp_get_ad_preview\` — Creative preview (legacy endpoint)
+- \`amazon_dsp_get_ad_preview\` — An ad's creative definition (Amazon has no rendered preview)
 - \`amazon_dsp_get_pacing_status\` — Calculate campaign pacing from spend, budget, and flight dates (client-side, no API call)
 
 ### Validation

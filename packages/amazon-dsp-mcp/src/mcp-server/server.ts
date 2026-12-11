@@ -21,6 +21,7 @@ export const amazonDspWorkflowIdByToolName: Record<string, string> = {
   amazon_dsp_list_entities: "mcp.execute.amazon_dsp_entity_read",
   amazon_dsp_get_entity: "mcp.execute.amazon_dsp_entity_read",
   amazon_dsp_list_advertisers: "mcp.execute.amazon_dsp_entity_read",
+  amazon_dsp_list_product_categories: "mcp.execute.amazon_dsp_entity_read",
   // Write operations
   amazon_dsp_create_entity: "mcp.execute.amazon_dsp_entity_update",
   amazon_dsp_update_entity: "mcp.execute.amazon_dsp_entity_update",

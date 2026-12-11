@@ -69,6 +69,14 @@ import {
   AdjustBidsInputSchema,
 } from "../../src/mcp-server/tools/definitions/adjust-bids.tool.js";
 import {
+  listProductCategoriesLogic,
+  ListProductCategoriesInputSchema,
+} from "../../src/mcp-server/tools/definitions/list-product-categories.tool.js";
+import {
+  getAdPreviewLogic,
+  GetAdPreviewInputSchema,
+} from "../../src/mcp-server/tools/definitions/get-ad-preview.tool.js";
+import {
   installFetchStub,
   createWireSession,
   acceptingSdkContext,
@@ -269,6 +277,63 @@ describe("reads — POST /adsApi/v1/query/{resource}", () => {
     expect(Object.values(result.entity)).toContain(entityId);
   });
 
+  it("get_ad_preview reads the ad through DSPQueryAd (no rendered preview exists)", async () => {
+    // basis: DSPQueryAd adIdFilter — unified-api-dsp.json has no preview operation, and the legacy
+    // GET /dsp/creatives/{id}/preview is no longer routed (live 2026-12-11,
+    // amazon_dsp.unified_entity_gaps), so the tool returns the ad's creative definition.
+    const input = GetAdPreviewInputSchema.parse({
+      profileId: PROFILE,
+      accountId: ACCOUNT,
+      adId: "614567890123456",
+    });
+    const result = await getAdPreviewLogic(input, ctx, sdk as any);
+
+    const reqs = apiRequests();
+    expect(reqs).toHaveLength(1);
+    expectUnifiedPost(reqs[0], "/adsApi/v1/query/ads", {
+      adProductFilter: AMAZON_DSP,
+      adIdFilter: { include: ["614567890123456"] },
+      maxResults: 1,
+    });
+    expect(result.adId).toBe("614567890123456");
+    expect(result.ad.adId).toBe("614567890123456");
+    expect(result.rendered).toBe(false);
+  });
+
+  it("list_product_categories → POST /dsp/v1/advertisedProductCategories/list with the profile scope", async () => {
+    // basis: live 2026-12-11 — Amazon answered { categories: [{ id, name, parentId }], nextToken }
+    // and honoured maxResults and nextToken; the endpoint is not under /adsApi/v1/, so it takes
+    // Amazon-Advertising-API-Scope and the legacy client-id header (amazon_dsp.product_categories_api).
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: "/dsp/v1/advertisedProductCategories/list",
+      response: {
+        categories: [
+          { id: "351221714828292141", name: "Accessories", parentId: "358205388281561617" },
+        ],
+        nextToken: "eyJwYWdlIjoyfQ==",
+      },
+    });
+    const input = ListProductCategoriesInputSchema.parse({
+      profileId: PROFILE,
+      pageSize: 1000,
+      nextToken: "eyJwYWdlIjoxfQ==",
+    });
+    const result = await listProductCategoriesLogic(input, ctx, sdk as any);
+
+    const reqs = apiRequests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0].method).toBe("POST");
+    expect(reqs[0].url).toBe(`${API}/dsp/v1/advertisedProductCategories/list`);
+    expect(reqs[0].body).toEqual({ maxResults: 1000, nextToken: "eyJwYWdlIjoxfQ==" });
+    expect(reqs[0].headers["amazon-advertising-api-scope"]).toBe(PROFILE);
+    expect(reqs[0].headers["amazon-advertising-api-clientid"]).toBe(TEST_CREDENTIALS.appId);
+    expect(reqs[0].headers["amazon-ads-accountid"]).toBeUndefined();
+    expect(result.categories[0].id).toBe("351221714828292141");
+    expect(result.pagination.nextCursor).toBe("eyJwYWdlIjoyfQ==");
+  });
+
   it("get_entity refuses target at the schema (DSPQueryTargetRequest has no targetId filter)", () => {
     expect(
       GetEntityInputSchema.safeParse({
@@ -331,9 +396,10 @@ describe("create — POST /adsApi/v1/create/{resource}", () => {
     });
   });
 
-  it("lineItem: DSPCreateAdGroup, legacy orderId → campaignId, legacy DAILY budget → budgets[]", async () => {
+  it("lineItem: DSPCreateAdGroup, legacy orderId → campaignId, legacy LIFETIME budget → budgets[]", async () => {
     // basis: DSPCreateAdGroup — DSPCreateAdGroupRequest { adGroups: DSPAdGroupCreate[1..20] };
     // DSPAdGroupCreate.campaignId, .budgets (DSPCreateBudget { budgetType MONETARY, budgetValue, recurrenceTimePeriod }).
+    // Amazon also requires advertisedProductCategoryIds and a LIFETIME budget (live 2026-12-11).
     const input = CreateEntityInputSchema.parse({
       entityType: "lineItem",
       profileId: PROFILE,
@@ -342,7 +408,8 @@ describe("create — POST /adsApi/v1/create/{resource}", () => {
         name: "Display",
         orderId: "581234567890123",
         advertiserId: ACCOUNT, // legacy; dropped — the advertiser is the header (guide §4)
-        budget: { budgetType: "DAILY", budget: 250 },
+        advertisedProductCategoryIds: ["351221714828292141"],
+        budget: { budgetType: "LIFETIME", budget: 250 },
         bid: { baseBid: 3.5 },
       },
     });
@@ -352,9 +419,10 @@ describe("create — POST /adsApi/v1/create/{resource}", () => {
       adGroups: [
         {
           name: "Display",
+          advertisedProductCategoryIds: ["351221714828292141"],
           bid: { baseBid: 3.5 },
           campaignId: "581234567890123",
-          budgets: [monetaryBudget(250, "DAILY")],
+          budgets: [monetaryBudget(250, "LIFETIME")],
           adProduct: "AMAZON_DSP",
           state: "PAUSED",
         },
@@ -611,7 +679,7 @@ describe("delete", () => {
     expect(reqs).toHaveLength(1);
     expectUnifiedPost(reqs[0], "/adsApi/v1/delete/targets", { targetIds: ["603456789012345"] });
     expect(result.results).toEqual([
-      { entityId: "603456789012345", success: true, outcome: "applied", mode: "unified_delete" },
+      { entityId: "603456789012345", success: true, outcome: "applied" },
     ]);
   });
 
@@ -630,55 +698,23 @@ describe("delete", () => {
     });
   });
 
-  it.each([
-    ["order", "/dsp/orders/581234567890123", "application/vnd.dsporders.v2.2+json"],
-    ["lineItem", "/dsp/lineItems/581234567890123", "application/vnd.dsplineitems.v3.1+json"],
-  ])("%s → LEGACY PUT (no Unified equivalent)", async (entityType, path, mediaType) => {
-    // basis: NONE in the Unified spec — unified-api-dsp.json declares delete only for targets
-    // and adAssociations, and DSPUpdateState is [ENABLED, PAUSED] (no ARCHIVED). This asserts the
-    // pre-#234 legacy archive call is still what is sent (code-only basis; never verified live).
-    // The answer echoes the state it was asked for: that is what confirms the archive
-    // (the legacy answer shape is cited nowhere, see docs/write-outcome.md).
-    stub.route({
-      method: "PUT",
-      host: ADS_HOST,
-      path,
-      response: { state: "ARCHIVED" },
-    });
-    const input = DeleteEntityInputSchema.parse({
-      entityType,
-      profileId: PROFILE,
-      accountId: ACCOUNT,
-      entityIds: ["581234567890123"],
-    });
-    const result = await deleteEntityLogic(input, ctx, sdk as any);
-
-    const reqs = apiRequests();
-    expect(reqs).toHaveLength(1);
-    expect(reqs[0].method).toBe("PUT");
-    expect(reqs[0].url).toBe(`${API}${path}`);
-    expect(reqs[0].body).toEqual({ state: "ARCHIVED" });
-    expect(reqs[0].headers["content-type"]).toBe(mediaType);
-    expect(reqs[0].headers["amazon-advertising-api-scope"]).toBe(PROFILE);
-    expect(reqs[0].headers["amazon-advertising-api-clientid"]).toBe(TEST_CREDENTIALS.appId);
-    expect(reqs[0].headers["amazon-ads-accountid"]).toBeUndefined();
-    expect(result.results[0]).toMatchObject({
-      mode: "legacy_archive",
-      success: true,
-      outcome: "applied",
-    });
-  });
-
-  it("refuses creative at the schema (no delete/ads in the DSP spec)", () => {
-    expect(
-      DeleteEntityInputSchema.safeParse({
-        entityType: "creative",
-        profileId: PROFILE,
-        accountId: ACCOUNT,
-        entityIds: ["ad-1"],
-      }).success
-    ).toBe(false);
-  });
+  it.each(["order", "lineItem", "creative"])(
+    "refuses %s at the schema (Amazon has no delete and no ARCHIVED state for it)",
+    (entityType) => {
+      // basis: unified-api-dsp.json declares delete only for targets and adAssociations, and
+      // DSPUpdateState is [ENABLED, PAUSED]; the legacy PUT /dsp/orders|lineItems/{id} archive is
+      // no longer routed (live 2026-12-11, amazon_dsp.unified_entity_gaps). No request is sent.
+      expect(
+        DeleteEntityInputSchema.safeParse({
+          entityType,
+          profileId: PROFILE,
+          accountId: ACCOUNT,
+          entityIds: ["581234567890123"],
+        }).success
+      ).toBe(false);
+      expect(apiRequests()).toHaveLength(0);
+    }
+  );
 });
 
 describe("bulk tools", () => {
@@ -800,6 +836,7 @@ describe("duplicate_entity", () => {
             creationDateTime: "2026-01-01T00:00:00Z",
             lastUpdatedDateTime: "2026-01-02T00:00:00Z",
             inventoryType: "DISPLAY",
+            advertisedProductCategoryIds: ["351221714828292141"],
             bid: { baseBid: 1.5, currencyCode: "USD" },
             budgets: [
               {
@@ -807,7 +844,7 @@ describe("duplicate_entity", () => {
                 budgetValue: {
                   monetaryBudgetValue: { monetaryBudget: { value: 20, currencyCode: "USD" } },
                 },
-                recurrenceTimePeriod: "DAILY",
+                recurrenceTimePeriod: "LIFETIME",
               },
             ],
             startDateTime: "2026-07-01T00:00:00Z",
@@ -831,8 +868,9 @@ describe("duplicate_entity", () => {
       adGroups: [
         {
           adProduct: "AMAZON_DSP",
+          advertisedProductCategoryIds: ["351221714828292141"],
           bid: { baseBid: 1.5 },
-          budgets: [monetaryBudget(20, "DAILY")],
+          budgets: [monetaryBudget(20, "LIFETIME")],
           campaignId: "581234567890123",
           endDateTime: "2026-07-31T00:00:00Z",
           inventoryType: "DISPLAY",
@@ -849,8 +887,8 @@ describe("duplicate_entity", () => {
 
 /**
  * The no-op paths, ported from the pre-#234 `/dsp/*` wire test (#236): a
- * declined confirmation and a `dry_run` must send no write — on the Unified
- * surface (`create|update|delete/{resource}`) or the legacy archive PUT. A
+ * declined confirmation and a `dry_run` must send no write on the Unified
+ * surface (`create|update|delete/{resource}`). A
  * dry run may still read pre-state through `query/{resource}`.
  */
 describe("no-op paths send no write", () => {
@@ -874,15 +912,6 @@ describe("no-op paths send no write", () => {
       () =>
         deleteEntityLogic(
           DeleteEntityInputSchema.parse({ ...base, entityType: "target", entityIds: ["t-1"] }),
-          ctx,
-          sdk as any
-        ),
-    ],
-    [
-      "delete_entity (legacy archive)",
-      () =>
-        deleteEntityLogic(
-          DeleteEntityInputSchema.parse({ ...base, entityType: "order", entityIds: ["c-1"] }),
           ctx,
           sdk as any
         ),

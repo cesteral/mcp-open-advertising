@@ -73,6 +73,10 @@ import {
   GetCommitmentsInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-commitments.tool.js";
 import {
+  listCommitmentsLogic,
+  ListCommitmentsInputSchema,
+} from "../../src/mcp-server/tools/definitions/list-commitments.tool.js";
+import {
   getCampaignForecastLogic,
   GetCampaignForecastInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-campaign-forecast.tool.js";
@@ -159,6 +163,18 @@ function expectV1Headers(req: WireRequest) {
   expect(req.headers["amazon-ads-clientid"]).toBe(TEST_CREDENTIALS.appId);
   expect(req.headers["amazon-advertising-api-clientid"]).toBeUndefined();
   expect(req.headers["content-type"]).toBe("application/json");
+}
+
+/**
+ * basis: live Amazon, 2026-12-11 (EU host) — GET /adsApi/v1/commitments/dsp,
+ * POST /adsApi/v1/retrieve/commitments/dsp and /retrieve/commitmentSpends/dsp
+ * answer 400 "profile ID required" without Amazon-Advertising-API-Scope
+ * although unified-api-dsp.json declares no such header; the Unified Postman
+ * collection sends it on these requests. Commitment calls carry the profile.
+ */
+function expectCommitmentHeaders(req: WireRequest) {
+  expectV1Headers(req);
+  expect(req.headers["amazon-advertising-api-scope"]).toBe(PROFILE);
 }
 
 describe("LwA refresh-token exchange", () => {
@@ -480,7 +496,7 @@ describe("Ads API v1 commitments / forecasts (unified-api-dsp.json)", () => {
     // startDateTime. Values from Unified Postman "Create commitments".
     expect(req.method).toBe("POST");
     expect(req.url).toBe(`${API}/adsApi/v1/create/commitments/dsp`);
-    expectV1Headers(req);
+    expectCommitmentHeaders(req);
     expect(req.body).toEqual({ commitments: [commitment] });
     expect(out.commitment?.commitmentId).toBe("C1");
   });
@@ -525,13 +541,13 @@ describe("Ads API v1 commitments / forecasts (unified-api-dsp.json)", () => {
     const [pre, req] = writes();
     // basis: unified-api-dsp.json DSPRetrieveCommitment — body
     // { commitmentIds: string[1..1000] } (required).
-    expectV1Headers(pre!);
+    expectCommitmentHeaders(pre!);
     expect(pre!.body).toEqual({ commitmentIds: ["C1"] });
     // basis: unified-api-dsp.json DSPUpdateCommitment — body
     // { commitments: DSPCommitmentUpdate[1..1000] }; DSPCommitmentUpdate
     // required commitmentId, carried from the top-level tool input.
     expect(req!.url).toBe(`${API}/adsApi/v1/update/commitments/dsp`);
-    expectV1Headers(req!);
+    expectCommitmentHeaders(req!);
     expect(req!.body).toEqual({ commitments: [{ committedSpend: 5, commitmentId: "C1" }] });
   });
 
@@ -552,6 +568,29 @@ describe("Ads API v1 commitments / forecasts (unified-api-dsp.json)", () => {
       sdk
     );
     expect(writes().map((r) => r.path)).toEqual(["/adsApi/v1/retrieve/commitments/dsp"]);
+  });
+
+  it("amazon_dsp_list_commitments → GET /adsApi/v1/commitments/dsp with the profile scope", async () => {
+    stub.route({
+      method: "GET",
+      path: "/adsApi/v1/commitments/dsp",
+      response: { commitments: [] },
+    });
+    await listCommitmentsLogic(
+      ListCommitmentsInputSchema.parse({ profileId: PROFILE, maxResults: 10 }),
+      ctx,
+      sdk
+    );
+    const reqs = apiRequests().filter((r) => r.path === "/adsApi/v1/commitments/dsp");
+    expect(reqs).toHaveLength(1);
+    const req = reqs[0]!;
+    // basis: unified-api-dsp.json DSPListCommitments — GET, query maxResults /
+    // nextToken; header set per expectCommitmentHeaders (live 2026-12-11).
+    expect(req.method).toBe("GET");
+    expect(req.query).toEqual({ maxResults: "10" });
+    expect(req.headers["authorization"]).toBe(`Bearer ${TEST_ACCESS_TOKEN}`);
+    expect(req.headers["amazon-ads-clientid"]).toBe(TEST_CREDENTIALS.appId);
+    expect(req.headers["amazon-advertising-api-scope"]).toBe(PROFILE);
   });
 
   it("amazon_dsp_get_commitment / get_commitments → POST /adsApi/v1/retrieve/commitments/dsp", async () => {
@@ -576,7 +615,7 @@ describe("Ads API v1 commitments / forecasts (unified-api-dsp.json)", () => {
     expect(w).toHaveLength(2);
     for (const req of w) {
       expect(req.url).toBe(`${API}/adsApi/v1/retrieve/commitments/dsp`);
-      expectV1Headers(req);
+      expectCommitmentHeaders(req);
     }
     expect(w.map((r) => r.body)).toEqual([
       { commitmentIds: ["C1"] },
@@ -607,6 +646,8 @@ describe("Ads API v1 commitments / forecasts (unified-api-dsp.json)", () => {
     // forecast".
     expect(req.url).toBe(`${API}/adsApi/v1/retrieve/campaignForecasts/dsp`);
     expectV1Headers(req);
+    // Live 2026-12-11: the forecast answered 207 with no scope header.
+    expect(req.headers["amazon-advertising-api-scope"]).toBeUndefined();
     expect(req.headers["amazon-ads-accountid"]).toBe("adv-9");
     expect(req.body).toEqual({ campaignForecastDescriptions: [description] });
   });
@@ -625,7 +666,7 @@ describe("Ads API v1 commitments / forecasts (unified-api-dsp.json)", () => {
     // { commitmentIds: DSPCommitmentSpendIdentifier[1..1] } (commitmentId
     // required); Unified Postman "Retrieve commitment spend".
     expect(req.url).toBe(`${API}/adsApi/v1/retrieve/commitmentSpends/dsp`);
-    expectV1Headers(req);
+    expectCommitmentHeaders(req);
     expect(req.body).toEqual({ commitmentIds: [{ commitmentId: "D6CPS18D84E1PBBF7S9GL3GZ" }] });
   });
 

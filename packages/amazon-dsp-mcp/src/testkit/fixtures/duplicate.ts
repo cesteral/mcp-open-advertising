@@ -74,6 +74,7 @@ export const duplicateLineItem: AmazonDspWriteFixture = {
       lifetime: null,
     },
     schedule: { startAt: "2026-01-01T00:00:00Z", endAt: "2026-06-30T00:00:00Z" },
+    parents: [{ kind: "campaign", id: "cmp-REDACTED-1" }],
   },
   description: "duplicate: line-item copy lands PAUSED, budget preserved (projected from source)",
 };

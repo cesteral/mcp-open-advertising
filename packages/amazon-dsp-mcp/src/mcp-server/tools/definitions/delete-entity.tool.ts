@@ -44,11 +44,9 @@ const TOOL_DESCRIPTION = `Remove one or more Amazon DSP entities. Irreversible.
 
 **Supported entity types:** ${getDeletableEntityTypeEnum().join(", ")}
 
-- **target**, **creativeAssociation**: deleted via the Amazon Ads Unified API (\`POST /adsApi/v1/delete/targets\` / \`delete/adAssociations\`).
-- **order**, **lineItem**: the Unified API has no delete and no ARCHIVED update state for campaigns / ad groups, so these are archived through the LEGACY \`PUT /dsp/orders|lineItems/{id} { state: "ARCHIVED" }\` call (never verified live).
-- **creative** (ad) cannot be removed here — delete its creativeAssociation, or pause it.
+Targets and creative associations are deleted via the Amazon Ads Unified API (\`POST /adsApi/v1/delete/targets\` / \`delete/adAssociations\`).
 
-Consider \`amazon_dsp_bulk_update_status\` with PAUSED first.`;
+Amazon offers no way to delete or archive an **order**, **lineItem** or **creative**: the Unified API has no delete for them and its update state enum has no ARCHIVED. Pause them with \`amazon_dsp_bulk_update_status\` instead; to take a creative out of a line item, delete its creativeAssociation.`;
 
 const EFFECT_KIND = "entities_deleted";
 
@@ -84,12 +82,6 @@ export const DeleteEntityOutputSchema = z
       z.object({
         entityId: z.string(),
         success: z.boolean(),
-        mode: z
-          .enum(["unified_delete", "legacy_archive"])
-          .optional()
-          .describe(
-            "How the entity was removed: Unified delete (targets, ad associations) or the legacy archive PUT (orders, line items)"
-          ),
         error: z.string().optional(),
         outcome: RowOutcomeField,
       })
@@ -110,20 +102,6 @@ export const DeleteEntityOutputSchema = z
 
 type DeleteEntityInput = z.infer<typeof DeleteEntityInputSchema>;
 type DeleteEntityOutput = z.infer<typeof DeleteEntityOutputSchema>;
-
-/**
- * Whether a legacy archive `PUT` answer confirms the archive: an object that
- * states `state: "ARCHIVED"`. The legacy call is unverified live and Amazon's
- * answer shape for it is not cited anywhere in the repo, so a 2xx that does not
- * echo the state it was asked for is not taken as confirmation.
- */
-function legacyArchiveConfirmed(entity: unknown): boolean {
-  return (
-    typeof entity === "object" &&
-    entity !== null &&
-    (entity as Record<string, unknown>).state === "ARCHIVED"
-  );
-}
 
 /**
  * The write outcome (#444): a failure or decline before the Amazon requests
@@ -208,7 +186,6 @@ async function runDeleteEntity(
     entityId: string;
     success: boolean;
     outcome: BulkRowOutcome;
-    mode?: "unified_delete" | "legacy_archive";
     error?: string;
   }> = [];
 
@@ -216,7 +193,7 @@ async function runDeleteEntity(
   markDispatched();
   for (const entityId of input.entityIds) {
     try {
-      const { mode, entity } = await runOutcomeRow((markRowDispatched) =>
+      await runOutcomeRow((markRowDispatched) =>
         amazonDspService.deleteEntity(
           input.entityType as AmazonDspEntityType,
           input.accountId,
@@ -225,18 +202,7 @@ async function runDeleteEntity(
           { onDispatch: markRowDispatched }
         )
       );
-      if (mode === "legacy_archive" && !legacyArchiveConfirmed(entity)) {
-        results.push({
-          entityId,
-          success: false,
-          outcome: "unknown",
-          mode,
-          error:
-            "Amazon answered 2xx to the legacy archive request without confirming state ARCHIVED, so the archive is not confirmed",
-        });
-        continue;
-      }
-      results.push({ entityId, success: true, outcome: "applied", mode });
+      results.push({ entityId, success: true, outcome: "applied" });
     } catch (error) {
       results.push({
         entityId,
@@ -344,9 +310,7 @@ export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTe
 
   for (const r of result.results) {
     if (r.success) {
-      lines.push(
-        `  ${r.entityId}: ${r.mode === "legacy_archive" ? "archived (legacy /dsp PUT)" : "deleted"}`
-      );
+      lines.push(`  ${r.entityId}: deleted`);
     } else {
       lines.push(`  ${r.entityId}: FAILED - ${r.error}`);
     }
@@ -402,12 +366,12 @@ export const deleteEntityTool = {
       },
     },
     {
-      label: "Archive an order (campaign) — legacy call",
+      label: "Delete a creative association (unlink an ad from its ad group)",
       input: {
-        entityType: "order",
+        entityType: "creativeAssociation",
         profileId: "1234567890",
         accountId: "5550001112223",
-        entityIds: ["581234567890123"],
+        entityIds: ["604567890123456"],
       },
     },
   ],
