@@ -126,8 +126,9 @@ fi
 # 2. A publish that still meets that exact 404 is retried after a growing pause
 #    (MCP_REGISTRY_RETRY_DELAYS, whole seconds, per server). All servers share
 #    ONE retry deadline (MCP_REGISTRY_RETRY_BUDGET_SECONDS, default 180, counted
-#    from the start of this function): no pause runs past it, and once it is
-#    spent a 404 fails at once. 180 s of pauses plus ~1-2 s per publish call
+#    from the start of this function): no pause runs past it, no retry starts
+#    after it (it is checked again right before each attempt), and once it is
+#    spent a 404 fails at once. A first attempt for each server always runs. 180 s of pauses plus ~1-2 s per publish call
 #    (13 servers took 9 s in the v1.18.0 run) ends the step well inside the
 #    token's ten minutes, with room for the login and a slow call or two.
 #    Per-server delays alone did not bound this: 13 servers x 130 s of pauses
@@ -182,6 +183,16 @@ publish_to_registry() {
         if [ "$delay" -gt "$remaining" ]; then delay="$remaining"; fi
         log "  npm has not caught up for @cesteral/$server yet; retrying in ${delay}s (${remaining}s of the shared retry budget left)..."
         sleep "$delay"
+        # Again right before the next attempt: the pause (or the slow attempt
+        # before it) may have used up the budget. No attempt starts after the
+        # deadline. One already running is not cut short: killing a publish
+        # midway would leave its state on the Registry unknown, and a single
+        # call takes seconds against the minutes the token has left after the
+        # 180 s budget.
+        if [ $((retry_deadline - SECONDS)) -le 0 ]; then
+          log "  Registry retry budget (${MCP_REGISTRY_RETRY_BUDGET_SECONDS}s, shared by all servers) is spent; not retrying @cesteral/$server."
+          break
+        fi
       done
       if [ "$mcp_exit" -eq 0 ]; then
         : # published cleanly

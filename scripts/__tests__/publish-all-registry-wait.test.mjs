@@ -146,11 +146,13 @@ describe("wait-for-npm-versions.mjs keeps its deadline (review of #523)", () => 
   });
 
   it("kills a probe that hangs past a longer deadline too, after it ran", () => {
-    const { code, ms, calls } = cli(SCRIPT_PATH, { SLOW: "1", NPM_WAIT_TIMEOUT_SECONDS: "1" });
+    // 2 s: long enough for the stub to log its call on a busy machine, and the
+    // run must still end well before the stub's 5 s hang.
+    const { code, ms, calls } = cli(SCRIPT_PATH, { SLOW: "1", NPM_WAIT_TIMEOUT_SECONDS: "2" });
     expect(code).toBe(1);
     expect(calls).toBe(1);
-    expect(ms).toBeGreaterThanOrEqual(1000);
-    expect(ms).toBeLessThan(4000);
+    expect(ms).toBeGreaterThanOrEqual(2000);
+    expect(ms).toBeLessThan(4500);
   });
 
   it("polls when run through a symlink", () => {
@@ -216,7 +218,12 @@ describe("publish-all.sh --registry-only against a lagging npm", () => {
         "#!/usr/bin/env bash",
         'server=$(basename "$PWD")',
         'echo x >> "$STATE/pub-$server"',
+        // when each attempt started, in ms, so a test can tell it from the deadline
+        'node -e "process.stdout.write(Date.now() + String.fromCharCode(10))" >> "$STATE/start-$server"',
         'n=$(wc -l < "$STATE/pub-$server")',
+        // FAIL_ONLY: only that server misbehaves; every other one publishes at once
+        'if [ -n "${FAIL_ONLY:-}" ] && [ "$server" != "$FAIL_ONLY" ]; then echo "published"; exit 0; fi',
+        'if [ -n "${PUB_SLEEP:-}" ]; then sleep "$PUB_SLEEP"; fi',
         'if [ -n "${PUBLISHER_OTHER:-}" ]; then echo "Error: publish failed: server returned status 401: token expired"; exit 1; fi',
         'if [ "$n" -le "${PUBLISHER_404:-0}" ]; then',
         '  echo "Error: publish failed: server returned status 400: {\\"errors\\":[{\\"message\\":\\"registry validation failed for package 0 (@cesteral/$server): NPM package \'@cesteral/$server\' exists, but version \'1.0.0\' was not found (status: 404). A newly published release can take a moment to appear on the registry.\\"}]}"',
@@ -373,21 +380,86 @@ describe("publish-all.sh --registry-only against a lagging npm", () => {
     expect(ms).toBeLessThan(10_000);
   });
 
-  it("never sleeps past the remaining deadline", () => {
-    // A 30 s delay against a 1 s budget: the pause is cut to what is left.
-    const { code, out, ms } = run(
+  it("starts no retry after the deadline when a slow attempt and the pause use it up (owner's case)", () => {
+    // 3 s budget; the publisher takes 2 s and answers the npm 404. Attempt 1
+    // runs 0-2 s, the pause is cut to the 1 s left, and at 3 s the budget is
+    // spent: no second attempt, and the step fails.
+    const [first] = servers();
+    const started = Date.now();
+    const { code, out } = run(
       {
+        FAIL_ONLY: first,
         PUBLISHER_404: "99",
-        MCP_REGISTRY_RETRY_DELAYS: "30",
-        MCP_REGISTRY_RETRY_BUDGET_SECONDS: "1",
+        PUB_SLEEP: "2",
+        MCP_REGISTRY_RETRY_DELAYS: "10 10",
+        MCP_REGISTRY_RETRY_BUDGET_SECONDS: "3",
       },
       ["--registry-only", "--skip-npm-wait"]
     );
 
     expect(code).not.toBe(0);
-    expect(out).toMatch(/retrying in 1s \(1s of the shared retry budget left\)/);
+    expect(out).toContain(`FAIL @cesteral/${first}`);
+    expect(out).toContain(
+      `budget (3s, shared by all servers) is spent; not retrying @cesteral/${first}`
+    );
+    const pub = calls("pub-");
+    expect(pub[first]).toBe(1);
+    expect(Object.keys(pub).sort()).toEqual([...servers()].sort());
+    // every attempt of the failing server started inside the budget
+    const starts = readFileSync(path.join(stateDir, `start-${first}`), "utf8")
+      .trim()
+      .split("\n")
+      .map(Number);
+    expect(starts.every((t) => t < started + 3000)).toBe(true);
+  });
+
+  it("makes zero further attempts for a server whose pause consumed the remaining budget", () => {
+    // A fast 404 and a 2 s pause against a 2 s budget: the pause takes all of it.
+    const [first, second] = servers();
+    const { code, out } = run(
+      {
+        FAIL_ONLY: first,
+        PUBLISHER_404: "99",
+        MCP_REGISTRY_RETRY_DELAYS: "2 2 2",
+        MCP_REGISTRY_RETRY_BUDGET_SECONDS: "2",
+      },
+      ["--registry-only", "--skip-npm-wait"]
+    );
+
+    expect(code).not.toBe(0);
+    // the pause took everything that was left (2 s, or 1 s if the first
+    // attempt crossed a second boundary on a busy machine)
+    const pause = out.match(/retrying in (\d+)s \((\d+)s of the shared retry budget left\)/);
+    expect(pause).not.toBeNull();
+    expect(pause[1]).toBe(pause[2]);
+    const pub = calls("pub-");
+    expect(pub[first]).toBe(1);
+    // the servers after it still get their one attempt, and publish
+    expect(pub[second]).toBe(1);
+    expect(out).toContain("MCP Registry publish failed for 1 package(s)");
+  });
+
+  it("never sleeps past the remaining deadline", () => {
+    // A 30 s delay against a 3 s budget: the pause is cut to what is left
+    // (3 s, less whatever the first attempt took on a busy machine).
+    const [first] = servers();
+    const { code, out, ms } = run(
+      {
+        FAIL_ONLY: first,
+        PUBLISHER_404: "99",
+        MCP_REGISTRY_RETRY_DELAYS: "30",
+        MCP_REGISTRY_RETRY_BUDGET_SECONDS: "3",
+      },
+      ["--registry-only", "--skip-npm-wait"]
+    );
+
+    expect(code).not.toBe(0);
+    const pause = out.match(/retrying in (\d+)s \((\d+)s of the shared retry budget left\)/);
+    expect(pause).not.toBeNull();
+    expect(pause[1]).toBe(pause[2]);
+    expect(Number(pause[1])).toBeLessThanOrEqual(3);
     expect(out).not.toContain("retrying in 30s");
-    expect(ms).toBeLessThan(10_000);
+    expect(ms).toBeLessThan(15_000);
   });
 
   it("refuses a retry budget or delay that is not whole seconds", () => {
