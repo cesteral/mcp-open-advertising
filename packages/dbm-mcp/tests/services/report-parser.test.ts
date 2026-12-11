@@ -177,8 +177,22 @@ describe("parseBidManagerReport", () => {
     ]);
   });
 
-  it("keeps the last row when there is no footer (nothing marks it as totals)", () => {
-    expect(parseBidManagerReport("Date,Impressions\n2026/09/01,1000\n,5").rows).toHaveLength(2);
+  it("drops a totals row that ends the file with no footer after it", () => {
+    expect(
+      parseBidManagerReport("Date,Impressions\n2026/09/01,1000\n2026/09/02,500\n,1500")
+    ).toEqual({
+      headers: ["Date", "Impressions"],
+      rows: [
+        { Date: "2026/09/01", Impressions: "1000" },
+        { Date: "2026/09/02", Impressions: "500" },
+      ],
+    });
+  });
+
+  it("keeps a footerless last row whose first column is filled", () => {
+    expect(
+      parseBidManagerReport("Date,Impressions\n2026/09/01,1000\n2026/09/02,5").rows
+    ).toHaveLength(2);
   });
 });
 

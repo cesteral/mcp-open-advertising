@@ -62,7 +62,7 @@ export interface ParsedRow {
  * The footer lines are comma-separated too, so a narrow report reads them as
  * rows with every column filled (`{Date: "Filter by Partner ID:", ...}`).
  * Data therefore ends at the first blank line, and the totals row is dropped
- * by position, never by guessing from a row's contents.
+ * by position: the last row, when its first (dimension) column is empty.
  */
 export interface BidManagerReportTable {
   headers: string[];
@@ -117,10 +117,13 @@ export function parseBidManagerReport(csv: string): BidManagerReportTable {
 
   // The totals row is the last row before the blank line, and its dimension
   // columns are empty. Every report has at least one groupBy and Bid Manager
-  // writes groupBy columns first, so the first column is a dimension.
+  // writes groupBy columns first, so the first column is a dimension. A file
+  // that ends without the blank line and footer (cut off, or another report
+  // layout) is held to the same rule: a last row with an empty first column is
+  // the totals row, and counting it as data would double every total.
   const firstHeader = headers[0]!;
   const last = cleaned[cleaned.length - 1];
-  if (hasFooter && last && last[firstHeader] === "") cleaned.pop();
+  if (last && last[firstHeader] === "") cleaned.pop();
 
   return { headers, rows: cleaned };
 }
