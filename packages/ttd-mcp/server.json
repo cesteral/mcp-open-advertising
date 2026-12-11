@@ -7,7 +7,7 @@
     "url": "https://github.com/cesteral/mcp-open-advertising",
     "source": "github"
   },
-  "version": "6.0.0",
+  "version": "6.0.1",
   "remotes": [
     {
       "type": "streamable-http",
@@ -24,7 +24,7 @@
     {
       "registryType": "npm",
       "identifier": "@cesteral/ttd-mcp",
-      "version": "6.0.0",
+      "version": "6.0.1",
       "transport": {
         "type": "stdio"
       }
