@@ -14,6 +14,16 @@
  * document: `basis: unverified (code-only)`, as in gads-wire-requests.test.ts.
  * No `developer-token` header is sent (sunset 2026-09-09; basis:
  * https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
+ *
+ * The dry run (#525): `Services__MutateAdGroupAdsRequest.validateOnly` — "If
+ * true, the request is validated but not executed. Only errors are returned,
+ * not results." (same Discovery document; also
+ * https://developers.google.com/google-ads/api/reference/rpc/latest/MutateAdGroupAdsRequest,
+ * and the "validate_only" section of
+ * https://developers.google.com/google-ads/api/docs/best-practices/testing).
+ * A refusal is a 400 whose `error.details[]` holds a `GoogleAdsFailure`, each
+ * error's `location.fieldPathElements` naming the request field (basis:
+ * https://developers.google.com/google-ads/api/reference/rpc/latest/ErrorLocation).
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -24,7 +34,7 @@ import {
   AttachCreativeInputSchema,
   AttachCreativeOutputSchema,
 } from "../../src/mcp-server/tools/definitions/attach-creative.tool.js";
-import { EffectDryRunResultSchema } from "@cesteral/shared";
+import { EffectDryRunResultSchema, NativeEffectDryRunResultSchema } from "@cesteral/shared";
 import {
   installFetchStub,
   createWireSession,
@@ -149,36 +159,142 @@ describe("gads_attach_creative → customers.adGroupAds.mutate create", () => {
     );
   });
 
-  it("dry_run sends nothing and projects the attach", async () => {
+  const expectedEffect = {
+    effectKind: "creative_attached",
+    summary: {
+      parent_kind: "ad_group",
+      parent_id: AD_GROUP,
+      asset_type: "image",
+      asset_handle: ASSET,
+      created_kind: "ad",
+      status: "PAUSED",
+    },
+  };
+
+  it("dry_run sends the real call's body with validateOnly: true; a 2xx is a native yes", async () => {
+    // basis: `Services__MutateAdGroupAdsRequest.validateOnly` (file header);
+    // a validated request returns only errors, so the 200 body is empty.
+    routeAdGroupAdsMutate({});
     const out = await attachCreativeLogic(
       AttachCreativeInputSchema.parse({ ...input, dry_run: true }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    const dryReqs = apiRequests();
+    expect(dryReqs).toHaveLength(1);
+    const dry = dryReqs[0]!;
+
+    // The real call, for comparison: same URL, same operations.
+    stub.restore();
+    stub = installFetchStub();
+    routeAdGroupAdsMutate({
+      results: [{ resourceName: `customers/${CID}/adGroupAds/${AD_GROUP}~555` }],
+    });
+    await attachCreativeLogic(AttachCreativeInputSchema.parse(input), ctx, sdk);
+    const real = apiRequests()[0]!;
+
+    expect(dry.method).toBe("POST");
+    expect(dry.url).toBe(`${API}/customers/${CID}/adGroupAds:mutate`);
+    expect(dry.url).toBe(real.url);
+    expect(dry.body).toEqual({ ...(real.body as object), validateOnly: true });
+    expect(real.body).not.toHaveProperty("validateOnly");
+
     expect(out.resourceName).toBeUndefined();
+    expect(out.writeOutcome).toBeUndefined();
     expect(out.dryRun).toEqual({
       wouldSucceed: true,
       validationErrors: [],
-      validationSource: "symbolic",
+      validationSource: "native_validator",
       expectedEffectSource: "symbolic",
-      expectedEffect: {
-        effectKind: "creative_attached",
-        summary: {
-          parent_kind: "ad_group",
-          parent_id: AD_GROUP,
-          asset_type: "image",
-          asset_handle: ASSET,
-          created_kind: "ad",
-          status: "PAUSED",
+      expectedEffect,
+    });
+    expect(out.dispatchedCapability).toEqual({ operation: "create", canonicalEntityKind: null });
+    expect(() => NativeEffectDryRunResultSchema.parse(out.dryRun)).not.toThrow();
+    expect(() => AttachCreativeOutputSchema.parse(out)).not.toThrow();
+  });
+
+  it("dry_run: a 400 GoogleAdsFailure is a native no, with the failing field", async () => {
+    // basis: ErrorLocation.field_path_elements (file header). The error code
+    // and size are the ones a live run answered for a 1200x628 image
+    // (2026-12-11); the field path here is illustrative.
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroupAds:mutate`,
+      status: 400,
+      response: {
+        error: {
+          code: 400,
+          message: "Request contains an invalid argument.",
+          status: "INVALID_ARGUMENT",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { imageError: "UNEXPECTED_SIZE" },
+                  message: "Image size is not allowed.",
+                  location: {
+                    fieldPathElements: [
+                      { fieldName: "operations", index: 0 },
+                      { fieldName: "create" },
+                      { fieldName: "ad" },
+                      { fieldName: "image_ad" },
+                      { fieldName: "image_asset" },
+                      { fieldName: "asset" },
+                    ],
+                  },
+                },
+                {
+                  errorCode: { fieldError: "REQUIRED" },
+                  message: "The required field was not present.",
+                  location: {
+                    fieldPathElements: [
+                      { fieldName: "operations", index: 0 },
+                      { fieldName: "create" },
+                      { fieldName: "ad" },
+                      { fieldName: "display_url" },
+                    ],
+                  },
+                },
+              ],
+              requestId: "req-1",
+            },
+          ],
         },
       },
     });
-    expect(out.dispatchedCapability).toEqual({ operation: "create", canonicalEntityKind: null });
-    expect(() => EffectDryRunResultSchema.parse(out.dryRun)).not.toThrow();
+    const out = await attachCreativeLogic(
+      AttachCreativeInputSchema.parse({ ...input, dry_run: true }),
+      ctx,
+      sdk
+    );
+    expect(apiRequests()).toHaveLength(1);
+    expect(apiRequests()[0]!.body).toMatchObject({ validateOnly: true });
+    expect(out.dryRun).toEqual({
+      wouldSucceed: false,
+      validationErrors: [
+        {
+          code: "GOOGLE_ADS_VALIDATION",
+          message:
+            "[imageError=UNEXPECTED_SIZE] Image size is not allowed. (at operations[0].create.ad.image_ad.image_asset.asset)",
+          field: "imageAssetResourceName",
+        },
+        {
+          code: "GOOGLE_ADS_VALIDATION",
+          message:
+            "[fieldError=REQUIRED] The required field was not present. (at operations[0].create.ad.display_url)",
+          field: "finalUrl",
+        },
+      ],
+      validationSource: "native_validator",
+      expectedEffectSource: "symbolic",
+      expectedEffect,
+    });
+    expect(() => AttachCreativeOutputSchema.parse(out)).not.toThrow();
   });
 
-  it("dry_run reports an asset of another customer and a non-numeric ad group", async () => {
+  it("dry_run: a local rejection sends nothing and is symbolic, never native", async () => {
     const out = await attachCreativeLogic(
       AttachCreativeInputSchema.parse({
         ...input,
@@ -191,10 +307,48 @@ describe("gads_attach_creative → customers.adGroupAds.mutate create", () => {
     );
     expect(apiRequests()).toHaveLength(0);
     expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationSource).toBe("symbolic");
     expect(out.dryRun?.validationErrors.map((e) => e.code)).toEqual([
       "INVALID_AD_GROUP_ID",
       "ASSET_CUSTOMER_MISMATCH",
     ]);
+    // A symbolic result is still a valid 2.8.0 effect dry run.
+    expect(() => EffectDryRunResultSchema.parse(out.dryRun)).not.toThrow();
+  });
+
+  it.each([
+    ["a 500", { status: 500, response: { error: { code: 500, status: "INTERNAL" } } }],
+    ["a 503", { status: 503, response: { error: { code: 503, status: "UNAVAILABLE" } } }],
+    ["a 401", { status: 401, response: { error: { code: 401, status: "UNAUTHENTICATED" } } }],
+    [
+      "a network error",
+      {
+        response: () => {
+          throw new TypeError("fetch failed");
+        },
+      },
+    ],
+    [
+      "a timeout",
+      {
+        response: () => {
+          throw new DOMException("aborted", "AbortError");
+        },
+      },
+    ],
+  ])("dry_run: %s is no verdict, so the dry run fails instead of claiming one", async (_l, r) => {
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroupAds:mutate`,
+      ...r,
+    });
+    await expect(
+      attachCreativeLogic(AttachCreativeInputSchema.parse({ ...input, dry_run: true }), ctx, sdk)
+    ).rejects.toThrow();
+    const sent = apiRequests();
+    expect(sent.length).toBeGreaterThanOrEqual(1);
+    for (const req of sent) expect(req.body).toMatchObject({ validateOnly: true });
   });
 
   it("a mutate response with no ad group ad resource name is an error, not a silent success", async () => {
