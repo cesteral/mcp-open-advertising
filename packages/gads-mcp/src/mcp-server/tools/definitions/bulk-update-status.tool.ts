@@ -143,7 +143,7 @@ export async function bulkUpdateStatusLogic(
       confirmed: true,
       entityType: input.entityType,
       targetStatus: input.status,
-      totalRequested: 0,
+      totalRequested: input.entityIds.length,
       successCount: 0,
       failureCount: 0,
       results: [],

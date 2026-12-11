@@ -64,7 +64,8 @@ describe("gads_bulk_mutate governance contract (effect class)", () => {
   it("dry_run returns a symbolic effect preview, no API call", async () => {
     const result = await bulkMutateLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(svc.bulkMutate).not.toHaveBeenCalled();
-    expect(result.operationCount).toBe(0);
+    // The requested count, not a result count (live, it read 0 for 2 operations).
+    expect(result.operationCount).toBe(2);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "bulk_mutation",
       summary: { entity_kind: "campaign", requested: 2, partial_failure: true },

@@ -60,7 +60,6 @@ export const TEST_CREDENTIALS = {
   clientId: "client-id.apps.googleusercontent.com",
   clientSecret: "client-secret",
   refreshToken: "1//refresh-token",
-  developerToken: "DEVTOKEN-1234567890AB",
   loginCustomerId: "9998887777",
 } as const;
 

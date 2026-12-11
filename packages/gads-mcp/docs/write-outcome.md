@@ -36,6 +36,8 @@ Google Ads answers a failed request with a google.rpc.Status whose `details` car
 
 Why such an answer means nothing was applied: every `Mutate*Request` documents `partial_failure` as "If false, all operations will be carried out in one transaction if and only if they are all valid" (default false). That is the reference for `MutateCampaignsRequest`, `MutateAdGroupAdsRequest`, `MutateAssetsRequest` and the other per-resource services this package calls.
 
+`gads_duplicate_entity` of a campaign whose budget is not explicitly shared creates a new budget and the copy in one `googleAds:mutate` (`MutateGoogleAdsRequest`, whose `partialFailure` has the same text), sent without `partialFailure`. A refusal of that request applied neither. A 2xx is `applied` only when `mutateOperationResponses` holds a resource name for both operations (`googleAdsMutateAnswerOutcome`); anything less is `unknown`.
+
 Sources, cited in `src/services/gads/write-outcome.ts`:
 
 - https://developers.google.com/google-ads/api/docs/best-practices/understand-api-errors (the error model and the canonical code table)

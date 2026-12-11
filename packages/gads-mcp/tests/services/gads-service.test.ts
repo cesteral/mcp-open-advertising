@@ -23,7 +23,6 @@ function createMockLogger() {
 function createMockHttpClient() {
   return {
     fetch: vi.fn().mockResolvedValue({}),
-    developerToken: "test-dev-token",
     loginCustomerId: undefined,
   } as any;
 }

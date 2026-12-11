@@ -21,7 +21,6 @@ Important:
 | `cesteral-dbm-service-account-json`   | Yes      | Google Cloud service account JSON | Base64-encode the full JSON |
 | `cesteral-dv360-service-account-json` | Yes      | Google Cloud service account JSON | Base64-encode the full JSON |
 | `cesteral-cm360-service-account-json` | Yes      | Google Cloud service account JSON | Base64-encode the full JSON |
-| `cesteral-gads-developer-token`       | Yes      | Google Ads                        |                             |
 | `cesteral-gads-client-id`             | Yes      | Google OAuth app                  |                             |
 | `cesteral-gads-client-secret`         | Yes      | Google OAuth app                  |                             |
 | `cesteral-gads-refresh-token`         | Yes      | Google OAuth flow                 |                             |

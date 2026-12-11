@@ -279,7 +279,6 @@ Google Ads management — campaign writes, GAQL reporting, bulk mutate, validati
 
 | Variable                 | Needed   | Secret | What it is                                |
 | ------------------------ | -------- | ------ | ----------------------------------------- |
-| `GADS_DEVELOPER_TOKEN`   | required | yes    | Google Ads developer token.               |
 | `GADS_CLIENT_ID`         | required | no     | OAuth2 client ID.                         |
 | `GADS_CLIENT_SECRET`     | required | yes    | OAuth2 client secret.                     |
 | `GADS_REFRESH_TOKEN`     | required | yes    | OAuth2 refresh token.                     |
@@ -297,7 +296,6 @@ Put this in `.mcp.json`:
       "args": ["-y", "@cesteral/gads-mcp"],
       "env": {
         "MCP_TRANSPORT_MODE": "stdio",
-        "GADS_DEVELOPER_TOKEN": "${GADS_DEVELOPER_TOKEN}",
         "GADS_CLIENT_ID": "${GADS_CLIENT_ID}",
         "GADS_CLIENT_SECRET": "${GADS_CLIENT_SECRET}",
         "GADS_REFRESH_TOKEN": "${GADS_REFRESH_TOKEN}"
@@ -310,7 +308,7 @@ Put this in `.mcp.json`:
 Or add it from the shell:
 
 ```bash
-claude mcp add --transport stdio cesteral-gads --env MCP_TRANSPORT_MODE=stdio --env GADS_DEVELOPER_TOKEN="$GADS_DEVELOPER_TOKEN" --env GADS_CLIENT_ID="$GADS_CLIENT_ID" --env GADS_CLIENT_SECRET="$GADS_CLIENT_SECRET" --env GADS_REFRESH_TOKEN="$GADS_REFRESH_TOKEN" -- npx -y @cesteral/gads-mcp
+claude mcp add --transport stdio cesteral-gads --env MCP_TRANSPORT_MODE=stdio --env GADS_CLIENT_ID="$GADS_CLIENT_ID" --env GADS_CLIENT_SECRET="$GADS_CLIENT_SECRET" --env GADS_REFRESH_TOKEN="$GADS_REFRESH_TOKEN" -- npx -y @cesteral/gads-mcp
 ```
 
 ### Codex, stdio
@@ -322,7 +320,7 @@ Put this in `~/.codex/config.toml`:
 command = "npx"
 args = ["-y", "@cesteral/gads-mcp"]
 env = { MCP_TRANSPORT_MODE = "stdio" }
-env_vars = ["GADS_DEVELOPER_TOKEN", "GADS_CLIENT_ID", "GADS_CLIENT_SECRET", "GADS_REFRESH_TOKEN"]
+env_vars = ["GADS_CLIENT_ID", "GADS_CLIENT_SECRET", "GADS_REFRESH_TOKEN"]
 ```
 
 ### Self-hosted HTTP
@@ -331,7 +329,6 @@ Run `./scripts/dev-server.sh gads-mcp` first. Headers the server reads:
 
 | Header                     | Needed   | Value                     | What it is                   |
 | -------------------------- | -------- | ------------------------- | ---------------------------- |
-| `X-Gads-Developer-Token`   | required | `$GADS_DEVELOPER_TOKEN`   | Google Ads developer token.  |
 | `X-Gads-Client-Id`         | required | `$GADS_CLIENT_ID`         | OAuth2 client ID.            |
 | `X-Gads-Client-Secret`     | required | `$GADS_CLIENT_SECRET`     | OAuth2 client secret.        |
 | `X-Gads-Refresh-Token`     | required | `$GADS_REFRESH_TOKEN`     | OAuth2 refresh token.        |
@@ -346,7 +343,6 @@ Claude Code:
       "type": "http",
       "url": "http://localhost:3004/mcp",
       "headers": {
-        "X-Gads-Developer-Token": "${GADS_DEVELOPER_TOKEN}",
         "X-Gads-Client-Id": "${GADS_CLIENT_ID}",
         "X-Gads-Client-Secret": "${GADS_CLIENT_SECRET}",
         "X-Gads-Refresh-Token": "${GADS_REFRESH_TOKEN}"
@@ -361,7 +357,7 @@ Codex:
 ```toml
 [mcp_servers.cesteral-gads]
 url = "http://localhost:3004/mcp"
-env_http_headers = { "X-Gads-Developer-Token" = "GADS_DEVELOPER_TOKEN", "X-Gads-Client-Id" = "GADS_CLIENT_ID", "X-Gads-Client-Secret" = "GADS_CLIENT_SECRET", "X-Gads-Refresh-Token" = "GADS_REFRESH_TOKEN" }
+env_http_headers = { "X-Gads-Client-Id" = "GADS_CLIENT_ID", "X-Gads-Client-Secret" = "GADS_CLIENT_SECRET", "X-Gads-Refresh-Token" = "GADS_REFRESH_TOKEN" }
 ```
 
 ## Meta Ads MCP Server (cesteral-meta)
