@@ -107,3 +107,82 @@ describe("Amazon DSP snapshot money", () => {
     expect(commitment.budget.lifetime).toEqual({ amountMinor: 10_000, currency: "XXX" });
   });
 });
+
+describe("Amazon DSP campaign flight budgets", () => {
+  const flight = (value: number, currencyCode?: string) => ({
+    startDateTime: "2026-01-01T00:00:00Z",
+    endDateTime: "2026-01-31T23:59:00Z",
+    budget: {
+      budgetType: "MONETARY",
+      budgetValue: {
+        monetaryBudgetValue: { monetaryBudget: { value, ...(currencyCode && { currencyCode }) } },
+      },
+    },
+  });
+
+  // basis: live Amazon, 2026-12-11 — a DSP campaign read through
+  // POST /adsApi/v1/query/campaigns carried budgets: [] and its money on
+  // flights[].budget (one flight carrying value and currencyCode).
+  it("reports the sum of the flight budgets as lifetime when budgets[] names none", () => {
+    const snap = buildAmazonDspSnapshot(
+      "order",
+      "o1",
+      { budgets: [], flights: [flight(1, "EUR"), flight(2.5, "EUR")] },
+      {}
+    );
+    expect(snap?.budget).toEqual({ daily: null, lifetime: { amountMinor: 350, currency: "EUR" } });
+  });
+
+  it("keeps an explicit LIFETIME budget over the flight sum", () => {
+    const snap = buildAmazonDspSnapshot(
+      "order",
+      "o1",
+      {
+        budgets: [
+          {
+            budgetType: "MONETARY",
+            recurrenceTimePeriod: "LIFETIME",
+            budgetValue: {
+              monetaryBudgetValue: { monetaryBudget: { value: 10, currencyCode: "EUR" } },
+            },
+          },
+        ],
+        flights: [flight(1, "EUR")],
+      },
+      {}
+    );
+    expect(snap?.budget.lifetime).toEqual({ amountMinor: 1000, currency: "EUR" });
+  });
+
+  it("uses a patch's flights for the dry-run post-state, in the current entity's currency", () => {
+    const snap = buildAmazonDspSnapshot(
+      "order",
+      "o1",
+      { flights: [flight(1, "EUR")] },
+      { flights: [flight(4)] }
+    );
+    expect(snap?.budget.lifetime).toEqual({ amountMinor: 400, currency: "EUR" });
+  });
+
+  it("leaves lifetime unknown when flights disagree on currency or a flight has no amount", () => {
+    const mixed = buildAmazonDspSnapshot(
+      "order",
+      "o1",
+      { flights: [flight(1, "EUR"), flight(1, "GBP")] },
+      {}
+    );
+    expect(mixed?.budget.lifetime).toBeNull();
+    const missing = buildAmazonDspSnapshot(
+      "order",
+      "o1",
+      { flights: [flight(1, "EUR"), { startDateTime: "2026-02-01T00:00:00Z" }] },
+      {}
+    );
+    expect(missing?.budget.lifetime).toBeNull();
+  });
+
+  it("does not read flights on a line item", () => {
+    const snap = buildAmazonDspSnapshot("lineItem", "l1", { flights: [flight(1, "EUR")] }, {});
+    expect(snap?.budget.lifetime).toBeNull();
+  });
+});

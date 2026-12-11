@@ -924,17 +924,17 @@ export interface components {
       curves?: components["schemas"]["DSPCurve"][];
       deliverInFullConfidence?: components["schemas"]["DSPDeliverInFullConfidence"];
       /** @description The flightId of the flight. */
-      flightId: string;
+      flightId?: string;
       /**
        * Format: date-time
        * @description The endtime of the flight for forecasting.
        */
-      forecastEndDateTime: string;
+      forecastEndDateTime?: string;
       /**
        * Format: date-time
        * @description The starttime of the flight for forecasting.
        */
-      forecastStartDateTime: string;
+      forecastStartDateTime?: string;
       insights?: components["schemas"]["DSPFlightForecastInsights"];
       /** @description The different metrics to measure the performance of the flight. */
       metrics?: components["schemas"]["DSPForecastMetric"][];
@@ -1490,7 +1490,7 @@ export interface components {
     DSPWarning: {
       adGroupIds?: string[];
       code: string;
-      message: string;
+      message?: string;
       messageParameters?: string[];
       /** Format: int32 */
       warningLevel?: number;
