@@ -98,7 +98,11 @@ describe("gads_attach_creative → customers.adGroupAds.mutate create", () => {
     // ad `Resources__Ad` }. `Resources__Ad` has `name` ("currently only
     // supported for … ImageAd …"), `finalUrls` (string[]) and `imageAd`
     // `Common__ImageAdInfo`, whose `imageAsset` is `Common__AdImageAsset`
-    // { asset: string (the asset resource name) }.
+    // { asset: string (the asset resource name) }. `Resources__Ad.displayUrl`
+    // ("The URL that appears in the ad description for some ad formats"):
+    // basis: live validateOnly probe 2026-12-11 — an image ad without it is
+    // answered `fieldError REQUIRED` at `operations[0].create.ad.display_url`,
+    // and the same create with the final URL's hostname as displayUrl passes.
     expect(req.method).toBe("POST");
     expect(req.url).toBe(`${API}/customers/${CID}/adGroupAds:mutate`);
     // basis: unverified (code-only) for the login-customer-id name; no
@@ -115,6 +119,7 @@ describe("gads_attach_creative → customers.adGroupAds.mutate create", () => {
             ad: {
               name: "Banner 300x250",
               finalUrls: ["https://example.com/sale"],
+              displayUrl: "example.com",
               imageAd: { imageAsset: { asset: ASSET } },
             },
           },
