@@ -9,6 +9,7 @@
  */
 
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { DISPLAY_VIDEO_SCOPE } from "../stdio-credentials.js";
 
 /**
  * Base class for Bid Manager API errors
@@ -326,5 +327,41 @@ export class ReportWallTimeExceededError extends BidManagerError {
     this.queryId = options?.queryId;
     this.reportId = options?.reportId;
     this.maxWallTimeMs = maxWallTimeMs;
+  }
+}
+
+/**
+ * Google's refusal when the access token lacks a scope the API needs: HTTP 403
+ * with reason ACCESS_TOKEN_SCOPE_INSUFFICIENT, message "Request had
+ * insufficient authentication scopes."
+ */
+const INSUFFICIENT_SCOPE = /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i;
+
+/**
+ * Error when listing DV360 partners or advertisers fails (dbm_list_partners,
+ * dbm_list_advertisers). A credential issued before dbm-mcp asked for the
+ * display-video scope still runs every Bid Manager report but cannot list,
+ * so that refusal carries what to do about it.
+ */
+export class AccountListingError extends BidManagerError {
+  constructor(what: "partners" | "advertisers", cause?: unknown) {
+    const httpStatus = upstreamHttpStatus(cause);
+    const message = cause instanceof Error ? cause.message : String(cause);
+    const nextAction = INSUFFICIENT_SCOPE.test(message)
+      ? `The credential has no ${DISPLAY_VIDEO_SCOPE} scope: re-authorize it with that scope as well as Bid Manager's (a service account needs no change).`
+      : undefined;
+    super(`Failed to list DV360 ${what}: ${message}${nextAction ? ` ${nextAction}` : ""}`, {
+      code: jsonRpcCodeForHttpStatus(httpStatus),
+      httpStatus,
+      cause,
+      data:
+        httpStatus !== undefined || nextAction
+          ? {
+              ...(httpStatus !== undefined ? { httpStatus } : {}),
+              ...(nextAction ? { nextAction } : {}),
+            }
+          : undefined,
+    });
+    this.name = "AccountListingError";
   }
 }

@@ -58,6 +58,8 @@
     "dbm_get_historical_metrics": "1e6e05833fc6a2e4ae8ba534d75b4fd3f9e3a2e7835414721dac2b15346d3781",
     "dbm_get_pacing_status": "4e8faa1bac35fcd9aa40ea61d04c59e80e0686bcf16bfeea7c820701cdf6f120",
     "dbm_get_performance_metrics": "2744c6bd146954720403a17bd9e0d3346c2aff01bdcfe4e4f5bdbeb1540185b9",
+    "dbm_list_advertisers": "bda259ce5eefc88d31c24d79d2b00e0174e3f80dba8ba8c091e930352cd12d40",
+    "dbm_list_partners": "6e0cc1eda8c90fde974cf332981a9a943f634bd0cfe32d0fad63d3c8814de46d",
     "dbm_run_custom_query": "c314037025ef64b15dd9f10332da85c25bdfe5d5ad1590ad7ec5295a65298275",
     "dbm_search_tools": "1d0db734156a876f611ff68b8f2cf3e06874229ed88c246a3b925fe36836a2f1"
   },

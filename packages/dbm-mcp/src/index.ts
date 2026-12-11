@@ -18,7 +18,7 @@ import {
 } from "@cesteral/shared";
 import { sessionServiceStore } from "./services/session-services.js";
 import { buildSessionServices } from "./services/session-wiring.js";
-import { DBM_SCOPE, selectStdioCredentials } from "./utils/stdio-credentials.js";
+import { DBM_SCOPES, selectStdioCredentials } from "./utils/stdio-credentials.js";
 import { rateLimiter } from "./utils/platform.js";
 import { allTools } from "./mcp-server/tools/definitions/index.js";
 
@@ -36,7 +36,7 @@ const setupStdioCredentials = createStdioSessionSetup({
 
     if (selection.kind === "oauth2") {
       logger.info("Using OAuth2 user refresh token credentials (stdio mode)");
-      return createGoogleAuthAdapter(selection.credentials, [DBM_SCOPE]);
+      return createGoogleAuthAdapter(selection.credentials, [...DBM_SCOPES]);
     }
 
     let credentialsJson: string;
@@ -48,7 +48,7 @@ const setupStdioCredentials = createStdioSessionSetup({
     }
 
     const credentials = JSON.parse(credentialsJson) as ServiceAccountCredentials;
-    return createGoogleAuthAdapter(credentials, [DBM_SCOPE]);
+    return createGoogleAuthAdapter(credentials, [...DBM_SCOPES]);
   },
   buildServices: (adapter) => buildSessionServices(mcpConfig, adapter, logger),
   missingCredentialsWarning:
