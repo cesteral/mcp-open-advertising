@@ -25,6 +25,7 @@
     "test:conformance:ci": "./scripts/conformance-test.sh --ci",
     "generate:registry": "node scripts/generate/generate-server-json.mjs",
     "generate:manifests": "node scripts/generate/generate-manifests.mjs",
+    "generate:hash-diff-report": "node scripts/generate/generate-hash-diff-report.mjs",
     "new:server": "node scripts/new-server.mjs",
     "promote:server": "node scripts/promote-server.mjs",
     "check:registry": "node scripts/generate/generate-server-json.mjs --check",
