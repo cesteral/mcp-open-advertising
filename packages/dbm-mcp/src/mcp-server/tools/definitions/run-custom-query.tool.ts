@@ -203,7 +203,7 @@ export async function runCustomQueryLogic(
 
   const warningsOut = warnings.length > 0 ? [...warnings] : [];
   const rows = result.data;
-  const headers = aggregationHeaders(result.columns, input, warningsOut);
+  const plan = aggregationPlan(result.columns, input, warningsOut);
 
   return {
     queryId: result.queryId,
@@ -211,10 +211,10 @@ export async function runCustomQueryLogic(
     status: result.status,
     rowCount: result.rowCount,
     ...createReportView({
-      headers,
+      headers: plan.headers,
       rows,
       totalRows: result.rowCount,
-      input,
+      input: { ...input, aggregateBy: plan.aggregateBy },
       warnings: warningsOut,
     }),
     timestamp: new Date().toISOString(),
@@ -222,37 +222,68 @@ export async function runCustomQueryLogic(
 }
 
 /**
- * The report columns to aggregate over when `aggregateBy` is set.
+ * The report columns and grouping to aggregate with when `aggregateBy` is set.
  *
  * Bid Manager writes one column per groupBy, then one per metric, in request
  * order (seen live: `Date,Advertiser ID,Line Item ID,Advertiser Currency,
  * Impressions,Click Rate (CTR),Total Media Cost (Advertiser Currency)`), so the
- * first `headers.length - metrics.length` columns are dimensions. The shared
- * report view sums every non-grouping column by default, which turns an ID
- * column such as "Line Item ID" into a meaningless total. A dimension column
- * the caller neither groups by nor names in `aggregateMetrics` is therefore
- * left out of the aggregated rows, with a warning naming it.
+ * first `headers.length - metrics.length` columns are dimensions.
+ *
+ * - When no `aggregateBy` entry names a report column, the shared report view
+ *   skips aggregation (and warns), so the headers are returned unchanged:
+ *   dropping dimensions then would only strip the dates and IDs from raw rows.
+ * - A currency dimension (`Advertiser Currency`, `Partner Currency`) is always
+ *   grouped by: a cost metric is in that currency, and summing it across
+ *   advertisers or partners that bill in different currencies gives a number
+ *   in no currency. Bid Manager's own totals row leaves such a cost empty.
+ * - The shared report view sums every non-grouping column by default, which
+ *   turns an ID column such as "Line Item ID" into a meaningless total. Any
+ *   other dimension column the caller neither groups by nor names in
+ *   `aggregateMetrics` is therefore left out of the aggregated rows.
+ *
+ * Each adjustment is reported in `warnings`.
  */
-export function aggregationHeaders(
+export function aggregationPlan(
   headers: string[],
   input: Pick<RunCustomQueryInput, "metrics" | "aggregateBy" | "aggregateMetrics">,
   warnings: string[]
-): string[] {
-  if (!input.aggregateBy || input.aggregateBy.length === 0) return headers;
-  const dimensionCount = Math.max(0, headers.length - input.metrics.length);
-  const grouped = new Set(input.aggregateBy);
+): { headers: string[]; aggregateBy: string[] | undefined } {
+  const aggregateBy = input.aggregateBy;
+  if (!aggregateBy || !aggregateBy.some((column) => headers.includes(column))) {
+    return { headers, aggregateBy };
+  }
+  const dimensions = headers.slice(0, Math.max(0, headers.length - input.metrics.length));
+  const grouped = new Set(aggregateBy);
   const named = new Set(Object.keys(input.aggregateMetrics ?? {}));
-  const dropped = headers
-    .slice(0, dimensionCount)
-    .filter((header) => !grouped.has(header) && !named.has(header));
-  if (dropped.length === 0) return headers;
-  warnings.push(
-    `Dimension columns not in aggregateBy were left out of the aggregated rows: ${dropped.join(", ")}. ` +
-      "Add them to aggregateBy to group by them, or name them in aggregateMetrics (e.g. count) to aggregate them."
+
+  const currencies = dimensions.filter(
+    (header) => CURRENCY_COLUMN_PATTERN.test(header) && !grouped.has(header)
   );
+  if (currencies.length > 0) {
+    warnings.push(
+      `Added ${currencies.join(", ")} to aggregateBy: cost metrics are in that currency and are never summed across currencies.`
+    );
+  }
+  const groupedWithCurrency = new Set([...grouped, ...currencies]);
+
+  const dropped = dimensions.filter(
+    (header) => !groupedWithCurrency.has(header) && !named.has(header)
+  );
+  if (dropped.length > 0) {
+    warnings.push(
+      `Dimension columns not in aggregateBy were left out of the aggregated rows: ${dropped.join(", ")}. ` +
+        "Add them to aggregateBy to group by them, or name them in aggregateMetrics (e.g. count) to aggregate them."
+    );
+  }
   const droppedSet = new Set(dropped);
-  return headers.filter((header) => !droppedSet.has(header));
+  return {
+    headers: headers.filter((header) => !droppedSet.has(header)),
+    aggregateBy: [...aggregateBy, ...currencies],
+  };
 }
+
+/** Report column headers of the currency dimensions (FILTER_ADVERTISER_CURRENCY, FILTER_PARTNER_CURRENCY). */
+const CURRENCY_COLUMN_PATTERN = /^(Advertiser|Partner) Currency$/;
 
 /**
  * Response formatter
