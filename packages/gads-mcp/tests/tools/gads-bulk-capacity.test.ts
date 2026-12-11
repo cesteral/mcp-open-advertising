@@ -113,7 +113,12 @@ describe("gads_adjust_bids bulk capacity pre-check", () => {
       ctx,
       sdk
     );
-    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.dryRun?.validationErrors.map((e) => e.code)).not.toContain(
+      "BULK_EXCEEDS_CAPACITY"
+    );
+    // The stubbed read returns one ad group only, so the others are not found
+    // and the dry run stops after the read (#526).
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("a batch that fits proceeds: one prompt, a read + a mutate per ad group", async () => {
