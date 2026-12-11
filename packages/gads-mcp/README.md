@@ -189,7 +189,7 @@ Create a video asset from a YouTube video ID.
 
 #### 18. `gads_attach_creative`
 
-Create one `PAUSED` image ad in an ad group from an image asset uploaded with `gads_upload_image`.
+Create one `PAUSED` image ad in an ad group from an image asset uploaded with `gads_upload_image`. The image must be one of Google's [uploaded display ad sizes](https://support.google.com/google-ads/answer/1722096) (e.g. 300x250); `dry_run` asks Google with `validateOnly: true`, so a wrong size shows up there.
 
 **Parameters:** `customerId`, `adGroupId`, `name`, `imageAssetResourceName`, `finalUrl`
 

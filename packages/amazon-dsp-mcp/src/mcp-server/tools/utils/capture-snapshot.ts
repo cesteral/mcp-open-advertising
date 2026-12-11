@@ -27,6 +27,13 @@
  * snapshot falls back to "USD", as before #234: nothing a create can read names
  * the advertiser's currency, and "XXX" would refuse every budgeted create.
  *
+ * A campaign also carries money on its `flights[]`: each flight's `budget` is
+ * a MONETARY budget of the same shape, and a campaign's total is the sum of
+ * its flights (live, 2026-12-11: a campaign with `budgets: []` and one flight
+ * budget). When `budgets[]` names no LIFETIME budget, the canonical lifetime
+ * is that sum, provided every flight states an amount and all share one
+ * currency; otherwise it stays null (unknown).
+ *
  * Schedule: a campaign's dates come from its `flights[]` (min start / max end)
  * when present — `DSPCampaign.startDateTime` / `endDateTime` are read-only
  * aggregates and absent from create payloads; ad groups carry top-level dates.
@@ -95,6 +102,31 @@ function entityCurrency(entity: Record<string, any>): string | undefined {
   return candidates.find((c): c is string => typeof c === "string" && c.length > 0);
 }
 
+/**
+ * A campaign's flight budgets summed in minor units, or null when there are no
+ * flights, a flight states no amount, or the flights disagree on currency.
+ */
+function flightBudgetTotal(
+  flights: unknown,
+  fallbackCurrency: string
+): { amountMinor: number; currency: string } | null {
+  if (!Array.isArray(flights) || flights.length === 0) return null;
+  let currency: string | null = null;
+  let amountMinor = 0;
+  for (const flight of flights) {
+    const mb = monetaryBudget((flight as any)?.budget);
+    const flightCurrency = snapshotCurrency(
+      typeof mb.currencyCode === "string" ? mb.currencyCode : fallbackCurrency
+    );
+    if (currency != null && flightCurrency !== currency) return null;
+    currency = flightCurrency;
+    const minor = majorToMinorUnits(mb.value, flightCurrency);
+    if (minor == null) return null;
+    amountMinor += minor;
+  }
+  return currency == null ? null : { amountMinor, currency };
+}
+
 function flightBounds(flights: unknown): { start: string | null; end: string | null } | null {
   if (!Array.isArray(flights) || flights.length === 0) return null;
   const starts = flights
@@ -143,6 +175,10 @@ export function buildAmazonDspSnapshot(
       if (recurrence === "DAILY" && daily == null) daily = money;
       else if (recurrence === "LIFETIME" && lifetime == null) lifetime = money;
     }
+  }
+
+  if (lifetime == null && entityKind === "order") {
+    lifetime = flightBudgetTotal(merged.flights, fallbackCurrency);
   }
 
   const flights = entityKind === "order" ? flightBounds(merged.flights) : null;

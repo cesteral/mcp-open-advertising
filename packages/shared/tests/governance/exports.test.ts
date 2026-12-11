@@ -11,6 +11,7 @@ import type {
   FirestoreLike,
   EffectResult,
   EffectDryRunResult,
+  NativeEffectDryRunResult,
   CesteralEntityWriteToolAnnotations,
   CesteralEffectWriteToolAnnotations,
   CesteralWriteOperation,
@@ -33,6 +34,7 @@ describe("governance public exports", () => {
       "isEffectWrite",
       "EffectResultSchema",
       "EffectDryRunResultSchema",
+      "NativeEffectDryRunResultSchema",
       "DispatchedCapabilitySchema",
     ] as const;
     for (const name of runtime) {
@@ -48,6 +50,7 @@ describe("governance public exports", () => {
     expectTypeOf<FirestoreLike>().toBeObject();
     expectTypeOf<EffectResult>().toBeObject();
     expectTypeOf<EffectDryRunResult>().toBeObject();
+    expectTypeOf<NativeEffectDryRunResult>().toBeObject();
     expectTypeOf<CesteralEntityWriteToolAnnotations>().toBeObject();
     expectTypeOf<CesteralEffectWriteToolAnnotations>().toBeObject();
     expectTypeOf<CesteralWriteOperation>().not.toBeNever();

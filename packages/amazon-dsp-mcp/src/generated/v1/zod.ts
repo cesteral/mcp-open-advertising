@@ -1541,7 +1541,7 @@ export const DSPWarning: z.ZodTypeAny = z
   .object({
     adGroupIds: z.array(z.string()).max(50).optional(),
     code: z.string(),
-    message: z.string(),
+    message: z.string().optional(),
     messageParameters: z.array(z.string()).max(50).optional(),
     warningLevel: z.number().int().optional(),
   })
@@ -1550,9 +1550,9 @@ export const DSPFlightForecast: z.ZodTypeAny = z
   .object({
     curves: z.array(DSPCurve).max(4).optional(),
     deliverInFullConfidence: DSPDeliverInFullConfidence.optional(),
-    flightId: z.string(),
-    forecastEndDateTime: z.string().datetime({ offset: true }),
-    forecastStartDateTime: z.string().datetime({ offset: true }),
+    flightId: z.string().optional(),
+    forecastEndDateTime: z.string().datetime({ offset: true }).optional(),
+    forecastStartDateTime: z.string().datetime({ offset: true }).optional(),
     insights: DSPFlightForecastInsights.optional(),
     metrics: z.array(DSPForecastMetric).max(20).optional(),
     replanning: z.array(DSPReplanning).max(100).optional(),

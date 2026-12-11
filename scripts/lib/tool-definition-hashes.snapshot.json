@@ -19,7 +19,7 @@
     "amazon_dsp_get_pacing_status": "f146e2af3e7b8153f547e91de9e0b97f165d9792c1edd236bbd77cf0f0ee5f11",
     "amazon_dsp_get_report": "4e18fac58549044df313e2f3905ebe29eaa44bcb493d2d8b92e2c0d67db07d6f",
     "amazon_dsp_get_report_breakdowns": "17cc2f56697567e65c40d32f3f704c4716fd2166f135b369944d51f13bd99e70",
-    "amazon_dsp_list_advertisers": "97e35845077bfef5695016f422c83202edafccc2d610c81be0151cda20fdc877",
+    "amazon_dsp_list_advertisers": "9282c7209a205d6b0644eee69d7af272b62e853decb08c7c448345c06e34c9ca",
     "amazon_dsp_list_commitments": "9178c29e59299b3a228e31ecdfce88f24ec16a34c384678a7e02581de78ea3e1",
     "amazon_dsp_list_entities": "8fb1ccc3b2c2f720fbd52369eacb9e3c533fef2d3b7f337b8144b83275bfcea2",
     "amazon_dsp_search_tools": "88743d1f87a4476d8995d79a0d218c09df5126199ee77c4b8121b83a8d143909",
@@ -94,7 +94,7 @@
   },
   "gads-mcp": {
     "gads_adjust_bids": "67ab383fb69bedcb42b1a942db90c48568ce667e49b97d37ba344e103a16c083",
-    "gads_attach_creative": "08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10",
+    "gads_attach_creative": "7a4ace0422b29c03ae16bdb62ea8fcf2ed8a053dc1d02d01d1a43128b6a2374e",
     "gads_bulk_create_entities": "e5982997420de15e97dc88f5c77ae114fe6608c2bb7e6a10fb8be91337f64eec",
     "gads_bulk_mutate": "b6e08dbe2678d01181e70ad0a55cc32c1b70dc95e59de54779981d807e1aa4d9",
     "gads_bulk_update_status": "69eb385686ef5fddce8a7566af41aefc5bafb0b877dea99239b6e45692cc16e6",

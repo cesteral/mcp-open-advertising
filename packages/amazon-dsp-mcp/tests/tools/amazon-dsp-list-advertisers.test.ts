@@ -107,8 +107,41 @@ describe("amazon_dsp_list_advertisers formatter", () => {
     })[0].text;
 
     expect(text).toContain(
-      "accountId 581500279506501055 (region NA, amzn1.ads-account.g.abc) — My Global Account"
+      "accountId 581500279506501055 (NA) — amzn1.ads-account.g.abc — My Global Account"
     );
     expect(text).not.toContain("accountId ENTITYTEST123");
+  });
+
+  it("keeps the per-country profile ids out of the text and names accounts with no DSP id", () => {
+    const text = listAdvertisersResponseFormatter({
+      advertiserAccounts: [
+        {
+          advertiserAccountId: "amzn1.ads-account.g.abc",
+          displayName: "My Global Account",
+          alternateIds: [
+            { dspAdvertiserId: "581500279506501055", region: "EU" },
+            { dspAdvertiserId: "581500279506501056", region: "NA" },
+            { countryCode: "DE", entityId: "ENTITYTEST123", profileId: "1034391974246256" },
+          ],
+        },
+        {
+          advertiserAccountId: "amzn1.ads1.aa1.US.ENTITYTEST456",
+          displayName: "Seller Account",
+          alternateIds: [{ countryCode: "US", entityId: "ENTITYTEST456", profileId: "123456789" }],
+        },
+      ],
+      count: 2,
+      pagination: { nextCursor: null, hasMore: false, pageSize: 2, nextPageInputKey: "nextToken" },
+      timestamp: "2026-11-13T00:00:00.000Z",
+    })[0].text;
+
+    expect(text).toContain(
+      "accountId 581500279506501055 (EU), 581500279506501056 (NA) — amzn1.ads-account.g.abc — My Global Account"
+    );
+    expect(text).not.toContain("1034391974246256");
+    expect(text).not.toContain('"alternateIds"');
+    expect(text).toContain(
+      "Accounts with no DSP advertiser ID:\namzn1.ads1.aa1.US.ENTITYTEST456 — Seller Account"
+    );
   });
 });

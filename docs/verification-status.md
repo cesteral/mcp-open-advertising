@@ -17,11 +17,11 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Server | Tools | Live-verified | Changed since test | Partly tested | Not verified |
 | --- | --- | --- | --- | --- | --- |
-| [amazon-dsp-mcp](#amazon-dsp-mcp) | 28 | 0 | 0 | 0 | 28 |
+| [amazon-dsp-mcp](#amazon-dsp-mcp) | 28 | 1 | 0 | 8 | 19 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
-| [gads-mcp](#gads-mcp) | 20 | 19 | 1 | 0 | 0 |
+| [gads-mcp](#gads-mcp) | 20 | 18 | 1 | 1 | 0 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
 | [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 |
@@ -46,17 +46,17 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `amazon_dsp_download_report` | Not verified |  | Exercised live 2026-05-15 against real campaign performance data. Unbound: no definitionHash recorded. |
 | `amazon_dsp_duplicate_entity` | Not verified |  |  |
 | `amazon_dsp_get_ad_preview` | Not verified |  |  |
-| `amazon_dsp_get_campaign_forecast` | Not verified |  |  |
-| `amazon_dsp_get_commitment` | Not verified |  |  |
-| `amazon_dsp_get_commitment_spend` | Not verified |  |  |
-| `amazon_dsp_get_commitments` | Not verified |  |  |
-| `amazon_dsp_get_entity` | Not verified |  |  |
+| `amazon_dsp_get_campaign_forecast` | ◐ Partly tested | 2026-12-11 | Only a campaign with no active flights (a 207 carrying one ORDER_FORECAST_NO_ACTIVE_FLIGHTS warning), run again after this PR's schema fix. No forecast with metrics has been returned. |
+| `amazon_dsp_get_commitment` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_get_commitment_spend` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_get_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_get_entity` | ◐ Partly tested | 2026-12-11 | A campaign only, including its snapshot (lifetime budget from the flight budget, run again after this PR's fix). No ad group or ad has been read. |
 | `amazon_dsp_get_pacing_status` | Not verified |  |  |
-| `amazon_dsp_get_report` | Not verified |  |  |
+| `amazon_dsp_get_report` | ◐ Partly tested | 2026-12-11 | Submit, poll and download completed on a test advertiser with no delivery, so the report had no rows; real rows have not been parsed on the current definition. |
 | `amazon_dsp_get_report_breakdowns` | Not verified |  |  |
-| `amazon_dsp_list_advertisers` | Not verified |  |  |
-| `amazon_dsp_list_commitments` | Not verified |  |  |
-| `amazon_dsp_list_entities` | Not verified |  |  |
+| `amazon_dsp_list_advertisers` | ✅ Live-verified | 2026-12-11 | Global accounts (a full page, each with a dspAdvertiserId per region) and the non-global filter (an empty page carrying a nextToken). Run again after this PR's change to the text. |
+| `amazon_dsp_list_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". |
+| `amazon_dsp_list_entities` | ◐ Partly tested | 2026-12-11 | All five kinds answered 200 on a test advertiser, but only campaigns returned a row; ad group, ad, target and ad association rows have never been parsed. |
 | `amazon_dsp_search_tools` | Not verified |  |  |
 | `amazon_dsp_submit_report` | Not verified |  | Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download). Unbound: no definitionHash recorded. |
 | `amazon_dsp_update_commitment` | Not verified |  |  |
@@ -141,7 +141,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | Tool | Status | Date | What ran |
 | --- | --- | --- | --- |
 | `gads_adjust_bids` | ✅ Live-verified | 2026-12-11 | On the test account: one ad group's manual CPC bid raised from 5 to 6 (major units); the previous bid was captured. |
-| `gads_attach_creative` | ✅ Live-verified | 2026-12-11 | On the test account: an image ad created on a Display ad group from a 300x250 image asset. Before a fix in the same branch the create was refused for a missing display URL (display_url REQUIRED); the fix sends it and was re-run live at this hash. A 1200x628 asset is refused by Google as UNEXPECTED_SIZE for a classic image ad. |
+| `gads_attach_creative` | ◐ Partly tested | 2026-12-11 | Live 2026-12-11 at this hash: one supervised dry_run: true with a 300x250 image asset sent the create to adGroupAds:mutate with validateOnly: true. Google answered a GoogleAdsFailure (contextError OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE, field path operations[0] only, because the ad group's campaign had been removed), and the tool returned it as native_validator, wouldSucceed: false, with no input field. Nothing was created. Neither the real create nor a would-succeed native verdict has run at this hash, so the tool is not promoted. The real create ran earlier at 08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10, before the native dry run and the size guidance were added: an image ad created on a Display ad group from a 300x250 image asset, after a fix that sends the display URL Google requires (display_url REQUIRED); a 1200x628 asset is refused by Google as UNEXPECTED_SIZE for a classic image ad. |
 | `gads_bulk_create_entities` | ✅ Live-verified | 2026-12-11 | On the test account: two exact-match keywords created in one call. |
 | `gads_bulk_mutate` | ✅ Live-verified | 2026-12-11 | On the test account: one atomic call updating a keyword's status and removing another keyword. |
 | `gads_bulk_update_status` | ✅ Live-verified | 2026-12-11 | On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live. |

@@ -28,6 +28,14 @@ package owns _the shape of what gets governed_:
 - **Governed response shapes** — `dryRunResultSchema`,
   `normalizedEntitySnapshotSchema`, `dispatchedCapabilitySchema`,
   `effectDryRunResultSchema`, and their TS mirrors.
+  `nativeEffectDryRunResultSchema` / `NativeEffectDryRunResult` (2.9.0) is an
+  opt-in superset of `effectDryRunResultSchema` for an effect write whose dry
+  run asks the platform to validate the exact request (Google Ads
+  `validateOnly`): `validationSource` may also be `native_validator`, emitted
+  only when the platform returned a verdict. A tool still answers `symbolic`
+  when its own checks refuse the input first. `effectDryRunResultSchema` is
+  unchanged, so a reader parsing such a tool's `dryRun` with it reads a native
+  verdict as malformed; parse with the new schema.
 - **Write outcome** — `writeOutcomeSchema` / `WRITE_OUTCOME_VERSION`: whether a
   write was applied, refused with evidence, or is unknown. `writeOutcomeSchema` is
   the shape a tool advertises in its `outputSchema` (unchanged since 2.4.0);
