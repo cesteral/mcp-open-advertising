@@ -48,7 +48,7 @@ Returns both previous and new values for audit trail.
 - a CPC of 1.50 = "1500000"
 - a CPM of 5.00 = "5000000"
 
-**Dry run** (\`dry_run: true\`): reads every ad group's current bids with one GAQL query and returns each one's current and projected CPC/CPM under \`projectedBids\`. An ad group that is not found or is removed fails the dry run. Otherwise the exact update operations the real call would send go to Google Ads in one \`adGroups:mutate\` with \`validateOnly: true\`, and Google's verdict is the result. Nothing is changed and no confirmation is asked for.
+**Dry run** (\`dry_run: true\`): reads every ad group's current bids with one GAQL query and returns each one's current and projected CPC/CPM under \`projectedBids\`. An ad group that is not found or is removed fails the dry run. Otherwise the exact update operations the real call would send go to Google Ads' \`adGroups:mutate\` with \`validateOnly: true\`, at most one update per ad group in each request (Google refuses two updates of one ad group in one request), and Google's verdict is the result: the dry run passes only if every request does. Nothing is changed and no confirmation is asked for.
 
 Up to 50 ad groups can be adjusted in a single call.
 
@@ -321,15 +321,23 @@ function rowFieldOf(i: number, fieldPath: string): string {
   return `adjustments.${i}.adGroupId`;
 }
 
-/** A failed batch verdict as dry-run errors, each mapped to its row when Google says which. */
-function googleBidVerdictErrors(verdict: GAdsValidationVerdict): DryRunValidationError[] {
+/**
+ * A failed request's verdict as dry-run errors, each mapped to its input row
+ * when Google says which: `rows[j]` is the input index of the request's
+ * operation `j`.
+ */
+function googleBidVerdictErrors(
+  verdict: GAdsValidationVerdict,
+  rows: readonly number[]
+): DryRunValidationError[] {
   if (verdict.issues && verdict.issues.length > 0) {
     return verdict.issues.map(({ field, message }) => {
       const m = /^operations\[(\d+)\](?:\.update)?\.?(.*)$/.exec(field);
+      const row = m ? rows[Number(m[1])] : undefined;
       return {
         code: "GOOGLE_ADS_VALIDATION",
         message,
-        ...(m ? { field: rowFieldOf(Number(m[1]), m[2] ?? "") } : {}),
+        ...(m && row !== undefined ? { field: rowFieldOf(row, m[2] ?? "") } : {}),
       };
     });
   }
@@ -341,14 +349,37 @@ function googleBidVerdictErrors(verdict: GAdsValidationVerdict): DryRunValidatio
 }
 
 /**
+ * The input rows split into `validateOnly` requests with at most one update per
+ * ad group each, rows kept in order: request `k` holds every ad group's `k`-th
+ * row. Google Ads refuses two operations on one resource in one request
+ * (`mutateError ID_EXISTS_IN_MULTIPLE_MUTATES`, live 2026-12-11), while the
+ * write sends one request per row, so each request here must be valid on its
+ * own terms. Returns each request's input row indices.
+ */
+export function validationRequestRows(
+  adjustments: ReadonlyArray<{ adGroupId: string }>
+): number[][] {
+  const requests: number[][] = [];
+  const seen = new Map<string, number>();
+  adjustments.forEach((a, i) => {
+    const k = seen.get(a.adGroupId) ?? 0;
+    seen.set(a.adGroupId, k + 1);
+    (requests[k] ??= []).push(i);
+  });
+  return requests;
+}
+
+/**
  * Effect dry run (#526). Local checks and the capacity prediction first: when
  * one refuses, nothing is sent and the result is `symbolic`. Then one GAQL
  * read of every ad group's current bids, returned as `projectedBids`; an ad
  * group not found or `REMOVED` fails the dry run (`symbolic`: Google was not
  * asked to validate). Otherwise every update operation the real call would
- * send (`bidUpdateOperation`) goes to `adGroups:mutate` in one request with
- * `validateOnly: true`, and Google's verdict is the result
- * (`native_validator`). A 400 that is not a recognisable GoogleAdsFailure, or
+ * send (`bidUpdateOperation`) goes to `adGroups:mutate` with `validateOnly:
+ * true`, in as few requests as hold at most one update per ad group
+ * (`validationRequestRows`), and Google's verdicts together are the result
+ * (`native_validator`): it would succeed only if every request passes, and
+ * each error names its input row. A 400 that is not a recognisable GoogleAdsFailure, or
  * any other failure (401/403/429/5xx, network, timeout), is no verdict and the
  * dry run fails, as `gads_attach_creative`'s does. The expected effect stays
  * symbolic.
@@ -431,22 +462,31 @@ async function runAdjustBidsEffectDryRun(
   });
   if (readErrors.length > 0) return { dryRun: symbolic(readErrors), projectedBids };
 
-  const verdict = await gadsService.validateBidAdjustments(customerId, adjustments, context);
-  if (!verdict.valid && verdict.googleAdsFailure !== true) {
-    // basis: https://developers.google.com/google-ads/api/docs/concepts/api-structure
-    // (a rejected request answers with a GoogleAdsFailure). A 400 without one
-    // is not Google Ads judging the updates, so there is no verdict to report.
-    throw new McpError(
-      JsonRpcErrorCode.ValidationError,
-      "gads_adjust_bids dry run: Google Ads answered the validateOnly request with HTTP 400 but no GoogleAdsFailure, so it gave no verdict on the bids. Nothing was changed; retry the dry run.",
-      { errors: verdict.errors ?? [] }
+  const googleErrors: DryRunValidationError[] = [];
+  for (const rows of validationRequestRows(adjustments)) {
+    const verdict = await gadsService.validateBidAdjustments(
+      customerId,
+      rows.map((i) => adjustments[i]!),
+      context
     );
+    if (verdict.valid) continue;
+    if (verdict.googleAdsFailure !== true) {
+      // basis: https://developers.google.com/google-ads/api/docs/concepts/api-structure
+      // (a rejected request answers with a GoogleAdsFailure). A 400 without one
+      // is not Google Ads judging the updates, so there is no verdict to report.
+      throw new McpError(
+        JsonRpcErrorCode.ValidationError,
+        "gads_adjust_bids dry run: Google Ads answered a validateOnly request with HTTP 400 but no GoogleAdsFailure, so it gave no verdict on the bids. Nothing was changed; retry the dry run.",
+        { errors: verdict.errors ?? [] }
+      );
+    }
+    googleErrors.push(...googleBidVerdictErrors(verdict, rows));
   }
   return {
     dryRun: assertGovernedEffectDryRun(
       {
-        wouldSucceed: verdict.valid,
-        validationErrors: verdict.valid ? [] : googleBidVerdictErrors(verdict),
+        wouldSucceed: googleErrors.length === 0,
+        validationErrors: googleErrors,
         validationSource: "native_validator",
         expectedEffectSource: "symbolic",
         expectedEffect,

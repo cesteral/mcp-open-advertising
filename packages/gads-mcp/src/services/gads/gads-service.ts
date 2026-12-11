@@ -733,9 +733,11 @@ export class GAdsService {
   }
 
   /**
-   * Google's verdict on a batch of bid updates: every operation the real
+   * Google's verdict on a batch of bid updates: the operations the real
    * `gads_adjust_bids` would send (`bidUpdateOperation`), in one
-   * `adGroups:mutate` with `validateOnly: true` (#526). Issue field paths stay
+   * `adGroups:mutate` with `validateOnly: true` (#526). The caller keeps at
+   * most one update per ad group in a batch: Google refuses two operations on
+   * one resource in one request (`ID_EXISTS_IN_MULTIPLE_MUTATES`). Issue field paths stay
    * as Google gave them (`operations[i]. …`), so each maps back to its row.
    * A 400 is a refusal (see `GAdsValidationVerdict.googleAdsFailure`); any
    * other failure is rethrown.

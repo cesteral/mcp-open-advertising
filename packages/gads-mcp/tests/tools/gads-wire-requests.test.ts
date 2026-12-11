@@ -1338,6 +1338,103 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
       ["1500000", "3000000", "2000000", "3000000"],
     ]);
     expect(out.dryRun?.validationSource).toBe("native_validator");
+    // basis: MutateErrorEnum.ID_EXISTS_IN_MULTIPLE_MUTATES
+    // (https://developers.google.com/google-ads/api/reference/rpc/v26/MutateErrorEnum.MutateError),
+    // answered live 2026-12-11 to two updates of one ad group in one request:
+    // each validateOnly request holds at most one update per ad group.
+    const validations = apiRequests().filter((r) => r.path.endsWith("/adGroups:mutate"));
+    expect(validations.map((r) => (r.body as { operations: unknown[] }).operations)).toEqual([
+      [
+        {
+          update: { cpcBidMicros: "1500000", resourceName: `customers/${CID}/adGroups/777` },
+          updateMask: "cpcBidMicros",
+        },
+      ],
+      [
+        {
+          update: { cpmBidMicros: "3000000", resourceName: `customers/${CID}/adGroups/777` },
+          updateMask: "cpmBidMicros",
+        },
+      ],
+      [
+        {
+          update: { cpcBidMicros: "2000000", resourceName: `customers/${CID}/adGroups/777` },
+          updateMask: "cpcBidMicros",
+        },
+      ],
+    ]);
+    for (const r of validations) expect(r.body).toMatchObject({ validateOnly: true });
+    expect(executingMutates()).toHaveLength(0);
+  });
+
+  it("dry_run: repeated ad groups split into requests in order, errors keep their input rows", async () => {
+    routeSearch([
+      { adGroup: { id: "777", status: "PAUSED", cpcBidMicros: "1000000" } },
+      { adGroup: { id: "888", status: "PAUSED", cpcBidMicros: "1000000" } },
+    ]);
+    // The first request (rows 0 and 1) passes; the second (row 2 only) is
+    // refused at its operations[0].
+    stub.route({
+      method: "POST",
+      host: GADS_HOST,
+      path: `/v26/customers/${CID}/adGroups:mutate`,
+      status: (req: WireRequest) =>
+        (req.body as { operations: unknown[] }).operations.length === 1 ? 400 : 200,
+      response: (req: WireRequest) =>
+        (req.body as { operations: unknown[] }).operations.length === 1
+          ? {
+              error: {
+                code: 400,
+                message: "Request contains an invalid argument.",
+                status: "INVALID_ARGUMENT",
+                details: [
+                  {
+                    "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+                    errors: [
+                      {
+                        errorCode: { rangeError: "TOO_HIGH" },
+                        message: "Too high.",
+                        location: {
+                          fieldPathElements: [
+                            { fieldName: "operations", index: 0 },
+                            { fieldName: "update" },
+                            { fieldName: "cpc_bid_micros" },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            }
+          : {},
+    });
+
+    const out = await adjustBidsLogic(
+      AdjustBidsInputSchema.parse({
+        customerId: CID,
+        adjustments: [
+          { adGroupId: "777", cpcBidMicros: "1500000" },
+          { adGroupId: "888", cpcBidMicros: "1500000" },
+          { adGroupId: "777", cpcBidMicros: "999999999999" },
+        ],
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    const validations = apiRequests().filter((r) => r.path.endsWith("/adGroups:mutate"));
+    expect(
+      validations.map((r) =>
+        (r.body as { operations: Array<{ update: { resourceName: string } }> }).operations.map(
+          (op) => op.update.resourceName.split("/").pop()
+        )
+      )
+    ).toEqual([["777", "888"], ["777"]]);
+    expect(out.dryRun).toMatchObject({ wouldSucceed: false, validationSource: "native_validator" });
+    expect(out.dryRun?.validationErrors.map((e) => e.field)).toEqual([
+      "adjustments.2.cpcBidMicros",
+    ]);
   });
 
   it("dry_run: a GoogleAdsFailure is Google's no, each error mapped to its row", async () => {

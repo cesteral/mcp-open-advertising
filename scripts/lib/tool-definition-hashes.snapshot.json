@@ -91,7 +91,7 @@
     "dv360_validate_targeting_config": "587663df1fc9f9f528cdd2b862b2fec700039376adeb311f36fb87aa304cb5b5"
   },
   "gads-mcp": {
-    "gads_adjust_bids": "b936655e3436499b2f46a738197962a3a4f5b1ac287f65daaf9c5006d1fb43d9",
+    "gads_adjust_bids": "941c6a6557871c730a5200acdf0b1d7b0a21f13d792c6f05a2e4a98b11d36523",
     "gads_attach_creative": "7a4ace0422b29c03ae16bdb62ea8fcf2ed8a053dc1d02d01d1a43128b6a2374e",
     "gads_bulk_create_entities": "e5982997420de15e97dc88f5c77ae114fe6608c2bb7e6a10fb8be91337f64eec",
     "gads_bulk_mutate": "b6e08dbe2678d01181e70ad0a55cc32c1b70dc95e59de54779981d807e1aa4d9",
