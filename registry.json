@@ -1624,7 +1624,8 @@
         "amazon_dsp_list_commitments",
         "amazon_dsp_update_commitment",
         "amazon_dsp_get_pacing_status",
-        "amazon_dsp_upload_video"
+        "amazon_dsp_upload_video",
+        "amazon_dsp_list_profiles"
       ],
       "resources": [
         "entity-hierarchy://amazon_dsp",

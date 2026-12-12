@@ -21,6 +21,7 @@ export const ALLOWED_ACCOUNTS_HEADER = "x-cesteral-allowed-accounts";
  */
 export const ACCOUNT_LISTING_TOOLS: ReadonlySet<string> = new Set([
   "amazon_dsp_list_advertisers",
+  "amazon_dsp_list_profiles",
   "cm360_list_user_profiles",
   "dbm_list_advertisers",
   "dbm_list_partners",

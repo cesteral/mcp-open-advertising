@@ -60,6 +60,7 @@ Hint columns are `readOnly destructive idempotent openWorld` (T/F). Governed too
 | `amazon_dsp_update_entity` (governed)        | overwrite | FFTF   | FTTT  | destructive, openWorld |
 | `amazon_dsp_delete_entity` (governed)        | remove    | FTFF   | FTTT  | idempotent, openWorld  |
 | `amazon_dsp_list_advertisers`                | read      | TFTF   | TFTT  | openWorld              |
+| `amazon_dsp_list_profiles`                   | read      | TFTF   | TFTT  | openWorld              |
 | `amazon_dsp_get_report`                      | read      | TFFF   | TFTT  | idempotent, openWorld  |
 | `amazon_dsp_get_report_breakdowns`           | read      | TFFF   | TFTT  | idempotent, openWorld  |
 | `amazon_dsp_submit_report` (governed)        | additive  | FFFF   | FFFT  | openWorld              |

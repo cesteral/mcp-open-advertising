@@ -4,10 +4,10 @@
 /**
  * Tool definitions barrel export
  *
- * 27 business tools total (28 once the auto-generated tool-search tool joins via
+ * 29 business tools total (30 once the auto-generated tool-search tool joins via
  * createToolSearchTool below):
  *   5 core: list entities, get entity, create entity, update entity, delete entity
- *   1 account: list advertisers
+ *   3 account: list advertisers, list profiles, list product categories
  *   5 reporting: get report, get report breakdowns, submit report, check report status, download report
  *   3 bulk: bulk update status, bulk create entities, bulk update entities
  *   1 bids: adjust bids
@@ -27,6 +27,7 @@ export { createEntityTool } from "./create-entity.tool.js";
 export { updateEntityTool } from "./update-entity.tool.js";
 export { deleteEntityTool } from "./delete-entity.tool.js";
 export { listAdvertisersTool } from "./list-advertisers.tool.js";
+export { listProfilesTool } from "./list-profiles.tool.js";
 export { listProductCategoriesTool } from "./list-product-categories.tool.js";
 export { getReportTool } from "./get-report.tool.js";
 export { getReportBreakdownsTool } from "./get-report-breakdowns.tool.js";
@@ -56,6 +57,7 @@ import { createEntityTool } from "./create-entity.tool.js";
 import { updateEntityTool } from "./update-entity.tool.js";
 import { deleteEntityTool } from "./delete-entity.tool.js";
 import { listAdvertisersTool } from "./list-advertisers.tool.js";
+import { listProfilesTool } from "./list-profiles.tool.js";
 import { listProductCategoriesTool } from "./list-product-categories.tool.js";
 import { getReportTool } from "./get-report.tool.js";
 import { getReportBreakdownsTool } from "./get-report-breakdowns.tool.js";
@@ -93,6 +95,7 @@ const productionTools: ToolDefinitionForFactory[] = [
   deleteEntityTool,
   // ── Account ──
   listAdvertisersTool,
+  listProfilesTool,
   listProductCategoriesTool,
   // ── Reporting ──
   getReportTool,

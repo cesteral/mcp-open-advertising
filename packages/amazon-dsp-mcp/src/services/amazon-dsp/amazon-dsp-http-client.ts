@@ -49,7 +49,7 @@ function buildAmazonDspNextAction(
     return "Re-authorize the Amazon DSP connection through Login with Amazon (LwA): the refresh token was revoked or has expired. A static AMAZON_DSP_ACCESS_TOKEN lasts 60 minutes and must be replaced.";
   }
   if (status === 403) {
-    return "Verify the Amazon-Advertising-API-Scope (profileId) and ClientId headers correspond to a profile the user has access to. Profile IDs come from Amazon's GET /v2/profiles (this server has no profile-listing tool); use amazon_dsp_list_advertisers to confirm the profile can see the expected DSP advertisers.";
+    return "Verify the Amazon-Advertising-API-Scope (profileId) and ClientId headers correspond to a profile the user has access to. Profile IDs come from amazon_dsp_list_profiles (Amazon's GET /v2/profiles); use amazon_dsp_list_advertisers to confirm the profile can see the expected DSP advertisers.";
   }
   if (status === 404) {
     return "Verify the entity ID with amazon_dsp_list_entities and the accountId (the Amazon-Ads-AccountId / DSP advertiser ID) with amazon_dsp_list_advertisers.";
