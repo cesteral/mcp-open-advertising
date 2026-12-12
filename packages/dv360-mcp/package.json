@@ -1,7 +1,7 @@
 {
   "name": "@cesteral/dv360-mcp",
   "mcpName": "io.github.cesteral/dv360-mcp",
-  "version": "5.2.1",
+  "version": "5.2.2",
   "description": "DV360 MCP Server - Campaign entity management and configuration",
   "license": "Apache-2.0",
   "repository": {
