@@ -28,7 +28,7 @@ CM360 complements the existing Google stack in this monorepo:
 
 - Node.js >= 26
 - pnpm >= 10
-- Google Cloud service account with CM360 API access (scopes: `dfareporting` for reporting, `dfatrafficking` for entity CRUD)
+- Google Cloud service account with CM360 API access (scopes: `dfareporting` for reporting, `dfatrafficking` for entity CRUD), or, in stdio mode, your own Google login ([OAuth user setup](./docs/OAUTH_USER_SETUP.md))
 
 ### 1. Install & Build
 
@@ -54,6 +54,10 @@ Edit `.env` with your credentials:
 CM360_SERVICE_ACCOUNT_FILE=/path/to/service-account.json
 # or
 CM360_SERVICE_ACCOUNT_JSON=<base64-encoded-json>
+# or, stdio only, your own Google user (all three, and no service account):
+# CM360_CLIENT_ID=
+# CM360_CLIENT_SECRET=
+# CM360_REFRESH_TOKEN=
 
 # Auth mode (use 'none' for local dev)
 MCP_AUTH_MODE=none
@@ -116,6 +120,8 @@ CM360_SERVICE_ACCOUNT_FILE=/path/to/service-account.json
 # or
 CM360_SERVICE_ACCOUNT_JSON=<base64-encoded-json>
 ```
+
+To run as your own Google user instead, set `CM360_CLIENT_ID`, `CM360_CLIENT_SECRET` and `CM360_REFRESH_TOKEN` (all three, and no service account); see [OAUTH_USER_SETUP.md](./docs/OAUTH_USER_SETUP.md).
 
 ---
 
@@ -300,22 +306,23 @@ Prompts: `cm360_campaign_setup_workflow`, `cm360_reporting_workflow`, `cm360_tro
 
 ### Environment Variables
 
-| Variable                          | Required | Default                                               | Description                                   |
-| --------------------------------- | -------- | ----------------------------------------------------- | --------------------------------------------- |
-| `CM360_MCP_PORT`                  | No       | `3008`                                                | HTTP server port                              |
-| `CM360_MCP_HOST`                  | No       | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`)    | HTTP bind address (`MCP_HTTP_HOST` overrides) |
-| `MCP_AUTH_MODE`                   | No       | `google-headers`                                      | `google-headers`, `jwt`, `oauth`, `none`      |
-| `MCP_AUTH_SECRET_KEY`             | If jwt   | --                                                    | JWT signing secret                            |
-| `CM360_API_BASE_URL`              | No       | `https://dfareporting.googleapis.com/dfareporting/v5` | CM360 API base URL                            |
-| `CM360_RATE_LIMIT_PER_MINUTE`     | No       | `5`                                                   | API rate limit (requests/min per user)        |
-| `CM360_SERVICE_ACCOUNT_FILE`      | Stdio    | --                                                    | Path to service account JSON                  |
-| `CM360_SERVICE_ACCOUNT_JSON`      | Stdio    | --                                                    | Base64-encoded service account JSON           |
-| `MCP_STATEFUL_SESSION_TIMEOUT_MS` | No       | `3600000`                                             | Session timeout (ms)                          |
-| `MCP_ALLOWED_ORIGINS`             | No       | --                                                    | Allowed `Origin` values (comma-separated)     |
-| `MCP_ALLOWED_HOSTS`               | No       | --                                                    | Allowed `Host` values (DNS-rebinding guard)   |
-| `OTEL_ENABLED`                    | No       | `false`                                               | Enable OpenTelemetry                          |
-| `OTEL_SERVICE_NAME`               | No       | `cm360-mcp`                                           | OTEL service name                             |
-| `LOG_LEVEL`                       | No       | `info`                                                | Log level                                     |
+| Variable                                                          | Required | Default                                               | Description                                                                  |
+| ----------------------------------------------------------------- | -------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `CM360_MCP_PORT`                                                  | No       | `3008`                                                | HTTP server port                                                             |
+| `CM360_MCP_HOST`                                                  | No       | `127.0.0.1` (`0.0.0.0` when `NODE_ENV=production`)    | HTTP bind address (`MCP_HTTP_HOST` overrides)                                |
+| `MCP_AUTH_MODE`                                                   | No       | `google-headers`                                      | `google-headers`, `jwt`, `oauth`, `none`                                     |
+| `MCP_AUTH_SECRET_KEY`                                             | If jwt   | --                                                    | JWT signing secret                                                           |
+| `CM360_API_BASE_URL`                                              | No       | `https://dfareporting.googleapis.com/dfareporting/v5` | CM360 API base URL                                                           |
+| `CM360_RATE_LIMIT_PER_MINUTE`                                     | No       | `5`                                                   | API rate limit (requests/min per user)                                       |
+| `CM360_SERVICE_ACCOUNT_FILE`                                      | Stdio    | --                                                    | Path to service account JSON                                                 |
+| `CM360_SERVICE_ACCOUNT_JSON`                                      | Stdio    | --                                                    | Base64-encoded service account JSON                                          |
+| `CM360_CLIENT_ID` / `CM360_CLIENT_SECRET` / `CM360_REFRESH_TOKEN` | Stdio    | --                                                    | OAuth2 user refresh token, instead of a service account (all three, or none) |
+| `MCP_STATEFUL_SESSION_TIMEOUT_MS`                                 | No       | `3600000`                                             | Session timeout (ms)                                                         |
+| `MCP_ALLOWED_ORIGINS`                                             | No       | --                                                    | Allowed `Origin` values (comma-separated)                                    |
+| `MCP_ALLOWED_HOSTS`                                               | No       | --                                                    | Allowed `Host` values (DNS-rebinding guard)                                  |
+| `OTEL_ENABLED`                                                    | No       | `false`                                               | Enable OpenTelemetry                                                         |
+| `OTEL_SERVICE_NAME`                                               | No       | `cm360-mcp`                                           | OTEL service name                                                            |
+| `LOG_LEVEL`                                                       | No       | `info`                                                | Log level                                                                    |
 
 ### Rate Limiting
 

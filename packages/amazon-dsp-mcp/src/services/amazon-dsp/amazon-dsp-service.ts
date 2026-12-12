@@ -18,6 +18,7 @@ import {
 } from "../../mcp-server/tools/utils/entity-mapping.js";
 import { unifiedEntityPath, type AmazonDspEntityContract } from "./amazon-dsp-api-contract.js";
 import {
+  AMAZON_ADS_PROFILES_PATH,
   AMAZON_ADS_V1_ADVERTISER_ACCOUNTS_QUERY_PATH,
   AMAZON_ADS_V1_HEADERS,
 } from "./amazon-dsp-v1-api-contract.js";
@@ -38,6 +39,7 @@ import {
 import type { BulkRowOutcome } from "@cesteral/shared";
 import type {
   WriteHooks,
+  AmazonAdsProfile,
   AmazonDspAdvertiserAccount,
   AmazonDspAdvertiserAccountPage,
   AmazonDspApiError,
@@ -503,6 +505,20 @@ export class AmazonDspService {
         ? result.nextToken
         : undefined;
     return { accounts, nextToken };
+  }
+
+  // ─── Profiles ──────────────────────────────────────────────────
+
+  /**
+   * `GET /v2/profiles`: the advertising profiles the credentials can see in
+   * the host this server is configured for. The answer is a bare array and is
+   * not paginated. No profile scope header goes with it (see
+   * `AMAZON_ADS_PROFILES_PATH`), so it works before any profile is bound.
+   */
+  async listProfiles(context?: RequestContext): Promise<AmazonAdsProfile[]> {
+    await this.rateLimiter.consume("amazon_dsp:read");
+    const result = await this.httpClient.get(AMAZON_ADS_PROFILES_PATH, undefined, context);
+    return Array.isArray(result) ? (result as AmazonAdsProfile[]) : [];
   }
 
   // ─── Advertised product categories ─────────────────────────────

@@ -8,13 +8,14 @@ Management and reporting server for Amazon DSP. Provides CRUD on orders, line it
 
 ## MCP Tools
 
-28 tools: 27 Amazon DSP tools plus the generated `amazon_dsp_search_tools` discovery tool.
+30 tools: 29 Amazon DSP tools plus the generated `amazon_dsp_search_tools` discovery tool.
 
 ### Core CRUD
 
 | Tool                          | Description                                                       |
 | ----------------------------- | ----------------------------------------------------------------- |
 | `amazon_dsp_list_advertisers` | List the advertiser accounts the credentials can access           |
+| `amazon_dsp_list_profiles`    | List the Amazon Ads profiles (profile ID, marketplace, account)   |
 | `amazon_dsp_list_entities`    | List entities with filters and `nextToken` pagination             |
 | `amazon_dsp_get_entity`       | Get a single entity by ID                                         |
 | `amazon_dsp_create_entity`    | Create an entity (orders and line items are created `PAUSED`)     |
@@ -85,6 +86,7 @@ The entity tools keep the pre-Unified entity-type names (`entityType` accepts ex
 - `state` on update is `ENABLED` or `PAUSED` only — the Unified API has no ARCHIVED update state. Orders and line items are removed through the one legacy call this server still makes (`PUT /dsp/orders|lineItems/{id} { state: "ARCHIVED" }`, never verified live); creatives (ads) cannot be removed.
 - Targets have no Unified read-by-ID and no update: list them with `filters.adGroupId`, delete and recreate to change them.
 - Lists paginate with `nextToken`.
+- `amazon_dsp_list_profiles` calls `GET /v2/profiles` with `Amazon-Advertising-API-ClientId` and no scope header, so it works before a profile is chosen. It lists the region of `AMAZON_DSP_API_BASE_URL` only, and not DSP advertiser accounts. It has not yet run against Amazon.
 - `amazon_dsp_list_advertisers` and the session-validation call use `POST /adsApi/v1/query/advertiserAccounts` (Amazon deprecated `GET /dsp/advertisers`: HTTP 404 from July 2027). It lists global accounts by default; `isGlobalAccount: false` lists non-global ones. The `accountId` the other tools take is a `dspAdvertiserId` from an account's `alternateIds`, not the `advertiserAccountId`. `amazon_dsp_get_ad_preview` (`GET /dsp/creatives/{id}/preview`) stays on a legacy endpoint: the Unified DSP spec has no equivalent.
 
 Commitments, commitment spend and campaign forecasts use the same Unified API family (`/adsApi/v1/*`).

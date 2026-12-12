@@ -110,6 +110,10 @@
       "structuredPaths": ["$.categories"],
       "contentBlocks": [0]
     },
+    "amazon_dsp_list_profiles": {
+      "structuredPaths": ["$.profiles"],
+      "contentBlocks": [0]
+    },
     "amazon_dsp_search_tools": {
       "structuredPaths": [],
       "contentBlocks": []
