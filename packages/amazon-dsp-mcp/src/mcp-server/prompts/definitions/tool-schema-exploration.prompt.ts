@@ -50,6 +50,7 @@ Fetch these resources for detailed schema information:
 
 ### Read Operations
 - \`amazon_dsp_list_advertisers\` — List accessible advertiser accounts
+- \`amazon_dsp_list_profiles\` — List the Amazon Ads profiles (profile IDs by marketplace) the credentials can see
 - \`amazon_dsp_list_entities\` — List entities (Unified query, \`nextToken\` pagination)
 - \`amazon_dsp_get_entity\` — Get single entity by ID
 

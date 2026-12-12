@@ -66,6 +66,10 @@
       "verifiedAt": "2026-12-11",
       "evidence": "Global accounts (a full page, each with a dspAdvertiserId per region) and the non-global filter (an empty page carrying a nextToken). Run again after this PR's change to the text."
     },
+    "amazon_dsp_list_profiles": {
+      "status": "declared",
+      "note": "New tool; it has never run against Amazon. Covered by wire tests against the documented GET /v2/profiles request and response only."
+    },
     "amazon_dsp_list_commitments": {
       "status": "declared",
       "testedAt": "2026-12-11",

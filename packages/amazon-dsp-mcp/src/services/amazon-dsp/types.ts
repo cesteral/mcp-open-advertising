@@ -66,6 +66,26 @@ export interface AmazonDspAdvertiserAccount {
   [key: string]: unknown;
 }
 
+/**
+ * One entry of `GET /v2/profiles`, as Amazon documents it ("Retrieve and use a
+ * profile ID"). `profileId` is a JSON number on the wire.
+ */
+export interface AmazonAdsProfile {
+  profileId: number | string;
+  countryCode?: string;
+  currencyCode?: string;
+  timezone?: string;
+  accountInfo?: {
+    marketplaceStringId?: string;
+    id?: string;
+    type?: string;
+    name?: string;
+    validPaymentMethod?: boolean;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 /** One page of `query/advertiserAccounts`. */
 export interface AmazonDspAdvertiserAccountPage {
   accounts: AmazonDspAdvertiserAccount[];

@@ -795,7 +795,7 @@
       "refreshDue": null,
       "loadBearing": true,
       "codeRefs": [
-        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-v1-api-contract.ts:73",
+        "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-v1-api-contract.ts:88",
         "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-http-client.ts:239",
         "packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-http-client.ts:189"
       ],
@@ -850,7 +850,7 @@
       "verifyBy": "2027-06-09",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-service.ts:58"],
+      "codeRefs": ["packages/amazon-dsp-mcp/src/services/amazon-dsp/amazon-dsp-service.ts:60"],
       "note": "Neither of Amazon's published Unified specs nor its Postman collection includes this endpoint; the sourceUrl is a third-party connector's description of it (method, path, headers, maxResults 1..1000, nextToken, the response fields). Observed live, 2026-12-11, on advertising-api-eu.amazon.com with a test LwA app: {} answered 200 with 100 categories and a nextToken, maxResults 10 answered 10, the nextToken returned the next page, and the three filter keys changed nothing. The taxonomy is Amazon's own and the same for every advertiser."
     },
     {
