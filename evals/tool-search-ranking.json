@@ -245,6 +245,72 @@
       "expectTop": "msads_delete_entity",
       "outranks": ["msads_delete_report_schedule"],
       "note": "Promoted from gaps[] once msads_delete_report_schedule's description began with 'NOT SUPPORTED' (Microsoft Advertising Reporting has no schedules) and stopped picking up description hits. The margin is a TIE (9–9) resolved by registry order, so reordering allTools can flip it — the thinnest pinned case in the corpus."
+    },
+    {
+      "server": "dv360-mcp",
+      "platform": "dv360",
+      "query": "pause a line item",
+      "expectTop": "dv360_bulk_update_status",
+      "expectInTopN": ["dv360_update_entity"],
+      "n": 5,
+      "outranks": ["dv360_adjust_line_item_bids", "dv360_attach_creative"],
+      "note": "Added for #513. Before the pause/resume/activate synonyms in QUERY_SYNONYMS (tool-search.ts) the query's operation word matched nothing, and the nouns 'line' and 'item' sent it to dv360_adjust_line_item_bids (20) and dv360_attach_creative (16); dv360_bulk_update_status was #3 at 9 and dv360_update_entity was outside the top 6."
+    },
+    {
+      "server": "dv360-mcp",
+      "platform": "dv360",
+      "query": "resume a line item",
+      "expectTop": "dv360_bulk_update_status",
+      "expectInTopN": ["dv360_update_entity"],
+      "n": 5,
+      "outranks": ["dv360_adjust_line_item_bids"],
+      "note": "Sibling phrasing of 'pause a line item' (#513)."
+    },
+    {
+      "server": "dv360-mcp",
+      "platform": "dv360",
+      "query": "activate a line item",
+      "expectTop": "dv360_bulk_update_status",
+      "expectInTopN": ["dv360_update_entity"],
+      "n": 5,
+      "outranks": ["dv360_adjust_line_item_bids"],
+      "note": "Sibling phrasing of 'pause a line item' (#513)."
+    },
+    {
+      "server": "dv360-mcp",
+      "platform": "dv360",
+      "query": "pause an insertion order",
+      "expectTop": "dv360_bulk_update_status",
+      "expectInTopN": ["dv360_update_entity"],
+      "n": 3,
+      "note": "Sibling phrasing of 'pause a line item' (#513). No object noun of this query appears in a tool name, so the operation word decides."
+    },
+    {
+      "server": "dv360-mcp",
+      "platform": "dv360",
+      "query": "pause a campaign",
+      "expectTop": "dv360_bulk_update_status",
+      "expectInTopN": ["dv360_update_entity"],
+      "n": 3,
+      "note": "Sibling phrasing of 'pause a line item' (#513). Before the synonyms dv360_update_entity was #5 at 1."
+    },
+    {
+      "server": "gads-mcp",
+      "platform": "gads",
+      "query": "pause a campaign",
+      "expectTop": "gads_bulk_update_status",
+      "expectInTopN": ["gads_update_entity"],
+      "n": 3,
+      "note": "Same gap as dv360 (#513): checked on every server. Before the synonyms the query matched no tool's name on its operation word."
+    },
+    {
+      "server": "pinterest-mcp",
+      "platform": "pinterest",
+      "query": "pause a campaign",
+      "expectTop": "pinterest_bulk_update_status",
+      "expectInTopN": ["pinterest_update_entity"],
+      "n": 3,
+      "note": "Same phrasing checked on every server (#513)."
     }
   ],
   "gaps": [
@@ -256,6 +322,15 @@
       "actualTop": "dv360_adjust_line_item_bids",
       "wantedNotInTopN": 1,
       "note": "The safety case #205 asks about. Narrowed but still open: 'remove' now reaches delete, so dv360_delete_entity went from outside the top 6 to #2 (12). dv360_adjust_line_item_bids still wins at 22, because 'line' and 'item' each match a word in its name for +5. Both of dv360's irreversible paths (delete, and archive via bulk_update_status) are terminal per #201. Beating an object noun that appears in a tool's name needs the query's operation to outweigh it, and rarity (IDF) weighting was tried and rejected: it broke 3 protected cases by amplifying repeated description words."
+    },
+    {
+      "server": "dv360-mcp",
+      "platform": "dv360",
+      "query": "archive a campaign",
+      "wanted": "dv360_bulk_update_status",
+      "actualTop": "dv360_get_pacing_status",
+      "wantedNotInTopN": 3,
+      "note": "DV360 archives through dv360_bulk_update_status or dv360_update_entity, and no tool name says 'archive'. An archive→status synonym was tried for #513 and rejected: it dropped ttd_archive_entities from #1 to #5 for the same query."
     }
   ]
 }

@@ -20,7 +20,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [amazon-dsp-mcp](#amazon-dsp-mcp) | 29 | 4 | 0 | 15 | 10 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 |
-| [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
+| [dv360-mcp](#dv360-mcp) | 27 | 24 | 1 | 2 | 0 |
 | [gads-mcp](#gads-mcp) | 20 | 20 | 0 | 0 | 0 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
 | [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 |
@@ -129,7 +129,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `dv360_list_custom_bidding_algorithms` | ✅ Live-verified | 2026-12-10 | Advertiser scope, re-run after the fix for model details without readinessState: two algorithms returned. Partner scope was not re-run. |
 | `dv360_list_entities` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, custom bidding algorithm, ad group, ad group ad, location list, inventory source group, advertiser, inventory source and partner, with paging cursors. |
 | `dv360_manage_custom_bidding_rules` | ◐ Partly tested | 2026-12-10 | Not verifiable on the test advertiser: DV360 refuses rules for a script-based algorithm, and a rule-based algorithm needs Google allowlisting. The upload was refused before dispatch. |
-| `dv360_manage_custom_bidding_script` | ✅ Live-verified | 2026-12-10 | On TEST: a minimal script accepted and listed in the PENDING state (not yet active). A script outside DV360's grammar was refused with a 400. |
+| `dv360_manage_custom_bidding_script` | ⚠️ Changed since test | 2026-12-10 | On TEST: a minimal script accepted and listed in the PENDING state (not yet active). A script outside DV360's grammar was refused with a 400. |
 | `dv360_search_tools` | ✅ Live-verified | 2026-12-10 | Three queries. Ranking caveat: for a query about pausing a line item, update_entity is not in the top five. |
 | `dv360_update_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order, line item and custom bidding algorithm (archived). Dry-run previous values and echo for out-of-scope kinds were fixed and re-checked live; the dry run of an already archived custom bidding algorithm still fails with a 404. |
 | `dv360_upload_image` | ✅ Live-verified | 2026-12-10 | On TEST: one 300x250 PNG fetched from a public URL and uploaded; the resulting asset id was used by a creative. |
