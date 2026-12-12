@@ -615,10 +615,13 @@ Campaign Manager 360 management — CRUD, Floodlight tracking, async reporting, 
 
 ### Credentials (stdio)
 
-| Variable                     | Needed                              | Secret | What it is                                                                  |
-| ---------------------------- | ----------------------------------- | ------ | --------------------------------------------------------------------------- |
-| `CM360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Campaign Manager 360 access. |
-| `CM360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                    |
+| Variable                     | Needed                              | Secret | What it is                                                                                                                                    |
+| ---------------------------- | ----------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CM360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Campaign Manager 360 access.                                                                   |
+| `CM360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                                                                                      |
+| `CM360_CLIENT_ID`            | one of: oauth-user                  | no     | OAuth2 client ID (Desktop app), to run as your own Google user. Set with CM360_CLIENT_SECRET and CM360_REFRESH_TOKEN, and no service account. |
+| `CM360_CLIENT_SECRET`        | one of: oauth-user                  | yes    | OAuth2 client secret.                                                                                                                         |
+| `CM360_REFRESH_TOKEN`        | one of: oauth-user                  | yes    | OAuth2 refresh token for scopes https://www.googleapis.com/auth/dfareporting and https://www.googleapis.com/auth/dfatrafficking.              |
 
 ### Claude Code, stdio
 
