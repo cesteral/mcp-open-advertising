@@ -24,6 +24,10 @@ const ConfigSchema = BaseConfigSchema.extend({
   cm360RateLimitPerMinute: z.number().default(5),
   cm360ServiceAccountJson: z.string().optional(),
   cm360ServiceAccountFile: z.string().optional(),
+  // OAuth2 user credentials for stdio mode (alternative to a service account).
+  cm360ClientId: z.string().optional(),
+  cm360ClientSecret: z.string().optional(),
+  cm360RefreshToken: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
@@ -41,6 +45,9 @@ export function parseConfig(): AppConfig {
       : undefined,
     cm360ServiceAccountJson: process.env.CM360_SERVICE_ACCOUNT_JSON,
     cm360ServiceAccountFile: process.env.CM360_SERVICE_ACCOUNT_FILE,
+    cm360ClientId: process.env.CM360_CLIENT_ID,
+    cm360ClientSecret: process.env.CM360_CLIENT_SECRET,
+    cm360RefreshToken: process.env.CM360_REFRESH_TOKEN,
   };
   return parseConfigWithSchema(ConfigSchema, rawConfig);
 }
