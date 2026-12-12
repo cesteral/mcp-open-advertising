@@ -49,6 +49,21 @@ export const AMAZON_ADS_V1_HEADERS = {
  */
 export const AMAZON_ADS_V1_ADVERTISER_ACCOUNTS_QUERY_PATH = "/adsApi/v1/query/advertiserAccounts";
 
+/**
+ * `GET /v2/profiles` (`listProfiles`) — lists the advertising profiles
+ * (one per account and marketplace) the credentials can see in the regional
+ * host it is sent to. It is the one call that takes no profile scope: it is
+ * how a profile id is found. Headers: `Amazon-Advertising-API-ClientId` and
+ * `Authorization: Bearer` only.
+ *
+ * Source: "Retrieve and use a profile ID",
+ * https://advertising.amazon.com/API/docs/en-us/guides/get-started/retrieve-profiles
+ * (summarised in docs/amazon-ads-api-get-started.md §4). Amazon notes it does
+ * not return Amazon DSP advertiser accounts; those come from
+ * `AMAZON_ADS_V1_ADVERTISER_ACCOUNTS_QUERY_PATH`.
+ */
+export const AMAZON_ADS_PROFILES_PATH = "/v2/profiles";
+
 /** Legacy client-id header, still documented for `/dsp/*` and DSP reporting. */
 export const AMAZON_LEGACY_CLIENT_ID_HEADER = "Amazon-Advertising-API-ClientId";
 
@@ -80,5 +95,6 @@ export const AMAZON_DSP_V1_PROFILE_SCOPED_PATHS: ReadonlySet<string> = new Set([
 
 /** Whether a request on `path` carries `Amazon-Advertising-API-Scope`. */
 export function needsProfileScopeHeader(path: string): boolean {
+  if (path === AMAZON_ADS_PROFILES_PATH) return false;
   return !isAmazonAdsV1Path(path) || AMAZON_DSP_V1_PROFILE_SCOPED_PATHS.has(path);
 }

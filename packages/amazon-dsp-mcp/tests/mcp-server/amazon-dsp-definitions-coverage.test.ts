@@ -66,6 +66,9 @@ const amazonDspService = {
     uploadUrl: "https://s3.example/u",
     asset: { assetId: "asset_new" },
   })),
+  listProfiles: vi.fn(async () => [
+    { profileId: 123456789, countryCode: "US", accountInfo: { type: "seller", id: "ENTITY1" } },
+  ]),
   client: {
     postMultipart: vi.fn(async (path: string) => {
       if (path.includes("image")) {
@@ -145,6 +148,7 @@ vi.mock("../../src/mcp-server/tools/utils/resolve-session.js", () => ({
     amazonDspReportingService,
     amazonDspV1Service,
     boundProfileId: "1234567890",
+    apiBaseUrl: "https://advertising-api.amazon.com",
   }),
 }));
 
@@ -168,13 +172,13 @@ describe("Amazon DSP MCP definitions coverage", () => {
 
   it("exposes expected definitions", () => {
     const conformanceEnabled = process.env.MCP_INCLUDE_CONFORMANCE_TOOLS === "true";
-    // 29 business = 18 entity tools + amazon_dsp_get_pacing_status +
-    // amazon_dsp_list_product_categories +
+    // 30 = 18 entity tools + amazon_dsp_get_pacing_status +
+    // amazon_dsp_list_product_categories + amazon_dsp_list_profiles +
     // amazon_dsp_upload_video + amazon_dsp_search_tools + 7 v1 commitment tools
     // (list/get-batch/get-singular/create/update + get-campaign-forecast +
     // get-commitment-spend).
     // +6 conformance when MCP_INCLUDE_CONFORMANCE_TOOLS=true.
-    expect(allTools).toHaveLength(conformanceEnabled ? 35 : 29);
+    expect(allTools).toHaveLength(conformanceEnabled ? 36 : 30);
     expect(allResources.length).toBeGreaterThan(4);
     // 10: the TikTok-copied targeting-discovery prompt was removed (#235) — Amazon DSP
     // has no targeting search, options or audience-estimate tool for it to call.

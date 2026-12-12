@@ -30,7 +30,7 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
       "amazon_dsp_update_entity",
       "amazon_dsp_delete_entity",
     ],
-    account: ["amazon_dsp_list_advertisers"],
+    account: ["amazon_dsp_list_advertisers", "amazon_dsp_list_profiles"],
     reporting: [
       "amazon_dsp_get_report",
       "amazon_dsp_get_report_breakdowns",

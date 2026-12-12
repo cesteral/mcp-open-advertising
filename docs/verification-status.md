@@ -17,7 +17,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Server | Tools | Live-verified | Changed since test | Partly tested | Not verified |
 | --- | --- | --- | --- | --- | --- |
-| [amazon-dsp-mcp](#amazon-dsp-mcp) | 29 | 4 | 0 | 15 | 10 |
+| [amazon-dsp-mcp](#amazon-dsp-mcp) | 30 | 4 | 0 | 15 | 11 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
 | [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 25 | 0 | 2 | 0 |
@@ -58,6 +58,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `amazon_dsp_list_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
 | `amazon_dsp_list_entities` | ◐ Partly tested | 2026-12-11 | All five kinds answered 200 on a test advertiser, but only campaigns returned a row; ad group, ad, target and ad association rows have never been parsed. |
 | `amazon_dsp_list_product_categories` | ✅ Live-verified | 2026-12-11 | First page and the next page by nextToken (different categories), each honouring pageSize. |
+| `amazon_dsp_list_profiles` | Not verified |  | New tool; it has never run against Amazon. Covered by wire tests against the documented GET /v2/profiles request and response only. |
 | `amazon_dsp_search_tools` | Not verified |  |  |
 | `amazon_dsp_submit_report` | Not verified |  | Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download). Unbound: no definitionHash recorded. |
 | `amazon_dsp_update_commitment` | Not verified |  |  |
