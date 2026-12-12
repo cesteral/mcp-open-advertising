@@ -138,7 +138,7 @@ export const ManageCustomBiddingScriptOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the write did. `upload` is two requests (the bytes, then the script resource): `applied` when the resource was created, `refused` (with evidence) when a check or the bytes upload failed before anything was written (or DV360 rejected the bytes upload with a 4xx in Google's error format), `unknown` for a timeout, a lost reply, a 5xx, or any failure after the bytes were uploaded. `list`, `get` and `getActive` send no write: `refused` with `pre_dispatch` evidence that says so. Present on every answer of a real call, error answers included; absent on a dry run."
+        "What the write did. `upload` is two requests (the bytes, then the script resource): `applied` when the resource was created, `refused` (with evidence) when a check failed before anything was sent, or when DV360 definitively rejected either request with a 4xx in Google's error format (the bytes upload, or the script resource create after it: a rejection of the create means the resource does not exist, the uploaded bytes being only staged media), `unknown` for anything else: a timeout, a lost reply, a 5xx, or a 4xx that is not in Google's error format or does not settle whether the write applied (such as ABORTED). `list`, `get` and `getActive` send no write: `refused` with `pre_dispatch` evidence that says so. Present on every answer of a real call, error answers included; absent on a dry run."
       ),
   })
   .describe("Manage custom bidding script result");

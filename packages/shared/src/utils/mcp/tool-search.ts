@@ -82,6 +82,16 @@ const QUERY_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   edit: ["update"],
   modify: ["update"],
   change: ["update"],
+  // Pausing, resuming and activating are status changes. No platform names a
+  // tool `pause_*`; they say `update_status` / `update_entity`, so without these
+  // "pause a line item" went to whatever tool names "line" and "item" (#513). "archive" is not
+  // here: it is terminal, and TTD has a real `ttd_archive_entities`.
+  pause: ["status", "update"],
+  resume: ["status", "update"],
+  activate: ["status", "update"],
+  unpause: ["status", "update"],
+  enable: ["status", "update"],
+  disable: ["status", "update"],
 };
 
 /**
