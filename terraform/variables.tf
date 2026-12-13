@@ -31,6 +31,12 @@ variable "mcp_images" {
   type        = map(string)
 }
 
+variable "enable_vpc_egress" {
+  description = "Route Cloud Run egress through a Serverless VPC Access connector and Cloud NAT. Off by default: the fleet only calls public APIs, the NAT address is auto-allocated (so nothing can allowlist it), and the connector bills its minimum instances around the clock."
+  type        = bool
+  default     = false
+}
+
 variable "create_vpc" {
   description = "Create a new VPC network"
   type        = bool
@@ -593,9 +599,9 @@ variable "monitoring_latency_p99_threshold_ms" {
 }
 
 variable "monitoring_uptime_check_period" {
-  description = "Uptime check frequency"
+  description = "Uptime check frequency. Each check runs from every checker location, and runs past the per-project monthly free allowance are billed, so with two checks per server 900s keeps the fleet inside it where 300s does not."
   type        = string
-  default     = "300s"
+  default     = "900s"
 }
 
 variable "monitoring_notification_email" {

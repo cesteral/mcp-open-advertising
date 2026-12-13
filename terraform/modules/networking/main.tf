@@ -48,7 +48,14 @@ resource "google_compute_subnetwork" "serverless_subnet" {
 # SERVERLESS VPC ACCESS CONNECTOR
 # ============================================================================
 
+# The connector, router and NAT exist only to route Cloud Run egress through
+# the VPC. Nothing in the fleet needs it: the ad-platform APIs are public, and
+# the NAT address is auto-allocated, so no platform can allowlist it. The
+# connector also runs its minimum instances around the clock, so it costs money
+# even when every service is scaled to zero. Off unless `enable_vpc_egress`.
 resource "google_vpc_access_connector" "connector" {
+  count = var.enable_vpc_egress ? 1 : 0
+
   name    = "${var.network_prefix}-connector"
   project = var.project_id
   region  = var.region
@@ -72,6 +79,8 @@ resource "google_vpc_access_connector" "connector" {
 
 # Cloud Router for NAT
 resource "google_compute_router" "router" {
+  count = var.enable_vpc_egress ? 1 : 0
+
   name    = "${var.network_prefix}-router"
   project = var.project_id
   region  = var.region
@@ -82,10 +91,12 @@ resource "google_compute_router" "router" {
 
 # Cloud NAT configuration
 resource "google_compute_router_nat" "nat" {
+  count = var.enable_vpc_egress ? 1 : 0
+
   name    = "${var.network_prefix}-nat"
   project = var.project_id
   region  = var.region
-  router  = google_compute_router.router.name
+  router  = google_compute_router.router[0].name
 
   nat_ip_allocate_option             = "AUTO_ONLY"
   source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"

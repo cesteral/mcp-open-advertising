@@ -28,6 +28,9 @@ create_vpc             = true
 serverless_subnet_cidr = "10.8.0.0/28"
 
 # VPC connector - robust for production
+# The connector and NAT settings below apply only with enable_vpc_egress = true.
+# Off by default: the connector bills its minimum instances around the clock.
+enable_vpc_egress        = false
 connector_machine_type   = "e2-micro"
 connector_min_instances  = 2
 connector_max_instances  = 10

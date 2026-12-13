@@ -34,15 +34,14 @@ Instantiated with `for_each` once per server whose `registry.json` `status` is `
 Creates shared networking infrastructure:
 
 - VPC with private Google Access
-- Serverless VPC Access Connector for Cloud Run
-- Cloud NAT for egress to external APIs
 - Firewall rules (health checks, API egress)
+- Only with `enable_vpc_egress = true`: a Serverless VPC Access connector and Cloud NAT, with all Cloud Run egress routed through them. Off by default: the fleet calls only public APIs, the NAT address is auto-allocated, so no platform can allowlist it, and the connector bills its minimum instances around the clock
 
 ### Module: `monitoring`
 
 Creates observability infrastructure:
 
-- Uptime checks per service (and for the load balancer when it is enabled)
+- Uptime checks per service (and for the load balancer when it is enabled), every 15 minutes by default (`monitoring_uptime_check_period`). Each check runs from every checker location and runs past the monthly free allowance are billed, so a shorter period costs money
 - Log-based metrics for tool calls, tool errors, rate-limit rejections and access-denied events
 - Alert policies (error rate, tool error rate, rate-limit hits, P99 latency, uptime, load balancer failure, access denied)
 - Monitoring dashboard with fleet-wide widgets
@@ -59,7 +58,7 @@ Created only when `enable_fleet_lb = true`. A global external Application Load B
 
 | Environment | Project ID              | State Bucket                            | Key Differences                                             |
 | ----------- | ----------------------- | --------------------------------------- | ----------------------------------------------------------- |
-| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Scale-to-zero, debug logging, verbose NAT logs              |
+| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Scale-to-zero, debug logging                                |
 | **prod**    | `YOUR_GCP_PROJECT_PROD` | `YOUR_GCP_PROJECT_PROD-terraform-state` | One warm instance, always-allocated CPU, 2 vCPU, 1Gi memory |
 
 ## Common Operations

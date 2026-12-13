@@ -27,30 +27,30 @@ output "serverless_subnet_cidr" {
 
 output "vpc_connector_name" {
   description = "Name of the VPC Access Connector"
-  value       = google_vpc_access_connector.connector.name
+  value       = var.enable_vpc_egress ? google_vpc_access_connector.connector[0].name : null
 }
 
 output "vpc_connector_id" {
-  description = "Full resource ID of the VPC Access Connector"
-  value       = google_vpc_access_connector.connector.id
+  description = "Full resource ID of the VPC Access Connector (empty when enable_vpc_egress is false)"
+  value       = var.enable_vpc_egress ? google_vpc_access_connector.connector[0].id : ""
 }
 
 output "vpc_connector_self_link" {
   description = "Self-link of the VPC Access Connector"
-  value       = google_vpc_access_connector.connector.self_link
+  value       = var.enable_vpc_egress ? google_vpc_access_connector.connector[0].self_link : null
 }
 
 output "cloud_router_name" {
   description = "Name of the Cloud Router"
-  value       = google_compute_router.router.name
+  value       = var.enable_vpc_egress ? google_compute_router.router[0].name : null
 }
 
 output "cloud_nat_name" {
   description = "Name of the Cloud NAT"
-  value       = google_compute_router_nat.nat.name
+  value       = var.enable_vpc_egress ? google_compute_router_nat.nat[0].name : null
 }
 
 output "nat_ip_addresses" {
   description = "NAT IP addresses allocated (if static)"
-  value       = google_compute_router_nat.nat.nat_ips
+  value       = var.enable_vpc_egress ? google_compute_router_nat.nat[0].nat_ips : []
 }
