@@ -235,6 +235,7 @@ module "networking" {
   region      = var.region
   environment = var.environment
 
+  enable_vpc_egress                   = var.enable_vpc_egress
   create_vpc                          = var.create_vpc
   existing_vpc_name                   = var.existing_vpc_name
   existing_subnet_name                = var.existing_subnet_name

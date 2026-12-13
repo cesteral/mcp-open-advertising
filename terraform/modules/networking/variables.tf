@@ -131,3 +131,9 @@ variable "enable_endpoint_independent_mapping" {
   type        = bool
   default     = false
 }
+
+variable "enable_vpc_egress" {
+  description = "Create the Serverless VPC Access connector, Cloud Router and Cloud NAT, and route all Cloud Run egress through them. Off by default: the fleet only calls public APIs, and the connector bills its minimum instances around the clock."
+  type        = bool
+  default     = false
+}

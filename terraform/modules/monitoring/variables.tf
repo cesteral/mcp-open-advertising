@@ -67,8 +67,8 @@ variable "latency_p99_threshold_ms" {
 
 variable "uptime_check_period" {
   type        = string
-  description = "Uptime check frequency (e.g., 60s, 300s)"
-  default     = "300s"
+  description = "Uptime check frequency (e.g., 300s, 900s). Every check runs from every checker location; see the root variable for the cost."
+  default     = "900s"
 }
 
 variable "notification_email" {
