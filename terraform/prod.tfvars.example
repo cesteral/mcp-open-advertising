@@ -53,7 +53,7 @@ allow_unauthenticated = false
 
 # MCP Server configuration
 log_level             = "info" # Production logging level
-governance_token_mode = "warn" # off | warn | enforce — verify+log decision tokens without blocking; stage to enforce per-contract once parity is confirmed
+governance_token_mode = "warn" # explicit pin: the in-code hosted default is enforce. Set "" or "enforce" to flip the fleet; hold one connector back with governance_token_mode_overrides = { "meta-mcp" = "warn" }
 # Shared decision-token signing secret (verify side). UNCOMMENT ONLY AFTER the
 # prod secret container holds a version — Cloud Run revision deploys fail when
 # the referenced secret is empty. Dev-first rollout: wire dev, observe warn-mode
