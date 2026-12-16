@@ -1,0 +1,9 @@
+{
+  "package": "gads-mcp",
+  "tools": {
+    "gads_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: noAdmittedCapabilities (@cesteral/gads-mcp 5.0.0)."
+    }
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "package": "ttd-mcp",
+  "tools": {
+    "ttd_adjust_bids": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_bulk_create_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_bulk_manage_bid_lists": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_bulk_update_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_bulk_update_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_cancel_report_execution": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_create_report_template": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_graphql_cancel_bulk_job": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_graphql_mutation_bulk": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_graphql_query": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_graphql_query_bulk": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_manage_bid_list": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_manage_seed": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_update_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_update_report_schedule": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    },
+    "ttd_update_report_template": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1)."
+    }
+  }
+}
