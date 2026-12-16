@@ -190,14 +190,17 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm exec turbo run test --only
 
-      - name: Test repo scripts
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: pnpm run test:scripts
-
+      # Before the scripts suite: connector-write-refusal.test.mjs reads each
+      # package's dist/cesteral-manifest.json for the definition hashes it mints
+      # tokens over, and failed on every connector without it.
       - name: Generate + validate attestation manifests
         id: manifests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm run generate:manifests
+
+      - name: Test repo scripts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm run test:scripts
 
       - name: Check registry → live MCP advertisement (tools/list + prompts/list match registry)
         if: ${{ !cancelled() && steps.manifests.outcome == 'success' }}
