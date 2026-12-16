@@ -18,6 +18,7 @@ packages/*/tests/live/last-run.json
 # time; do not re-add them here.
 packages/*/src/generated/
 docs/verification-status.md
+docs/governance/token-mode-evidence.md
 packages/*/dist/
 **/*.generated.ts
 
