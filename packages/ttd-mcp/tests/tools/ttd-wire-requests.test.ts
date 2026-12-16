@@ -2154,6 +2154,8 @@ describe("ttd_get_report → POST schedule, then poll the advertiser-scoped exec
     expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `POST ${V}/myreports/reportschedule`,
       `POST ${V}/myreports/reportexecution/query/advertisers`,
+      // The one-shot schedule is removed once the report is read.
+      `DELETE ${V}/myreports/reportschedule/9003`,
     ]);
     const [create, poll] = restRequests();
     expectRestAuth(create!);
