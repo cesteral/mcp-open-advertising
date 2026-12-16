@@ -399,6 +399,61 @@ describe.each(governedPackages)("%s", (pkg) => {
     });
   });
 
+  // The default a hosted connector runs in when an operator sets no mode at all.
+  // It is what flipping the fleet to enforce means: no env, only `K_SERVICE`.
+  describe("hosted default (no mode configured): an untokened write is refused and nothing is sent", () => {
+    // A hosted enforce refuses to start on a non-distributed jti store, and this
+    // probe injects an in-memory one; the opt-out is what a single-instance
+    // deployment sets. The store is not what is under test here.
+    const HOSTED_DEFAULT = {
+      K_SERVICE: "cloud-run-service",
+      GOVERNANCE_DECISION_TOKEN_SECRET: SECRET,
+      GOVERNANCE_ALLOW_INMEMORY_JTI_UNDER_ENFORCE: "true",
+    };
+
+    it("refuses every write with no token, and every write with a bad one", async () => {
+      const probe = await bootPackage(pkg, { env: HOSTED_DEFAULT });
+      try {
+        const failures = [];
+        for (const t of probe.writes) {
+          const args = exampleArgs(t);
+          for (const token of [undefined, "not-a-jwt"]) {
+            const r = await probe.call(t, args, token);
+            if (!r.isError || r.sent !== 0 || !/Governance decision token rejected/.test(r.text)) {
+              failures.push(`${t.name} (${token ?? "no token"}): ${r.text.slice(0, 100)}`);
+            }
+          }
+        }
+        expect(failures).toEqual([]);
+      } finally {
+        await probe.close();
+      }
+    });
+
+    it("the per-connector override (GOVERNANCE_TOKEN_MODE_<SLUG>=warn) admits this connector only", async () => {
+      const probe = await bootPackage(pkg, { env: HOSTED_DEFAULT });
+      const slugs = new Set(
+        probe.writes.map((t) => t.annotations.cesteral.contractId.split(".")[0])
+      );
+      expect(slugs.size, `${pkg}: expected one contract slug`).toBe(1);
+      const [slug] = [...slugs];
+      await probe.close();
+      const weakened = await bootPackage(pkg, {
+        env: { ...HOSTED_DEFAULT, [`GOVERNANCE_TOKEN_MODE_${slug.toUpperCase()}`]: "warn" },
+      });
+      try {
+        const failures = [];
+        for (const t of weakened.writes) {
+          const r = await weakened.call(t, exampleArgs(t), undefined);
+          if (/Governance decision token rejected/.test(r.text)) failures.push(t.name);
+        }
+        expect(failures).toEqual([]);
+      } finally {
+        await weakened.close();
+      }
+    });
+  });
+
   describe("warn: verifies and logs, never blocks (the documented gap)", () => {
     it("admits a write with no token or a bad token, and logs the rejected verdict", async () => {
       const probe = await bootPackage(pkg, { env: WARN });
@@ -462,7 +517,7 @@ describe.each(governedPackages)("%s", (pkg) => {
 describe("token mode resolution (shared table with the governance fleet check)", () => {
   const CONTRACT = "meta.adjust_bids.v1";
   const rows = [
-    ["hosted, nothing set", { K_SERVICE: "x" }, "warn"],
+    ["hosted, nothing set", { K_SERVICE: "x" }, "enforce"],
     ["self-host, nothing set", {}, "off"],
     ["hosted, global enforce", { K_SERVICE: "x", GOVERNANCE_TOKEN_MODE: "enforce" }, "enforce"],
     ["hosted, global warn", { K_SERVICE: "x", GOVERNANCE_TOKEN_MODE: "warn" }, "warn"],
@@ -470,7 +525,7 @@ describe("token mode resolution (shared table with the governance fleet check)",
     [
       "hosted, invalid global (a typo)",
       { K_SERVICE: "x", GOVERNANCE_TOKEN_MODE: "Enforce" },
-      "warn",
+      "enforce",
     ],
     [
       "per-server override lowers an enforce global",

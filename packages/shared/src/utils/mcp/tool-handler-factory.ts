@@ -831,7 +831,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
   }
 
   // Fail-open visibility guard (issue #102): governance defaults to `off` off-hosted
-  // (hosted deployments default to `warn`), so a self-host deploy that never sets a
+  // (hosted deployments default to `enforce`), so a self-host deploy that never sets a
   // GOVERNANCE_TOKEN_MODE* tier ships every governed write ungoverned while the
   // manifest still advertises the tools as governed.
   // The default is intentional for staged rollout, but it must not be silent —

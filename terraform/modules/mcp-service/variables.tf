@@ -178,7 +178,7 @@ variable "interaction_log_mode" {
 }
 
 variable "governance_token_mode" {
-  description = "Decision-token enforcement mode (GOVERNANCE_TOKEN_MODE): off | warn | enforce. Verification runs in the server; the code default is 'off' off-hosted so a self-hosted server stays neutral, and 'warn' on Cloud Run (K_SERVICE set). Empty string leaves the env unset (server falls back to that code default)."
+  description = "Decision-token enforcement mode (GOVERNANCE_TOKEN_MODE): off | warn | enforce. Verification runs in the server; the code default is 'off' off-hosted so a self-hosted server stays neutral, and 'enforce' on Cloud Run (K_SERVICE set). Empty string leaves the env unset (server falls back to that code default)."
   type        = string
   default     = "off"
   validation {
@@ -215,4 +215,16 @@ variable "custom_audiences" {
   description = "Additional audiences accepted on incoming ID tokens (e.g. the fleet load-balancer origin). The run.app URL is always accepted regardless."
   type        = list(string)
   default     = []
+}
+
+variable "governance_jti_store_enabled" {
+  description = "Use the Firestore jti store (GOVERNANCE_JTI_STORE=firestore) and grant the runtime service account Firestore access. Set from the root's enable_governance_jti_store."
+  type        = bool
+  default     = false
+}
+
+variable "governance_jti_collection" {
+  description = "Firestore collection for consumed jti documents (GOVERNANCE_JTI_COLLECTION). Must match the root's TTL policy collection."
+  type        = string
+  default     = "governance_jti"
 }

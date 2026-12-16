@@ -126,7 +126,7 @@ The `cesteral` block inside a tool's `annotations` is what makes it **governed**
 - **Terminal operations.** A tool that deletes, or offers a status the platform cannot undo (`ARCHIVED`, `DELETED`), goes in the registry entry's `operational.terminalOperations` with a note saying what cannot be reversed. If it is in fact reversible, list it in `scripts/lib/reversible-operations-allowlist.json` with the reason. A management scaffold declares `delete_entity` terminal; check the note against the platform.
 - **Untrusted content.** Declare the output paths that carry platform text (`untrustedContent`), then run `pnpm sync:untrusted-declarations` ([untrusted-content-marking.md](../architecture/untrusted-content-marking.md)).
 
-`registerToolsFromDefinitions()` does the rest once the annotation is right: decision-token verification (mode `off` outside a hosted deployment, `warn` when `K_SERVICE` is set), the dry-run promise checks, and the `definitionHash` (from `@cesteral/contract-hash`; you never compute it). `pnpm run generate:manifests` must print `wrote manifest with N governed tool(s)` for the package.
+`registerToolsFromDefinitions()` does the rest once the annotation is right: decision-token verification (mode `off` outside a hosted deployment, `enforce` when `K_SERVICE` is set), the dry-run promise checks, and the `definitionHash` (from `@cesteral/contract-hash`; you never compute it). `pnpm run generate:manifests` must print `wrote manifest with N governed tool(s)` for the package.
 
 ## Adding a tool later
 

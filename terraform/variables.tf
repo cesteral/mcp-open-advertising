@@ -181,12 +181,22 @@ variable "log_level" {
 }
 
 variable "governance_token_mode" {
-  description = "Fleet-wide decision-token enforcement mode (GOVERNANCE_TOKEN_MODE) for the Cesteral-operated deployment: off | warn | enforce. Defaults to 'warn' so the hosted fleet verifies and logs governance decision tokens without blocking writes; the in-code default is 'off' off-hosted ('warn' on Cloud Run, where K_SERVICE is set) so self-hosted servers stay neutral. Stage to 'enforce' per-contract via governance_token_enforce_contracts once end-to-end token parity is confirmed."
+  description = "Fleet-wide decision-token enforcement mode (GOVERNANCE_TOKEN_MODE) for the Cesteral-operated deployment: off | warn | enforce. Defaults to 'warn' as an EXPLICIT pin: the in-code hosted default (HOSTED_DEFAULT_TOKEN_MODE) is 'enforce', so removing the pin (set \"\") or setting 'enforce' is the one change that moves the fleet. Weaken one connector with governance_token_mode_overrides instead of the whole fleet. Off-hosted the code default stays 'off'."
   type        = string
   default     = "warn"
   validation {
     condition     = contains(["", "off", "warn", "enforce"], var.governance_token_mode)
     error_message = "governance_token_mode must be one of: off, warn, enforce (or empty to leave unset)."
+  }
+}
+
+variable "governance_token_mode_overrides" {
+  description = "Per-connector decision-token mode, keyed by package name (e.g. { \"meta-mcp\" = \"warn\" }). Wins over governance_token_mode for that service only, so the fleet can run 'enforce' while one connector is held at 'warn' until its sandbox is proven."
+  type        = map(string)
+  default     = {}
+  validation {
+    condition     = alltrue([for m in values(var.governance_token_mode_overrides) : contains(["off", "warn", "enforce"], m)])
+    error_message = "governance_token_mode_overrides values must be one of: off, warn, enforce."
   }
 }
 

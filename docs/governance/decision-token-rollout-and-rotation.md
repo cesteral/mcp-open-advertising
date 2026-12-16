@@ -36,16 +36,21 @@ The two halves live in different codebases **on purpose**:
 | **Verify** (`GOVERNANCE_TOKEN_MODE`)                                      | the MCP servers (this repo) | Verification physically runs in the server process, so the mode is necessarily a server-side env. |
 
 Key rule: **the server _code_ default depends on where it runs** (`resolveTokenMode`
-Tier-3 fallback, pinned by `config.test.ts`): `off` on stdio / self-host, `warn` on
-a hosted deployment (`K_SERVICE` set, i.e. Cloud Run). An open-source / self-hosted
-server that isn't part of a Cesteral deployment stays neutral — no token checks,
-no `MISSING_TOKEN` noise. On a hosted deployment the `warn` default means an
-unconfigured server still verifies and logs a verdict per call but never blocks
-(only `enforce` rejects), so a default-deployed server is not silently ungoverned.
-It is not `enforce` on purpose: that would break every deployment that has not
-yet wired the governance layer. Any explicit tier, including
-`GOVERNANCE_TOKEN_MODE=off`, still wins. This repo's Terraform also sets
-`governance_token_mode = "warn"` explicitly (the variable's default).
+Tier-3 fallback, `HOSTED_DEFAULT_TOKEN_MODE`, pinned by `config.test.ts`): `off` on
+stdio / self-host, `enforce` on a hosted deployment (`K_SERVICE` set, i.e. Cloud
+Run). An open-source / self-hosted server that isn't part of a Cesteral deployment
+stays neutral. A hosted server with no mode configured refuses any governed write
+without a valid decision token, so it is never silently ungoverned; a hosted
+`enforce` also needs the signing secret and the Firestore jti store
+([governance-runtime.md](../architecture/governance-runtime.md)). Any explicit tier,
+including `GOVERNANCE_TOKEN_MODE=off`, still wins. This repo's Terraform keeps an
+explicit `governance_token_mode = "warn"` pin so merging the code default changes
+nothing deployed: **flipping the fleet is setting that variable to `""` or
+`"enforce"`**, and a connector that is not ready is held back with
+`governance_token_mode_overrides = { "<package>" = "warn" }`. Set
+`enable_governance_jti_store = true` first: it wires `GOVERNANCE_JTI_STORE=firestore` and
+the runtime service accounts' `roles/datastore.user`, and `terraform plan` refuses any
+service that resolves to `enforce` without it, because such a service would refuse to boot.
 
 Decision-token mode is **fleet-global** (one setting per deployment). Per-tenant
 governance strictness is a separate axis handled by the governance layer's
@@ -81,7 +86,7 @@ Three-tier precedence lets a large rollout be staged without an all-or-nothing
 flip:
 
 ```
-per-contract list  >  per-server (GOVERNANCE_TOKEN_MODE_<SLUG>)  >  global (GOVERNANCE_TOKEN_MODE)  >  default (warn if K_SERVICE is set, else off)
+per-contract list  >  per-server (GOVERNANCE_TOKEN_MODE_<SLUG>)  >  global (GOVERNANCE_TOKEN_MODE)  >  default (enforce if K_SERVICE is set, else off)
 ```
 
 - `GOVERNANCE_TOKEN_MODE_<SLUG>` — e.g. `GOVERNANCE_TOKEN_MODE_META=enforce`.

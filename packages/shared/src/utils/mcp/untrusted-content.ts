@@ -29,7 +29,7 @@
  * precisely: it binds a write to an approval, so injected text cannot manufacture
  * authorization from nothing. It does NOT stop injected content from steering
  * which write a human then approves, or from shaping the analysis leading to that
- * approval. Token mode also defaults to `warn` on hosted deployments and `off` on
+ * approval. Token mode also defaults to `enforce` on hosted deployments and `off` on
  * stdio, so a self-hosted stdio deployment has no token gate at all. The gate
  * narrows blast radius; it does not address the injection.
  */
