@@ -340,6 +340,8 @@ module "mcp_service" {
   governance_token_secret_name          = var.governance_token_secret_name
   governance_token_secret_previous_name = var.governance_token_secret_previous_name
   governance_token_enforce_contracts    = var.governance_token_enforce_contracts
+  governance_jti_store_enabled          = var.enable_governance_jti_store
+  governance_jti_collection             = var.governance_jti_collection
   request_state_secret_name             = var.request_state_secret_name
   enable_gcs_persistence                = var.enable_gcs_persistence
   gcs_bucket_name                       = var.gcs_bucket_name
@@ -408,4 +410,37 @@ module "fleet_lb" {
     module.mcp_service,
     google_project_service.required,
   ]
+}
+
+# A hosted connector whose resolved decision-token mode is `enforce` refuses to boot
+# without a distributed jti store. Refuse the plan instead of crash-looping the fleet:
+# any service resolving to `enforce` (an explicit "enforce", an empty value, which
+# leaves the in-code hosted default `enforce`, or a per-contract enforce list) needs
+# enable_governance_jti_store, which wires GOVERNANCE_JTI_STORE=firestore and the
+# runtime service accounts' Firestore role.
+locals {
+  governance_resolved_token_modes = {
+    for name in keys(local.mcp_service_inputs) :
+    name => lookup(var.governance_token_mode_overrides, name, var.governance_token_mode)
+  }
+  governance_services_needing_jti_store = [
+    for name, mode in local.governance_resolved_token_modes : name
+    if mode == "" || mode == "enforce" || length(var.governance_token_enforce_contracts) > 0
+  ]
+}
+
+resource "terraform_data" "governance_enforce_requires_jti_store" {
+  lifecycle {
+    precondition {
+      condition     = var.enable_governance_jti_store || length(local.governance_services_needing_jti_store) == 0
+      error_message = "These services resolve to decision-token mode 'enforce' without a distributed jti store and would refuse to boot: ${join(", ", local.governance_services_needing_jti_store)}. Set enable_governance_jti_store = true first, or keep them at 'warn'."
+    }
+    # The connector opens the project's default Firestore database (`new Firestore()`
+    # in packages/shared/src/governance/jti-store.ts), so a named database would leave
+    # the TTL policy on a database nothing writes to.
+    precondition {
+      condition     = !var.enable_governance_jti_store || var.governance_jti_database_name == "(default)"
+      error_message = "The connectors' jti store uses the default Firestore database; set governance_jti_database_name = \"(default)\" or teach jti-store.ts the database id first."
+    }
+  }
 }

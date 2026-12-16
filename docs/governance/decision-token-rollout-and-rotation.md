@@ -47,7 +47,10 @@ including `GOVERNANCE_TOKEN_MODE=off`, still wins. This repo's Terraform keeps a
 explicit `governance_token_mode = "warn"` pin so merging the code default changes
 nothing deployed: **flipping the fleet is setting that variable to `""` or
 `"enforce"`**, and a connector that is not ready is held back with
-`governance_token_mode_overrides = { "<package>" = "warn" }`.
+`governance_token_mode_overrides = { "<package>" = "warn" }`. Set
+`enable_governance_jti_store = true` first: it wires `GOVERNANCE_JTI_STORE=firestore` and
+the runtime service accounts' `roles/datastore.user`, and `terraform plan` refuses any
+service that resolves to `enforce` without it, because such a service would refuse to boot.
 
 Decision-token mode is **fleet-global** (one setting per deployment). Per-tenant
 governance strictness is a separate axis handled by the governance layer's

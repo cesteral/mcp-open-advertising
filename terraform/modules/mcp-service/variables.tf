@@ -216,3 +216,15 @@ variable "custom_audiences" {
   type        = list(string)
   default     = []
 }
+
+variable "governance_jti_store_enabled" {
+  description = "Use the Firestore jti store (GOVERNANCE_JTI_STORE=firestore) and grant the runtime service account Firestore access. Set from the root's enable_governance_jti_store."
+  type        = bool
+  default     = false
+}
+
+variable "governance_jti_collection" {
+  description = "Firestore collection for consumed jti documents (GOVERNANCE_JTI_COLLECTION). Must match the root's TTL policy collection."
+  type        = string
+  default     = "governance_jti"
+}
