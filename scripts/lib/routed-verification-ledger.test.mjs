@@ -35,4 +35,21 @@ describe("routed verification ledger", () => {
       /reason/
     );
   });
+  it("refuses a write marked routed-verified without the full set of write checks", () => {
+    const write = { ...entry, checks: ["restricted-preview"] };
+    expect(() => parseRoutedLedger({ tools: { t: write } })).toThrow(/routed-partial/);
+    expect(() =>
+      parseRoutedLedger({ tools: { t: { ...write, status: "routed-partial" } } })
+    ).not.toThrow();
+    expect(() =>
+      parseRoutedLedger({
+        tools: {
+          t: {
+            ...entry,
+            checks: ["restricted-preview", "enforce-refusal", "governed-write"],
+          },
+        },
+      })
+    ).not.toThrow();
+  });
 });

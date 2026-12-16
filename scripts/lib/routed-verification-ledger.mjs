@@ -21,10 +21,13 @@ export const ROUTED_STATUSES = new Set(["routed-verified", "routed-partial", "ga
 /** What a routed run can have proved. A write claims only the checks it ran. */
 export const ROUTED_CHECKS = new Set([
   "read-through-gateway", // ran live through the gateway; result compared with the direct run
-  "restricted-preview", // write held in restricted mode: decision row, zero sends, correct preview
+  "restricted-preview", // write refused at admission in restricted mode: decision row, zero sends, platform unchanged
   "enforce-refusal", // untokened direct write refused under enforce
   "governed-write", // decision row, token actionHash and connector receipt agree (#930)
 ]);
+
+/** A write is "routed-verified" only with every one of these; fewer is "routed-partial". */
+export const ROUTED_WRITE_CHECKS = ["restricted-preview", "enforce-refusal", "governed-write"];
 
 export function routedLedgerPath(packageDir) {
   return join(ROOT, "packages", packageDir, "routed-verification.json");
@@ -70,6 +73,16 @@ export function parseRoutedLedger(parsed, label = "routed-verification.json") {
     for (const check of entry.checks) {
       if (!ROUTED_CHECKS.has(check))
         throw new Error(`${label}: tool "${name}" names unknown check "${check}".`);
+    }
+    const writeChecks = entry.checks.filter((check) => ROUTED_WRITE_CHECKS.includes(check));
+    if (
+      entry.status === "routed-verified" &&
+      writeChecks.length > 0 &&
+      ROUTED_WRITE_CHECKS.some((check) => !entry.checks.includes(check))
+    ) {
+      throw new Error(
+        `${label}: tool "${name}" claims "routed-verified" for a write without all of ${ROUTED_WRITE_CHECKS.join(", ")}; record it as "routed-partial".`
+      );
     }
   }
   return tools;

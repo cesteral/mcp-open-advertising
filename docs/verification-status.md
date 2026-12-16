@@ -13,7 +13,7 @@ Which tools have been run against a real, authorized ad platform account, and wh
 
 A result covers the tool's definition, not its implementation, and only the inputs listed.
 
-**Through Cesteral** is the same tool called through the Cesteral MCP server, which puts governance in front of the connector (`routed-verification.json`, bound to the definition hash like the direct result). The checks it can list: `read-through-gateway` (ran live through the gateway and matched the direct run), `restricted-preview` (write held with a decision record, nothing sent, correct preview), `enforce-refusal` (a write without a decision token was refused), `governed-write` (decision row, token action hash and connector receipt agree). "Not run" means no routed run is recorded.
+**Through Cesteral** is the same tool called through the Cesteral MCP server, which puts governance in front of the connector (`routed-verification.json`, bound to the definition hash like the direct result). The checks it can list: `read-through-gateway` (ran live through the gateway and matched the direct run), `restricted-preview` (write refused at admission with a decision record written, nothing sent, the platform unchanged), `enforce-refusal` (a write without a decision token was refused), `governed-write` (decision row, token action hash and connector receipt agree). "Not run" means no routed run is recorded.
 
 ## Summary
 
