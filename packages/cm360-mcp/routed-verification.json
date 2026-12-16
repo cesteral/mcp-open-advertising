@@ -1,0 +1,29 @@
+{
+  "package": "cm360-mcp",
+  "tools": {
+    "cm360_bulk_create_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0)."
+    },
+    "cm360_bulk_update_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0)."
+    },
+    "cm360_bulk_update_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0)."
+    },
+    "cm360_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0)."
+    },
+    "cm360_delete_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0)."
+    },
+    "cm360_update_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0)."
+    }
+  }
+}

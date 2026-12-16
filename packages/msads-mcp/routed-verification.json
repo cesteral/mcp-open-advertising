@@ -1,0 +1,49 @@
+{
+  "package": "msads-mcp",
+  "tools": {
+    "msads_adjust_bids": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_bulk_create_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_bulk_update_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_bulk_update_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_delete_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_import_from_google": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_manage_ad_extensions": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_manage_criterions": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    },
+    "msads_update_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1)."
+    }
+  }
+}

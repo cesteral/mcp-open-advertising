@@ -1,0 +1,25 @@
+{
+  "package": "tiktok-mcp",
+  "tools": {
+    "tiktok_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0)."
+    },
+    "tiktok_create_smart_plus_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0)."
+    },
+    "tiktok_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0)."
+    },
+    "tiktok_update_smart_plus_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0)."
+    },
+    "tiktok_update_smart_plus_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0)."
+    }
+  }
+}

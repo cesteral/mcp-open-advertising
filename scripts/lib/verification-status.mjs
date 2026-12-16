@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "./boot-server.mjs";
 import { loadLedger, resolveVerification } from "./verification-ledger.mjs";
+import { loadRoutedLedger, resolveRouted } from "./routed-verification-ledger.mjs";
 import { SNAPSHOT_PATH } from "./tool-definition-hashes.mjs";
 
 export const STATUS_DOC_PATH = join(ROOT, "docs", "verification-status.md");
@@ -21,6 +22,22 @@ const LABELS = {
   disabled: "Disabled",
   none: "Not verified",
 };
+
+const ROUTED_LABELS = {
+  "routed-verified": "✅ Verified",
+  "routed-partial": "◐ Partly verified",
+  "gateway-hidden": "Not offered by the gateway",
+  "not-run": "Not run",
+};
+
+const routedNote = (r) =>
+  r.status === "gateway-hidden"
+    ? r.reason
+    : r.checks
+      ? `${r.checks.join(", ")}. ${r.evidence}`
+      : r.demotedFrom
+        ? `Changed since the ${r.demotedFrom} run`
+        : "";
 
 function classify(entry, hash) {
   const resolved = resolveVerification(entry, hash);
@@ -43,7 +60,9 @@ export function renderVerificationStatus() {
 
   for (const pkg of Object.keys(snapshot).sort()) {
     const ledger = loadLedger(pkg);
+    const routedLedger = loadRoutedLedger(pkg);
     const counts = {};
+    const routedCounts = {};
     const rows = Object.keys(snapshot[pkg])
       .sort()
       .map((name) => {
@@ -52,18 +71,20 @@ export function renderVerificationStatus() {
         counts[kind] = (counts[kind] ?? 0) + 1;
         const date = entry?.verifiedAt ?? entry?.testedAt ?? "";
         const note = entry?.evidence ?? entry?.note ?? entry?.reason;
-        return `| \`${name}\` | ${LABELS[kind]} | ${date} | ${cell(note)} |`;
+        const r = resolveRouted(routedLedger[name], snapshot[pkg][name]);
+        routedCounts[r.status] = (routedCounts[r.status] ?? 0) + 1;
+        return `| \`${name}\` | ${LABELS[kind]} | ${date} | ${cell(note)} | ${ROUTED_LABELS[r.status] ?? "Not run"} | ${r.verifiedAt ?? ""} | ${cell(routedNote(r))} |`;
       });
 
     summary.push(
-      `| [${pkg}](#${pkg}) | ${rows.length} | ${counts.verified ?? 0} | ${counts.changed ?? 0} | ${counts.partial ?? 0} | ${(counts.none ?? 0) + (counts.fixture ?? 0) + (counts.disabled ?? 0)} |`
+      `| [${pkg}](#${pkg}) | ${rows.length} | ${counts.verified ?? 0} | ${counts.changed ?? 0} | ${counts.partial ?? 0} | ${(counts.none ?? 0) + (counts.fixture ?? 0) + (counts.disabled ?? 0)} | ${routedCounts["routed-verified"] ?? 0} | ${routedCounts["routed-partial"] ?? 0} | ${routedCounts["gateway-hidden"] ?? 0} |`
     );
     sections.push(
       [
         `## ${pkg}`,
         "",
-        "| Tool | Status | Date | What ran |",
-        "| --- | --- | --- | --- |",
+        "| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
         ...rows,
       ].join("\n")
     );
@@ -84,10 +105,12 @@ Which tools have been run against a real, authorized ad platform account, and wh
 
 A result covers the tool's definition, not its implementation, and only the inputs listed.
 
+**Through Cesteral** is the same tool called through the Cesteral MCP server, which puts governance in front of the connector (\`routed-verification.json\`, bound to the definition hash like the direct result). The checks it can list: \`read-through-gateway\` (ran live through the gateway and matched the direct run), \`restricted-preview\` (write refused at admission with a decision record written, nothing sent, the platform unchanged), \`enforce-refusal\` (a write without a decision token was refused), \`governed-write\` (decision row, token action hash and connector receipt agree). "Not run" means no routed run is recorded.
+
 ## Summary
 
-| Server | Tools | Live-verified | Changed since test | Partly tested | Not verified |
-| --- | --- | --- | --- | --- | --- |
+| Server | Tools | Live-verified | Changed since test | Partly tested | Not verified | Routed: verified | Routed: partly | Routed: not offered |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ${summary.join("\n")}
 
 ${sections.join("\n\n")}

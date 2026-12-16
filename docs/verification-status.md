@@ -13,413 +13,415 @@ Which tools have been run against a real, authorized ad platform account, and wh
 
 A result covers the tool's definition, not its implementation, and only the inputs listed.
 
+**Through Cesteral** is the same tool called through the Cesteral MCP server, which puts governance in front of the connector (`routed-verification.json`, bound to the definition hash like the direct result). The checks it can list: `read-through-gateway` (ran live through the gateway and matched the direct run), `restricted-preview` (write refused at admission with a decision record written, nothing sent, the platform unchanged), `enforce-refusal` (a write without a decision token was refused), `governed-write` (decision row, token action hash and connector receipt agree). "Not run" means no routed run is recorded.
+
 ## Summary
 
-| Server | Tools | Live-verified | Changed since test | Partly tested | Not verified |
-| --- | --- | --- | --- | --- | --- |
-| [amazon-dsp-mcp](#amazon-dsp-mcp) | 30 | 4 | 0 | 15 | 11 |
-| [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 |
-| [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 |
-| [dv360-mcp](#dv360-mcp) | 27 | 24 | 1 | 2 | 0 |
-| [gads-mcp](#gads-mcp) | 20 | 20 | 0 | 0 | 0 |
-| [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 |
-| [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 |
-| [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 |
-| [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 |
-| [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 |
-| [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 15 | 1 | 5 | 8 |
-| [ttd-mcp](#ttd-mcp) | 46 | 16 | 19 | 3 | 8 |
+| Server | Tools | Live-verified | Changed since test | Partly tested | Not verified | Routed: verified | Routed: partly | Routed: not offered |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [amazon-dsp-mcp](#amazon-dsp-mcp) | 30 | 4 | 0 | 15 | 11 | 0 | 0 | 9 |
+| [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 | 0 | 0 | 6 |
+| [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [dv360-mcp](#dv360-mcp) | 27 | 24 | 1 | 2 | 0 | 0 | 0 | 2 |
+| [gads-mcp](#gads-mcp) | 20 | 20 | 0 | 0 | 0 | 0 | 0 | 1 |
+| [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
+| [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 | 0 | 0 | 7 |
+| [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 | 0 | 0 | 11 |
+| [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
+| [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
+| [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
+| [tiktok-mcp](#tiktok-mcp) | 29 | 15 | 1 | 5 | 8 | 0 | 0 | 5 |
+| [ttd-mcp](#ttd-mcp) | 46 | 16 | 19 | 3 | 8 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `amazon_dsp_adjust_bids` | ✅ Live-verified | 2026-12-11 | Raised a test ad group's base bid from 3.5 to 4 and read it back. |
-| `amazon_dsp_bulk_create_entities` | ◐ Partly tested | 2026-12-11 | Two ad groups created PAUSED in one call under the test advertiser; each row returned the created entity with its id. Other entity types have not been bulk-created. |
-| `amazon_dsp_bulk_update_entities` | ◐ Partly tested | 2026-12-11 | Renamed the two bulk-created ad groups and read them back. Campaigns and ads have not been bulk-updated. |
-| `amazon_dsp_bulk_update_status` | ◐ Partly tested | 2026-12-11 | Set test ad groups PAUSED (they already were). ENABLED and the other entity types have not been sent. |
-| `amazon_dsp_check_report_status` | Not verified |  | Exercised live 2026-05-15, polled to SUCCESS. Unbound: no definitionHash recorded. |
-| `amazon_dsp_create_commitment` | Not verified |  |  |
-| `amazon_dsp_create_entity` | ◐ Partly tested | 2026-12-11 | A campaign and an ad group created PAUSED under the test advertiser, both with after snapshots. Three earlier ad-group creates were refused with 207 error entries (no category ids, an invalid userLocationSignal, no LIFETIME budget), which this PR's dry run now catches. Ads, targets and ad associations have not been created. |
-| `amazon_dsp_delete_entity` | ◐ Partly tested | 2026-12-11 | The run tried to archive a test ad group through the legacy PUT /dsp/lineItems/{id}, which Amazon no longer routes, and a Unified ARCHIVED update was refused; this PR removes orders and line items from the tool. Deleting a target or an ad association has not been run. |
-| `amazon_dsp_download_report` | Not verified |  | Exercised live 2026-05-15 against real campaign performance data. Unbound: no definitionHash recorded. |
-| `amazon_dsp_duplicate_entity` | ◐ Partly tested | 2026-12-11 | Duplicated a test campaign: the copy was created PAUSED with the source's flights and budget. Its dry run labelled the budget USD instead of the advertiser's currency, fixed in this PR and not yet run again. Ad groups and ads have not been duplicated. |
-| `amazon_dsp_get_ad_preview` | ✅ Live-verified | 2026-12-11 | Run after this PR's rebuild on a delivering advertiser's video ad: the Unified ad read returned its type and creative definition, rendered false. |
-| `amazon_dsp_get_campaign_forecast` | ◐ Partly tested | 2026-12-11 | Only a campaign with no active flights (a 207 carrying one ORDER_FORECAST_NO_ACTIVE_FLIGHTS warning), run again after this PR's schema fix. No forecast with metrics has been returned. |
-| `amazon_dsp_get_commitment` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
-| `amazon_dsp_get_commitment_spend` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
-| `amazon_dsp_get_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
-| `amazon_dsp_get_entity` | ◐ Partly tested | 2026-12-11 | A campaign only, including its snapshot (lifetime budget from the flight budget, run again after this PR's fix). No ad group or ad has been read. |
-| `amazon_dsp_get_pacing_status` | Not verified |  |  |
-| `amazon_dsp_get_report` | ◐ Partly tested | 2026-12-11 | Submit, poll and download completed on a test advertiser with no delivery, so the report had no rows; real rows have not been parsed on the current definition. |
-| `amazon_dsp_get_report_breakdowns` | Not verified |  |  |
-| `amazon_dsp_list_advertisers` | ✅ Live-verified | 2026-12-11 | Global accounts (a full page, each with a dspAdvertiserId per region) and the non-global filter (an empty page carrying a nextToken). Run again after this PR's change to the text. |
-| `amazon_dsp_list_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. |
-| `amazon_dsp_list_entities` | ◐ Partly tested | 2026-12-11 | All five kinds answered 200 on a test advertiser, but only campaigns returned a row; ad group, ad, target and ad association rows have never been parsed. |
-| `amazon_dsp_list_product_categories` | ✅ Live-verified | 2026-12-11 | First page and the next page by nextToken (different categories), each honouring pageSize. |
-| `amazon_dsp_list_profiles` | Not verified |  | New tool; it has never run against Amazon. Covered by wire tests against the documented GET /v2/profiles request and response only. |
-| `amazon_dsp_search_tools` | Not verified |  |  |
-| `amazon_dsp_submit_report` | Not verified |  | Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download). Unbound: no definitionHash recorded. |
-| `amazon_dsp_update_commitment` | Not verified |  |  |
-| `amazon_dsp_update_entity` | ◐ Partly tested | 2026-12-11 | A campaign rename and an ad-group update under the test advertiser, read back. Budget and state updates through this tool, and ads, have not been run. |
-| `amazon_dsp_upload_video` | Not verified |  |  |
-| `amazon_dsp_validate_entity` | Not verified |  | Exercised live 2026-05-15. Unbound: no definitionHash recorded. Its rules moved to the Unified API payload translation in #234, so that run says nothing about the current definition. |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `amazon_dsp_adjust_bids` | ✅ Live-verified | 2026-12-11 | Raised a test ad group's base bid from 3.5 to 4 and read it back. | Not run |  |  |
+| `amazon_dsp_bulk_create_entities` | ◐ Partly tested | 2026-12-11 | Two ad groups created PAUSED in one call under the test advertiser; each row returned the created entity with its id. Other entity types have not been bulk-created. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_bulk_update_entities` | ◐ Partly tested | 2026-12-11 | Renamed the two bulk-created ad groups and read them back. Campaigns and ads have not been bulk-updated. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_bulk_update_status` | ◐ Partly tested | 2026-12-11 | Set test ad groups PAUSED (they already were). ENABLED and the other entity types have not been sent. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_check_report_status` | Not verified |  | Exercised live 2026-05-15, polled to SUCCESS. Unbound: no definitionHash recorded. | Not run |  |  |
+| `amazon_dsp_create_commitment` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_create_entity` | ◐ Partly tested | 2026-12-11 | A campaign and an ad group created PAUSED under the test advertiser, both with after snapshots. Three earlier ad-group creates were refused with 207 error entries (no category ids, an invalid userLocationSignal, no LIFETIME budget), which this PR's dry run now catches. Ads, targets and ad associations have not been created. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_delete_entity` | ◐ Partly tested | 2026-12-11 | The run tried to archive a test ad group through the legacy PUT /dsp/lineItems/{id}, which Amazon no longer routes, and a Unified ARCHIVED update was refused; this PR removes orders and line items from the tool. Deleting a target or an ad association has not been run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_download_report` | Not verified |  | Exercised live 2026-05-15 against real campaign performance data. Unbound: no definitionHash recorded. | Not run |  |  |
+| `amazon_dsp_duplicate_entity` | ◐ Partly tested | 2026-12-11 | Duplicated a test campaign: the copy was created PAUSED with the source's flights and budget. Its dry run labelled the budget USD instead of the advertiser's currency, fixed in this PR and not yet run again. Ad groups and ads have not been duplicated. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_get_ad_preview` | ✅ Live-verified | 2026-12-11 | Run after this PR's rebuild on a delivering advertiser's video ad: the Unified ad read returned its type and creative definition, rendered false. | Not run |  |  |
+| `amazon_dsp_get_campaign_forecast` | ◐ Partly tested | 2026-12-11 | Only a campaign with no active flights (a 207 carrying one ORDER_FORECAST_NO_ACTIVE_FLIGHTS warning), run again after this PR's schema fix. No forecast with metrics has been returned. | Not run |  |  |
+| `amazon_dsp_get_commitment` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. | Not run |  |  |
+| `amazon_dsp_get_commitment_spend` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. | Not run |  |  |
+| `amazon_dsp_get_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. | Not run |  |  |
+| `amazon_dsp_get_entity` | ◐ Partly tested | 2026-12-11 | A campaign only, including its snapshot (lifetime budget from the flight budget, run again after this PR's fix). No ad group or ad has been read. | Not run |  |  |
+| `amazon_dsp_get_pacing_status` | Not verified |  |  | Not run |  |  |
+| `amazon_dsp_get_report` | ◐ Partly tested | 2026-12-11 | Submit, poll and download completed on a test advertiser with no delivery, so the report had no rows; real rows have not been parsed on the current definition. | Not run |  |  |
+| `amazon_dsp_get_report_breakdowns` | Not verified |  |  | Not run |  |  |
+| `amazon_dsp_list_advertisers` | ✅ Live-verified | 2026-12-11 | Global accounts (a full page, each with a dspAdvertiserId per region) and the non-global filter (an empty page carrying a nextToken). Run again after this PR's change to the text. | Not run |  |  |
+| `amazon_dsp_list_commitments` | ◐ Partly tested | 2026-12-11 | Blocked: with the profile scope header (this PR) Amazon answers 401 on every profile the test app reaches, read as the app lacking commitments access. Without the header the list and retrieve calls answer 400 "profile ID required". Run again after this PR: the 401 now answers Forbidden and the session stays open. | Not run |  |  |
+| `amazon_dsp_list_entities` | ◐ Partly tested | 2026-12-11 | All five kinds answered 200 on a test advertiser, but only campaigns returned a row; ad group, ad, target and ad association rows have never been parsed. | Not run |  |  |
+| `amazon_dsp_list_product_categories` | ✅ Live-verified | 2026-12-11 | First page and the next page by nextToken (different categories), each honouring pageSize. | Not run |  |  |
+| `amazon_dsp_list_profiles` | Not verified |  | New tool; it has never run against Amazon. Covered by wire tests against the documented GET /v2/profiles request and response only. | Not run |  |  |
+| `amazon_dsp_search_tools` | Not verified |  |  | Not run |  |  |
+| `amazon_dsp_submit_report` | Not verified |  | Exercised live 2026-05-15 end-to-end (submit -> poll SUCCESS -> download). Unbound: no definitionHash recorded. | Not run |  |  |
+| `amazon_dsp_update_commitment` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_update_entity` | ◐ Partly tested | 2026-12-11 | A campaign rename and an ad-group update under the test advertiser, read back. Budget and state updates through this tool, and ads, have not been run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
+| `amazon_dsp_upload_video` | Not verified |  |  | Not run |  |  |
+| `amazon_dsp_validate_entity` | Not verified |  | Exercised live 2026-05-15. Unbound: no definitionHash recorded. Its rules moved to the Unified API payload translation in #234, so that run says nothing about the current definition. | Not run |  |  |
 
 ## cm360-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `cm360_bulk_create_entities` | Not verified |  |  |
-| `cm360_bulk_update_entities` | Not verified |  |  |
-| `cm360_bulk_update_status` | Not verified |  |  |
-| `cm360_check_report_status` | Not verified |  |  |
-| `cm360_create_entity` | Not verified |  |  |
-| `cm360_create_report_schedule` | Not verified |  |  |
-| `cm360_delete_entity` | Not verified |  |  |
-| `cm360_delete_report_schedule` | Not verified |  |  |
-| `cm360_download_report` | Not verified |  |  |
-| `cm360_get_ad_preview` | Not verified |  |  |
-| `cm360_get_entity` | Not verified |  |  |
-| `cm360_get_pacing_status` | Not verified |  |  |
-| `cm360_get_report` | Not verified |  |  |
-| `cm360_get_report_breakdowns` | Not verified |  |  |
-| `cm360_list_entities` | Not verified |  |  |
-| `cm360_list_report_schedules` | Not verified |  |  |
-| `cm360_list_targeting_options` | Not verified |  |  |
-| `cm360_list_user_profiles` | Not verified |  |  |
-| `cm360_search_tools` | Not verified |  |  |
-| `cm360_submit_report` | Not verified |  |  |
-| `cm360_update_entity` | Not verified |  |  |
-| `cm360_validate_entity` | Not verified |  |  |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `cm360_bulk_create_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0). |
+| `cm360_bulk_update_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0). |
+| `cm360_bulk_update_status` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0). |
+| `cm360_check_report_status` | Not verified |  |  | Not run |  |  |
+| `cm360_create_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0). |
+| `cm360_create_report_schedule` | Not verified |  |  | Not run |  |  |
+| `cm360_delete_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0). |
+| `cm360_delete_report_schedule` | Not verified |  |  | Not run |  |  |
+| `cm360_download_report` | Not verified |  |  | Not run |  |  |
+| `cm360_get_ad_preview` | Not verified |  |  | Not run |  |  |
+| `cm360_get_entity` | Not verified |  |  | Not run |  |  |
+| `cm360_get_pacing_status` | Not verified |  |  | Not run |  |  |
+| `cm360_get_report` | Not verified |  |  | Not run |  |  |
+| `cm360_get_report_breakdowns` | Not verified |  |  | Not run |  |  |
+| `cm360_list_entities` | Not verified |  |  | Not run |  |  |
+| `cm360_list_report_schedules` | Not verified |  |  | Not run |  |  |
+| `cm360_list_targeting_options` | Not verified |  |  | Not run |  |  |
+| `cm360_list_user_profiles` | Not verified |  |  | Not run |  |  |
+| `cm360_search_tools` | Not verified |  |  | Not run |  |  |
+| `cm360_submit_report` | Not verified |  |  | Not run |  |  |
+| `cm360_update_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/cm360-mcp 5.3.0). |
+| `cm360_validate_entity` | Not verified |  |  | Not run |  |  |
 
 ## dbm-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `dbm_get_campaign_delivery` | ✅ Live-verified | 2026-12-11 | On a real advertiser with delivery: 7-day campaign totals. The first run summed the report's footer lines into the totals; after the fix, impressions and clicks matched the same report's raw rows exactly. |
-| `dbm_get_historical_metrics` | ✅ Live-verified | 2026-12-11 | Daily over 7 days and weekly over 10 weeks (monthly ran before the fix only). After the fix there is no footer period, dates are ISO, and the daily series equals the raw report rows. |
-| `dbm_get_pacing_status` | ✅ Live-verified | 2026-12-11 | A month flight with a caller-supplied budget: spend, expected and actual percent and projection are plausible after the fix, and an omitted currency is reported as XXX instead of USD. |
-| `dbm_get_performance_metrics` | ✅ Live-verified | 2026-12-11 | Same campaign and dates: CPM, CTR, CPC and CPA derived from the corrected totals and checked by hand. No revenue is tracked on the advertiser, so ROAS is 0. |
-| `dbm_list_advertisers` | ✅ Live-verified | 2026-12-11 | Listed a partner's advertisers with id, partner, name, status and currency; pageSize 1 paged through with the returned cursor, the last page ended with no cursor, and a partner with no visible advertisers returned an empty page. A partner id the credential cannot use was refused by DV360 with HTTP 400, returned as -32602. |
-| `dbm_list_partners` | ✅ Live-verified | 2026-12-11 | Listed the partners the test credential can access, with id, name, status and currency; a small pageSize returned a cursor and the next page returned the following partners. With a token issued for Bid Manager alone, the call refused with HTTP 403 (-32005) and the hint to re-authorize with the display-video scope. |
-| `dbm_run_custom_query` | ✅ Live-verified | 2026-12-11 | rows mode with columns, summary mode, aggregateBy (dimension columns no longer summed), a cost metric without the currency dimension (Bid Manager's 400 now carries the hint), and an unknown metric (-32602). Every temporary query was deleted afterwards; none was left in the account. |
-| `dbm_search_tools` | ✅ Live-verified | 2026-12-11 | Ran a natural-language query and got ranked results; for 'overspending its budget' delivery ranks above pacing, the same ranking issue as #513. |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `dbm_get_campaign_delivery` | ✅ Live-verified | 2026-12-11 | On a real advertiser with delivery: 7-day campaign totals. The first run summed the report's footer lines into the totals; after the fix, impressions and clicks matched the same report's raw rows exactly. | Not run |  |  |
+| `dbm_get_historical_metrics` | ✅ Live-verified | 2026-12-11 | Daily over 7 days and weekly over 10 weeks (monthly ran before the fix only). After the fix there is no footer period, dates are ISO, and the daily series equals the raw report rows. | Not run |  |  |
+| `dbm_get_pacing_status` | ✅ Live-verified | 2026-12-11 | A month flight with a caller-supplied budget: spend, expected and actual percent and projection are plausible after the fix, and an omitted currency is reported as XXX instead of USD. | Not run |  |  |
+| `dbm_get_performance_metrics` | ✅ Live-verified | 2026-12-11 | Same campaign and dates: CPM, CTR, CPC and CPA derived from the corrected totals and checked by hand. No revenue is tracked on the advertiser, so ROAS is 0. | Not run |  |  |
+| `dbm_list_advertisers` | ✅ Live-verified | 2026-12-11 | Listed a partner's advertisers with id, partner, name, status and currency; pageSize 1 paged through with the returned cursor, the last page ended with no cursor, and a partner with no visible advertisers returned an empty page. A partner id the credential cannot use was refused by DV360 with HTTP 400, returned as -32602. | Not run |  |  |
+| `dbm_list_partners` | ✅ Live-verified | 2026-12-11 | Listed the partners the test credential can access, with id, name, status and currency; a small pageSize returned a cursor and the next page returned the following partners. With a token issued for Bid Manager alone, the call refused with HTTP 403 (-32005) and the hint to re-authorize with the display-video scope. | Not run |  |  |
+| `dbm_run_custom_query` | ✅ Live-verified | 2026-12-11 | rows mode with columns, summary mode, aggregateBy (dimension columns no longer summed), a cost metric without the currency dimension (Bid Manager's 400 now carries the hint), and an unknown metric (-32602). Every temporary query was deleted afterwards; none was left in the account. | Not run |  |  |
+| `dbm_search_tools` | ✅ Live-verified | 2026-12-11 | Ran a natural-language query and got ranked results; for 'overspending its budget' delivery ranks above pacing, the same ranking issue as #513. | Not run |  |  |
 
 ## dv360-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `dv360_adjust_line_item_bids` | ✅ Live-verified | 2026-12-10 | On TEST: one line item fixed bid raised from 1.00 to 1.50 and read back; the dry run was fixed to project the previous and new bid and re-checked live. |
-| `dv360_attach_creative` | ✅ Live-verified | 2026-12-10 | On TEST: an uploaded image creative attached to a line item. The first call hit the client timeout with the creative already created; a retry with the existing creative attached it and the line item read back with it. The timeout fix was not re-run live. |
-| `dv360_bulk_create_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items created and listed. Line items only. |
-| `dv360_bulk_update_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items renamed and listed. The dry run wrongly validated partial items as creates; fixed and re-checked live. |
-| `dv360_bulk_update_status` | ✅ Live-verified | 2026-12-10 | On TEST: two line items moved draft to paused, then three archived. Previous and new status reported. |
-| `dv360_create_assigned_targeting` | ✅ Live-verified | 2026-12-10 | On TEST: one geo region option added to a line item and listed. |
-| `dv360_create_custom_bidding_algorithm` | ✅ Live-verified | 2026-12-10 | On TEST: one script-based algorithm created and read back. |
-| `dv360_create_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order and line item created and read back. Line item create needs containsEuPoliticalAds (the first call was refused; now required up front). Creative and other kinds not created. |
-| `dv360_delete_assigned_targeting` | ✅ Live-verified | 2026-12-10 | On TEST: the option added in the same run deleted and the list read back empty. The dry run was made consistent; re-checked live on the negative case only. |
-| `dv360_delete_entity` | ✅ Live-verified | 2026-12-10 | On TEST: three archived line items deleted, then read back as not found. The dry run now shows the entity that would be deleted. |
-| `dv360_duplicate_entity` | ✅ Live-verified | 2026-12-10 | On TEST: one line item duplicated; the copy landed as a draft with the bid copied and the parents correct. |
-| `dv360_get_ad_preview` | ✅ Live-verified | 2026-12-10 | One creative. The preview URL is null as documented; the third-party tag and review status returned. |
-| `dv360_get_assigned_targeting` | ✅ Live-verified | 2026-12-10 | One line item environment option. |
-| `dv360_get_delivery_estimate` | ✅ Live-verified | 2026-12-10 | One line item, re-run after the fix: the assigned targeting is now summarised by type with a sample instead of inlined. |
-| `dv360_get_entity` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, advertiser and custom bidding algorithm; test objects after writes. Campaign and insertion order budget and schedule snapshots were fixed and re-checked live. An archived custom bidding algorithm cannot be read (DV360 hides it). |
-| `dv360_get_pacing_status` | ✅ Live-verified | 2026-12-10 | Client-side calculator, re-run after the fix: an unstarted flight reports NOT_STARTED and an inverted flight is refused. |
-| `dv360_list_assigned_targeting` | ✅ Live-verified | 2026-12-10 | Line item geo (paged), environment and channel options, an empty list, and advertiser-level inherited channels. |
-| `dv360_list_custom_bidding_algorithms` | ✅ Live-verified | 2026-12-10 | Advertiser scope, re-run after the fix for model details without readinessState: two algorithms returned. Partner scope was not re-run. |
-| `dv360_list_entities` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, custom bidding algorithm, ad group, ad group ad, location list, inventory source group, advertiser, inventory source and partner, with paging cursors. |
-| `dv360_manage_custom_bidding_rules` | ◐ Partly tested | 2026-12-10 | Not verifiable on the test advertiser: DV360 refuses rules for a script-based algorithm, and a rule-based algorithm needs Google allowlisting. The upload was refused before dispatch. |
-| `dv360_manage_custom_bidding_script` | ⚠️ Changed since test | 2026-12-10 | On TEST: a minimal script accepted and listed in the PENDING state (not yet active). A script outside DV360's grammar was refused with a 400. |
-| `dv360_search_tools` | ✅ Live-verified | 2026-12-10 | Three queries. Ranking caveat: for a query about pausing a line item, update_entity is not in the top five. |
-| `dv360_update_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order, line item and custom bidding algorithm (archived). Dry-run previous values and echo for out-of-scope kinds were fixed and re-checked live; the dry run of an already archived custom bidding algorithm still fails with a 404. |
-| `dv360_upload_image` | ✅ Live-verified | 2026-12-10 | On TEST: one 300x250 PNG fetched from a public URL and uploaded; the resulting asset id was used by a creative. |
-| `dv360_upload_video` | ✅ Live-verified | 2026-12-10 | On TEST: one small MP4 fetched from a public URL and uploaded. Upload only: no video creative was created and no read tool exists for assets. |
-| `dv360_validate_entity` | ✅ Live-verified | 2026-12-10 | A campaign create payload and a line item update mask; client-side, no API call. |
-| `dv360_validate_targeting_config` | ◐ Partly tested | 2026-12-10 | Live run on 2026-12-10 counted only one page of 100 assigned options. Fixed to page through every option; the fix was not re-run live. |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `dv360_adjust_line_item_bids` | ✅ Live-verified | 2026-12-10 | On TEST: one line item fixed bid raised from 1.00 to 1.50 and read back; the dry run was fixed to project the previous and new bid and re-checked live. | Not run |  |  |
+| `dv360_attach_creative` | ✅ Live-verified | 2026-12-10 | On TEST: an uploaded image creative attached to a line item. The first call hit the client timeout with the creative already created; a retry with the existing creative attached it and the line item read back with it. The timeout fix was not re-run live. | Not run |  |  |
+| `dv360_bulk_create_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items created and listed. Line items only. | Not run |  |  |
+| `dv360_bulk_update_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items renamed and listed. The dry run wrongly validated partial items as creates; fixed and re-checked live. | Not run |  |  |
+| `dv360_bulk_update_status` | ✅ Live-verified | 2026-12-10 | On TEST: two line items moved draft to paused, then three archived. Previous and new status reported. | Not run |  |  |
+| `dv360_create_assigned_targeting` | ✅ Live-verified | 2026-12-10 | On TEST: one geo region option added to a line item and listed. | Not run |  |  |
+| `dv360_create_custom_bidding_algorithm` | ✅ Live-verified | 2026-12-10 | On TEST: one script-based algorithm created and read back. | Not run |  |  |
+| `dv360_create_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order and line item created and read back. Line item create needs containsEuPoliticalAds (the first call was refused; now required up front). Creative and other kinds not created. | Not run |  |  |
+| `dv360_delete_assigned_targeting` | ✅ Live-verified | 2026-12-10 | On TEST: the option added in the same run deleted and the list read back empty. The dry run was made consistent; re-checked live on the negative case only. | Not run |  |  |
+| `dv360_delete_entity` | ✅ Live-verified | 2026-12-10 | On TEST: three archived line items deleted, then read back as not found. The dry run now shows the entity that would be deleted. | Not run |  |  |
+| `dv360_duplicate_entity` | ✅ Live-verified | 2026-12-10 | On TEST: one line item duplicated; the copy landed as a draft with the bid copied and the parents correct. | Not run |  |  |
+| `dv360_get_ad_preview` | ✅ Live-verified | 2026-12-10 | One creative. The preview URL is null as documented; the third-party tag and review status returned. | Not run |  |  |
+| `dv360_get_assigned_targeting` | ✅ Live-verified | 2026-12-10 | One line item environment option. | Not run |  |  |
+| `dv360_get_delivery_estimate` | ✅ Live-verified | 2026-12-10 | One line item, re-run after the fix: the assigned targeting is now summarised by type with a sample instead of inlined. | Not run |  |  |
+| `dv360_get_entity` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, advertiser and custom bidding algorithm; test objects after writes. Campaign and insertion order budget and schedule snapshots were fixed and re-checked live. An archived custom bidding algorithm cannot be read (DV360 hides it). | Not run |  |  |
+| `dv360_get_pacing_status` | ✅ Live-verified | 2026-12-10 | Client-side calculator, re-run after the fix: an unstarted flight reports NOT_STARTED and an inverted flight is refused. | Not run |  |  |
+| `dv360_list_assigned_targeting` | ✅ Live-verified | 2026-12-10 | Line item geo (paged), environment and channel options, an empty list, and advertiser-level inherited channels. | Not run |  |  |
+| `dv360_list_custom_bidding_algorithms` | ✅ Live-verified | 2026-12-10 | Advertiser scope, re-run after the fix for model details without readinessState: two algorithms returned. Partner scope was not re-run. | Not run |  |  |
+| `dv360_list_entities` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, custom bidding algorithm, ad group, ad group ad, location list, inventory source group, advertiser, inventory source and partner, with paging cursors. | Not run |  |  |
+| `dv360_manage_custom_bidding_rules` | ◐ Partly tested | 2026-12-10 | Not verifiable on the test advertiser: DV360 refuses rules for a script-based algorithm, and a rule-based algorithm needs Google allowlisting. The upload was refused before dispatch. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/dv360-mcp 5.2.2). |
+| `dv360_manage_custom_bidding_script` | ⚠️ Changed since test | 2026-12-10 | On TEST: a minimal script accepted and listed in the PENDING state (not yet active). A script outside DV360's grammar was refused with a 400. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/dv360-mcp 5.2.2). |
+| `dv360_search_tools` | ✅ Live-verified | 2026-12-10 | Three queries. Ranking caveat: for a query about pausing a line item, update_entity is not in the top five. | Not run |  |  |
+| `dv360_update_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order, line item and custom bidding algorithm (archived). Dry-run previous values and echo for out-of-scope kinds were fixed and re-checked live; the dry run of an already archived custom bidding algorithm still fails with a 404. | Not run |  |  |
+| `dv360_upload_image` | ✅ Live-verified | 2026-12-10 | On TEST: one 300x250 PNG fetched from a public URL and uploaded; the resulting asset id was used by a creative. | Not run |  |  |
+| `dv360_upload_video` | ✅ Live-verified | 2026-12-10 | On TEST: one small MP4 fetched from a public URL and uploaded. Upload only: no video creative was created and no read tool exists for assets. | Not run |  |  |
+| `dv360_validate_entity` | ✅ Live-verified | 2026-12-10 | A campaign create payload and a line item update mask; client-side, no API call. | Not run |  |  |
+| `dv360_validate_targeting_config` | ◐ Partly tested | 2026-12-10 | Live run on 2026-12-10 counted only one page of 100 assigned options. Fixed to page through every option; the fix was not re-run live. | Not run |  |  |
 
 ## gads-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `gads_adjust_bids` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash: a supervised dry run with two CPC rows for one paused manual-CPC Search ad group (6 to 7, then 7 to 8, major units). projectedBids carried the first row's result into the second (current 6, projected 7; current 7, projected 8), the two updates went to Google in separate validateOnly requests, and Google accepted both (native_validator, wouldSucceed: true). A read-back showed the CPC still at 6. At the previous hash b936655e3436499b2f46a738197962a3a4f5b1ac287f65daaf9c5006d1fb43d9 the same case sent both updates in one request and Google refused it with mutateError ID_EXISTS_IN_MULTIPLE_MUTATES, which the split fixed. Earlier the same day, at dec588feec54f077a4e5999851700d51fef8a473640cf3fbf45ecbe5bdaf061f: a dry run returned current and projected bids with Google's yes; a three-row dry run got one GoogleAdsFailure naming both operations on ad groups under removed campaigns, mapped to their rows (such an ad group reads as PAUSED, so only Google's verdict catches it); and the real adjustment raised a CPC from 5 to 6, captured the previous bid, and a read-back agreed. The real write path is unchanged since that run. |
-| `gads_attach_creative` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash: a dry run on a Display ad group with a 300x250 image asset got Google's yes from validateOnly (native_validator); the real call then created the image ad (PAUSED), and a read-back showed an IMAGE_AD referencing the asset. An earlier dry run at this hash, on an ad group whose campaign had been removed, returned Google's GoogleAdsFailure (OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE, field path operations[0] only) as native_validator, wouldSucceed: false, with no input field. Before the native dry run and the size guidance, at 08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10, the create needed a fix that sends the display URL Google requires (display_url REQUIRED); a 1200x628 asset is refused by Google as UNEXPECTED_SIZE for a classic image ad. |
-| `gads_bulk_create_entities` | ✅ Live-verified | 2026-12-11 | On the test account: two exact-match keywords created in one call. |
-| `gads_bulk_mutate` | ✅ Live-verified | 2026-12-11 | On the test account: one atomic call updating a keyword's status and removing another keyword. |
-| `gads_bulk_update_status` | ✅ Live-verified | 2026-12-11 | On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live. |
-| `gads_create_entity` | ✅ Live-verified | 2026-12-11 | On the test account: campaign budget; Search and Display campaigns (PAUSED, manual CPC, EU political advertising declared); Search and Display ad groups; a responsive search ad. Dry-run expected post-state, the after snapshot and a read-back agreed. The ad dry run threw before a fix in the same branch; re-checked live after it. |
-| `gads_duplicate_entity` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash (the reworded description): a dry run duplicating a PAUSED manual-CPC Search campaign with a non-shared budget got Google's yes from validateOnly and listed both copyAdjustments (start date omitted, a new budget with the source's daily amount). The real call then created the copy (PAUSED) and its own non-shared budget in one atomic googleAds:mutate; the after snapshot and a read-back agreed (same amount, explicitlyShared false). The same behaviour was first verified earlier that day at ee6bd5f8bfa50967fcdb0cec3831329b3df12dc635b441e35366c9fb184fa170, after fixes for four maximize_* bid fields v26 prohibits in SELECT and for Google refusing to reuse a non-shared budget (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS). |
-| `gads_gaql_search` | ✅ Live-verified | 2026-12-11 | Customer, customer client, campaign, ad group and billing setup queries. |
-| `gads_get_ad_preview` | ✅ Live-verified | 2026-12-11 | One responsive search ad. |
-| `gads_get_entity` | ✅ Live-verified | 2026-12-11 | Campaign, campaign budget, ad group, ad, keyword and asset. The campaign snapshot's budget was fixed in the same branch to come from the referenced campaign budget and re-checked live (daily budget in minor units). |
-| `gads_get_insights` | ✅ Live-verified | 2026-12-11 | Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised. |
-| `gads_get_pacing_status` | ✅ Live-verified | 2026-12-11 | Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash. |
-| `gads_list_accounts` | ✅ Live-verified | 2026-12-11 | Accessible customers listed with OAuth user credentials and no developer token. |
-| `gads_list_entities` | ✅ Live-verified | 2026-12-11 | An empty account; keywords after a remove (the removed one is not listed); campaigns filtered by channel type with orderBy. |
-| `gads_remove_entity` | ✅ Live-verified | 2026-12-11 | On the test account: a campaign copy removed; read back as REMOVED. |
-| `gads_search_tools` | ✅ Live-verified | 2026-12-11 | Several queries. Ranking caveat: "pause a campaign" ranks pacing first and misses gads_update_entity (the fleet-wide ranking issue #513). |
-| `gads_update_entity` | ✅ Live-verified | 2026-12-11 | On the test account: a campaign renamed and a campaign budget's amount changed from 10 to 12 (major units); before and after snapshots correct. |
-| `gads_upload_image` | ✅ Live-verified | 2026-12-11 | On the test account: a 1200x628 and a 300x250 PNG uploaded as image assets. |
-| `gads_upload_video` | ✅ Live-verified | 2026-12-11 | On the test account: one public YouTube video id added as a video asset. |
-| `gads_validate_entity` | ✅ Live-verified | 2026-12-11 | Create of a campaign budget and an ad; update of an ad group name. Rejections name the failing field after a fix in the same branch, re-checked live. |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `gads_adjust_bids` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash: a supervised dry run with two CPC rows for one paused manual-CPC Search ad group (6 to 7, then 7 to 8, major units). projectedBids carried the first row's result into the second (current 6, projected 7; current 7, projected 8), the two updates went to Google in separate validateOnly requests, and Google accepted both (native_validator, wouldSucceed: true). A read-back showed the CPC still at 6. At the previous hash b936655e3436499b2f46a738197962a3a4f5b1ac287f65daaf9c5006d1fb43d9 the same case sent both updates in one request and Google refused it with mutateError ID_EXISTS_IN_MULTIPLE_MUTATES, which the split fixed. Earlier the same day, at dec588feec54f077a4e5999851700d51fef8a473640cf3fbf45ecbe5bdaf061f: a dry run returned current and projected bids with Google's yes; a three-row dry run got one GoogleAdsFailure naming both operations on ad groups under removed campaigns, mapped to their rows (such an ad group reads as PAUSED, so only Google's verdict catches it); and the real adjustment raised a CPC from 5 to 6, captured the previous bid, and a read-back agreed. The real write path is unchanged since that run. | Not run |  |  |
+| `gads_attach_creative` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash: a dry run on a Display ad group with a 300x250 image asset got Google's yes from validateOnly (native_validator); the real call then created the image ad (PAUSED), and a read-back showed an IMAGE_AD referencing the asset. An earlier dry run at this hash, on an ad group whose campaign had been removed, returned Google's GoogleAdsFailure (OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE, field path operations[0] only) as native_validator, wouldSucceed: false, with no input field. Before the native dry run and the size guidance, at 08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10, the create needed a fix that sends the display URL Google requires (display_url REQUIRED); a 1200x628 asset is refused by Google as UNEXPECTED_SIZE for a classic image ad. | Not run |  |  |
+| `gads_bulk_create_entities` | ✅ Live-verified | 2026-12-11 | On the test account: two exact-match keywords created in one call. | Not run |  |  |
+| `gads_bulk_mutate` | ✅ Live-verified | 2026-12-11 | On the test account: one atomic call updating a keyword's status and removing another keyword. | Not run |  |  |
+| `gads_bulk_update_status` | ✅ Live-verified | 2026-12-11 | On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live. | Not run |  |  |
+| `gads_create_entity` | ✅ Live-verified | 2026-12-11 | On the test account: campaign budget; Search and Display campaigns (PAUSED, manual CPC, EU political advertising declared); Search and Display ad groups; a responsive search ad. Dry-run expected post-state, the after snapshot and a read-back agreed. The ad dry run threw before a fix in the same branch; re-checked live after it. | Not run |  |  |
+| `gads_duplicate_entity` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash (the reworded description): a dry run duplicating a PAUSED manual-CPC Search campaign with a non-shared budget got Google's yes from validateOnly and listed both copyAdjustments (start date omitted, a new budget with the source's daily amount). The real call then created the copy (PAUSED) and its own non-shared budget in one atomic googleAds:mutate; the after snapshot and a read-back agreed (same amount, explicitlyShared false). The same behaviour was first verified earlier that day at ee6bd5f8bfa50967fcdb0cec3831329b3df12dc635b441e35366c9fb184fa170, after fixes for four maximize_* bid fields v26 prohibits in SELECT and for Google refusing to reuse a non-shared budget (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS). | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: noAdmittedCapabilities (@cesteral/gads-mcp 5.0.0). |
+| `gads_gaql_search` | ✅ Live-verified | 2026-12-11 | Customer, customer client, campaign, ad group and billing setup queries. | Not run |  |  |
+| `gads_get_ad_preview` | ✅ Live-verified | 2026-12-11 | One responsive search ad. | Not run |  |  |
+| `gads_get_entity` | ✅ Live-verified | 2026-12-11 | Campaign, campaign budget, ad group, ad, keyword and asset. The campaign snapshot's budget was fixed in the same branch to come from the referenced campaign budget and re-checked live (daily budget in minor units). | Not run |  |  |
+| `gads_get_insights` | ✅ Live-verified | 2026-12-11 | Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised. | Not run |  |  |
+| `gads_get_pacing_status` | ✅ Live-verified | 2026-12-11 | Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash. | Not run |  |  |
+| `gads_list_accounts` | ✅ Live-verified | 2026-12-11 | Accessible customers listed with OAuth user credentials and no developer token. | Not run |  |  |
+| `gads_list_entities` | ✅ Live-verified | 2026-12-11 | An empty account; keywords after a remove (the removed one is not listed); campaigns filtered by channel type with orderBy. | Not run |  |  |
+| `gads_remove_entity` | ✅ Live-verified | 2026-12-11 | On the test account: a campaign copy removed; read back as REMOVED. | Not run |  |  |
+| `gads_search_tools` | ✅ Live-verified | 2026-12-11 | Several queries. Ranking caveat: "pause a campaign" ranks pacing first and misses gads_update_entity (the fleet-wide ranking issue #513). | Not run |  |  |
+| `gads_update_entity` | ✅ Live-verified | 2026-12-11 | On the test account: a campaign renamed and a campaign budget's amount changed from 10 to 12 (major units); before and after snapshots correct. | Not run |  |  |
+| `gads_upload_image` | ✅ Live-verified | 2026-12-11 | On the test account: a 1200x628 and a 300x250 PNG uploaded as image assets. | Not run |  |  |
+| `gads_upload_video` | ✅ Live-verified | 2026-12-11 | On the test account: one public YouTube video id added as a video asset. | Not run |  |  |
+| `gads_validate_entity` | ✅ Live-verified | 2026-12-11 | Create of a campaign budget and an ad; update of an ad group name. Rejections name the failing field after a fix in the same branch, re-checked live. | Not run |  |  |
 
 ## linkedin-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `linkedin_adjust_bids` | Not verified |  |  |
-| `linkedin_bulk_create_entities` | Not verified |  |  |
-| `linkedin_bulk_update_entities` | Not verified |  |  |
-| `linkedin_bulk_update_status` | Not verified |  |  |
-| `linkedin_create_entity` | Not verified |  |  |
-| `linkedin_delete_entity` | Not verified |  |  |
-| `linkedin_duplicate_entity` | Not verified |  |  |
-| `linkedin_get_ad_preview` | Not verified |  |  |
-| `linkedin_get_analytics` | Not verified |  |  |
-| `linkedin_get_analytics_breakdowns` | Not verified |  |  |
-| `linkedin_get_audience_count` | Not verified |  |  |
-| `linkedin_get_delivery_forecast` | Not verified |  |  |
-| `linkedin_get_entity` | Not verified |  |  |
-| `linkedin_get_pacing_status` | Not verified |  |  |
-| `linkedin_get_targeting_options` | Not verified |  |  |
-| `linkedin_list_ad_accounts` | Not verified |  |  |
-| `linkedin_list_entities` | Not verified |  |  |
-| `linkedin_search_targeting` | Not verified |  |  |
-| `linkedin_search_tools` | Not verified |  |  |
-| `linkedin_update_entity` | Not verified |  |  |
-| `linkedin_upload_image` | Not verified |  |  |
-| `linkedin_upload_video` | Not verified |  |  |
-| `linkedin_validate_entity` | Not verified |  |  |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `linkedin_adjust_bids` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/linkedin-mcp 4.1.1). |
+| `linkedin_bulk_create_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/linkedin-mcp 4.1.1). |
+| `linkedin_bulk_update_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/linkedin-mcp 4.1.1). |
+| `linkedin_bulk_update_status` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/linkedin-mcp 4.1.1). |
+| `linkedin_create_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/linkedin-mcp 4.1.1). |
+| `linkedin_delete_entity` | Not verified |  |  | Not run |  |  |
+| `linkedin_duplicate_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/linkedin-mcp 4.1.1). |
+| `linkedin_get_ad_preview` | Not verified |  |  | Not run |  |  |
+| `linkedin_get_analytics` | Not verified |  |  | Not run |  |  |
+| `linkedin_get_analytics_breakdowns` | Not verified |  |  | Not run |  |  |
+| `linkedin_get_audience_count` | Not verified |  |  | Not run |  |  |
+| `linkedin_get_delivery_forecast` | Not verified |  |  | Not run |  |  |
+| `linkedin_get_entity` | Not verified |  |  | Not run |  |  |
+| `linkedin_get_pacing_status` | Not verified |  |  | Not run |  |  |
+| `linkedin_get_targeting_options` | Not verified |  |  | Not run |  |  |
+| `linkedin_list_ad_accounts` | Not verified |  |  | Not run |  |  |
+| `linkedin_list_entities` | Not verified |  |  | Not run |  |  |
+| `linkedin_search_targeting` | Not verified |  |  | Not run |  |  |
+| `linkedin_search_tools` | Not verified |  |  | Not run |  |  |
+| `linkedin_update_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/linkedin-mcp 4.1.1). |
+| `linkedin_upload_image` | Not verified |  |  | Not run |  |  |
+| `linkedin_upload_video` | Not verified |  |  | Not run |  |  |
+| `linkedin_validate_entity` | Not verified |  |  | Not run |  |  |
 
 ## meta-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `meta_adjust_bids` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: ad set bid 500 to 600 on the test account. |
-| `meta_attach_creative` | Not verified |  | Not run on 2026-12-02: it needs an ad, and the test account has no payment method to create one. |
-| `meta_bulk_create_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns created on the test account. Campaign only. |
-| `meta_bulk_update_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns renamed on the test account. Campaign only. |
-| `meta_bulk_update_status` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns set PAUSED on the test account. Campaign only. |
-| `meta_check_report_status` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: async runs polled to Job Completed. |
-| `meta_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09 at the current hash: two PAUSED campaigns (one with a campaign budget, one without) and a PAUSED ad set with a daily budget and bid cap created on the test account, each read back. Live 2026-12-02: campaign, ad set and creative. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account on 2026-12-02 and did not run on 2026-12-09, so the tool is not promoted. |
-| `meta_delete_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live run on the test ad account at v1.17.1 (1072703d), each write approved by the owner: the run's PAUSED ad set and two campaigns deleted, each after the connector's confirmation was accepted for that call; confirmed and success true, and a list read afterwards returned no campaigns. No creative was deleted in this run. |
-| `meta_download_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix. |
-| `meta_duplicate_entity` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: campaign duplicated PAUSED on the test account. Campaign only. |
-| `meta_get_ad_preview` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
-| `meta_get_available_metrics` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
-| `meta_get_delivery_estimate` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
-| `meta_get_entity` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: campaign, ad set, ad and creative reads, and each test object after its write. |
-| `meta_get_insights` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open). |
-| `meta_get_insights_breakdowns` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
-| `meta_get_pacing_status` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
-| `meta_get_targeting_options` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02; returned about 200k characters (open). |
-| `meta_list_ad_accounts` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's ad accounts, including the test account with its currency and status. |
-| `meta_list_entities` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the test account's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0). |
-| `meta_manage_budget_schedule` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: list, create and list again on a test campaign. |
-| `meta_search_targeting` | ⚠️ Changed since test | 2026-12-02 | Ran on 2026-12-02. adinterestsuggestion and adinterestvalid failed, and were confirmed live with the #429 fix, which also changed the definition. Bound to the definition from before that fix. |
-| `meta_search_tools` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
-| `meta_submit_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: four async runs submitted, polled to Job Completed and downloaded. |
-| `meta_update_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live re-run on the test ad account at v1.17.1 (1072703d), each write approved by the owner: campaign rename and daily budget (10000 to 12000 minor units), ad set daily budget (10000 to 12000) and bid cap (500 to 600), on PAUSED objects created in the run and deleted after it. Every call returned writeOutcome v1 state applied and was read back from Graph. The hash moved from bbb7f18d only by the validate_only declaration (#456); the 2026-12-02 run covered the earlier hash. |
-| `meta_upload_image` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: failed before the #433 base64 fix, then returned an image hash on the test account with it. #433 did not change the definition hash. |
-| `meta_upload_video` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: video uploaded to the test account, status ready. |
-| `meta_validate_entity` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `meta_adjust_bids` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: ad set bid 500 to 600 on the test account. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
+| `meta_attach_creative` | Not verified |  | Not run on 2026-12-02: it needs an ad, and the test account has no payment method to create one. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
+| `meta_bulk_create_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns created on the test account. Campaign only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
+| `meta_bulk_update_entities` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns renamed on the test account. Campaign only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
+| `meta_bulk_update_status` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: two campaigns set PAUSED on the test account. Campaign only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
+| `meta_check_report_status` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: async runs polled to Job Completed. | Not run |  |  |
+| `meta_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09 at the current hash: two PAUSED campaigns (one with a campaign budget, one without) and a PAUSED ad set with a daily budget and bid cap created on the test account, each read back. Live 2026-12-02: campaign, ad set and creative. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account on 2026-12-02 and did not run on 2026-12-09, so the tool is not promoted. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
+| `meta_delete_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live run on the test ad account at v1.17.1 (1072703d), each write approved by the owner: the run's PAUSED ad set and two campaigns deleted, each after the connector's confirmation was accepted for that call; confirmed and success true, and a list read afterwards returned no campaigns. No creative was deleted in this run. | Not run |  |  |
+| `meta_download_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix. | Not run |  |  |
+| `meta_duplicate_entity` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: campaign duplicated PAUSED on the test account. Campaign only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
+| `meta_get_ad_preview` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
+| `meta_get_available_metrics` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
+| `meta_get_delivery_estimate` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
+| `meta_get_entity` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: campaign, ad set, ad and creative reads, and each test object after its write. | Not run |  |  |
+| `meta_get_insights` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open). | Not run |  |  |
+| `meta_get_insights_breakdowns` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
+| `meta_get_pacing_status` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
+| `meta_get_targeting_options` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02; returned about 200k characters (open). | Not run |  |  |
+| `meta_list_ad_accounts` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's ad accounts, including the test account with its currency and status. | Not run |  |  |
+| `meta_list_entities` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the test account's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0). | Not run |  |  |
+| `meta_manage_budget_schedule` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: list, create and list again on a test campaign. | Not run |  |  |
+| `meta_search_targeting` | ⚠️ Changed since test | 2026-12-02 | Ran on 2026-12-02. adinterestsuggestion and adinterestvalid failed, and were confirmed live with the #429 fix, which also changed the definition. Bound to the definition from before that fix. | Not run |  |  |
+| `meta_search_tools` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
+| `meta_submit_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: four async runs submitted, polled to Job Completed and downloaded. | Not run |  |  |
+| `meta_update_entity` | ✅ Live-verified | 2026-12-09 | 2026-12-09 supervised live re-run on the test ad account at v1.17.1 (1072703d), each write approved by the owner: campaign rename and daily budget (10000 to 12000 minor units), ad set daily budget (10000 to 12000) and bid cap (500 to 600), on PAUSED objects created in the run and deleted after it. Every call returned writeOutcome v1 state applied and was read back from Graph. The hash moved from bbb7f18d only by the validate_only declaration (#456); the 2026-12-02 run covered the earlier hash. | Not run |  |  |
+| `meta_upload_image` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: failed before the #433 base64 fix, then returned an image hash on the test account with it. #433 did not change the definition hash. | Not run |  |  |
+| `meta_upload_video` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: video uploaded to the test account, status ready. | Not run |  |  |
+| `meta_validate_entity` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 
 ## msads-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `msads_adjust_bids` | Not verified |  |  |
-| `msads_bulk_create_entities` | Not verified |  |  |
-| `msads_bulk_update_entities` | Not verified |  |  |
-| `msads_bulk_update_status` | Not verified |  |  |
-| `msads_check_report_status` | Not verified |  |  |
-| `msads_create_entity` | Not verified |  |  |
-| `msads_create_report_schedule` | Not verified |  |  |
-| `msads_delete_entity` | Not verified |  |  |
-| `msads_delete_report_schedule` | Not verified |  |  |
-| `msads_download_report` | Not verified |  |  |
-| `msads_duplicate_entity` | Not verified |  |  |
-| `msads_get_ad_details` | Not verified |  |  |
-| `msads_get_entity` | Not verified |  |  |
-| `msads_get_pacing_status` | Not verified |  |  |
-| `msads_get_report` | Not verified |  |  |
-| `msads_get_report_breakdowns` | Not verified |  |  |
-| `msads_get_targeting_options` | Not verified |  |  |
-| `msads_import_from_google` | Not verified |  |  |
-| `msads_list_accounts` | Not verified |  |  |
-| `msads_list_entities` | Not verified |  |  |
-| `msads_list_report_schedules` | Not verified |  |  |
-| `msads_manage_ad_extensions` | Not verified |  |  |
-| `msads_manage_criterions` | Not verified |  |  |
-| `msads_search_targeting` | Not verified |  |  |
-| `msads_search_tools` | Not verified |  |  |
-| `msads_submit_report` | Not verified |  |  |
-| `msads_update_entity` | Not verified |  |  |
-| `msads_validate_entity` | Not verified |  |  |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `msads_adjust_bids` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_bulk_create_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_bulk_update_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_bulk_update_status` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_check_report_status` | Not verified |  |  | Not run |  |  |
+| `msads_create_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_create_report_schedule` | Not verified |  |  | Not run |  |  |
+| `msads_delete_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_delete_report_schedule` | Not verified |  |  | Not run |  |  |
+| `msads_download_report` | Not verified |  |  | Not run |  |  |
+| `msads_duplicate_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_get_ad_details` | Not verified |  |  | Not run |  |  |
+| `msads_get_entity` | Not verified |  |  | Not run |  |  |
+| `msads_get_pacing_status` | Not verified |  |  | Not run |  |  |
+| `msads_get_report` | Not verified |  |  | Not run |  |  |
+| `msads_get_report_breakdowns` | Not verified |  |  | Not run |  |  |
+| `msads_get_targeting_options` | Not verified |  |  | Not run |  |  |
+| `msads_import_from_google` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_list_accounts` | Not verified |  |  | Not run |  |  |
+| `msads_list_entities` | Not verified |  |  | Not run |  |  |
+| `msads_list_report_schedules` | Not verified |  |  | Not run |  |  |
+| `msads_manage_ad_extensions` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_manage_criterions` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_search_targeting` | Not verified |  |  | Not run |  |  |
+| `msads_search_tools` | Not verified |  |  | Not run |  |  |
+| `msads_submit_report` | Not verified |  |  | Not run |  |  |
+| `msads_update_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/msads-mcp 4.2.1). |
+| `msads_validate_entity` | Not verified |  |  | Not run |  |  |
 
 ## pinterest-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `pinterest_adjust_bids` | Not verified |  |  |
-| `pinterest_bulk_create_entities` | Not verified |  |  |
-| `pinterest_bulk_update_entities` | Not verified |  |  |
-| `pinterest_bulk_update_status` | Not verified |  |  |
-| `pinterest_check_report_status` | Not verified |  |  |
-| `pinterest_create_entity` | Not verified |  |  |
-| `pinterest_delete_entity` | Not verified |  |  |
-| `pinterest_download_report` | Not verified |  |  |
-| `pinterest_duplicate_entity` | Not verified |  |  |
-| `pinterest_get_ad_preview` | Not verified |  |  |
-| `pinterest_get_delivery_estimate` | Not verified |  |  |
-| `pinterest_get_entity` | Not verified |  |  |
-| `pinterest_get_pacing_status` | Not verified |  |  |
-| `pinterest_get_report` | Not verified |  |  |
-| `pinterest_get_report_breakdowns` | Not verified |  |  |
-| `pinterest_get_targeting_options` | Not verified |  |  |
-| `pinterest_list_ad_accounts` | Not verified |  |  |
-| `pinterest_list_entities` | Not verified |  |  |
-| `pinterest_search_targeting` | Not verified |  |  |
-| `pinterest_search_tools` | Not verified |  |  |
-| `pinterest_submit_report` | Not verified |  |  |
-| `pinterest_update_entity` | Not verified |  |  |
-| `pinterest_upload_video` | Not verified |  |  |
-| `pinterest_validate_entity` | Not verified |  |  |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `pinterest_adjust_bids` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_bulk_create_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_bulk_update_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_bulk_update_status` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_check_report_status` | Not verified |  |  | Not run |  |  |
+| `pinterest_create_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_delete_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_download_report` | Not verified |  |  | Not run |  |  |
+| `pinterest_duplicate_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_get_ad_preview` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: annotationInvalid (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_get_delivery_estimate` | Not verified |  |  | Not run |  |  |
+| `pinterest_get_entity` | Not verified |  |  | Not run |  |  |
+| `pinterest_get_pacing_status` | Not verified |  |  | Not run |  |  |
+| `pinterest_get_report` | Not verified |  |  | Not run |  |  |
+| `pinterest_get_report_breakdowns` | Not verified |  |  | Not run |  |  |
+| `pinterest_get_targeting_options` | Not verified |  |  | Not run |  |  |
+| `pinterest_list_ad_accounts` | Not verified |  |  | Not run |  |  |
+| `pinterest_list_entities` | Not verified |  |  | Not run |  |  |
+| `pinterest_search_targeting` | Not verified |  |  | Not run |  |  |
+| `pinterest_search_tools` | Not verified |  |  | Not run |  |  |
+| `pinterest_submit_report` | Not verified |  |  | Not run |  |  |
+| `pinterest_update_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0). |
+| `pinterest_upload_video` | Not verified |  |  | Not run |  |  |
+| `pinterest_validate_entity` | Not verified |  |  | Not run |  |  |
 
 ## sa360-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `sa360_check_report_status` | Not verified |  |  |
-| `sa360_download_report` | Not verified |  |  |
-| `sa360_gaql_search` | Not verified |  |  |
-| `sa360_get_change_history` | Not verified |  |  |
-| `sa360_get_entity` | Not verified |  |  |
-| `sa360_get_insights` | Not verified |  |  |
-| `sa360_get_insights_breakdowns` | Not verified |  |  |
-| `sa360_get_pacing_status` | Not verified |  |  |
-| `sa360_insert_conversions` | Not verified |  |  |
-| `sa360_list_accounts` | Not verified |  |  |
-| `sa360_list_custom_columns` | Not verified |  |  |
-| `sa360_list_entities` | Not verified |  |  |
-| `sa360_list_report_columns` | Not verified |  |  |
-| `sa360_search_fields` | Not verified |  |  |
-| `sa360_search_tools` | Not verified |  |  |
-| `sa360_submit_report` | Not verified |  |  |
-| `sa360_update_conversions` | Not verified |  |  |
-| `sa360_validate_conversion` | Not verified |  |  |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `sa360_check_report_status` | Not verified |  |  | Not run |  |  |
+| `sa360_download_report` | Not verified |  |  | Not run |  |  |
+| `sa360_gaql_search` | Not verified |  |  | Not run |  |  |
+| `sa360_get_change_history` | Not verified |  |  | Not run |  |  |
+| `sa360_get_entity` | Not verified |  |  | Not run |  |  |
+| `sa360_get_insights` | Not verified |  |  | Not run |  |  |
+| `sa360_get_insights_breakdowns` | Not verified |  |  | Not run |  |  |
+| `sa360_get_pacing_status` | Not verified |  |  | Not run |  |  |
+| `sa360_insert_conversions` | Not verified |  |  | Not run |  |  |
+| `sa360_list_accounts` | Not verified |  |  | Not run |  |  |
+| `sa360_list_custom_columns` | Not verified |  |  | Not run |  |  |
+| `sa360_list_entities` | Not verified |  |  | Not run |  |  |
+| `sa360_list_report_columns` | Not verified |  |  | Not run |  |  |
+| `sa360_search_fields` | Not verified |  |  | Not run |  |  |
+| `sa360_search_tools` | Not verified |  |  | Not run |  |  |
+| `sa360_submit_report` | Not verified |  |  | Not run |  |  |
+| `sa360_update_conversions` | Not verified |  |  | Not run |  |  |
+| `sa360_validate_conversion` | Not verified |  |  | Not run |  |  |
 
 ## snapchat-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `snapchat_adjust_bids` | Not verified |  |  |
-| `snapchat_bulk_create_entities` | Not verified |  |  |
-| `snapchat_bulk_update_entities` | Not verified |  |  |
-| `snapchat_bulk_update_status` | Not verified |  |  |
-| `snapchat_check_report_status` | Not verified |  |  |
-| `snapchat_create_entity` | Not verified |  |  |
-| `snapchat_delete_entity` | Not verified |  |  |
-| `snapchat_download_report` | Not verified |  |  |
-| `snapchat_duplicate_entity` | Not verified |  |  |
-| `snapchat_get_ad_preview` | Not verified |  |  |
-| `snapchat_get_audience_estimate` | Not verified |  |  |
-| `snapchat_get_entity` | Not verified |  |  |
-| `snapchat_get_pacing_status` | Not verified |  |  |
-| `snapchat_get_report` | Not verified |  |  |
-| `snapchat_get_report_breakdowns` | Not verified |  |  |
-| `snapchat_get_targeting_options` | Not verified |  |  |
-| `snapchat_list_ad_accounts` | Not verified |  |  |
-| `snapchat_list_entities` | Not verified |  |  |
-| `snapchat_search_targeting` | Not verified |  |  |
-| `snapchat_search_tools` | Not verified |  |  |
-| `snapchat_submit_report` | Not verified |  |  |
-| `snapchat_update_entity` | Not verified |  |  |
-| `snapchat_upload_image` | Not verified |  |  |
-| `snapchat_upload_video` | Not verified |  |  |
-| `snapchat_validate_entity` | Not verified |  |  |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `snapchat_adjust_bids` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_bulk_create_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_bulk_update_entities` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_bulk_update_status` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_check_report_status` | Not verified |  |  | Not run |  |  |
+| `snapchat_create_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_delete_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_download_report` | Not verified |  |  | Not run |  |  |
+| `snapchat_duplicate_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_get_ad_preview` | Not verified |  |  | Not run |  |  |
+| `snapchat_get_audience_estimate` | Not verified |  |  | Not run |  |  |
+| `snapchat_get_entity` | Not verified |  |  | Not run |  |  |
+| `snapchat_get_pacing_status` | Not verified |  |  | Not run |  |  |
+| `snapchat_get_report` | Not verified |  |  | Not run |  |  |
+| `snapchat_get_report_breakdowns` | Not verified |  |  | Not run |  |  |
+| `snapchat_get_targeting_options` | Not verified |  |  | Not run |  |  |
+| `snapchat_list_ad_accounts` | Not verified |  |  | Not run |  |  |
+| `snapchat_list_entities` | Not verified |  |  | Not run |  |  |
+| `snapchat_search_targeting` | Not verified |  |  | Not run |  |  |
+| `snapchat_search_tools` | Not verified |  |  | Not run |  |  |
+| `snapchat_submit_report` | Not verified |  |  | Not run |  |  |
+| `snapchat_update_entity` | Not verified |  |  | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1). |
+| `snapchat_upload_image` | Not verified |  |  | Not run |  |  |
+| `snapchat_upload_video` | Not verified |  |  | Not run |  |  |
+| `snapchat_validate_entity` | Not verified |  |  | Not run |  |  |
 
 ## tiktok-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `tiktok_adjust_bids` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group bid raised twice, with the previous bid reported. |
-| `tiktok_bulk_create_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups created disabled. Ad groups only. |
-| `tiktok_bulk_update_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups renamed. Ad groups only. |
-| `tiktok_bulk_update_status` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group set ENABLE, then DISABLE. |
-| `tiktok_check_report_status` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. |
-| `tiktok_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: campaign and ad group created disabled on the test advertiser. Ad creation never ran (no creative or identity on the account), so the tool is not promoted. |
-| `tiktok_create_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
-| `tiktok_delete_entity` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups deleted, then read back as deleted. |
-| `tiktok_download_report` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. |
-| `tiktok_duplicate_entity` | Not verified |  | Never run. TikTok limits the campaign copy task to allowlisted apps. |
-| `tiktok_get_ad_preview` | ✅ Live-verified | 2026-12-09 | Returned its documented refusal: TikTok's v1.3 API has no ad-preview endpoint. |
-| `tiktok_get_audience_estimate` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No estimate has been returned. |
-| `tiktok_get_entity` | ✅ Live-verified | 2026-12-09 | Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only. |
-| `tiktok_get_pacing_status` | ⚠️ Changed since test | 2026-12-09 | Campaign pacing against a supplied spend and budget, before the definition gained the optional currency. |
-| `tiktok_get_report` | ✅ Live-verified | 2026-12-09 | Synchronous report at campaign and ad group level, with truncation and nextOffset. |
-| `tiktok_get_report_breakdowns` | ✅ Live-verified | 2026-12-09 | Campaign level, broken down by gender and age. |
-| `tiktok_get_smart_plus_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: only the not-found path ran; neither account has an Upgraded Smart+ campaign. |
-| `tiktok_get_targeting_options` | ✅ Live-verified | 2026-12-09 | LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. |
-| `tiktok_list_advertisers` | ✅ Live-verified | 2026-12-09 | Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. |
-| `tiktok_list_entities` | ✅ Live-verified | 2026-12-09 | Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL. |
-| `tiktok_search_targeting` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No result has been returned. |
-| `tiktok_search_tools` | ✅ Live-verified | 2026-12-09 | One search by intent. |
-| `tiktok_submit_report` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40118): asynchronous reports are allowlist-only and the app is not allowlisted. |
-| `tiktok_update_entity` | ✅ Live-verified | 2026-12-09 | On the test advertiser: campaign rename and budget; ad group schedule and budget. Ads not updated. |
-| `tiktok_update_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
-| `tiktok_update_smart_plus_status` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. |
-| `tiktok_upload_image` | Not verified |  | Never run. |
-| `tiktok_upload_video` | Not verified |  | Never run. |
-| `tiktok_validate_entity` | ✅ Live-verified | 2026-12-09 | Campaign create payload. |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tiktok_adjust_bids` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group bid raised twice, with the previous bid reported. | Not run |  |  |
+| `tiktok_bulk_create_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups created disabled. Ad groups only. | Not run |  |  |
+| `tiktok_bulk_update_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups renamed. Ad groups only. | Not run |  |  |
+| `tiktok_bulk_update_status` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group set ENABLE, then DISABLE. | Not run |  |  |
+| `tiktok_check_report_status` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. | Not run |  |  |
+| `tiktok_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: campaign and ad group created disabled on the test advertiser. Ad creation never ran (no creative or identity on the account), so the tool is not promoted. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0). |
+| `tiktok_create_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0). |
+| `tiktok_delete_entity` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups deleted, then read back as deleted. | Not run |  |  |
+| `tiktok_download_report` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. | Not run |  |  |
+| `tiktok_duplicate_entity` | Not verified |  | Never run. TikTok limits the campaign copy task to allowlisted apps. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0). |
+| `tiktok_get_ad_preview` | ✅ Live-verified | 2026-12-09 | Returned its documented refusal: TikTok's v1.3 API has no ad-preview endpoint. | Not run |  |  |
+| `tiktok_get_audience_estimate` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No estimate has been returned. | Not run |  |  |
+| `tiktok_get_entity` | ✅ Live-verified | 2026-12-09 | Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only. | Not run |  |  |
+| `tiktok_get_pacing_status` | ⚠️ Changed since test | 2026-12-09 | Campaign pacing against a supplied spend and budget, before the definition gained the optional currency. | Not run |  |  |
+| `tiktok_get_report` | ✅ Live-verified | 2026-12-09 | Synchronous report at campaign and ad group level, with truncation and nextOffset. | Not run |  |  |
+| `tiktok_get_report_breakdowns` | ✅ Live-verified | 2026-12-09 | Campaign level, broken down by gender and age. | Not run |  |  |
+| `tiktok_get_smart_plus_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: only the not-found path ran; neither account has an Upgraded Smart+ campaign. | Not run |  |  |
+| `tiktok_get_targeting_options` | ✅ Live-verified | 2026-12-09 | LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. | Not run |  |  |
+| `tiktok_list_advertisers` | ✅ Live-verified | 2026-12-09 | Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. | Not run |  |  |
+| `tiktok_list_entities` | ✅ Live-verified | 2026-12-09 | Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL. | Not run |  |  |
+| `tiktok_search_targeting` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No result has been returned. | Not run |  |  |
+| `tiktok_search_tools` | ✅ Live-verified | 2026-12-09 | One search by intent. | Not run |  |  |
+| `tiktok_submit_report` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40118): asynchronous reports are allowlist-only and the app is not allowlisted. | Not run |  |  |
+| `tiktok_update_entity` | ✅ Live-verified | 2026-12-09 | On the test advertiser: campaign rename and budget; ad group schedule and budget. Ads not updated. | Not run |  |  |
+| `tiktok_update_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0). |
+| `tiktok_update_smart_plus_status` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0). |
+| `tiktok_upload_image` | Not verified |  | Never run. | Not run |  |  |
+| `tiktok_upload_video` | Not verified |  | Never run. | Not run |  |  |
+| `tiktok_validate_entity` | ✅ Live-verified | 2026-12-09 | Campaign create payload. | Not run |  |  |
 
 ## ttd-mcp
 
-| Tool | Status | Date | What ran |
-| --- | --- | --- | --- |
-| `ttd_adjust_bids` | ⚠️ Changed since test | 2026-12-07 | One ad group, base and max bid. |
-| `ttd_archive_entities` | ⚠️ Changed since test | 2026-12-07 | One ad group. Campaigns not run. |
-| `ttd_bulk_create_entities` | ⚠️ Changed since test | 2026-12-07 | Two ad groups. Campaigns not run. |
-| `ttd_bulk_manage_bid_lists` | Not verified |  | Never run. |
-| `ttd_bulk_update_entities` | ⚠️ Changed since test | 2026-12-07 | Two ad groups. Campaigns not run. |
-| `ttd_bulk_update_status` | ⚠️ Changed since test | 2026-12-07 | Ad groups paused and resumed. |
-| `ttd_cancel_report_execution` | ⚠️ Changed since test | 2026-12-07 | One queued run. |
-| `ttd_check_report_status` | ✅ Live-verified | 2026-12-07 | Pending, complete and cancelled runs. |
-| `ttd_create_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group. Creative and conversion tracker not created. |
-| `ttd_create_report_schedule` | ⚠️ Changed since test | 2026-12-07 | One daily schedule. |
-| `ttd_create_report_template` | Not verified |  | Never run. Templates cannot be deleted through this server. |
-| `ttd_create_template_schedule` | ⚠️ Changed since test | 2026-12-07 | One daily schedule. |
-| `ttd_delete_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group, archived. |
-| `ttd_delete_report_schedule` | ⚠️ Changed since test | 2026-12-07 | TTD disables the schedule; it does not remove it. |
-| `ttd_download_report` | ◐ Partly tested | 2026-12-07 | Only an empty file; real rows have never been parsed. |
-| `ttd_duplicate_entity` | ⚠️ Changed since test | 2026-12-07 | One campaign. |
-| `ttd_execute_entity_report` | ⚠️ Changed since test | 2026-12-07 | Ad group report. |
-| `ttd_get_ad_preview` | ✅ Live-verified | 2026-12-07 | One creative. |
-| `ttd_get_context` | ✅ Live-verified | 2026-12-07 | Resolved the partner for the credential. |
-| `ttd_get_entity` | ✅ Live-verified | 2026-12-07 | All five entity types, and test objects after writes. |
-| `ttd_get_entity_report_types` | ✅ Live-verified | 2026-12-07 | Ad group and campaign. |
-| `ttd_get_pacing_status` | ✅ Live-verified | 2026-12-07 | One call. |
-| `ttd_get_report` | ✅ Live-verified | 2026-12-07 | One report to completion. |
-| `ttd_get_report_executions` | ✅ Live-verified | 2026-12-07 | Single-schedule and list mode. |
-| `ttd_get_report_schedule` | ✅ Live-verified | 2026-12-07 | Active and disabled schedules. |
-| `ttd_get_report_template` | ⚠️ Changed since test | 2026-12-07 | One template. |
-| `ttd_get_report_type_schema` | ✅ Live-verified | 2026-12-07 | One call. |
-| `ttd_graphql_bulk_job` | ✅ Live-verified | 2026-12-07 | One query job, and an unknown job ID. |
-| `ttd_graphql_cancel_bulk_job` | Not verified |  | Never run. |
-| `ttd_graphql_mutation_bulk` | Not verified |  | Never run. Sandbox only unless the operator opts in. |
-| `ttd_graphql_query` | ◐ Partly tested | 2026-12-07 | Queries only; no mutation sent. |
-| `ttd_graphql_query_bulk` | ◐ Partly tested | 2026-12-07 | Without variables only. |
-| `ttd_list_entities` | ✅ Live-verified | 2026-12-07 | All five entity types; ad groups filtered by campaign. |
-| `ttd_list_report_schedules` | ⚠️ Changed since test | 2026-12-07 | Name filter. |
-| `ttd_list_report_templates` | ✅ Live-verified | 2026-12-07 | One account. |
-| `ttd_list_report_types` | ✅ Live-verified | 2026-12-07 | One call. |
-| `ttd_manage_bid_list` | Not verified |  | Never run. |
-| `ttd_manage_seed` | Not verified |  | Never run. |
-| `ttd_rerun_report_schedule` | ⚠️ Changed since test | 2026-12-07 | One rerun. |
-| `ttd_search_tools` | ✅ Live-verified | 2026-12-07 | One search. |
-| `ttd_submit_report` | ⚠️ Changed since test | 2026-12-07 | One report to completion. |
-| `ttd_update_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group. |
-| `ttd_update_report_schedule` | ⚠️ Changed since test | 2026-12-07 | Disabled and enabled. |
-| `ttd_update_report_template` | Not verified |  | Never run. |
-| `ttd_upload_video` | Not verified |  | Never run. |
-| `ttd_validate_entity` | ✅ Live-verified | 2026-12-07 | Campaign payload. |
+| Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ttd_adjust_bids` | ⚠️ Changed since test | 2026-12-07 | One ad group, base and max bid. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_archive_entities` | ⚠️ Changed since test | 2026-12-07 | One ad group. Campaigns not run. | Not run |  |  |
+| `ttd_bulk_create_entities` | ⚠️ Changed since test | 2026-12-07 | Two ad groups. Campaigns not run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_bulk_manage_bid_lists` | Not verified |  | Never run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_bulk_update_entities` | ⚠️ Changed since test | 2026-12-07 | Two ad groups. Campaigns not run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_bulk_update_status` | ⚠️ Changed since test | 2026-12-07 | Ad groups paused and resumed. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_cancel_report_execution` | ⚠️ Changed since test | 2026-12-07 | One queued run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_check_report_status` | ✅ Live-verified | 2026-12-07 | Pending, complete and cancelled runs. | Not run |  |  |
+| `ttd_create_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group. Creative and conversion tracker not created. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_create_report_schedule` | ⚠️ Changed since test | 2026-12-07 | One daily schedule. | Not run |  |  |
+| `ttd_create_report_template` | Not verified |  | Never run. Templates cannot be deleted through this server. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_create_template_schedule` | ⚠️ Changed since test | 2026-12-07 | One daily schedule. | Not run |  |  |
+| `ttd_delete_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group, archived. | Not run |  |  |
+| `ttd_delete_report_schedule` | ⚠️ Changed since test | 2026-12-07 | TTD disables the schedule; it does not remove it. | Not run |  |  |
+| `ttd_download_report` | ◐ Partly tested | 2026-12-07 | Only an empty file; real rows have never been parsed. | Not run |  |  |
+| `ttd_duplicate_entity` | ⚠️ Changed since test | 2026-12-07 | One campaign. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_execute_entity_report` | ⚠️ Changed since test | 2026-12-07 | Ad group report. | Not run |  |  |
+| `ttd_get_ad_preview` | ✅ Live-verified | 2026-12-07 | One creative. | Not run |  |  |
+| `ttd_get_context` | ✅ Live-verified | 2026-12-07 | Resolved the partner for the credential. | Not run |  |  |
+| `ttd_get_entity` | ✅ Live-verified | 2026-12-07 | All five entity types, and test objects after writes. | Not run |  |  |
+| `ttd_get_entity_report_types` | ✅ Live-verified | 2026-12-07 | Ad group and campaign. | Not run |  |  |
+| `ttd_get_pacing_status` | ✅ Live-verified | 2026-12-07 | One call. | Not run |  |  |
+| `ttd_get_report` | ✅ Live-verified | 2026-12-07 | One report to completion. | Not run |  |  |
+| `ttd_get_report_executions` | ✅ Live-verified | 2026-12-07 | Single-schedule and list mode. | Not run |  |  |
+| `ttd_get_report_schedule` | ✅ Live-verified | 2026-12-07 | Active and disabled schedules. | Not run |  |  |
+| `ttd_get_report_template` | ⚠️ Changed since test | 2026-12-07 | One template. | Not run |  |  |
+| `ttd_get_report_type_schema` | ✅ Live-verified | 2026-12-07 | One call. | Not run |  |  |
+| `ttd_graphql_bulk_job` | ✅ Live-verified | 2026-12-07 | One query job, and an unknown job ID. | Not run |  |  |
+| `ttd_graphql_cancel_bulk_job` | Not verified |  | Never run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_graphql_mutation_bulk` | Not verified |  | Never run. Sandbox only unless the operator opts in. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_graphql_query` | ◐ Partly tested | 2026-12-07 | Queries only; no mutation sent. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_graphql_query_bulk` | ◐ Partly tested | 2026-12-07 | Without variables only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_list_entities` | ✅ Live-verified | 2026-12-07 | All five entity types; ad groups filtered by campaign. | Not run |  |  |
+| `ttd_list_report_schedules` | ⚠️ Changed since test | 2026-12-07 | Name filter. | Not run |  |  |
+| `ttd_list_report_templates` | ✅ Live-verified | 2026-12-07 | One account. | Not run |  |  |
+| `ttd_list_report_types` | ✅ Live-verified | 2026-12-07 | One call. | Not run |  |  |
+| `ttd_manage_bid_list` | Not verified |  | Never run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_manage_seed` | Not verified |  | Never run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_rerun_report_schedule` | ⚠️ Changed since test | 2026-12-07 | One rerun. | Not run |  |  |
+| `ttd_search_tools` | ✅ Live-verified | 2026-12-07 | One search. | Not run |  |  |
+| `ttd_submit_report` | ⚠️ Changed since test | 2026-12-07 | One report to completion. | Not run |  |  |
+| `ttd_update_entity` | ⚠️ Changed since test | 2026-12-07 | Campaign and ad group. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_update_report_schedule` | ⚠️ Changed since test | 2026-12-07 | Disabled and enabled. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_update_report_template` | Not verified |  | Never run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
+| `ttd_upload_video` | Not verified |  | Never run. | Not run |  |  |
+| `ttd_validate_entity` | ✅ Live-verified | 2026-12-07 | Campaign payload. | Not run |  |  |
