@@ -336,7 +336,7 @@ module "mcp_service" {
   vpc_connector_name                    = module.networking.vpc_connector_id
   mcp_auth_mode                         = each.value.auth_mode
   log_level                             = var.log_level
-  governance_token_mode                 = var.governance_token_mode
+  governance_token_mode                 = lookup(var.governance_token_mode_overrides, each.key, var.governance_token_mode)
   governance_token_secret_name          = var.governance_token_secret_name
   governance_token_secret_previous_name = var.governance_token_secret_previous_name
   governance_token_enforce_contracts    = var.governance_token_enforce_contracts
