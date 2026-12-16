@@ -37,6 +37,7 @@
     "sync:untrusted-declarations": "node scripts/generate/sync-untrusted-declarations.mjs",
     "sync:tool-definition-hashes": "node scripts/generate/sync-tool-definition-hashes.mjs",
     "sync:verification-status": "node scripts/generate/sync-verification-status.mjs",
+    "sync:token-mode-evidence": "node scripts/generate/sync-token-mode-evidence.mjs",
     "check:registry-runtime": "node scripts/check/check-registry-runtime.mjs",
     "check:doc-tool-counts": "node scripts/check/check-doc-tool-counts.mjs",
     "check:account-scope": "node scripts/check/check-account-scope.mjs",
