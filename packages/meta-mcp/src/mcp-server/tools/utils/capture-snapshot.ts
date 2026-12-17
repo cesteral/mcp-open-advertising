@@ -116,7 +116,7 @@ function toMoney(
 }
 
 /** The entity fields that carry an amount, and so need a currency. */
-const AMOUNT_FIELDS = ["daily_budget", "lifetime_budget"] as const;
+const AMOUNT_FIELDS = ["daily_budget", "lifetime_budget", "bid_amount"] as const;
 
 /**
  * The currency a snapshot of `entity` is stated in. A currency the entity itself
@@ -179,6 +179,15 @@ export function buildMetaSnapshot(
       ? buildSnapshotParents([{ kind: "campaign", id: merged.campaign_id }])
       : undefined;
 
+  // An ad set's bid cap is `bid_amount`, in the same per-currency unit as its budgets. Only an ad
+  // set reports one as the governed bid, and only when the read-back carried the field: an
+  // absent field is unknown (the key is omitted), a null one is "no bid".
+  const bidAmount = entityKind === "ad_set" ? merged.bid_amount : undefined;
+  const bid =
+    bidAmount === undefined
+      ? undefined
+      : { amount: bidAmount === null ? null : (toMoney(bidAmount, currency) ?? null) };
+
   // A campaign ends at `stop_time`; an ad set at `end_time`. The Graph API has no
   // `end_time` on a campaign, so reading only that left a campaign's `endAt` null.
   const endRaw = entityKind === "campaign" ? merged.stop_time : merged.end_time;
@@ -204,6 +213,7 @@ export function buildMetaSnapshot(
       startAt: toScheduleDate(merged.start_time),
       endAt: toScheduleDate(endRaw),
     },
+    ...(bid ? { bid } : {}),
     ...(parents ? { parents } : {}),
   };
 }
