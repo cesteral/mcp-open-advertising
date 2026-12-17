@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { runDv360UpdateDryRun } from "../utils/dry-run.js";
+import { runDv360UpdateDryRunDetailed } from "../utils/dry-run.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getUpdatableEntityTypesDynamic } from "../utils/entity-mapping-dynamic.js";
 import { extractEntityIds } from "../utils/entity-id-extraction.js";
@@ -25,6 +25,10 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  updateMaskFields,
 } from "@cesteral/shared";
 import {
   dv360WriteOutcomeOptions,
@@ -39,6 +43,7 @@ import type {
   DispatchedCapability,
   DryRunValidationError,
   CesteralWriteToolAnnotations,
+  BulkProjectedRow,
 } from "@cesteral/shared";
 
 const TOOL_NAME = "dv360_bulk_update_entities";
@@ -50,6 +55,7 @@ const TOOL_DESCRIPTION =
   "Batch update up to 50 DV360 entities with updateMask discipline. " +
   "Loops through items individually (DV360 API has no native batch endpoint). " +
   "Returns partial success results — failed items do not block remaining updates. " +
+  "Each row reports the fields it changed (`changed`: field, previous, new), not the whole entity; a dry run lists them under `projectedRows`. " +
   "Fetch entity-fields://dv360/{entityType} and entity-examples://dv360/{entityType} before calling.";
 
 const EFFECT_KIND = "entities_updated";
@@ -110,12 +116,21 @@ export const BulkUpdateEntitiesOutputSchema = z
     failureCount: z.number().describe("Total items that failed"),
     results: z
       .array(
-        BulkOperationResultWithOutcomeSchema.extend({
+        BulkOperationResultWithOutcomeSchema.omit({ entity: true }).extend({
           index: z.number().describe("Index of the item in the input array"),
           entityId: z.string().describe("Entity ID that was targeted"),
+          ...rowChangedValuesShape,
         })
       )
-      .describe("Per-item results"),
+      .describe(
+        "Per-item results. An applied row lists the updateMask fields whose value changed (`changed`), from the read before the PATCH and DV360's answer; a failed row has none. Read the entity with dv360_get_entity for its other fields."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per item, the updateMask fields that would change (`changed`, previous from the read, new from the symbolic apply), or `error` when the item could not be read or checked."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No entities were updated."
@@ -184,7 +199,7 @@ async function runBulkUpdateEntities(
   );
 
   if (input.dry_run === true) {
-    const dryRun = await buildBulkEffectDryRun(
+    const { dryRun, projectedRows } = await buildBulkEffectDryRun(
       input,
       bulkCapacityDryRunErrors(capacityChecks),
       dv360Service,
@@ -197,6 +212,7 @@ async function runBulkUpdateEntities(
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -272,13 +288,20 @@ async function runBulkUpdateEntities(
         input.entityType
       );
 
+      // Read the current entity here (updateEntity would read it anyway) so
+      // the row can report each masked field's previous value.
+      const current = (await dv360Service.getEntity(
+        input.entityType,
+        entityIds,
+        context
+      )) as Record<string, unknown>;
       const updated = await dv360Service.updateEntity(
         input.entityType,
         entityIds,
         mergedData,
         item.updateMask,
         context,
-        undefined,
+        current,
         () => {
           dispatched = true;
         }
@@ -289,7 +312,7 @@ async function runBulkUpdateEntities(
         entityId: item.entityId,
         success: true,
         outcome: "applied",
-        entity: updated as Record<string, any>,
+        ...buildChangedValues(current, updated, updateMaskFields(item.updateMask)),
       });
       successCount++;
     } catch (error: any) {
@@ -382,9 +405,9 @@ async function validateBulkUpdateItemAgainstCurrent(
   input: BulkUpdateEntitiesInput,
   item: BulkUpdateEntitiesInput["items"][number],
   index: number,
-  dv360Service: Parameters<typeof runDv360UpdateDryRun>[1],
+  dv360Service: Parameters<typeof runDv360UpdateDryRunDetailed>[1],
   context: RequestContext
-): Promise<DryRunValidationError[]> {
+): Promise<{ errors: DryRunValidationError[]; row: BulkProjectedRow }> {
   const merged = mergeIdsIntoData(
     input.entityType,
     item.data as Record<string, unknown>,
@@ -403,7 +426,7 @@ async function validateBulkUpdateItemAgainstCurrent(
   const fieldOf = (path?: string): string => (path ? `items.${index}.${path}` : `items.${index}`);
 
   try {
-    const result = await runDv360UpdateDryRun(
+    const { result, current, applied } = await runDv360UpdateDryRunDetailed(
       { entityType: input.entityType, ids, data: merged, updateMask: item.updateMask },
       dv360Service,
       context,
@@ -428,21 +451,40 @@ async function validateBulkUpdateItemAgainstCurrent(
         return errors;
       }
     );
-    return result.validationErrors.map((e) =>
+    const errors = result.validationErrors.map((e) =>
       e.field?.startsWith("items.")
         ? e
         : { ...e, message: prefix(e.message), field: fieldOf(e.field) }
     );
+    const row: BulkProjectedRow =
+      errors.length > 0
+        ? {
+            index,
+            entityId: item.entityId,
+            projected: true,
+            error: errors.map((e) => e.message).join("; "),
+          }
+        : {
+            index,
+            entityId: item.entityId,
+            projected: true,
+            // `current` is the read before the apply; `applied` the symbolic
+            // post-state.
+            ...(current
+              ? buildChangedValues(current, applied, updateMaskFields(item.updateMask))
+              : {}),
+          };
+    return { errors, row };
   } catch (err: any) {
     // The current entity could not be read (not found, no access): the update
     // cannot be checked, and would fail at execute.
-    return [
-      {
-        code: "ENTITY_READ_FAILED",
-        message: prefix(`could not read the current ${input.entityType}: ${err?.message ?? err}`),
-        field: fieldOf("entityId"),
-      },
-    ];
+    const message = prefix(
+      `could not read the current ${input.entityType}: ${err?.message ?? err}`
+    );
+    return {
+      errors: [{ code: "ENTITY_READ_FAILED", message, field: fieldOf("entityId") }],
+      row: { index, entityId: item.entityId, projected: true, error: message },
+    };
   }
 }
 
@@ -457,20 +499,43 @@ async function validateBulkUpdateItemAgainstCurrent(
 async function buildBulkEffectDryRun(
   input: BulkUpdateEntitiesInput,
   capacityErrors: DryRunValidationError[],
-  dv360Service: Parameters<typeof runDv360UpdateDryRun>[1],
+  dv360Service: Parameters<typeof runDv360UpdateDryRunDetailed>[1],
   context: RequestContext
-): Promise<EffectDryRunResult> {
+): Promise<{ dryRun: EffectDryRunResult; projectedRows: BulkProjectedRow[] }> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
+  const projectedRows: BulkProjectedRow[] = [];
   for (const [i, item] of input.items.entries()) {
     const structural = validateBulkUpdateItemStructure(item, i);
     validationErrors.push(...structural);
+    if (structural.length > 0) {
+      projectedRows.push({
+        index: i,
+        entityId: item.entityId || undefined,
+        projected: true,
+        error: structural.map((e) => e.message).join("; "),
+      });
+      continue;
+    }
     // A batch the limiter cannot admit is already refused; reading each entity
     // for it would send (and reserve) the calls the refusal exists to prevent.
-    if (structural.length === 0 && capacityErrors.length === 0) {
-      validationErrors.push(
-        ...(await validateBulkUpdateItemAgainstCurrent(input, item, i, dv360Service, context))
-      );
+    if (capacityErrors.length > 0) {
+      projectedRows.push({
+        index: i,
+        entityId: item.entityId,
+        projected: true,
+        error: "not read: the batch exceeds the rate limiter's capacity",
+      });
+      continue;
     }
+    const { errors, row } = await validateBulkUpdateItemAgainstCurrent(
+      input,
+      item,
+      i,
+      dv360Service,
+      context
+    );
+    validationErrors.push(...errors);
+    projectedRows.push(row);
   }
 
   const expectedEffect: EffectResult = {
@@ -478,7 +543,7 @@ async function buildBulkEffectDryRun(
     summary: { entity_kind: input.entityType, requested: input.items.length },
   };
 
-  return assertGovernedEffectDryRun(
+  const dryRun = assertGovernedEffectDryRun(
     {
       wouldSucceed: validationErrors.length === 0,
       validationErrors,
@@ -489,6 +554,7 @@ async function buildBulkEffectDryRun(
     TOOL_NAME,
     { requiresValidation: true, requiresSimulation: true }
   );
+  return { dryRun, projectedRows };
 }
 
 /**
@@ -509,6 +575,9 @@ export function bulkUpdateEntitiesResponseFormatter(
         text:
           `Dry run: bulk-updating ${String(n)} ${result.entityType}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were updated.` +
           (errs ? `\n${errs}` : "") +
+          ((result.projectedRows ?? []).length > 0
+            ? `\n\nProjected changes (NOT applied; a preview only):\n${JSON.stringify(result.projectedRows, null, 2)}`
+            : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -639,7 +708,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

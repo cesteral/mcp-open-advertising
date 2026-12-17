@@ -68,12 +68,31 @@ describe("dv360_bulk_update_status governance contract (effect class)", () => {
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no confirmation or API call", async () => {
+  it("dry_run reads each entity and projects its status change, no confirmation or write", async () => {
     const result = await bulkUpdateStatusLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(mockElicit).not.toHaveBeenCalled();
-    expect(svc.getEntity).not.toHaveBeenCalled();
+    expect(svc.getEntity).toHaveBeenCalledTimes(2);
+    expect(svc.updateEntity).not.toHaveBeenCalled();
     expect(result.totalRequested).toBe(baseInput.entityIds.length);
     expect(result.results).toEqual([]);
+    // #514: the readable entity projects previous -> new; the unreadable one
+    // carries an error and no changed values.
+    expect(result.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "5678901",
+        projected: true,
+        changed: [
+          { field: "entityStatus", previous: "ENTITY_STATUS_ACTIVE", new: "ENTITY_STATUS_PAUSED" },
+        ],
+      },
+      {
+        index: 1,
+        entityId: "5678902",
+        projected: true,
+        error: "Could not read lineItem 5678902: boom",
+      },
+    ]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entity_statuses_updated",
       summary: { entity_kind: "lineItem", requested: 2, target_status: "ENTITY_STATUS_PAUSED" },

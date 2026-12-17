@@ -22,7 +22,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [amazon-dsp-mcp](#amazon-dsp-mcp) | 30 | 4 | 0 | 15 | 11 | 0 | 0 | 9 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 | 0 | 0 | 6 |
 | [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [dv360-mcp](#dv360-mcp) | 27 | 24 | 1 | 2 | 0 | 0 | 0 | 2 |
+| [dv360-mcp](#dv360-mcp) | 27 | 21 | 4 | 2 | 0 | 0 | 0 | 2 |
 | [gads-mcp](#gads-mcp) | 20 | 20 | 0 | 0 | 0 | 0 | 0 | 1 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
 | [meta-mcp](#meta-mcp) | 28 | 13 | 6 | 1 | 8 | 0 | 0 | 7 |
@@ -112,11 +112,11 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| `dv360_adjust_line_item_bids` | ✅ Live-verified | 2026-12-10 | On TEST: one line item fixed bid raised from 1.00 to 1.50 and read back; the dry run was fixed to project the previous and new bid and re-checked live. | Not run |  |  |
+| `dv360_adjust_line_item_bids` | ⚠️ Changed since test | 2026-12-10 | On TEST: one line item fixed bid raised from 1.00 to 1.50 and read back; the dry run was fixed to project the previous and new bid and re-checked live. | Not run |  |  |
 | `dv360_attach_creative` | ✅ Live-verified | 2026-12-10 | On TEST: an uploaded image creative attached to a line item. The first call hit the client timeout with the creative already created; a retry with the existing creative attached it and the line item read back with it. The timeout fix was not re-run live. | Not run |  |  |
 | `dv360_bulk_create_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items created and listed. Line items only. | Not run |  |  |
-| `dv360_bulk_update_entities` | ✅ Live-verified | 2026-12-10 | On TEST: two line items renamed and listed. The dry run wrongly validated partial items as creates; fixed and re-checked live. | Not run |  |  |
-| `dv360_bulk_update_status` | ✅ Live-verified | 2026-12-10 | On TEST: two line items moved draft to paused, then three archived. Previous and new status reported. | Not run |  |  |
+| `dv360_bulk_update_entities` | ⚠️ Changed since test | 2026-12-10 | On TEST: two line items renamed and listed. The dry run wrongly validated partial items as creates; fixed and re-checked live. | Not run |  |  |
+| `dv360_bulk_update_status` | ⚠️ Changed since test | 2026-12-10 | On TEST: two line items moved draft to paused, then three archived. Previous and new status reported. | Not run |  |  |
 | `dv360_create_assigned_targeting` | ✅ Live-verified | 2026-12-10 | On TEST: one geo region option added to a line item and listed. | Not run |  |  |
 | `dv360_create_custom_bidding_algorithm` | ✅ Live-verified | 2026-12-10 | On TEST: one script-based algorithm created and read back. | Not run |  |  |
 | `dv360_create_entity` | ✅ Live-verified | 2026-12-10 | On TEST: campaign, insertion order and line item created and read back. Line item create needs containsEuPoliticalAds (the first call was refused; now required up front). Creative and other kinds not created. | Not run |  |  |

@@ -9,6 +9,7 @@ export * from "./mcp/assert-account-scope.js";
 export * from "./mcp/bulk-capacity.js";
 export * from "./mcp/bulk-executor.js";
 export * from "./mcp/bulk-operation-schemas.js";
+export * from "./mcp/changed-values.js";
 export * from "./mcp/client-validation-helpers.js";
 // The one confirmation-rounds name a tool may need: a catch that wraps a prompt must rethrow it.
 export { ConfirmationRequired } from "./mcp/confirmation-rounds.js";
