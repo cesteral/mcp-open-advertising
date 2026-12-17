@@ -4,13 +4,17 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { computeMetaRowMetrics } from "../utils/computed-metrics.js";
+import {
+  createMetaInsightsView,
+  fetchInsightPages,
+  formatInsightsCursorHint,
+  getMetaInsightsFetchLimit,
+} from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import { buildMetricContext } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import {
-  createReportView,
   formatReportViewResponse,
-  getReportViewFetchLimit,
   ReportViewInputSchema,
   ReportViewOutputSchema,
 } from "@cesteral/shared";
@@ -98,18 +102,24 @@ export async function getInsightsLogic(
 ): Promise<GetInsightsOutput> {
   const { metaInsightsService } = resolveSessionServices(sdkContext);
 
-  const result = await metaInsightsService.getInsights(
-    input.entityId,
-    {
-      fields: input.fields,
-      datePreset: input.datePreset,
-      timeRange: input.timeRange,
-      timeIncrement: input.timeIncrement,
-      level: input.level,
-      limit: getReportViewFetchLimit(input),
-      after: input.after,
-    },
-    context
+  // Meta's /insights edge gives no total count, so follow the cursor to count
+  // the report instead of guessing from the first page.
+  const result = await fetchInsightPages(
+    (page) =>
+      metaInsightsService.getInsights(
+        input.entityId,
+        {
+          fields: input.fields,
+          datePreset: input.datePreset,
+          timeRange: input.timeRange,
+          timeIncrement: input.timeIncrement,
+          level: input.level,
+          limit: page.limit,
+          after: page.after,
+        },
+        context
+      ),
+    { limit: getMetaInsightsFetchLimit(input), after: input.after }
   );
 
   let rows = result.data as Record<string, unknown>[];
@@ -118,13 +128,10 @@ export async function getInsightsLogic(
   }
 
   return {
-    ...createReportView({
+    ...createMetaInsightsView({
       rows,
-      totalRows: rows.length + (result.nextCursor ? 1 : 0),
+      nextCursor: result.nextCursor,
       input,
-      warnings: result.nextCursor
-        ? ["More rows are available. Call again with after set to nextCursor to continue."]
-        : [],
       // `datePreset` is expanded by Meta server-side, so it yields no window here.
       metricContext: buildMetricContext({
         source: "meta_ads",
@@ -133,7 +140,7 @@ export async function getInsightsLogic(
     }),
     nextCursor: result.nextCursor,
     has_more: !!result.nextCursor,
-    summary: result.summary as Record<string, unknown> | undefined,
+    summary: result.firstPage.summary as Record<string, unknown> | undefined,
     totalCount: rows.length,
     timestamp: new Date().toISOString(),
   };
@@ -141,9 +148,7 @@ export async function getInsightsLogic(
 
 export function getInsightsResponseFormatter(result: GetInsightsOutput): McpTextContent[] {
   const summary = `Retrieved ${result.returnedRows} insight row(s)`;
-  const pagination = result.nextCursor
-    ? `\n\nMore results available. Use after: "${result.nextCursor}"`
-    : "";
+  const pagination = formatInsightsCursorHint(result);
 
   return [
     {

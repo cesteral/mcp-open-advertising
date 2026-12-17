@@ -17,6 +17,7 @@ import {
   getInsightsResponseFormatter,
   GetInsightsInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-insights.tool.js";
+import { META_INSIGHTS_COUNT_MAX_ROWS } from "../../src/mcp-server/tools/utils/insights-view.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -97,7 +98,8 @@ describe("getInsightsLogic", () => {
     expect(options.datePreset).toBe("last_7d");
     expect(options.timeIncrement).toBe("1");
     expect(options.level).toBe("campaign");
-    expect(options.limit).toBe(100);
+    // The tool reads enough rows to count the report, not just the page it shows.
+    expect(options.limit).toBe(META_INSIGHTS_COUNT_MAX_ROWS);
     expect(options.after).toBe("cursor_abc");
   });
 

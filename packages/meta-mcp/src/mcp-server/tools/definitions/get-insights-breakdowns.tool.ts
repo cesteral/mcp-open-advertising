@@ -4,12 +4,16 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { computeMetaRowMetrics } from "../utils/computed-metrics.js";
+import {
+  createMetaInsightsView,
+  fetchInsightPages,
+  formatInsightsCursorHint,
+  getMetaInsightsFetchLimit,
+} from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import {
-  createReportView,
   formatReportViewResponse,
-  getReportViewFetchLimit,
   ReportViewInputSchema,
   ReportViewOutputSchema,
   buildMetricContext,
@@ -82,20 +86,26 @@ export async function getInsightsBreakdownsLogic(
 ): Promise<GetInsightsBreakdownsOutput> {
   const { metaInsightsService } = resolveSessionServices(sdkContext);
 
-  const result = await metaInsightsService.getInsightsBreakdowns(
-    input.entityId,
-    {
-      breakdowns: input.breakdowns,
-      fields: input.fields,
-      datePreset: input.datePreset,
-      timeRange: input.timeRange,
-      timeIncrement: input.timeIncrement,
-      level: input.level,
-      actionAttributionWindows: input.actionAttributionWindows,
-      limit: getReportViewFetchLimit(input),
-      after: input.after,
-    },
-    context
+  // Meta's /insights edge gives no total count, so follow the cursor to count
+  // the report instead of guessing from the first page.
+  const result = await fetchInsightPages(
+    (page) =>
+      metaInsightsService.getInsightsBreakdowns(
+        input.entityId,
+        {
+          breakdowns: input.breakdowns,
+          fields: input.fields,
+          datePreset: input.datePreset,
+          timeRange: input.timeRange,
+          timeIncrement: input.timeIncrement,
+          level: input.level,
+          actionAttributionWindows: input.actionAttributionWindows,
+          limit: page.limit,
+          after: page.after,
+        },
+        context
+      ),
+    { limit: getMetaInsightsFetchLimit(input), after: input.after }
   );
 
   let rows = result.data as Record<string, unknown>[];
@@ -104,13 +114,10 @@ export async function getInsightsBreakdownsLogic(
   }
 
   return {
-    ...createReportView({
+    ...createMetaInsightsView({
       rows,
-      totalRows: rows.length + (result.nextCursor ? 1 : 0),
+      nextCursor: result.nextCursor,
       input,
-      warnings: result.nextCursor
-        ? ["More rows are available. Call again with after set to nextCursor to continue."]
-        : [],
       // `datePreset` is NOT resolved here — Meta expands it server-side, so the
       // concrete window is unknown to us and the field stays absent. The
       // attribution window is only known when the caller named one; otherwise
@@ -134,9 +141,7 @@ export function getInsightsBreakdownsResponseFormatter(
   result: GetInsightsBreakdownsOutput
 ): McpTextContent[] {
   const summary = `Retrieved ${result.returnedRows} breakdown row(s)`;
-  const pagination = result.nextCursor
-    ? `\n\nMore results available. Use after: "${result.nextCursor}"`
-    : "";
+  const pagination = formatInsightsCursorHint(result);
 
   return [
     {
