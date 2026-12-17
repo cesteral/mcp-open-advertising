@@ -63,6 +63,7 @@ describe("readPartnerSnapshotShape", () => {
       segments: [{ amountMinor: 2, currency: "USD", startAt: "2026-01-01", endAt: null }],
     },
     schedule: { startAt: null, endAt: null },
+    bid: { amount: { amountMinor: 250, currency: "USD" } },
     parents: [{ kind: "campaign" as const, id: "9", name: "Spring" }],
   };
 
