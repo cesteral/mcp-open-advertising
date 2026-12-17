@@ -14,6 +14,11 @@ vi.hoisted(() => {
 });
 
 import { UNTRUSTED_RESULT_META_KEY } from "@cesteral/shared";
+import { TIKTOK_RATE_LIMIT_CODES } from "../../src/services/tiktok/tiktok-http-client.js";
+import {
+  TIKTOK_DEFINITIVE_REJECTION_CODES,
+  TIKTOK_ENVELOPE_REJECTION_CODES,
+} from "../../src/services/tiktok/write-outcome.js";
 import {
   V,
   REQUEST_ID,
@@ -124,9 +129,27 @@ describe("tiktok_update_entity write outcome (#422)", () => {
     expect(outcomeOf(result).state).toBe("unknown");
   });
 
+  it("refuses on HTTP 200 exactly the codes the client re-sends as throttles (#506)", () => {
+    // A throttle the client re-sends without marking the re-send as possibly
+    // applied must also be a refusal, and nothing else is refused on HTTP 200.
+    expect([...TIKTOK_ENVELOPE_REJECTION_CODES].sort()).toEqual(
+      [...TIKTOK_RATE_LIMIT_CODES].sort()
+    );
+    for (const code of TIKTOK_ENVELOPE_REJECTION_CODES) {
+      expect(TIKTOK_DEFINITIVE_REJECTION_CODES.has(code)).toBe(true);
+    }
+  });
+
   it.each([
+    [40016, "Requests made too frequently"],
     [40100, "Too frequent"],
     [40132, "Request QPS is limited by pixel_code's value"],
+    // basis: Return codes appendix, "Rate limit or quota related": 40133 is the
+    // advertiser-level QPS limit, "thus your request is throttled" (#506).
+    [
+      40133,
+      "Advertiser's QPS reaches QPS limit for current path, request is temporarily restricted",
+    ],
   ])(
     "is refused, with envelope evidence, for throttle code %i TikTok answers as HTTP 200 (#493)",
     async (code, message) => {
@@ -308,6 +331,33 @@ describe("tiktok_update_entity write outcome (#422)", () => {
       httpStatus: 200,
       platformCode: 40100,
     });
+  });
+
+  it("is refused when every attempt is throttled at the advertiser level, 40133 (#506)", async () => {
+    updateRoute(envelopeError(40133, "request is temporarily restricted"));
+
+    const result = await update({ budget: 200 });
+
+    // Re-sent like 40100, and the re-send is not marked as possibly applied.
+    expect(h.writes().length).toBeGreaterThan(1);
+    expect(h.writes().length).toBeLessThanOrEqual(4);
+    const outcome = outcomeOf(result);
+    expect(outcome.state).toBe("refused");
+    expect(outcome.evidence).toMatchObject({
+      kind: "upstream_envelope_rejection",
+      httpStatus: 200,
+      platformCode: 40133,
+    });
+  });
+
+  it("is unknown when a write re-sent after a 40133 throttle ends in a code with no basis", async () => {
+    let n = 0;
+    updateRoute(() => (n++ === 0 ? envelopeError(40133)() : envelopeError(40002)()));
+
+    const result = await update({ budget: 200 });
+
+    expect(h.writes()).toHaveLength(2);
+    expect(outcomeOf(result).state).toBe("unknown");
   });
 
   it("is unknown when a write re-sent after a throttle ends in a code with no basis", async () => {
