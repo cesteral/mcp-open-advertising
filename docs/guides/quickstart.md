@@ -221,7 +221,7 @@ curl -X POST http://localhost:3005/mcp \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "method": "tools/list", "id": 1}'
 
-# Discovery metadata (SEP-2127 server card)
+# Discovery metadata (server card, pre-final SEP-2127 shape)
 curl http://localhost:3005/.well-known/mcp/server-card.json
 ```
 

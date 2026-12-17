@@ -180,8 +180,15 @@ export interface SessionCreationResult {
 
 /**
  * Server-card metadata served at `/.well-known/mcp/server-card.json`.
- * Tracks SEP-2127 (`.well-known/mcp/server-card.json`) — the proposal is still
- * in flight, so `schema_version` is dated rather than spec-versioned.
+ * This card predates the final SEP-2127 and does not follow it. SEP-2127
+ * (MCP Server Cards, Extensions Track) is Final; its wire format lives in
+ * modelcontextprotocol/ext-server-card: a `$schema` of
+ * `https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json`,
+ * camelCase fields (`remotes[].supportedProtocolVersions`, `websiteUrl`),
+ * no capabilities, vendor data under namespaced `_meta`, served at
+ * `<streamable-http-url>/server-card` and found through
+ * `/.well-known/ai-catalog.json`. Until the fleet adopts that shape, this
+ * document is a Cesteral discovery card, and `schema_version` stays dated.
  *
  * Fields without obvious defaults (description, platform, supportedAuthModes)
  * must be supplied by each server. The factory fills in name, version,
@@ -804,7 +811,7 @@ export function createMcpHttpTransport(
     return c.json(body, status as 200);
   });
 
-  // SEP-2127 MCP Server Card (HTTP discovery)
+  // Cesteral discovery card (pre-final SEP-2127 shape; see ServerCardExtras)
   app.get("/.well-known/mcp/server-card.json", async (c) => {
     const extras = platformConfig.serverCard;
     const caps = extras?.capabilities ?? {};
