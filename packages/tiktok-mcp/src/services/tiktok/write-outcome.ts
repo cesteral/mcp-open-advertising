@@ -20,7 +20,7 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  * A real 4xx whose code is in TIKTOK_DEFINITIVE_REJECTION_CODES is a refusal
  * with `upstream_rejection` evidence. A 200 envelope is a refusal, with
  * `upstream_envelope_rejection` evidence (contract-schema 2.8.0), only for the
- * narrower TIKTOK_ENVELOPE_REJECTION_CODES: the two documented throttle codes.
+ * narrower TIKTOK_ENVELOPE_REJECTION_CODES: the four documented throttle codes.
  * Any other code stays `unknown`.
  */
 
@@ -34,11 +34,17 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  * basis: TikTok API for Business, "Return codes" (Marketing API v1.3 appendix,
  * https://business-api.tiktok.com/portal/docs?id=1737172488964097) and "Rate
  * limits" (https://business-api.tiktok.com/portal/docs?id=1740029171730433),
- * read 2026-12-10:
+ * read 2026-12-10, re-read 2026-12-17 (#506):
  *
  * - 40100 REQUEST_TOO_FREQUENT ("Rate limit or quota related"): "your request is
  *   throttled"; the Rate limits page: the server returns 40100, "which means your
  *   request was throttled".
+ * - 40016 BIZ_FC_ERROR ("Rate limit or quota related"): the same text as 40100,
+ *   the app-level endpoint limit was reached, "thus your request is throttled".
+ * - 40133 ("Rate limit or quota related"): the advertiser-level endpoint limit was
+ *   reached, "thus your request is throttled"; its example message says the
+ *   "request is temporarily restricted". Named in the appendix only, not in the
+ *   SDK's table.
  * - 40132 REQUEST_FREQUENCY_LIMITED ("Rate limit or quota related"): the request
  *   "has been denied" under a QPS limit on a field value.
  * - 40102 ACCESS_TOKEN_EXPIRE, 40104 EMPTY_ACCESS_TOKEN, 40105
@@ -54,7 +60,7 @@ import type { BulkRowOutcome, UpstreamWriteErrorOptions, WriteOutcome } from "@c
  * says TikTok decides that before it runs any part of a multi-entity request.
  */
 export const TIKTOK_DEFINITIVE_REJECTION_CODES: ReadonlySet<number> = new Set([
-  40100, 40132, 40102, 40104, 40105,
+  40016, 40100, 40132, 40133, 40102, 40104, 40105,
 ]);
 
 export function isTikTokDefinitiveRejectionCode(code: unknown): boolean {
@@ -62,10 +68,11 @@ export function isTikTokDefinitiveRejectionCode(code: unknown): boolean {
 }
 
 /**
- * The codes refused when TikTok answers them as HTTP 200 (#493): only the two
- * documented throttle codes, 40100 and 40132 (basis above: TikTok's "Rate
- * limits" page and the "Rate limit or quota related" return codes say the
- * request was throttled or denied, i.e. not served).
+ * The codes refused when TikTok answers them as HTTP 200 (#493, #506): only the
+ * documented throttle codes, 40016, 40100, 40132 and 40133 (basis above:
+ * TikTok's "Rate limits" page and the "Rate limit or quota related" return codes
+ * say the request was throttled or denied, i.e. not served). They are the
+ * client's TIKTOK_RATE_LIMIT_CODES, which must stay in step (`write-outcome.test.ts`).
  *
  * The access-token codes 40102, 40104 and 40105 are deliberately NOT here, so a
  * 200 envelope carrying one is `unknown`. The docs class them as unsuccessful
@@ -73,7 +80,9 @@ export function isTikTokDefinitiveRejectionCode(code: unknown): boolean {
  * `unknown` on this path until there is evidence that it did (owner decision on
  * #508). On a real 4xx they keep the #444 basis above.
  */
-export const TIKTOK_ENVELOPE_REJECTION_CODES: ReadonlySet<number> = new Set([40100, 40132]);
+export const TIKTOK_ENVELOPE_REJECTION_CODES: ReadonlySet<number> = new Set([
+  40016, 40100, 40132, 40133,
+]);
 
 export function isTikTokEnvelopeRejectionCode(code: unknown): boolean {
   return typeof code === "number" && TIKTOK_ENVELOPE_REJECTION_CODES.has(code);

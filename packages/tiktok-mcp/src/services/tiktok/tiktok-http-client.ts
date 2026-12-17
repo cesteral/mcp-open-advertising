@@ -73,18 +73,23 @@ const PERMISSION_ERROR_CODES = new Set([40001, 40003, 40130]);
 const INVALID_PARAM_CODES = new Set([40000, 40002]);
 
 /**
- * Throttling: 40100 REQUEST_TOO_FREQUENT, 40132 REQUEST_FREQUENCY_LIMITED.
+ * Throttling: 40016 BIZ_FC_ERROR, 40100 REQUEST_TOO_FREQUENT, 40132
+ * REQUEST_FREQUENCY_LIMITED, 40133 (advertiser-level QPS limit).
  *
  * basis: TikTok's "Rate limits" page (https://business-api.tiktok.com/portal/docs?id=1740029171730433):
  * once a limit is met "the server returns "code": 40100, which means your request
  * was throttled"; the "Return codes" appendix
  * (https://business-api.tiktok.com/portal/docs?id=1737172488964097, "Rate limit or
- * quota related") describes 40100 as "your request is throttled" and 40132 as a
- * request that "has been denied" under a per-field-value QPS limit. A throttled
- * call is not run, so a write re-sent after one is not marked as possibly applied
+ * quota related", re-read 2026-12-17) describes 40016 and 40100 as "Requests made
+ * too frequently" whose cause is the app-level endpoint limit, "thus your request
+ * is throttled", 40133 the same for the advertiser-level limit ("request is
+ * temporarily restricted"), and 40132 as a request that "has been denied" under a
+ * per-field-value QPS limit. 40016 is BIZ_FC_ERROR in the SDK's table; 40133 is
+ * not in the SDK's table, only in the appendix. A throttled call is not run, so a
+ * write re-sent after one is not marked as possibly applied
  * (REJECTED_WITHOUT_PROCESSING).
  */
-const RATE_LIMIT_CODES = new Set([40100, 40132]);
+export const TIKTOK_RATE_LIMIT_CODES: ReadonlySet<number> = new Set([40016, 40100, 40132, 40133]);
 
 /** Advertiser problems: 40300 ADVERTISER_NOT_EXIST, 40301 ADVERTISER_ROLE_ERROR, 40013 SANDBOX_ADV_NOT_EXIST. */
 const ADVERTISER_ERROR_CODES = new Set([40013, 40300, 40301]);
@@ -96,7 +101,7 @@ function mapTikTokErrorToJsonRpc(tiktokCode: number, httpStatus: number): JsonRp
   if (PERMISSION_ERROR_CODES.has(tiktokCode)) {
     return JsonRpcErrorCode.Forbidden;
   }
-  if (RATE_LIMIT_CODES.has(tiktokCode)) {
+  if (TIKTOK_RATE_LIMIT_CODES.has(tiktokCode)) {
     return JsonRpcErrorCode.RateLimited;
   }
   if (INVALID_PARAM_CODES.has(tiktokCode)) {
@@ -112,7 +117,7 @@ function buildTikTokEnvelopeNextAction(tiktokCode: number): string | undefined {
   if (AUTH_ERROR_CODES.has(tiktokCode)) {
     return "Renew the TikTok access token. Regenerate it in TikTok Business Center and update TIKTOK_ACCESS_TOKEN.";
   }
-  if (RATE_LIMIT_CODES.has(tiktokCode)) {
+  if (TIKTOK_RATE_LIMIT_CODES.has(tiktokCode)) {
     return "Back off and retry with exponential delay. TikTok rate limits are per-app and per-advertiser; reduce concurrent requests.";
   }
   // By code only. TikTok's message text names the advertiser in unrelated errors too
@@ -236,7 +241,7 @@ function validateTikTokEnvelope(body: unknown): unknown {
   if (accessError) throw accessError;
 
   const jsonRpcCode = mapTikTokErrorToJsonRpc(json.code, 200);
-  const retryable = RATE_LIMIT_CODES.has(json.code);
+  const retryable = TIKTOK_RATE_LIMIT_CODES.has(json.code);
   const nextAction = buildTikTokEnvelopeNextAction(json.code);
 
   throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
