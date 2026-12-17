@@ -30,8 +30,14 @@ import {
   bulkWriteOutcome,
   refusedBeforeDispatch,
   withWriteFailureOutcome,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
 } from "@cesteral/shared";
-import type { BulkRowOutcome } from "@cesteral/shared";
+import type { BulkRowOutcome, BulkProjectedRow, ChangedValue } from "@cesteral/shared";
+
+/** The one field this tool writes. */
+const BID_FIELD = "bidStrategy.fixedBid.bidAmountMicros";
 import {
   dv360WriteOutcomeOptions,
   dv360RowFailureOutcome,
@@ -115,9 +121,15 @@ export const AdjustLineItemBidsOutputSchema = z
           insertionOrderId: z.string().optional(),
           previousBidMicros: z.number(),
           newBidMicros: z.number(),
+          projected: z
+            .literal(true)
+            .optional()
+            .describe("Set on a dry run: this row is a preview, nothing was written"),
         })
       )
-      .describe("Successfully adjusted line items"),
+      .describe(
+        "Successfully adjusted line items; on a dry run, the adjustments that would apply (each `projected: true`)"
+      ),
     failed: z
       .array(
         z.object({
@@ -141,10 +153,17 @@ export const AdjustLineItemBidsOutputSchema = z
           outcome: bulkRowOutcomeSchema.describe(
             "What this adjustment's write did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened: a check or read before its PATCH, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, an unrecognized 4xx). Treat `unknown` as possibly applied."
           ),
+          ...rowChangedValuesShape,
         })
       )
       .describe(
         "Per-adjustment outcome, in request order (`successful` and `failed` carry the detail)"
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, the bid change it would make (`changed` on `bidStrategy.fixedBid.bidAmountMicros`, previous from the read), or `error` when it would fail or could not be read."
       ),
     totalRequested: z.number().describe("Total adjustments requested"),
     successCount: z.number().describe("Number of successful adjustments"),
@@ -224,6 +243,7 @@ async function runAdjustLineItemBids(
       successful: projection.successful,
       failed: projection.failed,
       results: [],
+      projectedRows: projection.projectedRows,
       totalRequested: input.adjustments.length,
       // The projection, not an outcome: nothing was written.
       successCount: projection.successful.length,
@@ -286,6 +306,8 @@ async function runAdjustLineItemBids(
     lineItemId?: string;
     error?: string;
     outcome: BulkRowOutcome;
+    changed?: ChangedValue[];
+    changedOmitted?: number;
   }> = [];
   const failed: Array<{
     advertiserId?: string;
@@ -378,7 +400,7 @@ async function runAdjustLineItemBids(
 
       // Update bid — DV360 API expects int64 as string for bidAmountMicros
       // Pass currentLineItem to avoid redundant GET inside updateEntity
-      await dv360Service.updateEntity(
+      const updated = await dv360Service.updateEntity(
         "lineItem",
         entityIds,
         {
@@ -388,7 +410,7 @@ async function runAdjustLineItemBids(
             },
           },
         },
-        "bidStrategy.fixedBid.bidAmountMicros",
+        BID_FIELD,
         context,
         currentLineItem as Record<string, unknown>,
         () => {
@@ -414,6 +436,7 @@ async function runAdjustLineItemBids(
         advertiserId: resolvedAdvertiserId,
         lineItemId: resolvedLineItemId,
         outcome: "applied",
+        ...buildChangedValues(currentLineItem, updated, [BID_FIELD]),
       });
     } catch (error: any) {
       const message: string = error.message || String(error);
@@ -497,8 +520,10 @@ async function projectAdjustBids(
   dryRun: EffectDryRunResult;
   successful: AdjustLineItemBidsOutput["successful"];
   failed: AdjustLineItemBidsOutput["failed"];
+  projectedRows: BulkProjectedRow[];
 }> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
+  const projectedRows: BulkProjectedRow[] = [];
   const successful: AdjustLineItemBidsOutput["successful"] = [];
   const failed: AdjustLineItemBidsOutput["failed"] = [];
   // Rows not read because the batch was refused on capacity.
@@ -506,10 +531,17 @@ async function projectAdjustBids(
 
   for (const [i, a] of adjustments.entries()) {
     if (!Number.isInteger(a.newBidMicros) || a.newBidMicros <= 0) {
+      const message = `newBidMicros must be a positive integer (micros) — got ${String(a.newBidMicros)}`;
       validationErrors.push({
         code: "INVALID_BID_MICROS",
-        message: `newBidMicros must be a positive integer (micros) — got ${String(a.newBidMicros)}`,
+        message,
         field: `adjustments.${i}.newBidMicros`,
+      });
+      projectedRows.push({
+        index: i,
+        entityId: a.lineItemId?.trim() || undefined,
+        projected: true,
+        error: message,
       });
       continue;
     }
@@ -529,16 +561,24 @@ async function projectAdjustBids(
         field: `adjustments.${i}.${missing ?? "lineItemId"}`,
       });
       failed.push({ advertiserId, lineItemId, error: message });
+      projectedRows.push({ index: i, entityId: lineItemId, projected: true, error: message });
       continue;
     }
     if (capacityErrors.length > 0) {
       skipped += 1;
+      projectedRows.push({
+        index: i,
+        entityId: lineItemId,
+        projected: true,
+        error: "not read: the batch exceeds the rate limiter's capacity",
+      });
       continue;
     }
 
     const refuse = (code: string, message: string, extra?: { lineItemName?: string }) => {
       validationErrors.push({ code, message, field: `adjustments.${i}.lineItemId` });
       failed.push({ advertiserId, lineItemId, ...extra, error: message });
+      projectedRows.push({ index: i, entityId: lineItemId, projected: true, error: message });
     };
     try {
       const current = (await dv360Service.getEntity(
@@ -565,6 +605,18 @@ async function projectAdjustBids(
         insertionOrderId: current.insertionOrderId as string | undefined,
         previousBidMicros: Number(fixedBid.bidAmountMicros ?? 0),
         newBidMicros: a.newBidMicros,
+        projected: true,
+      });
+      // DV360 carries int64 micros as a string; the projection keeps that form.
+      projectedRows.push({
+        index: i,
+        entityId: lineItemId,
+        projected: true,
+        ...buildChangedValues(
+          current,
+          { bidStrategy: { fixedBid: { bidAmountMicros: String(a.newBidMicros) } } },
+          [BID_FIELD]
+        ),
       });
     } catch (err: any) {
       refuse(
@@ -599,7 +651,7 @@ async function projectAdjustBids(
     "dv360_adjust_line_item_bids",
     { requiresValidation: true, requiresSimulation: true }
   );
-  return { dryRun, successful, failed };
+  return { dryRun, successful, failed, projectedRows };
 }
 
 /**
@@ -723,7 +775,13 @@ export const adjustLineItemBidsTool = {
   logic: adjustLineItemBidsLogic,
   responseFormatter: adjustLineItemBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.successful", "$.failed", "$.writeOutcome.evidence"],
+    structuredPaths: [
+      "$.successful",
+      "$.failed",
+      "$.results",
+      "$.projectedRows",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

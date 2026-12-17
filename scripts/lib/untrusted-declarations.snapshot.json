@@ -283,7 +283,13 @@
   },
   "dv360-mcp": {
     "dv360_adjust_line_item_bids": {
-      "structuredPaths": ["$.successful", "$.failed", "$.writeOutcome.evidence"],
+      "structuredPaths": [
+        "$.successful",
+        "$.failed",
+        "$.results",
+        "$.projectedRows",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "dv360_attach_creative": {
@@ -295,11 +301,17 @@
       "contentBlocks": [0]
     },
     "dv360_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "dv360_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.successful", "$.failed", "$.writeOutcome.evidence"],
+      "structuredPaths": [
+        "$.results",
+        "$.successful",
+        "$.failed",
+        "$.projectedRows",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "dv360_create_assigned_targeting": {
