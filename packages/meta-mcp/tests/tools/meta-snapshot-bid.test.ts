@@ -43,4 +43,16 @@ describe("Meta snapshot bid", () => {
       expect(snapshot).not.toHaveProperty("bid");
     }
   });
+
+  it("accepts the digit-string form Graph returns for money fields", () => {
+    const snapshot = buildMetaSnapshot("adSet", "1", { ...adSet, bid_amount: "250" }, {}, "USD");
+    expect(snapshot?.bid).toEqual({ amount: { amountMinor: 250, currency: "USD" } });
+  });
+
+  it("treats a malformed bid as unknown, never as no bid", () => {
+    for (const bad of ["abc", "12abc", "2.5", "-5", "", NaN, 2.5, -5, {}, [], true, Infinity]) {
+      const snapshot = buildMetaSnapshot("adSet", "1", { ...adSet, bid_amount: bad }, {}, "USD");
+      expect(snapshot, String(bad)).not.toHaveProperty("bid");
+    }
+  });
 });
