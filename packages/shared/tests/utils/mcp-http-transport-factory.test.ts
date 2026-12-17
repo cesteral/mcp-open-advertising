@@ -659,3 +659,93 @@ describe("createMcpHttpTransport — DNS-rebinding protection (#241)", () => {
     });
   });
 });
+
+describe("createMcpHttpTransport — v1 Server Card at /mcp/server-card (SEP-2127, #241)", () => {
+  let active: Harness | undefined;
+  afterEach(async () => {
+    await active?.shutdown();
+    active = undefined;
+  });
+
+  it("serves the v1 card with its media type, cache headers and an ETag", async () => {
+    active = makeHarness();
+    const res = await active.app.request("http://127.0.0.1/mcp/server-card");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/mcp-server-card+json");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(res.headers.get("etag")).toMatch(/^"[A-Za-z0-9_-]+"$/);
+    const card = await res.json();
+    expect(card.$schema).toBe(
+      "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
+    );
+    expect(card.name).toBe("io.github.cesteral/test-mcp");
+    expect(card.remotes).toEqual([
+      {
+        type: "streamable-http",
+        url: "http://127.0.0.1/mcp",
+        supportedProtocolVersions: expect.arrayContaining(["2025-11-25"]),
+      },
+    ]);
+    // v1 has no capabilities field; primitives are never listed.
+    expect(card).not.toHaveProperty("capabilities");
+    expect(card).not.toHaveProperty("tools");
+    expect(card._meta["io.github.cesteral/server-card"].discoveryCard).toBe(
+      "http://127.0.0.1/.well-known/mcp/server-card.json"
+    );
+  });
+
+  it("answers a matching If-None-Match with 304", async () => {
+    active = makeHarness();
+    const first = await active.app.request("http://127.0.0.1/mcp/server-card");
+    const etag = first.headers.get("etag")!;
+    const again = await active.app.request("http://127.0.0.1/mcp/server-card", {
+      headers: { "if-none-match": `W/${etag}` },
+    });
+    expect(again.status).toBe(304);
+    expect(again.headers.get("etag")).toBe(etag);
+  });
+
+  it("uses X-Forwarded-Proto for the remote URL (Cloud Run terminates TLS)", async () => {
+    active = makeHarness();
+    const res = await active.app.request("http://ttd.example.com/mcp/server-card", {
+      headers: { "x-forwarded-proto": "https" },
+    });
+    expect((await res.json()).remotes[0].url).toBe("https://ttd.example.com/mcp");
+  });
+
+  it("sends wide-open CORS without credentials, unlike /mcp", async () => {
+    active = makeHarness({ mcpAllowedOrigins: "https://app.example.com" });
+    const res = await active.app.request("http://127.0.0.1/mcp/server-card", {
+      headers: { origin: "https://anything.example.org" },
+    });
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(res.headers.get("access-control-allow-credentials")).toBeNull();
+    expect(res.headers.get("access-control-expose-headers")).toContain("ETag");
+    const preflight = await active.app.request("http://127.0.0.1/mcp/server-card", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://anything.example.org",
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "if-none-match",
+      },
+    });
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+    expect(preflight.headers.get("access-control-allow-headers")).toContain("If-None-Match");
+  });
+
+  it("is not behind the /mcp DNS-rebinding guard, like the .well-known documents", async () => {
+    active = makeHarness({ host: "127.0.0.1" });
+    const res = await active.app.request("http://127.0.0.1/mcp/server-card", {
+      headers: { host: "evil.example.com", origin: "http://evil.example.com" },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("keeps the pre-final card at /.well-known/mcp/server-card.json unchanged", async () => {
+    active = makeHarness();
+    const res = await active.app.request("/.well-known/mcp/server-card.json");
+    const legacy = await res.json();
+    expect(legacy.schema_version).toBe("2026-04-27-draft");
+    expect(legacy.transports).toEqual([{ type: "streamable_http", endpoint: "/mcp" }]);
+  });
+});
