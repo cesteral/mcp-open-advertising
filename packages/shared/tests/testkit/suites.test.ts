@@ -92,27 +92,51 @@ function fakeServerFactory(received: unknown[]) {
     const entry = registry.servers.find((s) => s.package === config.serviceName)!;
     return {
       app: {
-        request: async () =>
-          new Response(
-            JSON.stringify({
-              name: entry.package,
-              title: entry.title,
-              auth: { current_mode: config.mcpAuthMode, supported_modes: entry.auth.modes },
-              description: entry.runtime_description,
-              platform: entry.platform,
-              documentation_url: entry.documentation_url,
-              mcp_protocol_versions: [registry.protocol_version],
-              transports: [{ type: "streamable_http", endpoint: "/mcp" }],
-              operational: {
-                rollback: { terminalOperations: [{ tool: "dv360_update_entity" }] },
-                writeDuration: describeWriteDuration({
-                  retryConfig: fixtureRetryConfig,
-                  honoursTimeBudget: true,
+        request: async (path: string) =>
+          path.endsWith("/mcp/server-card")
+            ? new Response(
+                JSON.stringify({
+                  $schema:
+                    "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+                  name: `io.github.cesteral/${entry.package}`,
+                  title: entry.title,
+                  description: entry.runtime_description,
+                  version: "0.0.0",
+                  remotes: [
+                    {
+                      type: "streamable-http",
+                      url: "http://127.0.0.1/mcp",
+                      supportedProtocolVersions: [registry.protocol_version],
+                    },
+                  ],
+                  _meta: {
+                    "io.github.cesteral/server-card": {
+                      auth: { currentMode: config.mcpAuthMode, supportedModes: entry.auth.modes },
+                    },
+                  },
                 }),
-              },
-            }),
-            { status: 200 }
-          ),
+                { status: 200, headers: { "content-type": "application/mcp-server-card+json" } }
+              )
+            : new Response(
+                JSON.stringify({
+                  name: entry.package,
+                  title: entry.title,
+                  auth: { current_mode: config.mcpAuthMode, supported_modes: entry.auth.modes },
+                  description: entry.runtime_description,
+                  platform: entry.platform,
+                  documentation_url: entry.documentation_url,
+                  mcp_protocol_versions: [registry.protocol_version],
+                  transports: [{ type: "streamable_http", endpoint: "/mcp" }],
+                  operational: {
+                    rollback: { terminalOperations: [{ tool: "dv360_update_entity" }] },
+                    writeDuration: describeWriteDuration({
+                      retryConfig: fixtureRetryConfig,
+                      honoursTimeBudget: true,
+                    }),
+                  },
+                }),
+                { status: 200 }
+              ),
       },
       shutdown: () => undefined,
     };

@@ -9,6 +9,7 @@ export * from "./mcp/assert-account-scope.js";
 export * from "./mcp/bulk-capacity.js";
 export * from "./mcp/bulk-executor.js";
 export * from "./mcp/bulk-operation-schemas.js";
+export * from "./mcp/changed-values.js";
 export * from "./mcp/client-validation-helpers.js";
 // The one confirmation-rounds name a tool may need: a catch that wraps a prompt must rethrow it.
 export { ConfirmationRequired } from "./mcp/confirmation-rounds.js";
@@ -43,6 +44,7 @@ export * from "./transport/write-duration.js";
 export * from "./transport/server-bootstrap.js";
 export * from "./transport/stdio-server.js";
 export * from "./transport/server-card-builder.js";
+export * from "./transport/server-card-v1.js";
 export * from "./transport/session-resolver.js";
 export * from "./transport/env-credential-session.js";
 export * from "./transport/session-store.js";

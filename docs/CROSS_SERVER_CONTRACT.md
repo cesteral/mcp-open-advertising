@@ -263,4 +263,14 @@ Some tools add fields beside the three; none replaces them:
 
 Changed in the 2026-11 contract bump (#235, #248), no aliases kept: `created`/`updated`/`failed` (cm360), `totalSucceeded`/`totalFailed` (adjust_bids, amazon delete), `succeededCount`/`failedCount` (pinterest and snapchat delete), `succeeded`/`failed` (`ttd_bulk_manage_bid_lists`), `totalSuccessful`/`totalFailed` (dv360 adjust), `deletedCount`/`failedCount`/`result` (msads delete), `adjustmentCount`/`result` (msads adjust_bids) became `successCount`/`failureCount`/`results`.
 
+### Per-row changed values (#514)
+
+A bulk or bid-adjust row reports what it changed, not the entity it wrote. The shape is `rowChangedValuesShape` and `BulkProjectedRowSchema` in `@cesteral/shared` (`utils/mcp/changed-values.ts`):
+
+- `changed?: { field, previous?, new, valueOmitted? }[]` — on each applied `results[]` row of a real write, `field` as the platform's dot path. A server makes no upstream call only to fill it: where the write already reads the entity (dv360 updates, every status change that is a read-modify-write, a bid adjustment that reads its current bid or currency), it lists each written field whose value differs, `previous -> new` (`buildChangedValues`), and is `[]` when nothing differed. Where the write does not read (a partial PUT or PATCH, such as the ttd and cm360 bulk updates), it lists each written field with `new` only, from the platform's answer (`buildWrittenValues`); the dry run is where to get `previous`. A row that failed or could not be read carries no `changed`: no value is guessed. An unset field reads as `null`.
+- `changedOmitted?: number` — fields past the first 25 on a row; a value longer than 512 characters of JSON is listed with `valueOmitted: true` and no values. Read the entity for those.
+- On a dry run `results` stays `[]` (above), and the same entries go on `projectedRows[]`: `{ index, entityId?, projected: true, changed? | error? }`, one per input item, with `previous` from a read and `new` from the symbolic apply. A dry run is an explicit ask for a preview, so it reads each row even where the real write would not (one read per item, on the same rate limit; a batch the limiter would refuse is not read).
+
+The full entity is no longer echoed on a row that carries `changed`. Adopted so far by `dv360_bulk_update_entities`, `dv360_bulk_update_status` and `dv360_adjust_line_item_bids` (whose dry-run `successful[]` rows also carry `projected: true`); the other connectors follow one PR each.
+
 `gads_bulk_mutate` keeps Google's native `GoogleAdsService.Mutate` response (`mutateResult`, `operationCount`) in place of a per-item `results[]`, so it is outside the `results[]` rule. In atomic mode (the default) the batch succeeds or fails as a whole; with `partialFailure: true` the native response carries per-operation outcomes and `partialFailureError`. It still reports `successCount` and `failureCount`, derived from that response.
