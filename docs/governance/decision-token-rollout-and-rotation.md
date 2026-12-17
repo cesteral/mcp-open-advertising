@@ -120,9 +120,13 @@ per-contract list  >  per-server (GOVERNANCE_TOKEN_MODE_<SLUG>)  >  global (GOVE
 
 ## Rollout sequence
 
-1. **Land warn (this repo).** `governance_token_mode = "warn"` is the terraform
-   default (`terraform/variables.tf`, threaded to every `mcp-service` module).
-   The hosted fleet now verifies + logs without blocking. ✅ (code + IaC complete)
+1. **Land warn (this repo).** Done earlier: the hosted fleet verified and logged
+   without blocking. Superseded: the terraform default is now `enforce` with
+   `enable_governance_jti_store = true` (owner ruling, 17 Dec 2026: enforce is
+   required for the restricted launch and no warn exception is granted). The
+   plan refuses an enforcing fleet without the jti store or the signing secret.
+   Steps 2 to 4 below are the order for validating one connector before the
+   fleet apply; they no longer describe a standing warn state.
 2. **Provision the shared secret** (see below). Until then,
    warn-mode verdicts read `SECRET_UNCONFIGURED` / `MISSING_TOKEN` — expected and
    non-blocking.

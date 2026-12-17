@@ -53,12 +53,13 @@ allow_unauthenticated = false
 
 # MCP Server configuration
 log_level             = "info" # Production logging level
-governance_token_mode = "warn" # explicit pin: the in-code hosted default is enforce. Set enable_governance_jti_store = true, then "" or "enforce" to flip the fleet (plan refuses enforce without the jti store); hold one connector back with governance_token_mode_overrides = { "meta-mcp" = "warn" }
-# Shared decision-token signing secret (verify side). UNCOMMENT ONLY AFTER the
-# prod secret container holds a version — Cloud Run revision deploys fail when
-# the referenced secret is empty. Dev-first rollout: wire dev, observe warn-mode
-# verdicts, then set the prod value and uncomment here.
-# governance_token_secret_name = "governance-decision-token-secret"
+governance_token_mode = "enforce" # fleet default; hold one connector back (recorded owner exception only) with governance_token_mode_overrides = { "meta-mcp" = "warn" }
+enable_governance_jti_store = true # required by enforce: replay protection across Cloud Run instances (plan refuses enforce without it)
+# Shared decision-token signing secret (verify side). REQUIRED under enforce: the
+# plan refuses an enforcing fleet without it. The secret container is provisioned
+# out-of-band and must already hold a version before apply, or Cloud Run revision
+# deploys fail.
+governance_token_secret_name = "governance-decision-token-secret"
 # Set only while a key rotation is in flight (referenced secret must have a version):
 # governance_token_secret_previous_name = "governance-decision-token-secret-previous"
 # Shared MRTR requestState sealing key (MCP_REQUEST_STATE_SECRET, >= 32 chars).

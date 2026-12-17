@@ -181,9 +181,9 @@ variable "log_level" {
 }
 
 variable "governance_token_mode" {
-  description = "Fleet-wide decision-token enforcement mode (GOVERNANCE_TOKEN_MODE) for the Cesteral-operated deployment: off | warn | enforce. Defaults to 'warn' as an EXPLICIT pin: the in-code hosted default (HOSTED_DEFAULT_TOKEN_MODE) is 'enforce', so removing the pin (set \"\") or setting 'enforce' is the one change that moves the fleet. Weaken one connector with governance_token_mode_overrides instead of the whole fleet. Off-hosted the code default stays 'off'."
+  description = "Fleet-wide decision-token enforcement mode (GOVERNANCE_TOKEN_MODE) for the Cesteral-operated deployment: off | warn | enforce. Defaults to 'enforce', matching the in-code hosted default (HOSTED_DEFAULT_TOKEN_MODE), and is pinned explicitly so a change to that default never moves the fleet silently. Enforce needs enable_governance_jti_store and governance_token_secret_name (the plan refuses it without them); 'warn' is a recorded, time-limited owner exception. Weaken one connector with governance_token_mode_overrides instead of the whole fleet. Off-hosted the code default stays 'off'."
   type        = string
-  default     = "warn"
+  default     = "enforce"
   validation {
     condition     = contains(["", "off", "warn", "enforce"], var.governance_token_mode)
     error_message = "governance_token_mode must be one of: off, warn, enforce (or empty to leave unset)."
@@ -545,10 +545,12 @@ variable "enable_governance_jti_store" {
     protection (issue #167). Required before any server can run
     GOVERNANCE_TOKEN_MODE=enforce on multi-instance Cloud Run: without a
     distributed jti store, a replayed decision token routed to a second instance
-    is accepted as fresh and the governed write executes twice.
+    is accepted as fresh and the governed write executes twice. On by default
+    because the fleet default is 'enforce'; turn it off only together with a
+    'warn' or 'off' governance_token_mode.
   EOT
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "governance_jti_database_name" {
