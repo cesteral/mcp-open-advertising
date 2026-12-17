@@ -77,6 +77,15 @@ import {
   SCOPE_READ,
 } from "../../auth/tool-scopes.js";
 import { buildDeploymentIdentity } from "./deployment-identity.js";
+import {
+  SERVER_CARD_MEDIA_TYPE,
+  SERVER_CARD_V1_PATH,
+  buildServerCardV1,
+  ifNoneMatchHits,
+  mcpUrlFromRequest,
+  serverCardEtag,
+} from "./server-card-v1.js";
+import { REGISTRY_DATA } from "./registry-data.generated.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -180,8 +189,18 @@ export interface SessionCreationResult {
 
 /**
  * Server-card metadata served at `/.well-known/mcp/server-card.json`.
- * Tracks SEP-2127 (`.well-known/mcp/server-card.json`) — the proposal is still
- * in flight, so `schema_version` is dated rather than spec-versioned.
+ * This card predates the final SEP-2127 and does not follow it. SEP-2127
+ * (MCP Server Cards, Extensions Track) is Final; its wire format lives in
+ * modelcontextprotocol/ext-server-card: a `$schema` of
+ * `https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json`,
+ * camelCase fields (`remotes[].supportedProtocolVersions`, `websiteUrl`),
+ * no capabilities, vendor data under namespaced `_meta`, served at
+ * `<streamable-http-url>/server-card` and found through
+ * `/.well-known/ai-catalog.json`. The fleet serves that v1 card at
+ * `/mcp/server-card` (server-card-v1.ts). This document stays beside it as a
+ * Cesteral discovery card, with a dated `schema_version`, because it carries
+ * the `deployment`, `operational` and `untrusted_content` blocks that v1 has
+ * no field for.
  *
  * Fields without obvious defaults (description, platform, supportedAuthModes)
  * must be supplied by each server. The factory fills in name, version,
@@ -725,15 +744,23 @@ export function createMcpHttpTransport(
 
   // CORS
   const allowedOrigin = buildAllowedOrigins(config.mcpAllowedOrigins, config.nodeEnv, logger);
-  app.use(
-    "*",
-    cors({
-      origin: allowedOrigin,
-      allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
-      allowHeaders: withStandardMcpHeaders(platformConfig.corsAllowHeaders),
-      exposeHeaders: ["Mcp-Session-Id", "WWW-Authenticate"],
-      credentials: true,
-    })
+  const mcpCors = cors({
+    origin: allowedOrigin,
+    allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
+    allowHeaders: withStandardMcpHeaders(platformConfig.corsAllowHeaders),
+    exposeHeaders: ["Mcp-Session-Id", "WWW-Authenticate"],
+    credentials: true,
+  });
+  // The v1 Server Card is public, read-only metadata: ext-server-card
+  // `docs/discovery.md` requires wide-open CORS on it, without credentials.
+  const serverCardCors = cors({
+    origin: "*",
+    allowMethods: ["GET"],
+    allowHeaders: ["Content-Type", "If-None-Match"],
+    exposeHeaders: ["ETag"],
+  });
+  app.use("*", (c, next) =>
+    c.req.path === SERVER_CARD_V1_PATH ? serverCardCors(c, next) : mcpCors(c, next)
   );
 
   // DNS rebinding protection (#241). See `createDnsRebindingPolicy` for the
@@ -804,7 +831,7 @@ export function createMcpHttpTransport(
     return c.json(body, status as 200);
   });
 
-  // SEP-2127 MCP Server Card (HTTP discovery)
+  // Cesteral discovery card (pre-final SEP-2127 shape; see ServerCardExtras)
   app.get("/.well-known/mcp/server-card.json", async (c) => {
     const extras = platformConfig.serverCard;
     const caps = extras?.capabilities ?? {};
@@ -866,6 +893,35 @@ export function createMcpHttpTransport(
       }),
     };
     return c.json(body, 200);
+  });
+
+  // MCP Server Card, SEP-2127 Final (ext-server-card v1), at
+  // `<streamable-http-url>/server-card`. Served beside the card above, which
+  // keeps the blocks v1 has no field for. See server-card-v1.ts.
+  app.get(SERVER_CARD_V1_PATH, (c) => {
+    const extras = platformConfig.serverCard;
+    const card = buildServerCardV1({
+      serviceName: config.serviceName,
+      version: pkg.version,
+      description: extras?.description ?? `${config.serviceName} MCP server`,
+      title: extras?.title,
+      mcpUrl: mcpUrlFromRequest(c.req.url, c.req.header("x-forwarded-proto")),
+      supportedProtocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
+      repositoryUrl: REGISTRY_DATA.repository,
+      platform: extras?.platform,
+      currentAuthMode: config.mcpAuthMode,
+      supportedAuthModes: extras?.supportedAuthModes,
+    });
+    const serialized = JSON.stringify(card);
+    const etag = serverCardEtag(serialized);
+    c.header("ETag", etag);
+    c.header("Cache-Control", "public, max-age=3600");
+    c.header("Vary", "Host, X-Forwarded-Proto");
+    if (ifNoneMatchHits(c.req.header("if-none-match"), etag)) {
+      return c.body(null, 304);
+    }
+    c.header("Content-Type", SERVER_CARD_MEDIA_TYPE);
+    return c.body(serialized, 200);
   });
 
   // GET /mcp — 405 Method Not Allowed

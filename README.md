@@ -147,9 +147,10 @@ Beyond raw tool calls, every server ships:
 - **Tool discovery** — a `<platform>_search_tools` tool that lets an agent
   search the server's own catalog by intent instead of paging the full list.
   Present on all 13 servers.
-- **Server discovery cards** — SEP-2127 metadata at
+- **Server discovery cards** — a discovery card at
   `/.well-known/mcp/server-card.json` (name, version, transports, auth modes,
-  capabilities) on every server, in every auth mode.
+  capabilities, operational envelope) on every server, in every auth mode,
+  plus the final SEP-2127 Server Card (v1) at `/mcp/server-card`.
 - **OAuth resource discovery** — in `jwt` auth mode, the RFC 9728 endpoint at
   `/.well-known/oauth-protected-resource`.
 - **Report CSV spill** — large report bodies spill to GCS behind a signed URL

@@ -50,7 +50,7 @@ File: `src/mcp-server/transports/streamable-http-transport.ts`
 
 The transport is the shared factory from `@cesteral/shared`; this file supplies TTD's auth strategy, CORS headers (`TTD-Auth`), retry descriptor and session-service builder.
 
-- Hosts `/mcp`, `/health`, `/.well-known/mcp/server-card.json`, and `/.well-known/oauth-protected-resource` (in `jwt` and `oauth` modes).
+- Hosts `/mcp`, `/health`, `/mcp/server-card`, `/.well-known/mcp/server-card.json`, and `/.well-known/oauth-protected-resource` (in `jwt` and `oauth` modes).
 - Host/Origin checks on `/mcp` (DNS-rebinding protection).
 - Auth modes: `ttd-token` (default), `jwt`, `oauth`, `none`.
 - Falls back to `TTD_API_TOKEN` from the environment when the request carries no TTD credential (stdio and env-configured deployments).
