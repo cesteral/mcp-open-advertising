@@ -149,7 +149,7 @@ Platform quirks that are easy to forget live next to the code, in `packages/<ser
 | `pinterest-mcp`  | `bookmark` pagination, video-only media upload, duplicate                                                                                          |
 | `snapchat-mcp`   | Ad Squads, cursor pagination, duplicate                                                                                                            |
 | `amazon-dsp-mcp` | Unified API entity surface (#234), reporting scope, LwA refresh-token auth                                                                         |
-| `sa360-mcp`      | Read-only entity API; offline conversions are the only governed writes                                                                             |
+| `sa360-mcp`      | Read-only entity API; governed writes are effect-class: offline conversions and the report submit                                                  |
 
 `dbm-mcp` and `msads-mcp` have no notes of this kind.
 

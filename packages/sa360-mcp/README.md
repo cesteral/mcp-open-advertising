@@ -318,6 +318,8 @@ Download a completed report file as parsed CSV.
 
 ### Conversion API v2 Tools (Write)
 
+> **Through Cesteral's hosted governance layer**, a conversion upload is checked, needs a person's approval with a passkey, and is deduplicated per advertiser, but it is **not sent**: live conversion uploads stay refused there until a sandbox demonstration. Self-hosted, these tools behave as documented below.
+
 #### `sa360_insert_conversions`
 
 Insert offline conversions via the legacy v2 API.
