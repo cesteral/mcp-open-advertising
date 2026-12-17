@@ -435,6 +435,13 @@ resource "terraform_data" "governance_enforce_requires_jti_store" {
       condition     = var.enable_governance_jti_store || length(local.governance_services_needing_jti_store) == 0
       error_message = "These services resolve to decision-token mode 'enforce' without a distributed jti store and would refuse to boot: ${join(", ", local.governance_services_needing_jti_store)}. Set enable_governance_jti_store = true first, or keep them at 'warn'."
     }
+    # An enforcing connector with no signing secret refuses every governed write
+    # (SECRET_UNCONFIGURED). Refuse the plan instead of shipping a fleet that
+    # looks enforced and can write nothing, or one that cannot verify a token.
+    precondition {
+      condition     = var.governance_token_secret_name != "" || length(local.governance_services_needing_jti_store) == 0
+      error_message = "These services resolve to decision-token mode 'enforce' but governance_token_secret_name is empty, so they cannot verify any token: ${join(", ", local.governance_services_needing_jti_store)}. Provision the shared secret and set its name first."
+    }
     # The connector opens the project's default Firestore database (`new Firestore()`
     # in packages/shared/src/governance/jti-store.ts), so a named database would leave
     # the TTL policy on a database nothing writes to.

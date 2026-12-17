@@ -5,26 +5,26 @@
 The mode each governed connector resolves to **as this repository declares it**: the code default and the Terraform variable defaults. It is not the deployed state. A tfvars file can override these defaults, and a revision deployed before the code default moved still runs the old one. What the serving Cloud Run revisions actually run is read by the governance layer's fleet token check (`pnpm check:fleet-token-mode`), which is the release evidence for the deployed fleet.
 
 - Code default on a hosted deployment (`HOSTED_DEFAULT_TOKEN_MODE`): **enforce**. Off-hosted (stdio, self-host): `off`.
-- Terraform `governance_token_mode` default: **warn** (an unset value leaves the code default).
+- Terraform `governance_token_mode` default: **enforce** (an unset value leaves the code default).
 - Terraform `governance_token_mode_overrides` default: none.
 - Terraform `governance_token_enforce_contracts` default: none.
-- Terraform `enable_governance_jti_store` default: **false**.
+- Terraform `enable_governance_jti_store` default: **true**.
 
 | Connector | Governed | Configured | From | Effective (hosted) |
 | --- | --- | --- | --- | --- |
-| amazon-dsp-mcp | yes | warn | fleet variable | warn |
-| cm360-mcp | yes | warn | fleet variable | warn |
-| dbm-mcp | no | warn | fleet variable | n/a (no governed writes) |
-| dv360-mcp | yes | warn | fleet variable | warn |
-| gads-mcp | yes | warn | fleet variable | warn |
-| linkedin-mcp | yes | warn | fleet variable | warn |
-| meta-mcp | yes | warn | fleet variable | warn |
-| msads-mcp | yes | warn | fleet variable | warn |
-| pinterest-mcp | yes | warn | fleet variable | warn |
-| sa360-mcp | yes | warn | fleet variable | warn |
-| snapchat-mcp | yes | warn | fleet variable | warn |
-| tiktok-mcp | yes | warn | fleet variable | warn |
-| ttd-mcp | yes | warn | fleet variable | warn |
+| amazon-dsp-mcp | yes | enforce | fleet variable | enforce |
+| cm360-mcp | yes | enforce | fleet variable | enforce |
+| dbm-mcp | no | enforce | fleet variable | n/a (no governed writes) |
+| dv360-mcp | yes | enforce | fleet variable | enforce |
+| gads-mcp | yes | enforce | fleet variable | enforce |
+| linkedin-mcp | yes | enforce | fleet variable | enforce |
+| meta-mcp | yes | enforce | fleet variable | enforce |
+| msads-mcp | yes | enforce | fleet variable | enforce |
+| pinterest-mcp | yes | enforce | fleet variable | enforce |
+| sa360-mcp | yes | enforce | fleet variable | enforce |
+| snapchat-mcp | yes | enforce | fleet variable | enforce |
+| tiktok-mcp | yes | enforce | fleet variable | enforce |
+| ttd-mcp | yes | enforce | fleet variable | enforce |
 
 ## Before flipping the fleet to enforce
 
