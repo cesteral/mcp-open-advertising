@@ -66,11 +66,11 @@
     "dbm_search_tools": "1d0db734156a876f611ff68b8f2cf3e06874229ed88c246a3b925fe36836a2f1"
   },
   "dv360-mcp": {
-    "dv360_adjust_line_item_bids": "98651161afa7a6c9e633129f761f372f31bb24d4345f0360af514973fc2b69cc",
+    "dv360_adjust_line_item_bids": "5a9ddf49e07d38044b0421f2c187bba64ee56f2282933a354475f80680305510",
     "dv360_attach_creative": "06a1beeb8fe9609d00ebbc6c48eb1c3bd279d4eb50cced2031b90193befa109d",
     "dv360_bulk_create_entities": "06c6f3049aa77ede77bf0e0ed32d67c119e42ec0b3b28eb3df255599529f5734",
-    "dv360_bulk_update_entities": "b63776e09b90f157f6b89c7108086964d0c1cb5cb6320ed053e5d7a409751663",
-    "dv360_bulk_update_status": "257de7fbe5acb40ed626c12b7ea5fb0b4685fb90cffda7f5b38d076c51f20b03",
+    "dv360_bulk_update_entities": "7042498992ae653f9089fc2e1fe3044205403656ffce67f05f21f40d628176a3",
+    "dv360_bulk_update_status": "283dbd94da06df09e9dadca0c235b7f7b5d6fed8470d1b6e19d33df314f7b4ba",
     "dv360_create_assigned_targeting": "957b78711049294785c3abbd95e6f3104b97b2d204547edbdab2657687e3ba15",
     "dv360_create_custom_bidding_algorithm": "53cd4b41866b0358531f6045cc6e612c71b5523aaed1445c8800969703d80fde",
     "dv360_create_entity": "79b8a0cffda0b83c7ee5230cd226de6cfa78220f0b6453a520570cec1440780d",

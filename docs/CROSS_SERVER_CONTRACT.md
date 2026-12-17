@@ -263,4 +263,14 @@ Some tools add fields beside the three; none replaces them:
 
 Changed in the 2026-11 contract bump (#235, #248), no aliases kept: `created`/`updated`/`failed` (cm360), `totalSucceeded`/`totalFailed` (adjust_bids, amazon delete), `succeededCount`/`failedCount` (pinterest and snapchat delete), `succeeded`/`failed` (`ttd_bulk_manage_bid_lists`), `totalSuccessful`/`totalFailed` (dv360 adjust), `deletedCount`/`failedCount`/`result` (msads delete), `adjustmentCount`/`result` (msads adjust_bids) became `successCount`/`failureCount`/`results`.
 
+### Per-row changed values (#514)
+
+A bulk or bid-adjust row reports what it changed, not the entity it wrote. The shape is `rowChangedValuesShape` and `BulkProjectedRowSchema` in `@cesteral/shared` (`utils/mcp/changed-values.ts`):
+
+- `changed?: { field, previous, new, valueOmitted? }[]` — each written field whose value differs, `field` as the platform's dot path. On a real write it sits on each applied `results[]` row, built with `buildChangedValues` from the read the tool already does before writing and the platform's answer; `[]` when the row applied but nothing differed. A row that failed or could not be read carries no `changed`: no value is guessed. An unset field reads as `null`.
+- `changedOmitted?: number` — fields past the first 25 on a row; a value longer than 512 characters of JSON is listed with `valueOmitted: true` and no values. Read the entity for those.
+- On a dry run `results` stays `[]` (above), and the same entries go on `projectedRows[]`: `{ index, entityId?, projected: true, changed? | error? }`, one per input item, with `previous` from the read and `new` from the symbolic apply.
+
+The full entity is no longer echoed on a row that carries `changed`. Adopted so far by `dv360_bulk_update_entities`, `dv360_bulk_update_status` and `dv360_adjust_line_item_bids` (whose dry-run `successful[]` rows also carry `projected: true`); the other connectors follow one PR each.
+
 `gads_bulk_mutate` keeps Google's native `GoogleAdsService.Mutate` response (`mutateResult`, `operationCount`) in place of a per-item `results[]`, so it is outside the `results[]` rule. In atomic mode (the default) the batch succeeds or fails as a whole; with `partialFailure: true` the native response carries per-operation outcomes and `partialFailureError`. It still reports `successCount` and `failureCount`, derived from that response.

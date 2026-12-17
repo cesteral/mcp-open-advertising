@@ -138,6 +138,17 @@ describe("dv360_adjust_line_item_bids governance contract (effect class)", () =>
         insertionOrderId: "io-1",
         previousBidMicros: 3000000,
         newBidMicros: 5000000,
+        projected: true,
+      },
+    ]);
+    expect(result.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "li-1",
+        projected: true,
+        changed: [
+          { field: "bidStrategy.fixedBid.bidAmountMicros", previous: "3000000", new: "5000000" },
+        ],
       },
     ]);
     expect(result.totalRequested).toBe(1);
