@@ -8,12 +8,12 @@ import {
   createMetaInsightsView,
   fetchInsightPages,
   formatInsightsCursorHint,
+  formatMetaInsightsView,
   getMetaInsightsFetchLimit,
 } from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import {
-  formatReportViewResponse,
   ReportViewInputSchema,
   ReportViewOutputSchema,
   buildMetricContext,
@@ -62,6 +62,13 @@ export const GetInsightsBreakdownsInputSchema = z
       .optional()
       .default(false)
       .describe("Include computed CPA, ROAS, CPM, CTR, CPC derived from raw metrics"),
+    countAllRows: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        "Page through the whole report so totalRows is exact (up to 5,000 rows / 50 API calls, one call per page). Default false: read only the rows this view returns; totalRows is then a lower bound whenever nextCursor is set"
+      ),
   })
   .merge(ReportViewInputSchema)
   .describe("Parameters for getting Meta Ads insights with breakdowns");
@@ -86,8 +93,8 @@ export async function getInsightsBreakdownsLogic(
 ): Promise<GetInsightsBreakdownsOutput> {
   const { metaInsightsService } = resolveSessionServices(sdkContext);
 
-  // Meta's /insights edge gives no total count, so follow the cursor to count
-  // the report instead of guessing from the first page.
+  // Meta's /insights edge gives no total count. Following the cursor to count
+  // it costs a Graph call per page, so it happens only when asked.
   const result = await fetchInsightPages(
     (page) =>
       metaInsightsService.getInsightsBreakdowns(
@@ -105,7 +112,11 @@ export async function getInsightsBreakdownsLogic(
         },
         context
       ),
-    { limit: getMetaInsightsFetchLimit(input), after: input.after }
+    {
+      limit: getMetaInsightsFetchLimit(input),
+      after: input.after,
+      maxPages: input.countAllRows ? undefined : 1,
+    }
   );
 
   let rows = result.data as Record<string, unknown>[];
@@ -118,6 +129,9 @@ export async function getInsightsBreakdownsLogic(
       rows,
       nextCursor: result.nextCursor,
       input,
+      exactCountHint: input.countAllRows
+        ? "Narrow the date range or breakdowns to get an exact count."
+        : "Set countAllRows to page through and count every row.",
       // `datePreset` is NOT resolved here — Meta expands it server-side, so the
       // concrete window is unknown to us and the field stays absent. The
       // attribution window is only known when the caller named one; otherwise
@@ -146,7 +160,7 @@ export function getInsightsBreakdownsResponseFormatter(
   return [
     {
       type: "text" as const,
-      text: `${summary}\n\n${formatReportViewResponse(result, "Breakdown data")}${pagination}\n\nTimestamp: ${result.timestamp}`,
+      text: `${summary}\n\n${formatMetaInsightsView(result, "Breakdown data")}${pagination}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }

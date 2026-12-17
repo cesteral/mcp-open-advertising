@@ -8,16 +8,13 @@ import {
   createMetaInsightsView,
   fetchInsightPages,
   formatInsightsCursorHint,
+  formatMetaInsightsView,
   getMetaInsightsFetchLimit,
 } from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import { buildMetricContext } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
-import {
-  formatReportViewResponse,
-  ReportViewInputSchema,
-  ReportViewOutputSchema,
-} from "@cesteral/shared";
+import { ReportViewInputSchema, ReportViewOutputSchema } from "@cesteral/shared";
 
 const TOOL_NAME = "meta_get_insights";
 const TOOL_TITLE = "Get Meta Ads Insights";
@@ -102,8 +99,9 @@ export async function getInsightsLogic(
 ): Promise<GetInsightsOutput> {
   const { metaInsightsService } = resolveSessionServices(sdkContext);
 
-  // Meta's /insights edge gives no total count, so follow the cursor to count
-  // the report instead of guessing from the first page.
+  // One page: this tool makes no Graph call the view does not need. Meta's
+  // /insights edge gives no total count, so totalRows is a lower bound
+  // whenever a cursor comes back.
   const result = await fetchInsightPages(
     (page) =>
       metaInsightsService.getInsights(
@@ -119,7 +117,7 @@ export async function getInsightsLogic(
         },
         context
       ),
-    { limit: getMetaInsightsFetchLimit(input), after: input.after }
+    { limit: getMetaInsightsFetchLimit(input), after: input.after, maxPages: 1 }
   );
 
   let rows = result.data as Record<string, unknown>[];
@@ -153,7 +151,7 @@ export function getInsightsResponseFormatter(result: GetInsightsOutput): McpText
   return [
     {
       type: "text" as const,
-      text: `${summary}\n\n${formatReportViewResponse(result, "Insight data")}${pagination}\n\nTimestamp: ${result.timestamp}`,
+      text: `${summary}\n\n${formatMetaInsightsView(result, "Insight data")}${pagination}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }

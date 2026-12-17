@@ -3,6 +3,7 @@
 
 import {
   createReportView,
+  formatReportViewResponse,
   getReportViewFetchLimit,
   type MetricContext,
   type ReportViewInput,
@@ -11,11 +12,13 @@ import {
 } from "@cesteral/shared";
 
 /**
- * Rows the synchronous insights tools read from Meta before they stop and
- * hand back a cursor. Meta's `/insights` edge returns no total count, so the
- * only way to report a true `totalRows` is to follow `paging.next` to the end.
- * A breakdown report is usually far below this (age x gender is 18 rows); a
- * larger one is counted up to here and its `totalRows` is marked a lower bound.
+ * Rows read from Meta when the caller opts in to an exact count. Meta's
+ * `/insights` edge returns no total count, so the only way to report a true
+ * `totalRows` is to follow `paging.next` to the end. That costs a Graph call
+ * per page the caller never asked to see, so it happens only on request
+ * (`countAllRows`); by default the tools read what the view needs and say
+ * when `totalRows` is a lower bound. A breakdown report is usually far below
+ * this (age x gender is 18 rows); a larger one is counted up to here.
  */
 export const META_INSIGHTS_COUNT_MAX_ROWS = 5_000;
 
@@ -25,9 +28,16 @@ export const META_INSIGHTS_COUNT_MAX_ROWS = 5_000;
  */
 export const META_INSIGHTS_MAX_PAGES = 50;
 
-/** Rows to read for a bounded view: enough to count the whole report, and never fewer than the view itself needs. */
-export function getMetaInsightsFetchLimit(input?: ReportViewInput): number {
-  return Math.max(getReportViewFetchLimit(input), META_INSIGHTS_COUNT_MAX_ROWS);
+/**
+ * Rows to read for a bounded view. By default only what the view shows
+ * (`offset + maxRows`, or the aggregation window); with `countAllRows`, enough
+ * to count the whole report.
+ */
+export function getMetaInsightsFetchLimit(
+  input?: ReportViewInput & { countAllRows?: boolean }
+): number {
+  const viewLimit = getReportViewFetchLimit(input);
+  return input?.countAllRows ? Math.max(viewLimit, META_INSIGHTS_COUNT_MAX_ROWS) : viewLimit;
 }
 
 export interface InsightsPage {
@@ -38,18 +48,20 @@ export interface InsightsPage {
 /**
  * Follow Meta's cursor from `after` until the report is exhausted, `limit`
  * rows are in hand, or the page budget runs out. `nextCursor` is set only
- * when Meta has rows beyond the ones returned.
+ * when Meta has rows beyond the ones returned. Only `countAllRows` callers
+ * walk; everyone else reads a single page.
  */
 export async function fetchInsightPages<TPage extends InsightsPage>(
   fetchPage: (page: { limit: number; after?: string }) => Promise<TPage>,
-  options: { limit: number; after?: string }
+  options: { limit: number; after?: string; maxPages?: number }
 ): Promise<{ data: unknown[]; nextCursor?: string; firstPage: TPage }> {
   const firstPage = await fetchPage({ limit: options.limit, after: options.after });
   const data: unknown[] = [...firstPage.data];
   let after = firstPage.nextCursor;
   let pages = 1;
+  const maxPages = Math.min(options.maxPages ?? META_INSIGHTS_MAX_PAGES, META_INSIGHTS_MAX_PAGES);
 
-  while (after && data.length < options.limit && pages < META_INSIGHTS_MAX_PAGES) {
+  while (after && data.length < options.limit && pages < maxPages) {
     const page = await fetchPage({ limit: options.limit - data.length, after });
     pages++;
     data.push(...page.data);
@@ -69,13 +81,15 @@ export function createMetaInsightsView(params: {
   nextCursor?: string;
   input: ReportViewInput;
   metricContext?: MetricContext;
+  /** How the caller can get an exact count, appended to the lower-bound warning. */
+  exactCountHint?: string;
 }): ReportViewOutput {
   const { rows, nextCursor } = params;
   const warnings = nextCursor
     ? [
         `Meta has more rows than the ${rows.length} read in this call, so totalRows is a lower bound` +
           (params.input.aggregateBy?.length ? " and aggregated totals are partial." : ".") +
-          " Narrow the date range or breakdowns to get an exact count.",
+          (params.exactCountHint ? ` ${params.exactCountHint}` : ""),
       ]
     : [];
 
@@ -105,4 +119,13 @@ export function formatInsightsCursorHint(result: {
   return result.nextCursor && result.nextOffset === null
     ? `\n\nMore results available. Use after: "${result.nextCursor}"`
     : "";
+}
+
+/**
+ * `formatReportViewResponse` for a Meta insights view. `truncated` is also
+ * true when only the cursor has more, and the shared text would then print
+ * "Next offset: null"; the offset note belongs only to offset paging.
+ */
+export function formatMetaInsightsView(result: ReportViewOutput, label: string): string {
+  return formatReportViewResponse({ ...result, truncated: result.nextOffset !== null }, label);
 }
