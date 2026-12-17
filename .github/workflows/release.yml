@@ -80,6 +80,12 @@ jobs:
       - name: Test
         run: pnpm run test
 
+      # Before the scripts suite, as in ci.yml: connector-write-refusal.test.mjs reads each
+      # package's dist/cesteral-manifest.json for the definition hashes it mints tokens over,
+      # and fails on every connector without it (the v1.21.0 release stopped here, before publish).
+      - name: Generate + validate attestation manifests
+        run: pnpm run generate:manifests
+
       - name: Test repo scripts
         run: pnpm run test:scripts
 
@@ -196,6 +202,12 @@ jobs:
       # consumer must fail here rather than after the bytes are immutable on npm.
       - name: Test
         run: pnpm run test
+
+      # Before the scripts suite, as in ci.yml: connector-write-refusal.test.mjs reads each
+      # package's dist/cesteral-manifest.json for the definition hashes it mints tokens over,
+      # and fails on every connector without it (the v1.21.0 release stopped here, before publish).
+      - name: Generate + validate attestation manifests
+        run: pnpm run generate:manifests
 
       - name: Test repo scripts
         run: pnpm run test:scripts
