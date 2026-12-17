@@ -31,7 +31,7 @@ function buildEntitySchemaMarkdown(entityType: AmazonDspCanonicalEntityType): st
 - Query: \`POST ${unifiedEntityPath("query", contract.unified.resource)}\` (${contract.unified.operations.query})
 - Create: \`POST ${unifiedEntityPath("create", contract.unified.resource)}\` (${contract.unified.operations.create}, batch max ${contract.unified.writeBatchMax})
 - Update: ${contract.unified.operations.update ? `\`POST ${unifiedEntityPath("update", contract.unified.resource)}\` (${contract.unified.operations.update})` : `not supported — ${contract.updateUnsupportedReason ?? "no Unified update"}`}
-- Delete: ${contract.unified.operations.delete ? `\`POST ${unifiedEntityPath("delete", contract.unified.resource)}\` (${contract.unified.operations.delete})` : contract.legacyArchive ? `no Unified delete — LEGACY \`PUT ${contract.legacyArchive.pathTemplate} { state: "ARCHIVED" }\` (unverified)` : `not supported — ${contract.deleteUnsupportedReason ?? "no Unified delete"}`}
+- Delete: ${contract.unified.operations.delete ? `\`POST ${unifiedEntityPath("delete", contract.unified.resource)}\` (${contract.unified.operations.delete})` : `not supported — ${contract.deleteUnsupportedReason ?? "no Unified delete"}`}
 - Primary ID field: \`${contract.idField}\`${contract.unified.idFilter ? ` (query filter \`${contract.unified.idFilter}\`)` : " (no query ID filter — cannot be read by ID)"}
 - List filters (\`filters\` keys): ${Object.keys(contract.unified.filterKeys)
     .map((k) => `\`${k}\``)

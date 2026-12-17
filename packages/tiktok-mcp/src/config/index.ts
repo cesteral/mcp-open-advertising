@@ -46,6 +46,11 @@ const ConfigSchema = BaseConfigSchema.extend({
   // Video upload poll configuration
   tiktokVideoUploadPollIntervalMs: z.number().default(20_000),
   tiktokVideoUploadMaxPollAttempts: z.number().default(15),
+
+  // Campaign copy task poll configuration (TikTok advises ~1 minute before the
+  // first result; checks are limited to 2 QPS / 60 QPM per app)
+  tiktokCopyTaskPollIntervalMs: z.number().default(10_000),
+  tiktokCopyTaskMaxPollAttempts: z.number().default(18),
 });
 
 export type AppConfig = z.infer<typeof ConfigSchema>;
@@ -91,6 +96,14 @@ export function parseConfig(): AppConfig {
       : undefined,
     tiktokVideoUploadMaxPollAttempts: process.env.TIKTOK_VIDEO_UPLOAD_MAX_POLL_ATTEMPTS
       ? Number(process.env.TIKTOK_VIDEO_UPLOAD_MAX_POLL_ATTEMPTS)
+      : undefined,
+
+    // Campaign copy task poll configuration
+    tiktokCopyTaskPollIntervalMs: process.env.TIKTOK_COPY_TASK_POLL_INTERVAL_MS
+      ? Number(process.env.TIKTOK_COPY_TASK_POLL_INTERVAL_MS)
+      : undefined,
+    tiktokCopyTaskMaxPollAttempts: process.env.TIKTOK_COPY_TASK_MAX_POLL_ATTEMPTS
+      ? Number(process.env.TIKTOK_COPY_TASK_MAX_POLL_ATTEMPTS)
       : undefined,
   };
 

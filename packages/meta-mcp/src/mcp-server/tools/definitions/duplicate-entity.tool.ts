@@ -16,7 +16,15 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
+  recordedUpstreamTraceId,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -78,6 +86,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any Graph request, or a Graph 4xx rejection) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the copy). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -149,11 +162,20 @@ export async function duplicateEntityLogic(
     options.status_option = input.statusOption;
   }
 
-  const result = (await metaService.duplicateEntity(
-    input.entityId,
-    Object.keys(options).length > 0 ? options : undefined,
-    context
-  )) as Record<string, unknown>;
+  // The write outcome (#422): a failure of the /copies request is classified by
+  // what Graph answered (metaWriteOutcomeOptions); anything that cannot show the
+  // copy did not happen is unknown.
+  let operationId: string | undefined;
+  const result = await withWriteFailureOutcome(metaWriteOutcomeOptions, async (markDispatched) => {
+    const since = markDispatched();
+    const copied = (await metaService.duplicateEntity(
+      input.entityId,
+      Object.keys(options).length > 0 ? options : undefined,
+      context
+    )) as Record<string, unknown>;
+    operationId = sanitizeOperationId(recordedUpstreamTraceId("x-fb-trace-id", since));
+    return copied;
+  });
 
   // Re-read the created copy by its new ID for the canonical `after` snapshot
   // (Meta's /copies returns only IDs). Duplicate has no `before`. Best-effort:
@@ -163,12 +185,21 @@ export async function duplicateEntityLogic(
     ? await captureMetaSnapshot(metaService, input.entityType, copiedId, context)
     : undefined;
 
+  // Graph answered 2xx. Only an answer that names the copy confirms it.
+  const writeOutcome = copiedId
+    ? writeOutcomeApplied(operationId)
+    : writeOutcomeUnknown(
+        "Graph answered 2xx without the copy's id, so the duplicate is not confirmed",
+        operationId
+      );
+
   return {
     result,
     entityType: input.entityType,
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -223,6 +254,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "meta.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic apply: read the source and
       // project it as the copy (landing status + empty new ID). `after` is
       // re-read from the created copy by its new ID. Duplicate has no `before`.
@@ -247,7 +280,7 @@ export const duplicateEntityTool = {
   responseFormatter: duplicateEntityResponseFormatter,
   // The dry run reads the source entity, so its expected post-state carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.result", "$.dryRun", "$.after"],
+    structuredPaths: ["$.result", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

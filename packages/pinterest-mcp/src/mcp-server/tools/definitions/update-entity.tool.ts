@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
 import { getEntityTypeEnum, type PinterestEntityType } from "../utils/entity-mapping.js";
 import {
   runPinterestUpdateDryRun,
@@ -24,6 +25,9 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
@@ -79,6 +83,11 @@ export const UpdateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to, derived from the `data` payload. Present on every response — dry-run and real write alike."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the update did: `applied` when Pinterest's answer carried the updated entity, `refused` (with evidence) when a check ran before any Pinterest request, otherwise `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity update result");
 
@@ -89,6 +98,18 @@ export async function updateEntityLogic(
   input: UpdateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UpdateEntityOutput> {
+  if (input.dry_run === true) return runUpdateEntity(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runUpdateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUpdateEntity(
+  input: UpdateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UpdateEntityOutput> {
   const { pinterestService, boundAdAccountId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
@@ -157,6 +178,7 @@ export async function updateEntityLogic(
     context
   );
 
+  markDispatched();
   const updated = await pinterestService.updateEntity(
     input.entityType as PinterestEntityType,
     { adAccountId: input.adAccountId },
@@ -197,6 +219,7 @@ export async function updateEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -255,6 +278,8 @@ export const updateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "pinterest.update_entity.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // R4-U4: `dry_run` is symbolic apply — Pinterest exposes no native
       // validate / preview / draft mode. Validation runs symbolic business
       // rules; expected post-state is the read-partner snapshot shallow-merged
@@ -296,7 +321,7 @@ export const updateEntityTool = {
   responseFormatter: updateEntityResponseFormatter,
   // The dry run reads the current entity, so its expected post-state carries platform text. The text names only the entity type and ID.
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

@@ -64,7 +64,8 @@ describe("gads_bulk_mutate governance contract (effect class)", () => {
   it("dry_run returns a symbolic effect preview, no API call", async () => {
     const result = await bulkMutateLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(svc.bulkMutate).not.toHaveBeenCalled();
-    expect(result.operationCount).toBe(0);
+    // The requested count, not a result count (live, it read 0 for 2 operations).
+    expect(result.operationCount).toBe(2);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "bulk_mutation",
       summary: { entity_kind: "campaign", requested: 2, partial_failure: true },
@@ -151,7 +152,7 @@ describe("gads_bulk_mutate governance contract (effect class)", () => {
     });
   });
 
-  it("execute falls back to partialFailureError indices when no results array", async () => {
+  it("counts nothing as applied when a partial failure arrives with no results array (#444)", async () => {
     svc.bulkMutate.mockResolvedValueOnce({
       partialFailureError: {
         details: [
@@ -162,9 +163,13 @@ describe("gads_bulk_mutate governance contract (effect class)", () => {
       },
     });
     const result = await bulkMutateLogic({ ...baseInput } as any, ctx, sdk);
-    expect(result.effect?.summary).toMatchObject({ requested: 2, succeeded: 1, failed: 1 });
-    expect(result.successCount).toBe(1);
-    expect(result.failureCount).toBe(1);
+    // Only a result confirms an operation: an operation the error does not name
+    // is not thereby applied, so neither row is `applied` and the batch is unknown.
+    expect(result.effect?.summary).toMatchObject({ requested: 2, succeeded: 0, failed: 2 });
+    expect(result.successCount).toBe(0);
+    expect(result.failureCount).toBe(2);
+    expect(result.results?.map((r) => r.outcome)).toEqual(["unknown", "unknown"]);
+    expect(result.writeOutcome?.state).toBe("unknown");
   });
 
   it("formatter renders a dry-run message without a false success", () => {

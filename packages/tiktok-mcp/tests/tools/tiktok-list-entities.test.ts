@@ -49,12 +49,12 @@ describe("tiktok_list_entities tool", () => {
         {
           campaign_id: "1800000001",
           campaign_name: "Campaign A",
-          status: "CAMPAIGN_STATUS_ENABLE",
+          operation_status: "ENABLE",
         },
         {
           campaign_id: "1800000002",
           campaign_name: "Campaign B",
-          status: "CAMPAIGN_STATUS_DISABLE",
+          operation_status: "DISABLE",
         },
       ];
 

@@ -14,6 +14,12 @@ const TOOL_DESCRIPTION = `Get an estimated audience size for a TikTok targeting 
 Use this to validate and tune targeting before creating ad groups.
 Returns estimated reach and audience size ranges.
 
+\`objectiveType\` is required: TikTok answers a request without it with "objective_type: Missing data for
+required field" (seen live). It is sent as \`objective_type\`, with the optional \`placements\` and
+\`promotionType\` (\`promotion_type\`), beside the \`targetingConfig\` fields in one request body. The SDK carries
+no request schema for this endpoint, so the other fields it may require for an objective (for example
+\`optimization_goal\`) go in \`targetingConfig\`; read TikTok's error message for the one it names.
+
 **Example targeting config:**
 \`\`\`json
 {
@@ -27,9 +33,23 @@ Returns estimated reach and audience size ranges.
 export const GetAudienceEstimateInputSchema = z
   .object({
     advertiserId: z.string().min(1).describe("TikTok Advertiser ID"),
+    objectiveType: z
+      .string()
+      .min(1)
+      .describe("Campaign objective (required by TikTok), e.g. TRAFFIC, REACH or APP_PROMOTION"),
+    placements: z
+      .array(z.string())
+      .optional()
+      .describe("Placements, e.g. ['PLACEMENT_TIKTOK'] (sent as `placements`)"),
+    promotionType: z
+      .string()
+      .optional()
+      .describe("Promotion type for the objective (sent as `promotion_type`)"),
     targetingConfig: z
       .record(z.string(), z.any())
-      .describe("Targeting specification object with demographic and interest criteria"),
+      .describe(
+        "Targeting specification object with demographic and interest criteria; its fields are merged into the request body, and objectiveType / placements / promotionType win over same-named keys"
+      ),
   })
   .describe("Parameters for getting a TikTok audience size estimate");
 
@@ -51,7 +71,15 @@ export async function getAudienceEstimateLogic(
   const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  const estimate = await tiktokService.getAudienceEstimate(input.targetingConfig, context);
+  const estimate = await tiktokService.getAudienceEstimate(
+    {
+      ...input.targetingConfig,
+      objective_type: input.objectiveType,
+      ...(input.placements ? { placements: input.placements } : {}),
+      ...(input.promotionType ? { promotion_type: input.promotionType } : {}),
+    },
+    context
+  );
 
   return {
     estimate: estimate as Record<string, unknown>,
@@ -87,6 +115,8 @@ export const getAudienceEstimateTool = {
       label: "Estimate audience for age and gender targeting",
       input: {
         advertiserId: "1234567890",
+        objectiveType: "TRAFFIC",
+        placements: ["PLACEMENT_TIKTOK"],
         targetingConfig: {
           age: ["AGE_18_24", "AGE_25_34"],
           gender: ["GENDER_FEMALE"],
@@ -98,6 +128,7 @@ export const getAudienceEstimateTool = {
       label: "Estimate audience with interest targeting",
       input: {
         advertiserId: "1234567890",
+        objectiveType: "REACH",
         targetingConfig: {
           age: ["AGE_25_34"],
           location_ids: ["GB"],

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildGAdsDuplicateCopy,
   CAMPAIGN_BIDDING_SELECT_FIELDS,
+  planDuplicateBudget,
 } from "../../src/mcp-server/tools/utils/duplicate-copy.js";
 
 // 2026-09-30 10:00 UTC — the latest calendar date anywhere (UTC+14) is 2026-10-01.
@@ -100,6 +101,13 @@ describe("buildGAdsDuplicateCopy — bidding", () => {
         "campaign.manual_cpc.enhanced_cpc_enabled",
       ])
     );
+    // basis: v26 answers PROHIBITED_FIELD_IN_SELECT_CLAUSE for these four
+    // (live 400, 2026-12-11); the v26 campaign field reference lists none of them.
+    for (const scheme of ["maximize_conversions", "maximize_conversion_value"]) {
+      for (const p of ["cpc_bid_ceiling_micros", "cpc_bid_floor_micros"]) {
+        expect(CAMPAIGN_BIDDING_SELECT_FIELDS).not.toContain(`campaign.${scheme}.${p}`);
+      }
+    }
     // Parameterless schemes are identified by the type alone, never selected.
     expect(CAMPAIGN_BIDDING_SELECT_FIELDS.some((f) => f.startsWith("campaign.manual_cpm"))).toBe(
       false
@@ -163,5 +171,47 @@ describe("buildGAdsDuplicateCopy — status", () => {
     const { payload, ignoredStatus } = build(campaign(), { status: "ENABLED" });
     expect(payload.status).toBe("PAUSED");
     expect(ignoredStatus).toBe("ENABLED");
+  });
+});
+
+// `Resources__CampaignBudget.explicitlyShared` (v26 Discovery): a budget that is
+// not explicitly shared cannot serve a second campaign.
+describe("planDuplicateBudget", () => {
+  const payload = { campaignBudget: "customers/1/campaignBudgets/9" };
+  const row = (budget: Record<string, unknown> | undefined) => ({
+    campaign: { id: "111" },
+    ...(budget ? { campaignBudget: budget } : {}),
+  });
+
+  it("reuses an explicitly shared budget", () => {
+    expect(
+      planDuplicateBudget(row({ amountMicros: "1", explicitlyShared: true }), payload)
+    ).toEqual({ kind: "reuse" });
+  });
+
+  it("reuses the source's reference when no budget was read beside the campaign", () => {
+    expect(planDuplicateBudget(row(undefined), payload)).toEqual({ kind: "reuse" });
+  });
+
+  it("leaves a budget named in options to the caller", () => {
+    expect(
+      planDuplicateBudget(row({ amountMicros: "1", explicitlyShared: false }), payload, {
+        campaignBudget: "customers/1/campaignBudgets/10",
+      })
+    ).toEqual({ kind: "reuse" });
+  });
+
+  it("a budget without explicitlyShared is not taken as shared", () => {
+    const plan = planDuplicateBudget(row({ amountMicros: "5000000" }), payload);
+    expect(plan.kind).toBe("new");
+    if (plan.kind === "new") {
+      expect(plan.budget).toEqual({ explicitlyShared: false, amountMicros: "5000000" });
+    }
+  });
+
+  it("refuses a non-shared budget whose amount could not be read", () => {
+    expect(() =>
+      planDuplicateBudget(row({ period: "DAILY", explicitlyShared: false }), payload)
+    ).toThrow(/amountMicros could not be read/);
   });
 });

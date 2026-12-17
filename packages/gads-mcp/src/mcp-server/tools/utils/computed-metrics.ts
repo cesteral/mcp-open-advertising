@@ -23,15 +23,27 @@ export interface ComputedMetrics {
   cpm: number | null;
 }
 
+/**
+ * A metric by its GAQL name. The REST answer uses the camelCase JSON name
+ * (`costMicros`, `conversionsValue`), as a live `googleAds:search` row did on
+ * 2026-12-11; the snake_case name is read too, for rows shaped that way.
+ */
+function metric(metrics: Record<string, unknown>, snake: string): unknown {
+  const camel = snake.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
+  return metrics[camel] ?? metrics[snake];
+}
+
 export function computeMetrics(metrics: Record<string, unknown>): ComputedMetrics {
-  const cost = Number(metrics.cost_micros || 0) / 1_000_000;
-  const conversions = Number(metrics.conversions || 0);
-  const conversionsValue = Number(metrics.conversions_value || 0);
-  const impressions = Number(metrics.impressions || 0);
+  const cost = Number(metric(metrics, "cost_micros") || 0) / 1_000_000;
+  const conversions = Number(metric(metrics, "conversions") || 0);
+  const rawConversionsValue = metric(metrics, "conversions_value");
+  const impressions = Number(metric(metrics, "impressions") || 0);
 
   return {
     cpa: conversions > 0 ? cost / conversions : null,
-    roas: cost > 0 ? conversionsValue / cost : null,
+    // conversions_value is not among the default metrics: unselected, ROAS is
+    // unknown (null), not 0.
+    roas: cost > 0 && rawConversionsValue !== undefined ? Number(rawConversionsValue) / cost : null,
     cpm: impressions > 0 ? (cost / impressions) * 1000 : null,
   };
 }

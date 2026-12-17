@@ -12,6 +12,50 @@ import { filterSpecByOperationIds } from "./lib/filter-spec.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = path.resolve(__dirname, "..");
 
+/**
+ * Enum schemas whose members name third-party companies. This open-source repo
+ * names no company other than the platforms, so each becomes a plain string
+ * with a neutral description. A plain string rather than a shortened enum,
+ * because forecast responses are parsed through these schemas and a value
+ * Amazon returns must still parse.
+ */
+const THIRD_PARTY_ENUM_SCHEMAS: Record<string, string> = {
+  DSPIASViewabilityStandardType: "The viewability standard.",
+};
+
+function neutraliseThirdPartyEnums(schemas: Record<string, unknown>): void {
+  for (const [name, description] of Object.entries(THIRD_PARTY_ENUM_SCHEMAS)) {
+    const schema = schemas[name] as Record<string, unknown> | undefined;
+    if (!schema) continue;
+    delete schema.enum;
+    schema.type = "string";
+    schema.description = description;
+  }
+}
+
+/**
+ * Response fields the spec marks required that Amazon leaves out. The service
+ * parses responses through the generated schemas, so a field Amazon omits must
+ * be optional or a valid answer is refused.
+ *
+ * Live, 2026-12-11 (EU host): POST /adsApi/v1/retrieve/campaignForecasts/dsp
+ * for a campaign with no active flights answered 207 with a flight forecast of
+ * only `{ warnings: [{ code: "ORDER_FORECAST_NO_ACTIVE_FLIGHTS" }] }`: no
+ * `flightId`, no forecast dates, and a warning with no `message`.
+ */
+const LIVE_OPTIONAL_RESPONSE_FIELDS: Record<string, string[]> = {
+  DSPFlightForecast: ["flightId", "forecastEndDateTime", "forecastStartDateTime"],
+  DSPWarning: ["message"],
+};
+
+function relaxLiveOptionalFields(schemas: Record<string, unknown>): void {
+  for (const [name, fields] of Object.entries(LIVE_OPTIONAL_RESPONSE_FIELDS)) {
+    const schema = schemas[name] as { required?: string[] } | undefined;
+    if (!schema?.required) continue;
+    schema.required = schema.required.filter((f) => !fields.includes(f));
+  }
+}
+
 async function main(): Promise<void> {
   const cfg = V1_SCHEMA_EXTRACTION_CONFIG;
   const specPath = path.resolve(PACKAGE_ROOT, cfg.inputSpecPath);
@@ -32,6 +76,8 @@ async function main(): Promise<void> {
 
   const fullSpec = JSON.parse(raw);
   const filtered = filterSpecByOperationIds(fullSpec, cfg.rootOperations);
+  neutraliseThirdPartyEnums(filtered.components.schemas);
+  relaxLiveOptionalFields(filtered.components.schemas);
 
   const filteredAbs = path.resolve(PACKAGE_ROOT, cfg.output.filteredSpecPath);
   await fs.mkdir(path.dirname(filteredAbs), { recursive: true });

@@ -24,7 +24,7 @@ env_vars = ["TTD_API_TOKEN"]
 command = "npx"
 args = ["-y", "@cesteral/gads-mcp"]
 env = { MCP_TRANSPORT_MODE = "stdio" }
-env_vars = ["GADS_DEVELOPER_TOKEN", "GADS_CLIENT_ID", "GADS_CLIENT_SECRET", "GADS_REFRESH_TOKEN"]
+env_vars = ["GADS_CLIENT_ID", "GADS_CLIENT_SECRET", "GADS_REFRESH_TOKEN"]
 
 [mcp_servers.cesteral-meta]
 command = "npx"

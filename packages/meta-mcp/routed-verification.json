@@ -1,0 +1,33 @@
+{
+  "package": "meta-mcp",
+  "tools": {
+    "meta_adjust_bids": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1)."
+    },
+    "meta_attach_creative": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1)."
+    },
+    "meta_bulk_create_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1)."
+    },
+    "meta_bulk_update_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1)."
+    },
+    "meta_bulk_update_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1)."
+    },
+    "meta_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1)."
+    },
+    "meta_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1)."
+    }
+  }
+}

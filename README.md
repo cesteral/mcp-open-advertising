@@ -96,12 +96,15 @@ Intelligence layers governance and orchestration on top:
 | [sa360-mcp](packages/sa360-mcp)           | SA360 Reporting API v0 + DS v2    | 18    | OAuth2 refresh token            |
 | [pinterest-mcp](packages/pinterest-mcp)   | Pinterest Ads API v5              | 24    | Bearer token                    |
 | [snapchat-mcp](packages/snapchat-mcp)     | Snapchat Ads API v1               | 25    | Bearer token                    |
-| [amazon-dsp-mcp](packages/amazon-dsp-mcp) | Amazon Ads Unified API (DSP)      | 28    | Bearer token                    |
+| [amazon-dsp-mcp](packages/amazon-dsp-mcp) | Amazon Ads Unified API (DSP)      | 30    | Bearer token                    |
 | [msads-mcp](packages/msads-mcp)           | Microsoft Advertising API v13     | 28    | Access token + developer token  |
-| [dbm-mcp](packages/dbm-mcp)               | Bid Manager API v2                | 6     | Google OAuth2                   |
+| [dbm-mcp](packages/dbm-mcp)               | Bid Manager API v2                | 8     | Google OAuth2                   |
 
-Thirteen servers, 324 tools. Tool counts are the live registered total per
+Thirteen servers, 326 tools. Tool counts are the live registered total per
 server, including each server's `*_search_tools` discovery tool.
+
+Which tools have been run against a live ad account, and when, is listed in
+[docs/verification-status.md](docs/verification-status.md).
 
 ### What Every Server Ships
 

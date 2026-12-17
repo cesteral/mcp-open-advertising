@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import { assertAccountScope } from "@cesteral/shared";
 import { getEntityTypeEnum, type TikTokEntityType } from "../utils/entity-mapping.js";
 import {
   elicitBulkDeleteConfirmation,
@@ -11,7 +11,15 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  outcomeOfSuccessData,
+  tiktokWriteOutcomeOptions,
+} from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -82,6 +90,11 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the delete did: `applied` (TikTok answered `code: 0` with a data object), `refused` (with evidence: a declined confirmation or other check before any TikTok request, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer without a data object). Present on every answer of a real delete, error answers included; absent on a dry run, which deletes nothing."
+      ),
   })
   .describe("Entity delete result");
 
@@ -116,57 +129,92 @@ export async function deleteEntityLogic(
     };
   }
 
-  const confirmed = await elicitBulkDeleteConfirmation({
-    count: input.entityIds.length,
-    entityLabel: input.entityType,
-    impactPreview: input.entityIds,
-    sdkContext,
-  });
-  if (!confirmed) {
+  // The write outcome (#422): a decline or a failure before the TikTok request is
+  // a refusal with evidence; a failure of the request is classified by what
+  // TikTok answered (tiktokWriteOutcomeOptions); anything that cannot show the
+  // delete did not happen is unknown.
+  return withWriteFailureOutcome(tiktokWriteOutcomeOptions, async (markDispatched) => {
+    const confirmed = await elicitBulkDeleteConfirmation({
+      count: input.entityIds.length,
+      entityLabel: input.entityType,
+      impactPreview: input.entityIds,
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        deleted: false,
+        entityType: input.entityType,
+        entityIds: input.entityIds,
+        successCount: 0,
+        failureCount: 0,
+        results: [],
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
+      };
+    }
+
+    const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+
+    markDispatched();
+    const answer = await tiktokService.deleteEntity(
+      input.entityType as TikTokEntityType,
+      input.entityIds,
+      context
+    );
+
+    // TikTok answered `code: 0`. Only a data object confirms the delete; any other
+    // answer leaves it unsettled, so it is unknown rather than applied or refused.
+    const writeOutcome = outcomeOfSuccessData(answer, "the delete");
+    if (writeOutcome.state !== "applied") {
+      return {
+        confirmed: true,
+        deleted: false,
+        entityType: input.entityType,
+        entityIds: input.entityIds,
+        successCount: 0,
+        failureCount: input.entityIds.length,
+        results: input.entityIds.map((entityId) => ({
+          entityId,
+          success: false,
+          error: "TikTok did not confirm the delete (see writeOutcome); it may have been applied",
+        })),
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome,
+      };
+    }
+
+    // The TikTok delete call is whole-batch: it resolves only when the batch was
+    // accepted, so the effect is emitted with the full requested count.
+    const effect: EffectResult = {
+      effectKind: EFFECT_KIND,
+      summary: {
+        entity_kind: input.entityType,
+        requested: input.entityIds.length,
+        succeeded: input.entityIds.length,
+        failed: 0,
+        partial_success: false,
+      },
+    };
+
     return {
-      confirmed: false,
-      declineReason: "user_declined",
-      deleted: false,
+      confirmed: true,
+      deleted: true,
       entityType: input.entityType,
       entityIds: input.entityIds,
-      successCount: 0,
+      successCount: input.entityIds.length,
       failureCount: 0,
-      results: [],
+      results: input.entityIds.map((entityId) => ({ entityId, success: true })),
       timestamp: new Date().toISOString(),
+      effect,
       dispatchedCapability,
+      writeOutcome,
     };
-  }
-
-  const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
-
-  await tiktokService.deleteEntity(input.entityType as TikTokEntityType, input.entityIds, context);
-
-  // The TikTok delete call is whole-batch: it resolves only when the batch was
-  // accepted, so the effect is emitted with the full requested count.
-  const effect: EffectResult = {
-    effectKind: EFFECT_KIND,
-    summary: {
-      entity_kind: input.entityType,
-      requested: input.entityIds.length,
-      succeeded: input.entityIds.length,
-      failed: 0,
-      partial_success: false,
-    },
-  };
-
-  return {
-    confirmed: true,
-    deleted: true,
-    entityType: input.entityType,
-    entityIds: input.entityIds,
-    successCount: input.entityIds.length,
-    failureCount: 0,
-    results: input.entityIds.map((entityId) => ({ entityId, success: true })),
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+  });
 }
 
 /**
@@ -263,6 +311,8 @@ export const deleteEntityTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "tiktok.delete_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -290,5 +340,9 @@ export const deleteEntityTool = {
   logic: deleteEntityLogic,
   responseFormatter: deleteEntityResponseFormatter,
   // Unlike meta, the TikTok delete dry run is symbolic (no read), and the delete response is discarded.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries TikTok's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

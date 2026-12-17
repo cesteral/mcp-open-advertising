@@ -107,7 +107,8 @@ describe("dv360_manage_custom_bidding_script", () => {
           "algo-1",
           "function bid() { return 1; }",
           expect.objectContaining({ advertiserId: "adv-1" }),
-          expect.any(Object)
+          expect.any(Object),
+          expect.any(Function) // onDispatch
         );
         expect(mockDv360Service.createCustomBiddingScript).toHaveBeenCalledWith(
           "algo-1",

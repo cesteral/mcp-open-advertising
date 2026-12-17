@@ -6,6 +6,16 @@ Guidance for Claude Code (claude.ai/code) when working in this repository. The p
 
 Cesteral is an AI-native programmatic advertising optimization platform built on independent MCP (Model Context Protocol) servers — one per ad platform — plus a shared workspace package. Each server is purpose-built around the platform's API client and auth model.
 
+## Public Repository: Name Only the Ad Platforms
+
+This repo is open source. Everything written for it is public: code, comments, docs, tests, fixtures, verification ledgers, commit messages, branch names, PR descriptions and issues. Name only the ad platforms and their documented APIs, never anyone else.
+
+- **No agencies, holding companies, clients or employers**, by name, abbreviation or brand, and no account, seat, partner or advertiser named after one.
+- **No details of real accounts used for testing**: no account, advertiser, partner, profile, campaign, creative or asset IDs, no account names, and no currency, country or account count that singles one out. In a ledger, PR or commit, write "the test account", "the test advertiser" or "a second advertiser".
+- **IDs in examples and tests** are either the platform's own documentation examples or obvious placeholders (`123456789`, `act_123`).
+- **Vendor specs** can carry third-party names in examples or enum values. Strip them in the generator, not by hand-editing generated output (`pinterest-mcp/scripts/generate-types.ts`, `amazon-dsp-mcp/scripts/generate-schemas.ts`).
+- **Before you push or open a PR**, check your diff, commit message and PR body for any of the above. Rewriting public history afterwards is costly and never complete.
+
 ## Essential Commands
 
 ```bash
@@ -85,7 +95,7 @@ Each server has its own `MCP_AUTH_MODE` enum; the canonical list is in each pack
 - Every server accepts `jwt` (HS256 shared-secret tokens, service-to-service) and `oauth` (JWKS verification of tokens from an external authorization server, for MCP OAuth clients; `MCP_OAUTH_ISSUER`, `MCP_JWKS_URI`, `MCP_RESOURCE_URI`; `packages/shared/src/auth/oauth-jwks.ts`) besides its platform mode and `none`. A token is never retried in the other mode
 - `jwt` / `oauth` scopes `mcp:read` / `mcp:write` are enforced per `tools/call` with HTTP 403 `insufficient_scope`, only for a token that carries a `scope` claim (no claim = unrestricted). A held session takes a changed token only when it is the same principal's and removes no permission (`auth/session-widening.ts`), so a client can step up on the session it has; see [http-transport-security.md](docs/architecture/http-transport-security.md)
 - **400 vs 401 on a failed `verify` (#445).** A missing or malformed header that is a connection setting, not a secret (an advertiser/account/customer id, a developer token, an OAuth client id, an invalid Google auth type), is thrown as `authSettingError()` from `@cesteral/shared` and answered with HTTP 400 (JSON-RPC `-32600` on the 2026-07-28 path), with the usual `error`/`hint` and no challenge. Everything else stays 401. A parser checks its secret headers first, so a request carrying no credential at all is still a 401. Callers can then tell "fix the connection's configuration" from "the credential is dead"
-- **Account-unbound sessions (#447).** TikTok, Pinterest, Snapchat, Amazon DSP and Microsoft Ads open a session for a valid credential that names no ad account (no advertiser / profile / `X-MSAds-Account-Id` header; MS Ads still needs `X-MSAds-Customer-Id`). The verification carries `accountUnbound`, the transport stores it in the session's auth context, and `registerToolsFromDefinitions` then refuses every tool not declared `accountFree: true` (a field beside `untrustedContent`, so it moves no hash) with `-32600` `account_not_selected`, before admission or logic. Account-free tools: each server's account-listing tool and `*_search_tools`. Gaining or losing an account is a new session, never a rebind (`session-widening.ts`). A new tool that needs no account may declare `accountFree`; one that touches an account must not
+- **Account-unbound sessions (#447).** TikTok, Pinterest, Snapchat, Amazon DSP and Microsoft Ads open a session for a valid credential that names no ad account (no advertiser / profile / `X-MSAds-Account-Id` header; MS Ads still needs `X-MSAds-Customer-Id`). The verification carries `accountUnbound`, the transport stores it in the session's auth context, and `registerToolsFromDefinitions` then refuses every tool `isAccountFreeTool` does not name with `-32600` `account_not_selected`, before input parsing, admission or logic (the tool definitions carry no flag, so no hash moves). Account-free tools: `ACCOUNT_LISTING_TOOLS` (`assert-account-scope.ts`, the one list that also exempts them from the `X-Cesteral-Allowed-Accounts` allowlist) and `*_search_tools`. Gaining or losing an account is a new session, never a rebind (`session-widening.ts`). A new account-listing tool is added to that list; one that touches an account must not be
 - `jwt` mode requires `MCP_AUTH_SECRET_KEY`; `jwt` and `oauth` expose the RFC 9728 endpoint at `/.well-known/oauth-protected-resource`. In `oauth` mode `authorization_servers` defaults to `MCP_OAUTH_ISSUER`. In `jwt` mode the document lists `authorization_servers` only when `MCP_AUTHORIZATION_SERVERS` is set; without it the server logs `oauth_prm_incomplete` at startup, because an MCP OAuth client then has no way to find a token issuer (#246)
 - Every 401 from `/mcp` goes through the factory's `unauthorized()` helper, which adds `WWW-Authenticate` where the mode has a Bearer credential: `jwt` and `oauth` (with `resource_metadata`) and the `*-bearer` platform modes. The `*-headers` and `ttd-token` modes get no challenge, because their credentials travel in custom headers
 - **Cache hints (#248, MCP 2026-07-28 `ttlMs`/`cacheScope`)** are set once in `createPlatformMcpServer()`: `tools/list`, `prompts/list`, `resources/templates/list` and the static schema/fields/examples resources are `public` for 1h; `resources/list` is `public` only on a server with no `report-csv://` (its listing is per-session); `report-csv://` is always `private`, with a TTL capped at the entry's own expiry. Only 2026-07-28 results carry the fields, so 2025-era clients never see them; `scripts/lib/cache-hints.test.mjs` and `packages/shared/tests/utils/cache-hints-wire.test.ts` drive the SDK's `createMcpHandler` directly
@@ -127,19 +137,19 @@ The governance layer parses a governed write's read partner `structuredContent` 
 
 Platform quirks that are easy to forget live next to the code, in `packages/<server>/CLAUDE.md`. Claude Code loads that file when you work in the package; read it before changing the package's tools or clients.
 
-| Package          | Notes cover                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `dv360-mcp`      | Hard delete, archive-before-delete, duplicate landing non-running; the dynamic schema pattern          |
-| `ttd-mcp`        | REST + GraphQL only; bulk operations; sandbox-only `ttd_graphql_mutation_bulk`; sandbox mode           |
-| `linkedin-mcp`   | `/rest/` surface and uploads (#210), Rest.li 2.0 queries, targeting names, what is verified            |
-| `tiktok-mcp`     | Advertiser-ID header in HTTP mode, uploads, Upgraded Smart+ tools (legacy create path ends 2027-01-01) |
-| `meta-mcp`       | Graph API v27 field lists, the v26/v27 targeting changes (#229, #378)                                  |
-| `gads-mcp`       | `gads_duplicate_entity` (campaigns only, always `PAUSED`)                                              |
-| `cm360-mcp`      | `profileId` on every call, profile discovery, report schedules                                         |
-| `pinterest-mcp`  | `bookmark` pagination, video-only media upload, duplicate                                              |
-| `snapchat-mcp`   | Ad Squads, cursor pagination, duplicate                                                                |
-| `amazon-dsp-mcp` | Unified API entity surface (#234), reporting scope, LwA refresh-token auth                             |
-| `sa360-mcp`      | Read-only entity API; offline conversions are the only governed writes                                 |
+| Package          | Notes cover                                                                                                                                        |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dv360-mcp`      | Hard delete, archive-before-delete, duplicate landing non-running; the dynamic schema pattern                                                      |
+| `ttd-mcp`        | REST + GraphQL only; bulk operations; sandbox-only `ttd_graphql_mutation_bulk`; sandbox mode                                                       |
+| `linkedin-mcp`   | `/rest/` surface and uploads (#210), Rest.li 2.0 queries, targeting names, what is verified                                                        |
+| `tiktok-mcp`     | Advertiser-ID header in HTTP mode, advertiser listing (app id + secret, #447), uploads, Upgraded Smart+ tools (legacy create path ends 2027-01-01) |
+| `meta-mcp`       | Graph API v27 field lists, the v26/v27 targeting changes (#229, #378)                                                                              |
+| `gads-mcp`       | `gads_duplicate_entity` (campaigns only, always `PAUSED`)                                                                                          |
+| `cm360-mcp`      | `profileId` on every call, profile discovery, report schedules                                                                                     |
+| `pinterest-mcp`  | `bookmark` pagination, video-only media upload, duplicate                                                                                          |
+| `snapchat-mcp`   | Ad Squads, cursor pagination, duplicate                                                                                                            |
+| `amazon-dsp-mcp` | Unified API entity surface (#234), reporting scope, LwA refresh-token auth                                                                         |
+| `sa360-mcp`      | Read-only entity API; governed writes are effect-class: offline conversions and the report submit                                                  |
 
 `dbm-mcp` and `msads-mcp` have no notes of this kind.
 

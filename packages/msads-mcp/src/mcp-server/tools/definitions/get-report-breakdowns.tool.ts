@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertAccountScope } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   arrayRowsToRecords,
@@ -83,6 +84,12 @@ export async function getReportBreakdownsLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<GetReportBreakdownsOutput> {
+  // The body names an account; the session header pins one. They must match.
+  assertAccountScope(
+    input.accountId,
+    resolveSessionServices(sdkContext).boundAccountId,
+    "accountId"
+  );
   const { msadsReportingService } = resolveSessionServices(sdkContext);
 
   let resolvedStartDate = input.startDate;

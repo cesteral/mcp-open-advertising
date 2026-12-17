@@ -127,24 +127,24 @@ describe("LinkedInService", () => {
     // LinkedIn's official python client addresses it as `/adAccounts/{id}` with
     // `path_keys={"id": 123}` and expects the path `/adAccounts/123`. This used
     // to send `/rest/adAccounts/urn%3Ali%3AsponsoredAccount%3A123`.
-    const URN = "urn:li:sponsoredAccount:508915158";
+    const URN = "urn:li:sponsoredAccount:500000001";
 
     it("GETs /rest/adAccounts/{numericId}", async () => {
-      mockHttpClient.get.mockResolvedValueOnce({ id: 508915158 });
+      mockHttpClient.get.mockResolvedValueOnce({ id: 500000001 });
       await service.getEntity("adAccount", URN, undefined);
-      expect(mockHttpClient.get.mock.calls[0][0]).toBe("/rest/adAccounts/508915158");
+      expect(mockHttpClient.get.mock.calls[0][0]).toBe("/rest/adAccounts/500000001");
     });
 
     it("PARTIAL_UPDATEs /rest/adAccounts/{numericId}", async () => {
       mockHttpClient.patch.mockResolvedValueOnce({});
       await service.updateEntity("adAccount", URN, undefined, { name: "Renamed" });
-      expect(mockHttpClient.patch.mock.calls[0][0]).toBe("/rest/adAccounts/508915158");
+      expect(mockHttpClient.patch.mock.calls[0][0]).toBe("/rest/adAccounts/500000001");
     });
 
     it("DELETEs /rest/adAccounts/{numericId}", async () => {
       mockHttpClient.delete.mockResolvedValueOnce({});
       await service.deleteEntity("adAccount", URN, undefined);
-      expect(mockHttpClient.delete.mock.calls[0][0]).toBe("/rest/adAccounts/508915158");
+      expect(mockHttpClient.delete.mock.calls[0][0]).toBe("/rest/adAccounts/500000001");
     });
 
     it("accepts a bare numeric id and rejects a non-account URN", async () => {

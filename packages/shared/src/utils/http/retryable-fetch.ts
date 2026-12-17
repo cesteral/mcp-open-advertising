@@ -11,7 +11,17 @@
 
 import type { Logger } from "pino";
 import { McpError, ErrorHandler, JsonRpcErrorCode } from "../mcp-errors.js";
-import { fetchWithTimeout } from "./fetch-with-timeout.js";
+import { fetchWithTimeout, readErrorBody } from "./fetch-with-timeout.js";
+import {
+  assertWaitFits,
+  awaitWithinBudget,
+  claimAttemptMs,
+  getTimeBudget,
+  isTimeBudgetStop,
+  noteWriteDispatch,
+  runInAttemptScope,
+  runInHeadersScope,
+} from "./time-budget.js";
 import type { RequestContext } from "../observability/request-context.js";
 import { setSpanAttribute } from "../observability/telemetry.js";
 import {
@@ -98,6 +108,47 @@ export interface RetryableRequestOptions {
    * To retry a non-idempotent method anyway, set {@link retryNonIdempotent}.
    */
   isRetryable?: (status: number, errorBody: string) => boolean;
+  /**
+   * Show that a 429 is the PLATFORM's own throttle, answered without running
+   * the request. Consulted only for a 429 on a method that is not idempotent
+   * by HTTP semantics (POST).
+   *
+   * Without it (the default) a POST is never re-sent after a 429: a 429 can
+   * come from a proxy or load balancer in front of the platform, and one of
+   * those does not show that the first attempt never ran, so a re-send could
+   * duplicate a create. Supply it only where the platform documents a throttle
+   * code in its error body that it answers instead of processing the call
+   * (e.g. Microsoft Advertising 117/4204, Meta Graph 4/17/32/613). Return true
+   * only for a body that carries such a code; a plain-text or unrecognised 429
+   * must return false. Idempotent methods (GET, PUT, PATCH, DELETE) are
+   * re-sent after a 429 regardless.
+   *
+   * It does not make a 429 retryable; the status/body decision ({@link isRetryable})
+   * still applies first. {@link retryNonIdempotent} overrides it.
+   */
+  isPlatformThrottle?: (status: number, errorBody: string) => boolean;
+  /**
+   * Whether a 429 answer carries the platform's documented evidence that it was
+   * rejected without being processed (#493). Asked for every 429 to a write,
+   * whatever its method, together with {@link isPlatformThrottle}. A write re-sent
+   * after a 429 that neither hook confirms is marked
+   * `earlierAttemptMayHaveApplied`, because an unconfirmed 429 (a proxy's, a
+   * redirect target's) does not show the first attempt never ran. The `Response`
+   * is passed so a hook can check `redirected` and the final `url`. It does not
+   * make a 429 retryable or a POST re-sendable; it only decides that marking.
+   */
+  isRejectedWithoutProcessing?: (status: number, errorBody: string, response: Response) => boolean;
+  /**
+   * The request cannot change anything upstream although its method is POST
+   * (a GraphQL query, a search or report-read endpoint, a batch GET). It is
+   * treated like a GET for retry: a 429 and a 5xx are both re-sent, and a
+   * re-send is not marked `earlierAttemptMayHaveApplied`.
+   *
+   * Set it ONLY where the caller can prove the request carries no write. When
+   * in doubt it is a write: a wrongly marked write is re-sent and can be
+   * duplicated.
+   */
+  readOnly?: boolean;
   /**
    * Allow retrying methods that are not idempotent by HTTP semantics (POST).
    *
@@ -189,6 +240,17 @@ const READ_ONLY_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"
  */
 export const EARLIER_ATTEMPT_MAY_HAVE_APPLIED = "earlierAttemptMayHaveApplied";
 
+/**
+ * `McpError.data` marker an envelope validator sets on a retryable 2xx envelope
+ * error whose code the platform documents as a throttle that rejects the call
+ * without running it (TikTok's 40100 and 40132). Re-sending a write after such
+ * an answer does not make the earlier attempt ambiguous, just as re-sending
+ * after a 429 its client's hook confirms does not, so the re-send is not marked
+ * {@link EARLIER_ATTEMPT_MAY_HAVE_APPLIED}. A package sets it only with a cited
+ * vendor basis; without it every retried envelope error marks the re-send.
+ */
+export const REJECTED_WITHOUT_PROCESSING = "rejectedWithoutProcessing";
+
 function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
@@ -213,20 +275,26 @@ export const IDEMPOTENT_RETRY_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Is this method safe to re-send after an ambiguous failure?
+ * Is this request safe to re-send after an ambiguous failure?
  *
- * 429 is always safe: the platform rejected the request WITHOUT processing it,
- * so nothing was committed. Every other retryable status (5xx) is ambiguous —
- * the client cannot tell a rejected request from a committed one whose response
- * was lost — so it is only safe for methods that cannot duplicate a resource.
+ * Idempotent methods always are. A non-idempotent method (POST) is re-sent
+ * only after a 429 that the client's `isPlatformThrottle` hook confirms is the
+ * platform's own throttle, which answers without processing the call. An
+ * unconfirmed 429 may come from a proxy or load balancer, which does not show
+ * that the first attempt never ran, and every 5xx is ambiguous (the platform
+ * may have committed the write before the response was lost).
  *
  * Applied on top of the status/body decision, whether that came from the
  * default or from a caller's `isRetryable`. Callers with POST endpoints that are
  * genuinely safe to re-send opt in with `retryNonIdempotent`.
  */
-function isMethodSafeToResend(status: number, method: string): boolean {
-  if (status === 429) return true;
-  return IDEMPOTENT_RETRY_METHODS.has(method.toUpperCase());
+function isMethodSafeToResend(
+  status: number,
+  method: string,
+  platformThrottleConfirmed: boolean
+): boolean {
+  if (IDEMPOTENT_RETRY_METHODS.has(method.toUpperCase())) return true;
+  return status === 429 && platformThrottleConfirmed;
 }
 
 /**
@@ -246,10 +314,12 @@ export interface ObservedRetryPolicy {
    */
   resendSafeMethodsOn5xx: string[];
   /**
-   * Statuses that are safe to re-send for ANY method, including POST, because
-   * the platform rejected the request without processing it.
+   * Statuses a non-idempotent write (POST) is re-sent on, but ONLY when the
+   * client's `isPlatformThrottle` hook shows the 429 is the platform's own
+   * throttle. Empty when the client has no such hook, which is the default: a
+   * POST is then never re-sent after any status.
    */
-  resendSafeForAllMethods: number[];
+  resendNonIdempotentOnConfirmedThrottle: number[];
   /** Total requests a client should expect, including the first. */
   maxTotalAttempts: number;
 }
@@ -269,20 +339,25 @@ export interface ObservedRetryPolicy {
  * @param isRetryable The client's error-class override, if it has one. Omit to
  *   describe the shared default.
  * @param maxRetries The client's retry budget. Omit for {@link DEFAULT_MAX_RETRIES}.
+ * @param hasPlatformThrottleHook True when the client supplies `isPlatformThrottle`.
+ *   The hook reads an error body, which a probe has none of, so its presence is
+ *   passed rather than executed.
  */
 export function describeRetryPolicy(
   isRetryable?: (status: number, errorBody: string) => boolean,
-  maxRetries: number = DEFAULT_MAX_RETRIES
+  maxRetries: number = DEFAULT_MAX_RETRIES,
+  hasPlatformThrottleHook: boolean = false
 ): ObservedRetryPolicy {
   const decide = isRetryable ?? ((status: number) => isRetryableStatus(status));
   const retryOnStatus = PROBE_STATUSES.filter((status) => decide(status, ""));
   return {
     retryOnStatus: [...retryOnStatus],
     resendSafeMethodsOn5xx: [...IDEMPOTENT_RETRY_METHODS].sort(),
-    // Derived from the live guard, not restated: `isMethodSafeToResend` returns
-    // true for these regardless of method, which is precisely why "POST is never
-    // retried" is not an accurate description of this fleet.
-    resendSafeForAllMethods: retryOnStatus.filter((status) => isMethodSafeToResend(status, "POST")),
+    // Derived from the live guard, not restated: the statuses a POST may be
+    // re-sent on once the client's hook confirms them.
+    resendNonIdempotentOnConfirmedThrottle: retryOnStatus.filter((status) =>
+      isMethodSafeToResend(status, "POST", hasPlatformThrottleHook)
+    ),
     maxTotalAttempts: maxRetries + 1,
   };
 }
@@ -379,6 +454,20 @@ function calculateBackoff(
   return applyBackoffJitter(Math.min(initialBackoffMs * Math.pow(2, attempt), maxBackoffMs));
 }
 
+/**
+ * The origin of a response's final URL, as error data (#493). Never the path or
+ * query, where a signed redirect target can carry a credential.
+ */
+function responseOriginOf(url: string): { responseOrigin?: string } {
+  if (!url) return {};
+  try {
+    const origin = new URL(url).origin;
+    return origin && origin !== "null" ? { responseOrigin: origin } : {};
+  } catch {
+    return {};
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Core retry loop
 // ---------------------------------------------------------------------------
@@ -386,7 +475,9 @@ function calculateBackoff(
 /**
  * Execute a fetch request with exponential backoff retry on transient errors.
  *
- * Retries on HTTP 429 and 5xx. Respects `Retry-After` (integer seconds or
+ * Retries on HTTP 429 and 5xx; a non-idempotent method (POST) is re-sent after
+ * a 429 only when `isPlatformThrottle` confirms it, and never after a 5xx.
+ * Respects `Retry-After` (integer seconds or
  * HTTP-date). Backoff is jittered so instances don't retry in lockstep.
  * Returns parsed JSON on success, or `{}` for 204 No Content. With
  * `rawResponse: true` it returns the successful `Response` unread instead.
@@ -394,6 +485,14 @@ function calculateBackoff(
  * If `validateResponseBody` is provided, calls it after parsing a successful
  * response. If the validator throws with `data.retryable = true`, the request
  * is retried up to `maxRetries` times.
+ *
+ * TIME BUDGET (`time-budget.ts`): when the tool call carries one, every attempt
+ * first claims time (too little left stops with `DeadlineExceeded`), the attempt's
+ * fetch timeout is clamped to what is left, and a backoff that would leave less
+ * than the minimum attempt time is not slept: the call stops instead. A stop
+ * before the first request of a write left is `deadline_before_dispatch`; a stop
+ * before a re-send is `deadline_after_dispatch`, because the first attempt may
+ * have applied. Without a budget nothing changes.
  */
 export async function executeWithRetry(
   config: RetryConfig,
@@ -426,17 +525,33 @@ export async function executeWithRetry(
     buildErrorData,
     buildNextAction,
     throttleDelayMs,
+    isPlatformThrottle,
+    isRejectedWithoutProcessing,
   } = options;
   const doFetch = options.fetchFn ?? fetchWithTimeout;
 
   let lastError: McpError | undefined;
+  // The answer that made this call retry, for the message of a deadline stop.
+  const lastAnswer = () =>
+    lastError
+      ? {
+          message: lastError.message,
+          httpStatus: (lastError.data as Record<string, unknown> | undefined)?.httpStatus as
+            | number
+            | undefined,
+          retryAfterMs: (lastError.data as Record<string, unknown> | undefined)?.retryAfterMs as
+            | number
+            | undefined,
+        }
+      : undefined;
 
   const method = fetchOptions?.method ?? "GET";
   const requestBodyRedacted = truncateBody(fetchOptions?.body as unknown);
-  const isWrite = !READ_ONLY_METHODS.has(method.toUpperCase());
+  const isWrite = !READ_ONLY_METHODS.has(method.toUpperCase()) && options.readOnly !== true;
   // Status of the first attempt of a write that was re-sent although the
-  // platform did not clearly reject it (anything but a 429, which the platform
-  // answers without processing). Absent until such a re-send is decided.
+  // platform did not clearly reject it: anything but a 429 that a hook confirms
+  // the platform answered without processing (#493). Absent until such a
+  // re-send is decided.
   let earlierAmbiguousStatus: number | undefined;
   const markEarlier = (error: McpError): void => {
     if (earlierAmbiguousStatus === undefined || !error.data) return;
@@ -446,23 +561,46 @@ export async function executeWithRetry(
     });
   };
 
+  const timeBudget = getTimeBudget();
+
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    const headers = await getHeaders();
+    // Auth headers may fetch a token: this call's wait for it is bounded by the
+    // budget (the refresh itself is not), and it is never a dispatch.
+    const headers = await awaitWithinBudget(runInHeadersScope(() => getHeaders()));
     const requestHeadersRedacted = redactHeaders({
       ...headers,
       ...(fetchOptions?.headers as Record<string, string> | undefined),
     });
 
+    // Too little time left: stop here, before the request. The attempt's
+    // timeout is what is left, never more. A write that gets this far counts as
+    // dispatched from here on.
+    let attemptTimeoutMs = timeoutMs;
+    if (timeBudget) {
+      attemptTimeoutMs = claimAttemptMs(timeoutMs, {
+        stage: attempt === 0 ? "attempt" : "retry",
+        kind: isWrite ? "write" : "read",
+        method,
+        url,
+        lastError: lastAnswer(),
+      });
+      if (isWrite) noteWriteDispatch();
+    }
+
     const attemptStart = Date.now();
     let response: Response;
     try {
-      response = await doFetch(url, timeoutMs, context, {
-        ...fetchOptions,
-        headers: {
-          ...headers,
-          ...fetchOptions?.headers,
-        },
-      });
+      response = await runInAttemptScope(
+        () =>
+          doFetch(url, attemptTimeoutMs, context, {
+            ...fetchOptions,
+            headers: {
+              ...headers,
+              ...fetchOptions?.headers,
+            },
+          }),
+        isWrite ? "write" : "read"
+      );
     } catch (networkError) {
       // Network error / timeout — record and rethrow; callers already handle this.
       recordUpstreamRequest({
@@ -526,7 +664,9 @@ export async function executeWithRetry(
           responseHeadersRedacted: redactHeaders(response.headers),
           // A fixed string, never the exception's message: a JSON parser quotes
           // the malformed text, which is platform-controlled response content.
-          responseBodyError: "response body is not valid JSON",
+          responseBodyError: isTimeBudgetStop(decodeError)
+            ? "response body was still arriving when the call's time budget ran out"
+            : "response body is not valid JSON",
         });
         throw decodeError;
       }
@@ -569,11 +709,13 @@ export async function executeWithRetry(
             attempt < maxRetries
           ) {
             lastError = envelopeError;
-            if (isWrite) earlierAmbiguousStatus ??= response.status;
+            const rejectedWithoutProcessing =
+              (envelopeError.data as Record<string, unknown>)[REJECTED_WITHOUT_PROCESSING] === true;
+            if (isWrite && !rejectedWithoutProcessing) earlierAmbiguousStatus ??= response.status;
             const delayMs = calculateBackoff(attempt, initialBackoffMs, maxBackoffMs, response);
             logger.warn(
               {
-                url,
+                url: redactUrl(url),
                 method: fetchOptions?.method ?? "GET",
                 attempt: attempt + 1,
                 maxRetries,
@@ -582,6 +724,13 @@ export async function executeWithRetry(
               },
               `Retrying ${config.platformName} API request after envelope validation error`
             );
+            assertWaitFits(delayMs, {
+              stage: "backoff",
+              kind: isWrite ? "write" : "read",
+              method,
+              url,
+              lastError: lastAnswer(),
+            });
             await sleep(delayMs);
             continue;
           }
@@ -604,7 +753,31 @@ export async function executeWithRetry(
       return body;
     }
 
-    const errorBody = await response.text().catch(() => "");
+    // An unreadable error body is "" as before, except a stop at the call's time
+    // budget: that is the call's answer (`deadline_after_dispatch` for a write
+    // that left), never a plain HTTP error a classifier would read by its status.
+    let errorBody: string;
+    try {
+      errorBody = await readErrorBody(response);
+    } catch (bodyStop) {
+      recordUpstreamRequest({
+        method,
+        url,
+        status: response.status,
+        durationMs: Date.now() - attemptStart,
+        attempt,
+        requestBodyRedacted,
+        requestHeadersRedacted,
+        responseHeadersRedacted: redactHeaders(response.headers),
+        responseBodyError: "response body was still arriving when the call's time budget ran out",
+      });
+      // The status that answered, for the message reader; never `httpStatus`,
+      // which would make the stop read as that upstream answer.
+      if (bodyStop instanceof McpError && bodyStop.data && typeof bodyStop.data === "object") {
+        (bodyStop.data as Record<string, unknown>).lastHttpStatus ??= response.status;
+      }
+      throw bodyStop;
+    }
 
     // Capture the upstream failure so downstream analysis has the platform's
     // response body — the main gap we're closing.
@@ -655,6 +828,14 @@ export async function executeWithRetry(
       // upstream response — the field most likely to hold a `refresh_token` on
       // a 401 — and `url` can carry a credential in a query param.
       url: redactUrl(url),
+      // Where the answer actually came from (#493): a fetch that followed a
+      // redirect answers from another URL than `url`, so a classifier that
+      // trusts a host must read these, not `url`. Only the origin is kept: the
+      // final URL's path and query can carry a signature (`sig`) that
+      // `redactUrl` leaves intact, and this data reaches tool responses and
+      // failure logs.
+      ...(response.redirected ? { responseRedirected: true } : {}),
+      ...responseOriginOf(response.url),
       method: fetchOptions?.method ?? "GET",
       errorBody: redactSecretsInText(errorBody.substring(0, 500)),
       attempt,
@@ -674,9 +855,28 @@ export async function executeWithRetry(
     const statusRetryable = isRetryable
       ? isRetryable(response.status, errorBody)
       : isRetryableStatus(response.status);
+    // Asked only for a 429 on a method that is not idempotent, the one case it decides.
+    // The throttle hook is asked once per 429 to a write (#493: also for an
+    // idempotent method, where it decides only the marking below).
+    const throttleHookConfirmed =
+      response.status === 429 &&
+      isWrite &&
+      isPlatformThrottle?.(response.status, errorBody) === true;
+    const platformThrottleConfirmed =
+      throttleHookConfirmed && !IDEMPOTENT_RETRY_METHODS.has(method.toUpperCase());
+    // A 429 shown to be the platform's own refusal-without-processing (#493).
+    // Only that 429 leaves a re-sent write unmarked; any other 429 is as
+    // ambiguous as a 5xx.
+    const rejectedWithoutProcessing =
+      response.status === 429 &&
+      isWrite &&
+      (throttleHookConfirmed ||
+        isRejectedWithoutProcessing?.(response.status, errorBody, response) === true);
     const retryable =
       statusRetryable &&
-      (options.retryNonIdempotent === true || isMethodSafeToResend(response.status, method));
+      (options.retryNonIdempotent === true ||
+        options.readOnly === true ||
+        isMethodSafeToResend(response.status, method, platformThrottleConfirmed));
 
     markEarlier(mcpError);
     if (!retryable || attempt >= maxRetries) {
@@ -692,7 +892,7 @@ export async function executeWithRetry(
     }
 
     lastError = mcpError;
-    if (isWrite && response.status !== 429) earlierAmbiguousStatus ??= response.status;
+    if (isWrite && !rejectedWithoutProcessing) earlierAmbiguousStatus ??= response.status;
 
     const delayMs =
       requiredDelayMs !== undefined
@@ -701,7 +901,9 @@ export async function executeWithRetry(
 
     logger.warn(
       {
-        url,
+        // A query param can carry a credential (TikTok's `oauth2/advertiser/get/` takes the app
+        // secret there); the log gets the same redacted URL the upstream trail does.
+        url: redactUrl(url),
         method: fetchOptions?.method ?? "GET",
         status: response.status,
         attempt: attempt + 1,
@@ -712,6 +914,13 @@ export async function executeWithRetry(
       `Retrying ${config.platformName} API request after transient error`
     );
 
+    assertWaitFits(delayMs, {
+      stage: "backoff",
+      kind: isWrite ? "write" : "read",
+      method,
+      url,
+      lastError: lastAnswer(),
+    });
     await sleep(delayMs);
   }
 

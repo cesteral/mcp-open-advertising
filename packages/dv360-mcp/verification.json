@@ -1,0 +1,167 @@
+{
+  "$comment": "Verification ledger (#203). See packages/ttd-mcp/verification.json for the full contract. A tool absent from this file ships as `declared`. Only governed tools (those with a `cesteral` annotation) reach the release manifest; the others are listed for docs/verification-status.md.",
+  "package": "dv360-mcp",
+  "$evidence": "A supervised live run on 2026-12-10 against the Display & Video 360 API v4, using the operator's own OAuth login in stdio mode. Reads ran against a test advertiser. Writes went only to that test advertiser, on objects created for the run, kept draft or paused with flights in the future; each write ran as a dry run first where the tool has one. Fixes found during the run are in the same PR; a tool whose definition changed afterwards is bound to the hash it ran with.",
+  "tools": {
+    "dv360_adjust_line_item_bids": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "98651161afa7a6c9e633129f761f372f31bb24d4345f0360af514973fc2b69cc",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: one line item fixed bid raised from 1.00 to 1.50 and read back; the dry run was fixed to project the previous and new bid and re-checked live."
+    },
+    "dv360_attach_creative": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "06a1beeb8fe9609d00ebbc6c48eb1c3bd279d4eb50cced2031b90193befa109d",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: an uploaded image creative attached to a line item. The first call hit the client timeout with the creative already created; a retry with the existing creative attached it and the line item read back with it. The timeout fix was not re-run live."
+    },
+    "dv360_bulk_create_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "06c6f3049aa77ede77bf0e0ed32d67c119e42ec0b3b28eb3df255599529f5734",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: two line items created and listed. Line items only."
+    },
+    "dv360_bulk_update_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b63776e09b90f157f6b89c7108086964d0c1cb5cb6320ed053e5d7a409751663",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: two line items renamed and listed. The dry run wrongly validated partial items as creates; fixed and re-checked live."
+    },
+    "dv360_bulk_update_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "257de7fbe5acb40ed626c12b7ea5fb0b4685fb90cffda7f5b38d076c51f20b03",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: two line items moved draft to paused, then three archived. Previous and new status reported."
+    },
+    "dv360_create_assigned_targeting": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "957b78711049294785c3abbd95e6f3104b97b2d204547edbdab2657687e3ba15",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: one geo region option added to a line item and listed."
+    },
+    "dv360_create_custom_bidding_algorithm": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "53cd4b41866b0358531f6045cc6e612c71b5523aaed1445c8800969703d80fde",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: one script-based algorithm created and read back."
+    },
+    "dv360_create_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "79b8a0cffda0b83c7ee5230cd226de6cfa78220f0b6453a520570cec1440780d",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: campaign, insertion order and line item created and read back. Line item create needs containsEuPoliticalAds (the first call was refused; now required up front). Creative and other kinds not created."
+    },
+    "dv360_delete_assigned_targeting": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "11d2670406f1c8096c18787df956e00b7eb884ce55c8d5e733512604b089ad2d",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: the option added in the same run deleted and the list read back empty. The dry run was made consistent; re-checked live on the negative case only."
+    },
+    "dv360_delete_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "144f46410ed8b2fa7912352498b41e8c959535f29b47da31b221724625bfee61",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: three archived line items deleted, then read back as not found. The dry run now shows the entity that would be deleted."
+    },
+    "dv360_duplicate_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "ad16a4980a322f3a6caf9db25cf25b4dd218115efdd2d1ec6f340077bbf9a048",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: one line item duplicated; the copy landed as a draft with the bid copied and the parents correct."
+    },
+    "dv360_get_ad_preview": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "561463635ecd7079ec2dbe34f0455917c33b18bd4f96d70955b31fc4cfc9852f",
+      "verifiedAt": "2026-12-10",
+      "evidence": "One creative. The preview URL is null as documented; the third-party tag and review status returned."
+    },
+    "dv360_get_assigned_targeting": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "115c6e4cf27d088c379e2ff6995ccaa3bdd8bba8fa526894f846c416cebb6116",
+      "verifiedAt": "2026-12-10",
+      "evidence": "One line item environment option."
+    },
+    "dv360_get_delivery_estimate": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "41e8d278525376efe0f17775213b1530f4fb990e2544b3238820bb39ddffd3a0",
+      "verifiedAt": "2026-12-10",
+      "evidence": "One line item, re-run after the fix: the assigned targeting is now summarised by type with a sample instead of inlined."
+    },
+    "dv360_get_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "89382ad44b66d9249e3fdf3667721d263bad3734deb01de82f6fb521bac3aa7d",
+      "verifiedAt": "2026-12-10",
+      "evidence": "Campaign, insertion order, line item, creative, advertiser and custom bidding algorithm; test objects after writes. Campaign and insertion order budget and schedule snapshots were fixed and re-checked live. An archived custom bidding algorithm cannot be read (DV360 hides it)."
+    },
+    "dv360_get_pacing_status": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "a228f4d141348d332c824829eb16f4dbc851a7fbfbf628fef24936db5094185e",
+      "verifiedAt": "2026-12-10",
+      "evidence": "Client-side calculator, re-run after the fix: an unstarted flight reports NOT_STARTED and an inverted flight is refused."
+    },
+    "dv360_list_assigned_targeting": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b81d66ecdaff87b4541793dd580153f2df7a6d6a742a91d6d09cc7d0d4a86f11",
+      "verifiedAt": "2026-12-10",
+      "evidence": "Line item geo (paged), environment and channel options, an empty list, and advertiser-level inherited channels."
+    },
+    "dv360_list_custom_bidding_algorithms": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "49a3c2240e51da27f3f372ff985600cc6e037306b3656cfb56081330282a1ff3",
+      "verifiedAt": "2026-12-10",
+      "evidence": "Advertiser scope, re-run after the fix for model details without readinessState: two algorithms returned. Partner scope was not re-run."
+    },
+    "dv360_list_entities": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "34e85c2d066308f3d39de6dbf4559c6a0680544865c8c4daefdbd9361c08607e",
+      "verifiedAt": "2026-12-10",
+      "evidence": "Campaign, insertion order, line item, creative, custom bidding algorithm, ad group, ad group ad, location list, inventory source group, advertiser, inventory source and partner, with paging cursors."
+    },
+    "dv360_manage_custom_bidding_rules": {
+      "status": "declared",
+      "testedAt": "2026-12-10",
+      "note": "Not verifiable on the test advertiser: DV360 refuses rules for a script-based algorithm, and a rule-based algorithm needs Google allowlisting. The upload was refused before dispatch."
+    },
+    "dv360_manage_custom_bidding_script": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "f7c787087aafdc8112a7f056cf7bef5d8b685f3ec428612994cc2d5f25ff23c0",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: a minimal script accepted and listed in the PENDING state (not yet active). A script outside DV360's grammar was refused with a 400."
+    },
+    "dv360_search_tools": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "e46d385fb6e6752c57a2aa16e70f567c351527c0ce4c02643e96e32d0b0f7289",
+      "verifiedAt": "2026-12-10",
+      "evidence": "Three queries. Ranking caveat: for a query about pausing a line item, update_entity is not in the top five."
+    },
+    "dv360_update_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "7bee48d76e774498bb53cae5e8f173c2d3b36cc5e87a4069d82207d347ba003a",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: campaign, insertion order, line item and custom bidding algorithm (archived). Dry-run previous values and echo for out-of-scope kinds were fixed and re-checked live; the dry run of an already archived custom bidding algorithm still fails with a 404."
+    },
+    "dv360_upload_image": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "b1e242c1941892fc8c0a7f142ac7d5427c95f23d2c51d89b62cd05a84103a851",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: one 300x250 PNG fetched from a public URL and uploaded; the resulting asset id was used by a creative."
+    },
+    "dv360_upload_video": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "69fc7a26db2484d97e0e793d9d4d7947b79a25f99f2ac1c7162454dcc17f2e9b",
+      "verifiedAt": "2026-12-10",
+      "evidence": "On TEST: one small MP4 fetched from a public URL and uploaded. Upload only: no video creative was created and no read tool exists for assets."
+    },
+    "dv360_validate_entity": {
+      "status": "live-verified",
+      "verifiedDefinitionHash": "4826b57f6afe0c4874cb4f9b9429b2aa092c30bb987d81d4aa35388fece84d19",
+      "verifiedAt": "2026-12-10",
+      "evidence": "A campaign create payload and a line item update mask; client-side, no API call."
+    },
+    "dv360_validate_targeting_config": {
+      "status": "declared",
+      "testedAt": "2026-12-10",
+      "note": "Live run on 2026-12-10 counted only one page of 100 assigned options. Fixed to page through every option; the fix was not re-run live."
+    }
+  }
+}

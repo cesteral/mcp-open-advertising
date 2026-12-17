@@ -13,7 +13,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -90,16 +96,39 @@ export const BulkUpdateStatusOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any TikTok request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk status update result");
 
 type BulkUpdateStatusInput = z.infer<typeof BulkUpdateStatusInputSchema>;
 type BulkUpdateStatusOutput = z.infer<typeof BulkUpdateStatusOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TikTok requests (validation,
+ * capacity, a declined or unanswerable confirmation) is a refusal with evidence;
+ * the batch's own outcome follows from its rows (`bulkWriteOutcome`); a dry run
+ * states none.
+ */
 export async function bulkUpdateStatusLogic(
   input: BulkUpdateStatusInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateStatusOutput> {
+  if (input.dry_run === true) return runBulkUpdateStatus(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(tiktokWriteOutcomeOptions, (markDispatched) =>
+    runBulkUpdateStatus(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateStatus(
+  input: BulkUpdateStatusInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkUpdateStatusOutput> {
   // Effect-class write: a bulk batch of N status changes is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -145,12 +174,14 @@ export async function bulkUpdateStatusLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
+  markDispatched();
   const result = await tiktokService.bulkUpdateStatus(
     input.entityType as TikTokEntityType,
     input.entityIds,
@@ -182,6 +213,7 @@ export async function bulkUpdateStatusLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -296,6 +328,8 @@ export const bulkUpdateStatusTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "tiktok.bulk_update_status.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -325,7 +359,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

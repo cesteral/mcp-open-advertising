@@ -20,6 +20,7 @@ import {
   LOCAL_SUFFIXES,
   LOCAL_TOOLS,
   WRITE_SUFFIX_CLASS,
+  WRITE_TOOL_CLASS,
 } from "./tool-hint-rules.mjs";
 
 const HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
@@ -71,6 +72,7 @@ describe("tool annotations follow one rule set (#235, #248)", () => {
       ...Object.keys(WRITE_SUFFIX_CLASS).filter((s) => !suffixes.has(s)),
       ...[...LOCAL_SUFFIXES].filter((s) => !suffixes.has(s)),
       ...[...LOCAL_TOOLS].filter((n) => !names.has(n)),
+      ...Object.keys(WRITE_TOOL_CLASS).filter((n) => !names.has(n)),
     ];
     expect(stale).toEqual([]);
   });

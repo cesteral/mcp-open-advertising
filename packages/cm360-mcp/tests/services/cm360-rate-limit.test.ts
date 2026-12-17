@@ -92,7 +92,7 @@ describe("CM360 rate limiting (real limiter)", () => {
   it("paces a bulk status update over the cap instead of failing the tail of the batch", async () => {
     const service = new CM360Service(createMockLogger(), limiter, httpClient as any, "user-a");
     httpClient.fetch.mockImplementation(async (_path: string, _ctx: unknown, init?: RequestInit) =>
-      init?.method === "PUT" ? {} : { id: "x", active: true }
+      init?.method === "PUT" ? { id: "x" } : { id: "x", active: true }
     );
 
     // 6 items × (GET + PUT) = 12 calls at 5/min: needs three windows.

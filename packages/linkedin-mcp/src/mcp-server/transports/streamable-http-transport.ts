@@ -62,6 +62,8 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     retryDescriptor: {
       maxRetries: LINKEDIN_RETRY_CONFIG.maxRetries,
     },
+    // cesteral-governance-layer#3689: the card's worst-case write duration is derived from this config.
+    writeDuration: { retryConfig: LINKEDIN_RETRY_CONFIG },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,
       adapterFromAuth: (authResult) =>

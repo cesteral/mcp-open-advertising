@@ -7,6 +7,7 @@ import { createMcpHttpServer } from "../../src/mcp-server/transports/streamable-
 describeServerCard({
   packageName: "dbm-mcp",
   createServer: createMcpHttpServer,
+  noWriteTools: true,
   platformConfig: {
     port: 3001,
   },

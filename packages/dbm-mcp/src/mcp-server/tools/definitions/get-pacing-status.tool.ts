@@ -5,7 +5,7 @@ import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, ToolDefinition } from "@cesteral/shared";
-import { NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import { NO_UNTRUSTED_CONTENT, UNKNOWN_CURRENCY } from "@cesteral/shared";
 import { daysBetween, refineDateOrder } from "../../../utils/date.js";
 
 const TOOL_NAME = "dbm_get_pacing_status";
@@ -29,7 +29,15 @@ export const GetPacingStatusInputSchema = z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format")
       .describe("Campaign flight end date (YYYY-MM-DD)"),
-    currency: z.string().default("USD").describe("Currency code (default: USD)"),
+    // Never default to USD: amounts are in the advertiser's currency, which the
+    // caller may not state. Same rule as the shared pacing factory's
+    // `currencyOptional` (gads, tiktok).
+    currency: z
+      .string()
+      .optional()
+      .describe(
+        `ISO 4217 currency code of the budget (the advertiser currency). Optional: when omitted the result's currency is ${UNKNOWN_CURRENCY} (unknown) and amounts print without a code`
+      ),
   })
   .superRefine(refineDateOrder("flightStartDate", "flightEndDate"))
   .describe("Parameters for checking campaign pacing status");
@@ -101,7 +109,7 @@ export async function getPacingStatusLogic(
       total: input.budgetTotal,
       spent: pacingStatus.spendToDate,
       remaining: Math.max(0, input.budgetTotal - pacingStatus.spendToDate),
-      currency: input.currency,
+      currency: input.currency ?? UNKNOWN_CURRENCY,
     },
     flight: {
       startDate: input.flightStartDate,
@@ -137,8 +145,10 @@ export function getPacingStatusResponseFormatter(
           ? "[BEHIND]"
           : "[CRITICAL]";
   // Amounts are in the caller's `currency` (advertiser currency), not always
-  // dollars: print the ISO code rather than a hard-coded "$" (as ttd-mcp does).
-  const money = (amount: string) => `${amount} ${result.budget.currency}`;
+  // dollars: print the ISO code rather than a hard-coded "$" (as ttd-mcp does),
+  // and no code at all when it is unknown.
+  const money = (amount: string) =>
+    result.budget.currency === UNKNOWN_CURRENCY ? amount : `${amount} ${result.budget.currency}`;
 
   return [
     {
@@ -211,7 +221,7 @@ export const getPacingStatusTool: ToolDefinition<
       },
     },
     {
-      label: "Check pacing for a Q1 brand awareness campaign (default USD)",
+      label: "Check pacing for a Q1 brand awareness campaign (currency not stated)",
       input: {
         advertiserId: "9988776",
         campaignId: "5544332",

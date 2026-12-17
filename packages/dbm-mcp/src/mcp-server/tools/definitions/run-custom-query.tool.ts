@@ -28,7 +28,8 @@ For available options, fetch these MCP Resources:
 - query-examples://dbm - Example queries for common use cases
 
 Common groupBys: FILTER_DATE, FILTER_MEDIA_PLAN, FILTER_LINE_ITEM, FILTER_DEVICE_TYPE
-Common metrics: METRIC_IMPRESSIONS, METRIC_CLICKS, METRIC_CTR, METRIC_TOTAL_MEDIA_COST_ADVERTISER`;
+Common metrics: METRIC_IMPRESSIONS, METRIC_CLICKS, METRIC_CTR, METRIC_TOTAL_MEDIA_COST_ADVERTISER
+A METRIC_*_ADVERTISER metric needs FILTER_ADVERTISER_CURRENCY in groupBys (METRIC_*_PARTNER: FILTER_PARTNER_CURRENCY), or Bid Manager rejects the query.`;
 
 /**
  * Input schema - uses simplified string types to stay under stdio limits
@@ -100,6 +101,14 @@ export const RunCustomQueryInputSchema = z
       ),
   })
   .merge(ReportViewInputSchema)
+  .extend({
+    aggregateBy: ReportViewInputSchema.shape.aggregateBy.describe(
+      "Group rows by these report columns (headers, e.g. 'Date') before pagination. Metric columns are aggregated per group; a dimension column (one from groupBys) not listed here is left out of the aggregated rows unless aggregateMetrics names it. totalRows reflects the post-aggregation row count."
+    ),
+    aggregateMetrics: ReportViewInputSchema.shape.aggregateMetrics.describe(
+      "Aggregation function per metric column (sum/avg/count/min/max). Metric columns not listed default to sum, which is wrong for a rate such as CTR: use avg or leave the column out. A dimension column not in aggregateBy is aggregated only when listed here (count is the meaningful choice). Non-numeric values are treated as 0 with a warning."
+    ),
+  })
   .superRefine((input, ctx) => {
     addQueryValidationIssues(ctx, input);
     if ("startDate" in input.dateRange) {
@@ -194,6 +203,7 @@ export async function runCustomQueryLogic(
 
   const warningsOut = warnings.length > 0 ? [...warnings] : [];
   const rows = result.data;
+  const plan = aggregationPlan(result.columns, input, warningsOut);
 
   return {
     queryId: result.queryId,
@@ -201,15 +211,79 @@ export async function runCustomQueryLogic(
     status: result.status,
     rowCount: result.rowCount,
     ...createReportView({
-      headers: result.columns,
+      headers: plan.headers,
       rows,
       totalRows: result.rowCount,
-      input,
+      input: { ...input, aggregateBy: plan.aggregateBy },
       warnings: warningsOut,
     }),
     timestamp: new Date().toISOString(),
   };
 }
+
+/**
+ * The report columns and grouping to aggregate with when `aggregateBy` is set.
+ *
+ * Bid Manager writes one column per groupBy, then one per metric, in request
+ * order (seen live: `Date,Advertiser ID,Line Item ID,Advertiser Currency,
+ * Impressions,Click Rate (CTR),Total Media Cost (Advertiser Currency)`), so the
+ * first `headers.length - metrics.length` columns are dimensions.
+ *
+ * - When no `aggregateBy` entry names a report column, the shared report view
+ *   skips aggregation (and warns), so the headers are returned unchanged:
+ *   dropping dimensions then would only strip the dates and IDs from raw rows.
+ * - A currency dimension (`Advertiser Currency`, `Partner Currency`) is always
+ *   grouped by: a cost metric is in that currency, and summing it across
+ *   advertisers or partners that bill in different currencies gives a number
+ *   in no currency. Bid Manager's own totals row leaves such a cost empty.
+ * - The shared report view sums every non-grouping column by default, which
+ *   turns an ID column such as "Line Item ID" into a meaningless total. Any
+ *   other dimension column the caller neither groups by nor names in
+ *   `aggregateMetrics` is therefore left out of the aggregated rows.
+ *
+ * Each adjustment is reported in `warnings`.
+ */
+export function aggregationPlan(
+  headers: string[],
+  input: Pick<RunCustomQueryInput, "metrics" | "aggregateBy" | "aggregateMetrics">,
+  warnings: string[]
+): { headers: string[]; aggregateBy: string[] | undefined } {
+  const aggregateBy = input.aggregateBy;
+  if (!aggregateBy || !aggregateBy.some((column) => headers.includes(column))) {
+    return { headers, aggregateBy };
+  }
+  const dimensions = headers.slice(0, Math.max(0, headers.length - input.metrics.length));
+  const grouped = new Set(aggregateBy);
+  const named = new Set(Object.keys(input.aggregateMetrics ?? {}));
+
+  const currencies = dimensions.filter(
+    (header) => CURRENCY_COLUMN_PATTERN.test(header) && !grouped.has(header)
+  );
+  if (currencies.length > 0) {
+    warnings.push(
+      `Added ${currencies.join(", ")} to aggregateBy: cost metrics are in that currency and are never summed across currencies.`
+    );
+  }
+  const groupedWithCurrency = new Set([...grouped, ...currencies]);
+
+  const dropped = dimensions.filter(
+    (header) => !groupedWithCurrency.has(header) && !named.has(header)
+  );
+  if (dropped.length > 0) {
+    warnings.push(
+      `Dimension columns not in aggregateBy were left out of the aggregated rows: ${dropped.join(", ")}. ` +
+        "Add them to aggregateBy to group by them, or name them in aggregateMetrics (e.g. count) to aggregate them."
+    );
+  }
+  const droppedSet = new Set(dropped);
+  return {
+    headers: headers.filter((header) => !droppedSet.has(header)),
+    aggregateBy: [...aggregateBy, ...currencies],
+  };
+}
+
+/** Report column headers of the currency dimensions (FILTER_ADVERTISER_CURRENCY, FILTER_PARTNER_CURRENCY). */
+const CURRENCY_COLUMN_PATTERN = /^(Advertiser|Partner) Currency$/;
 
 /**
  * Response formatter
@@ -267,7 +341,7 @@ export const runCustomQueryTool: ToolDefinition<
       label: "Campaign delivery with preset date range",
       input: {
         reportType: "STANDARD",
-        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN"],
+        groupBys: ["FILTER_DATE", "FILTER_MEDIA_PLAN", "FILTER_ADVERTISER_CURRENCY"],
         metrics: ["METRIC_IMPRESSIONS", "METRIC_CLICKS", "METRIC_TOTAL_MEDIA_COST_ADVERTISER"],
         dateRange: { preset: "LAST_7_DAYS" },
       },
@@ -276,7 +350,7 @@ export const runCustomQueryTool: ToolDefinition<
       label: "Custom date range with advertiser filter",
       input: {
         reportType: "STANDARD",
-        groupBys: ["FILTER_ADVERTISER", "FILTER_LINE_ITEM"],
+        groupBys: ["FILTER_ADVERTISER", "FILTER_LINE_ITEM", "FILTER_ADVERTISER_CURRENCY"],
         metrics: ["METRIC_IMPRESSIONS", "METRIC_REVENUE_ADVERTISER"],
         filters: [{ type: "FILTER_ADVERTISER", value: "1234567" }],
         dateRange: { startDate: "2025-01-01", endDate: "2025-01-31" },

@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
 import {
   assertPinterestBulkCapacity,
   pinterestBulkBuckets,
@@ -18,6 +19,11 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -88,6 +94,7 @@ export const BulkUpdateStatusOutputSchema = z
         entityId: z.string(),
         success: z.boolean(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema,
       })
     ),
     timestamp: z.string().datetime(),
@@ -100,6 +107,11 @@ export const BulkUpdateStatusOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Pinterest request stopped it (validation, capacity, account scope, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk status update result");
 
@@ -110,6 +122,18 @@ export async function bulkUpdateStatusLogic(
   input: BulkUpdateStatusInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateStatusOutput> {
+  if (input.dry_run === true) return runBulkUpdateStatus(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runBulkUpdateStatus(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateStatus(
+  input: BulkUpdateStatusInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkUpdateStatusOutput> {
   // Effect-class write: a bulk batch of N status changes is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -180,9 +204,11 @@ export async function bulkUpdateStatusLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
+  markDispatched();
   const result = await pinterestService.bulkUpdateStatus(
     input.entityType as PinterestEntityType,
     { adAccountId: input.adAccountId },
@@ -215,6 +241,7 @@ export async function bulkUpdateStatusLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -332,6 +359,8 @@ export const bulkUpdateStatusTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "pinterest.bulk_update_status.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -361,7 +390,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

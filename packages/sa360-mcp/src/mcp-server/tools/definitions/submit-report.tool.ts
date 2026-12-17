@@ -8,7 +8,9 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -20,6 +22,10 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import {
+  SA360_WRITE_OUTCOME_OPTIONS,
+  reportAnswerOutcome,
+} from "../../../services/sa360-v2/write-outcome.js";
 
 const TOOL_NAME = "sa360_submit_report";
 const TOOL_TITLE = "Submit SA360 Async Report";
@@ -111,6 +117,11 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (SA360 answered with the new report's id), `refused` (with evidence: a check that ran before any SA360 request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a 2xx without a report id; treat as possibly submitted). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+      ),
   })
   .describe("Submitted report confirmation");
 
@@ -140,35 +151,45 @@ export async function submitReportLogic(
     };
   }
 
-  const { reportingService } = resolveSessionServices(sdkContext);
+  // The write outcome (#444): a failure before the SA360 request is a refusal with
+  // evidence; the answer decides the rest (SA360_WRITE_OUTCOME_OPTIONS).
+  return withWriteFailureOutcome(SA360_WRITE_OUTCOME_OPTIONS, async (markDispatched) => {
+    const { reportingService } = resolveSessionServices(sdkContext);
 
-  const result = await reportingService.submitReport(
-    {
-      reportType: input.reportType,
-      columns: input.columns,
-      timeRange: { startDate: input.startDate, endDate: input.endDate },
-      reportScope: {
-        agencyId: input.agencyId,
-        ...(input.advertiserId && { advertiserId: input.advertiserId }),
+    markDispatched();
+    const result = await reportingService.submitReport(
+      {
+        reportType: input.reportType,
+        columns: input.columns,
+        timeRange: { startDate: input.startDate, endDate: input.endDate },
+        reportScope: {
+          agencyId: input.agencyId,
+          ...(input.advertiserId && { advertiserId: input.advertiserId }),
+        },
+        filters: input.filters,
+        includeRemovedEntities: input.includeRemovedEntities,
+        statisticsCurrency: input.statisticsCurrency,
       },
-      filters: input.filters,
-      includeRemovedEntities: input.includeRemovedEntities,
-      statisticsCurrency: input.statisticsCurrency,
-    },
-    context
-  );
+      context
+    );
 
-  const effect: EffectResult = {
-    effectKind: "report_requested",
-    summary: { report_type: input.reportType, report_handle: result.id },
-  };
+    const writeOutcome = reportAnswerOutcome(result.id);
+    const effect: EffectResult | undefined =
+      result.id !== undefined
+        ? {
+            effectKind: "report_requested",
+            summary: { report_type: input.reportType, report_handle: result.id },
+          }
+        : undefined;
 
-  return {
-    reportId: result.id,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+    return {
+      reportId: result.id,
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome,
+    };
+  });
 }
 
 /**
@@ -222,6 +243,14 @@ export function submitReportResponseFormatter(result: SubmitReportOutput): McpTe
       },
     ];
   }
+  if (result.reportId === undefined) {
+    return [
+      {
+        type: "text" as const,
+        text: `SA360 answered the report request without a report id, so the submission is not confirmed (it may have been accepted).\n\nTimestamp: ${result.timestamp}`,
+      },
+    ];
+  }
   return [
     {
       type: "text" as const,
@@ -260,6 +289,8 @@ export const submitReportTool = {
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -284,5 +315,8 @@ export const submitReportTool = {
   ],
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

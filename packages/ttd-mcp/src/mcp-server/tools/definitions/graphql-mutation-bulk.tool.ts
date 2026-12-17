@@ -12,8 +12,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -45,7 +49,7 @@ Runs one mutation once per entry of \`inputs\` as an async bulk job, and returns
 \`mutation\` must be **one** mutation operation that declares **exactly one variable**, for example \`$input\`. Each \`inputs\` entry is that variable's value: the tool sends it to TTD as one element of \`mutationVariables\`, a JSON string of \`{ "<variable name>": <entry> }\`. Pass the input object itself, not the wrapper.
 
 ### ⚠️ Sandbox only by default
-TTD documents \`createMutationBulk\`, but this server has never submitted one to TTD, and a submitted job cannot be cancelled. So this tool **runs against the TTD sandbox only** (\`TTD_USE_SANDBOX=true\`). Against production it refuses, and its dry run reports \`wouldSucceed: false\`, unless the operator sets \`${MUTATION_BULK_PRODUCTION_OPT_IN}=true\`. It is capped at ${MAX_MUTATION_BULK_INPUTS} inputs per call (TTD allows 1000) for the same reason: split larger sets into several calls.
+TTD documents \`createMutationBulk\`, but this server has never submitted one to TTD, and a submitted job cannot be cancelled. So this tool **runs against the TTD sandbox only** (\`TTD_USE_SANDBOX=true\`). Against production it refuses, and Preview change reports \`wouldSucceed: false\`, unless the operator sets \`${MUTATION_BULK_PRODUCTION_OPT_IN}=true\`. It is capped at ${MAX_MUTATION_BULK_INPUTS} inputs per call (TTD allows 1000) for the same reason: split larger sets into several calls.
 
 ### ⚠️ Not cancellable, no rollback
 A mutation job cannot be cancelled once it starts (\`cancelBulkJob\` is for query jobs). A job can end **PARTIAL_SUCCESS**: some inputs were applied and some failed, and applied writes are not rolled back, so re-submitting the full input set applies them again. Before retrying, read \`mutationGqlErrors\` from \`ttd_graphql_bulk_job\`: each entry names the failed input by \`index\`. Re-submit only those.
@@ -167,6 +171,11 @@ export const GraphqlMutationBulkOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the submission did. Never `applied`: a submitted job has not yet run its mutations, and it cannot be cancelled, so anything short of a confirmed result from `ttd_graphql_bulk_job` is `unknown` (a submitted job carries its id as `operationId`). `refused` (with evidence) when a check before any TTD request stopped it (the production gate, a declined confirmation), or when TTD answered the submission with an HTTP 429, which TTD documents blocks the request. Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+      ),
     timestamp: z.string().datetime(),
   })
   .describe("Bulk mutation job submission result");
@@ -210,10 +219,27 @@ function extractMutationBulkJobOrThrow(result: Record<string, any>): {
   return { id: String(job.id), status: String(job.status) };
 }
 
+/**
+ * The write outcome (#422): a failure before the TTD request is a refusal with
+ * evidence; a request that was sent is classified by what TTD answered
+ * (`docs/write-outcome.md`). A dry run writes nothing and states none.
+ */
 export async function graphqlMutationBulkLogic(
   input: GraphqlMutationBulkInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<GraphqlMutationBulkOutput> {
+  if (input.dry_run === true) return runGraphqlMutationBulk(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runGraphqlMutationBulk(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runGraphqlMutationBulk(
+  input: GraphqlMutationBulkInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<GraphqlMutationBulkOutput> {
   // Effect-class write: a bulk job submission has no canonical entity snapshot.
   const dispatchedCapability: DispatchedCapability = {
@@ -261,6 +287,7 @@ export async function graphqlMutationBulkLogic(
   });
   if (!confirmed) throw irreversibleNotConfirmedError("the bulk mutation job");
 
+  markDispatched();
   const result = (await ttdService.graphqlQuery(
     CREATE_MUTATION_BULK_MUTATION,
     variables,
@@ -286,6 +313,13 @@ export async function graphqlMutationBulkLogic(
     status: job.status,
     effect,
     dispatchedCapability,
+    // A job TTD accepted has not run its mutations, and a mutation job cannot be
+    // cancelled: only the job's own result (`ttd_graphql_bulk_job`) confirms what
+    // it did, so a submission is never `applied`.
+    writeOutcome: writeOutcomeUnknown(
+      `TTD accepted the bulk mutation job (status ${job.status}); its mutations are not confirmed until ttd_graphql_bulk_job reports a result, and the job cannot be cancelled`,
+      job.id
+    ),
     timestamp: new Date().toISOString(),
   };
 }
@@ -366,6 +400,8 @@ export const graphqlMutationBulkTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.graphql_mutation_bulk.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -374,7 +410,7 @@ export const graphqlMutationBulkTool = {
   },
   // Examples use TTD's documented bidListUpdate shape (input fields `id`,
   // `bidLinesToAdd`/`bidLinesToRemove`, payload `data { id } userErrors { field
-  // message }`, from docs/api/ttd_partner_portal_api_docs.md:6062-6082) and the
+  // message }`, from TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located)) and the
   // `BidListUpdateInput` type this package already sends (ttd-service.ts
   // updateBidList). Mutation names are entity first (`campaignUpdate`,
   // `adGroupCreate`), as in TTD's Bulk operations page.
@@ -423,5 +459,9 @@ export const graphqlMutationBulkTool = {
   ],
   logic: graphqlMutationBulkLogic,
   responseFormatter: graphqlMutationBulkResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries the platform's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

@@ -8,7 +8,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -136,6 +142,11 @@ export const CreateCustomBiddingAlgorithmOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class; a custom bidding algorithm is not a canonical entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (the algorithm was created, and the initial script or rules, if asked for, were created too), `refused` (with evidence: a check before any DV360 request, or a DV360 4xx rejection of the algorithm create in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the create, or an initial script or rules step that failed after the algorithm was created). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Create custom bidding algorithm result");
 
@@ -149,6 +160,22 @@ export async function createCustomBiddingAlgorithmLogic(
   input: CreateCustomBiddingAlgorithmInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateCustomBiddingAlgorithmOutput> {
+  // The write outcome (#422): a failure before the algorithm create request is a
+  // refusal with evidence, a failure of that request is classified by what DV360
+  // answered (services/dv360/write-outcome.ts); a dry run states none. The
+  // initial script and rules steps report their own failures in the result, and
+  // make the outcome unknown (the algorithm exists).
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runCreateCustomBiddingAlgorithm(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateCustomBiddingAlgorithm(
+  input: CreateCustomBiddingAlgorithmInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateCustomBiddingAlgorithmOutput> {
   // Effect-class write: a custom bidding algorithm is not a canonical entity, so
   // there is no before/after snapshot — the create is governed as an effect.
@@ -228,7 +255,10 @@ export async function createCustomBiddingAlgorithmLogic(
     "customBiddingAlgorithm",
     ownerType === "advertiser" ? { advertiserId: ownerId } : { partnerId: ownerId },
     algorithmData,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   )) as Record<string, any>;
 
   const algorithmId = createdAlgorithm.customBiddingAlgorithmId;
@@ -261,6 +291,16 @@ export async function createCustomBiddingAlgorithmLogic(
   // Scope sub-resource calls to the algorithm's owner — DV360 requires this
   // query param on every scripts/rules endpoint.
   const scope = ownerType === "advertiser" ? { advertiserId: ownerId } : { partnerId: ownerId };
+
+  // The algorithm create answered 2xx with the created algorithm (the service
+  // validates it): confirmed when it carries its id.
+  let writeOutcome =
+    typeof algorithmId === "string" && algorithmId.length > 0
+      ? writeOutcomeApplied()
+      : writeOutcomeUnknown(
+          "DV360 answered 2xx without a customBiddingAlgorithmId, so the create is not confirmed"
+        );
+  result.writeOutcome = writeOutcome;
 
   // Upload initial script if provided (for SCRIPT_BASED algorithms)
   if (input.initialScript && input.algorithmType === "SCRIPT_BASED") {
@@ -324,6 +364,19 @@ export async function createCustomBiddingAlgorithmLogic(
         error: error.message || String(error),
       };
     }
+  }
+
+  // A step after the algorithm create that did not complete leaves the write
+  // half done: the algorithm exists, and a failed upload may still have landed.
+  const failedStep = [
+    result.scriptUpload && !result.scriptUpload.success ? "script" : undefined,
+    result.rulesUpload && !result.rulesUpload.success ? "rules" : undefined,
+  ].filter((step): step is string => step !== undefined);
+  if (failedStep.length > 0 && writeOutcome.state === "applied") {
+    writeOutcome = writeOutcomeUnknown(
+      `The algorithm was created, but its initial ${failedStep.join(" and ")} did not complete: the upload may or may not have landed`
+    );
+    result.writeOutcome = writeOutcome;
   }
 
   return result;
@@ -494,6 +547,8 @@ export const createCustomBiddingAlgorithmTool = {
       entityIdArgs: ["ownerId"],
       schemaVersion: 1,
       contractId: "dv360.create_custom_bidding_algorithm.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -503,7 +558,7 @@ export const createCustomBiddingAlgorithmTool = {
   logic: createCustomBiddingAlgorithmLogic,
   responseFormatter: createCustomBiddingAlgorithmResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.algorithm", "$.scriptUpload", "$.rulesUpload"],
+    structuredPaths: ["$.algorithm", "$.scriptUpload", "$.rulesUpload", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

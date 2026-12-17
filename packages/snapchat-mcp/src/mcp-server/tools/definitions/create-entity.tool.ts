@@ -9,7 +9,18 @@ import {
   resolveSnapchatCreateCapability,
   symbolicValidate,
 } from "../utils/dry-run.js";
-import { McpError, JsonRpcErrorCode, assertAccountScope } from "@cesteral/shared";
+import {
+  McpError,
+  JsonRpcErrorCode,
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+} from "@cesteral/shared";
+import {
+  confirmedWriteRequestId,
+  withSnapchatWriteOutcome,
+} from "../../../services/snapchat/write-outcome.js";
 import { resolveSnapchatCurrency, snapshotFromSnapchatEntity } from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
@@ -79,16 +90,38 @@ export const CreateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Snapchat confirmed the sub-request: SUCCESS with the entity), `refused` (with evidence: a check before any Snapchat write request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Snapchat's `request_id` when it sent one."
+      ),
   })
   .describe("Entity creation result");
 
 type CreateEntityInput = z.infer<typeof CreateEntityInputSchema>;
 type CreateEntityOutput = z.infer<typeof CreateEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the create request leaves is
+ * a refusal with evidence, a failure of the request is `unknown` (no 4xx is a
+ * definitive rejection, see docs/write-outcome.md), and a confirmed create is
+ * `applied`. The factory carries the attached outcome onto the error answer.
+ */
 export async function createEntityLogic(
   input: CreateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateEntityOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runCreateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateEntity(
+  input: CreateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateEntityOutput> {
   const { snapchatService, boundAdAccountId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
@@ -133,8 +166,12 @@ export async function createEntityLogic(
     input.entityType as SnapchatEntityType,
     filters,
     input.data,
-    context
+    context,
+    { onSend: markDispatched }
   )) as unknown as Record<string, unknown>;
+  // The service throws on a sub-request Snapchat did not confirm, so an entity
+  // here is a confirmed create.
+  const writeOutcome = writeOutcomeApplied(confirmedWriteRequestId(entity));
 
   // Normalize the created entity for the canonical `after` snapshot. Create has
   // no `before`. Best-effort: undefined for out-of-scope kinds.
@@ -152,6 +189,7 @@ export async function createEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -204,6 +242,8 @@ export const createEntityTool = {
       },
       schemaVersion: 1,
       contractId: "snapchat.create_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
@@ -254,7 +294,7 @@ export const createEntityTool = {
   responseFormatter: createEntityResponseFormatter,
   // dryRun not declared: runSnapchatCreateDryRun is purely symbolic over caller data (no read).
   untrustedContent: {
-    structuredPaths: ["$.entity", "$.after"],
+    structuredPaths: ["$.entity", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

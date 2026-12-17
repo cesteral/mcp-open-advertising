@@ -89,7 +89,7 @@ export interface TtdReportConfig {
  * TTD's only REST report-execution query is
  * `POST /v3/myreports/reportexecution/query/advertisers` — "Report Executions
  * that match the Advertisers ... in the specified query"
- * (docs/api/ttd-api-reference-part4.md, My Reports). A schedule created
+ * (OpenTTD Platform API reference, My Reports). A schedule created
  * without `AdvertiserFilters` therefore can never be polled here: the blocking
  * `runReport` used to create it and only then throw, orphaning a schedule in
  * the account; `ttd_submit_report` returned an id `ttd_check_report_status`
@@ -155,17 +155,47 @@ export class TtdReportingService {
       "Report schedule created — polling for results"
     );
 
-    // Poll for completion — reuse advertiser filters from the submitted
-    // config so we do not need a second HTTP call to discover them.
-    const advertiserIds = config.AdvertiserFilters as string[];
-    const execution = await this.pollReportExecution(reportScheduleId, advertiserIds, context);
+    // The schedule is a one-shot job made only to produce this report, so it is
+    // removed whatever the outcome (completed, failed or cancelled). The
+    // delivery URL is read from the execution first.
+    try {
+      // Poll for completion — reuse advertiser filters from the submitted
+      // config so we do not need a second HTTP call to discover them.
+      const advertiserIds = config.AdvertiserFilters as string[];
+      const execution = await this.pollReportExecution(reportScheduleId, advertiserIds, context);
 
-    const downloadUrl = execution.ReportDeliveries?.[0]?.DownloadURL;
-    if (downloadUrl) {
-      return { reportScheduleId, execution, downloadUrl };
+      const downloadUrl = execution.ReportDeliveries?.[0]?.DownloadURL;
+      if (downloadUrl) {
+        return { reportScheduleId, execution, downloadUrl };
+      }
+
+      return { reportScheduleId, execution };
+    } finally {
+      await this.deleteReportScheduleBestEffort(reportScheduleId, context);
     }
+  }
 
-    return { reportScheduleId, execution };
+  /**
+   * Best-effort cleanup of a schedule `runReport` created. A failure is logged
+   * and swallowed so it can never mask the report result or the original
+   * error. Deliberately not routed through the local rate limiter: a cleanup
+   * the limiter could veto would leak exactly the schedule it exists to remove.
+   */
+  private async deleteReportScheduleBestEffort(
+    reportScheduleId: string,
+    context?: RequestContext
+  ): Promise<void> {
+    try {
+      await this.httpClient.fetch(`/myreports/reportschedule/${reportScheduleId}`, context, {
+        method: "DELETE",
+      });
+      this.logger.info({ reportScheduleId }, "Deleted one-shot report schedule");
+    } catch (error) {
+      this.logger.warn(
+        { reportScheduleId, error: error instanceof Error ? error.message : String(error) },
+        "Failed to delete report schedule after report run (left in account)"
+      );
+    }
   }
 
   /**
@@ -228,7 +258,9 @@ export class TtdReportingService {
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      // An execution query lists runs; it writes nothing.
+      { readOnly: true }
     );
     const result = parseOrThrow(
       ReportExecutionQueryResponseSchema,
@@ -261,10 +293,16 @@ export class TtdReportingService {
     context?: RequestContext
   ): Promise<unknown> {
     await consumeTtdQuota(this.rateLimiter, this.httpClient);
-    return this.httpClient.fetch("/myreports/reportschedule/query", context, {
-      method: "POST",
-      body: JSON.stringify(query),
-    });
+    return this.httpClient.fetch(
+      "/myreports/reportschedule/query",
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(query),
+      },
+      // A schedule query lists schedules; it writes nothing.
+      { readOnly: true }
+    );
   }
 
   /**
@@ -336,7 +374,8 @@ export class TtdReportingService {
           const raw = await this.httpClient.fetch(
             "/myreports/reportexecution/query/advertisers",
             context,
-            { method: "POST", body: JSON.stringify(body) }
+            { method: "POST", body: JSON.stringify(body) },
+            { readOnly: true }
           );
           const result = parseOrThrow(
             ReportExecutionQueryResponseSchema,
@@ -349,7 +388,7 @@ export class TtdReportingService {
         // A cancelled execution (e.g. via ttd_cancel_report_execution) never
         // completes; without this, polling ran on to maxPollAttempts.
         isFailed: (exec) =>
-          exec.ReportExecutionState === "Failed" || exec.ReportExecutionState === "Cancelled",
+          ["Failed", "Canceled", "Cancelled"].includes(exec.ReportExecutionState ?? ""),
         initialDelayMs: this.pollIntervalMs,
         maxDelayMs: DEFAULT_REPORT_MAX_BACKOFF_MS,
         maxAttempts: this.maxPollAttempts,

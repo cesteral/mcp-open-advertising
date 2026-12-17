@@ -47,7 +47,7 @@ TTD supports these bulk operation tools:
 |------|---------|-----------|
 | \`ttd_bulk_create_entities\` | Create multiple campaigns or ad groups | 50 |
 | \`ttd_bulk_update_entities\` | Update multiple campaigns or ad groups (PUT) | 50 |
-| \`ttd_bulk_update_status\` | Change status: Available, Paused, Archived | 100 |
+| \`ttd_bulk_update_status\` | Change status: Available, Paused (ad groups only), Archived | 100 |
 | \`ttd_archive_entities\` | Archive (soft-delete) campaigns or ad groups | 100 |
 | \`ttd_adjust_bids\` | Adjust ad group bid CPMs | 50 |
 | \`ttd_graphql_query_bulk\` | Bulk GraphQL queries (async job) | per job limits |
@@ -84,6 +84,8 @@ TTD supports these bulk operation tools:
 \`\`\`
 
 Valid statuses: \`Available\`, \`Paused\`, \`Archived\`
+
+⚠️ **GOTCHA**: Only ad groups can be paused. To stop a campaign, pause its ad groups.
 
 ⚠️ **GOTCHA**: TTD uses "Available" (not "Active") for the active state.
 

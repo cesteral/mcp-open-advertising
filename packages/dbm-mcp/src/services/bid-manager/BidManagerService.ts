@@ -12,7 +12,7 @@
 import type { Logger } from "pino";
 import type { AppConfig } from "../../config/index.js";
 import type { BidManagerClient } from "./client.js";
-import { csvToJson } from "./report-parser.js";
+import { parseBidManagerReport } from "./report-parser.js";
 import {
   delay,
   pollUntilComplete,
@@ -950,11 +950,11 @@ export class BidManagerService {
     const queryResult = await this.runReportAndFetch(querySpec, runOptions);
     const csvData = queryResult.csv;
 
-    // Parse CSV to structured data
-    const records = csvToJson(csvData);
+    // Data rows only: the totals row and metadata footer are not data.
+    const { headers, rows: records } = parseBidManagerReport(csvData);
 
     this.logger.info(
-      { rowCount: records.length, columnsCount: Object.keys(records[0] || {}).length },
+      { rowCount: records.length, columnsCount: headers.length },
       "Custom query completed"
     );
 
@@ -963,7 +963,7 @@ export class BidManagerService {
       reportId: queryResult.reportId,
       status: "DONE",
       rowCount: records.length,
-      columns: records.length > 0 ? Object.keys(records[0]) : [],
+      columns: headers,
       data: records,
     };
   }

@@ -2,6 +2,9 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { WRITE_OUTCOME_VERSION, bulkWriteOutcome, refusedBeforeDispatch } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { BulkWriteOutcomeField, RowOutcomeField } from "../utils/write-outcome-fields.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   assertAmazonDspBulkCapacity,
@@ -81,6 +84,7 @@ export const AdjustBidsOutputSchema = z
       z.object({
         lineItemId: z.string(),
         success: z.boolean(),
+        outcome: RowOutcomeField,
         previousBid: z.number().optional(),
         newBid: z.number().optional(),
         error: z.string().optional(),
@@ -96,16 +100,35 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: BulkWriteOutcomeField,
   })
   .describe("Bid adjustment results");
 
 type AdjustBidsInput = z.infer<typeof AdjustBidsInputSchema>;
 type AdjustBidsOutput = z.infer<typeof AdjustBidsOutputSchema>;
 
+/**
+ * The write outcome (#444): a failure or decline before the Amazon requests
+ * (validation, capacity, the confirmation prompt, a mismatched account) is a
+ * refusal with evidence; the batch's own outcome follows from its rows
+ * (`bulkWriteOutcome`); a failure from `markDispatched` on is `unknown`. A dry
+ * run states none.
+ */
 export async function adjustBidsLogic(
   input: AdjustBidsInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<AdjustBidsOutput> {
+  return withAmazonDspFailureOutcome((markDispatched) =>
+    runAdjustBids(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runAdjustBids(
+  input: AdjustBidsInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<AdjustBidsOutput> {
   // Effect-class write: no canonical entity snapshot. Capability is
   // `adjust_bids` with a null entity kind on every response.
@@ -160,12 +183,15 @@ export async function adjustBidsLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { amazonDspService, boundProfileId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.profileId, boundProfileId, "profileId");
 
+  // The rows run from here; each row's read, then its update, is its own.
+  markDispatched();
   const result = await amazonDspService.adjustBids(
     input.accountId,
     input.adjustments.map((a) => ({
@@ -197,6 +223,7 @@ export async function adjustBidsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -310,6 +337,8 @@ export const adjustBidsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "amazon_dsp.adjust_bids.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -341,7 +370,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -168,21 +168,21 @@ describe("ttd schedule/context/template tools", () => {
     expect(text).toContain("No preview URL available");
   });
 
-  it("listReportSchedulesLogic maps advertiser filters to REST query shape", async () => {
+  it("listReportSchedulesLogic maps the name filter to REST query shape", async () => {
     mockTtdReportingService.listReportSchedules.mockResolvedValueOnce({
       Result: [{ ReportScheduleId: 1 }],
       TotalFilteredCount: 1,
     });
 
     const result = await listReportSchedulesLogic(
-      { advertiserIds: ["adv-1"], pageSize: 25, pageStartIndex: 10 },
+      { nameContains: "weekly", pageSize: 25, pageStartIndex: 10 },
       createMockContext(),
       createMockSdkContext()
     );
 
     // Schedules are now normalized to ReportScheduleSummary; raw envelopes
-    // stay on `result.raw` for debugging.
-    expect(result.raw).toEqual([{ ReportScheduleId: 1 }]);
+    // TTD's own records (hundreds of IDs, staff emails) are left to get_report_schedule.
+    expect(result).not.toHaveProperty("raw");
     expect(result.schedules[0]).toMatchObject({
       scheduleId: "1",
       platform: "ttd",
@@ -192,7 +192,7 @@ describe("ttd schedule/context/template tools", () => {
       {
         PageSize: 25,
         PageStartIndex: 10,
-        AdvertiserFilters: [{ Type: "AdvertiserId", Value: "adv-1" }],
+        NameContains: "weekly",
       },
       expect.any(Object)
     );
@@ -247,7 +247,7 @@ describe("ttd schedule/context/template tools", () => {
         where: {
           executions: {
             some: {
-              lastStatusChangeDate: { gte: "2026-03-01" },
+              lastStatusChangeDate: { gte: "2026-03-01T00:00:00Z" },
             },
           },
         },
@@ -263,7 +263,6 @@ describe("ttd schedule/context/template tools", () => {
       mode: "single",
       scheduleId: "sched-1",
       schedule: {},
-      rawResponse: { data: {} },
       timestamp: new Date().toISOString(),
     })[0].text;
 

@@ -35,10 +35,10 @@ describe("amazon-dsp retry policy", () => {
     }
   });
 
-  it("publishes no all-method-safe status and 3 total attempts on the server card", () => {
+  it("publishes no POST re-send status and 3 total attempts on the server card", () => {
     const policy = describeRetryPolicy(isAmazonDspRetryable, AMAZON_DSP_RETRY_CONFIG.maxRetries);
     expect(policy.retryOnStatus).not.toContain(429);
-    expect(policy.resendSafeForAllMethods).toEqual([]);
+    expect(policy.resendNonIdempotentOnConfirmedThrottle).toEqual([]);
     expect(policy.maxTotalAttempts).toBe(3);
   });
 

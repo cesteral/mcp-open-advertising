@@ -179,7 +179,14 @@ export async function runSmartPlusCreateDryRun(
 ): Promise<DryRunResult> {
   const validationErrors = smartPlusCreateErrors(args.entityType, args.data);
   const currency = await resolveTiktokCurrency(service, args.entityType, args.data, context);
-  const snapshot = buildSmartPlusSnapshot(args.entityType, "", {}, args.data, currency);
+  const snapshot = buildSmartPlusSnapshot(
+    args.entityType,
+    "",
+    {},
+    args.data,
+    currency,
+    service.advertiserId
+  );
   return assertGovernedDryRunResult(
     {
       wouldSucceed: validationErrors.length === 0 && snapshot !== null,
@@ -215,8 +222,14 @@ export async function runSmartPlusUpdateDryRun(
         context
       );
       expectedPostState =
-        buildSmartPlusSnapshot(args.entityType, args.entityId, current, args.data, currency) ??
-        undefined;
+        buildSmartPlusSnapshot(
+          args.entityType,
+          args.entityId,
+          current,
+          args.data,
+          currency,
+          service.advertiserId
+        ) ?? undefined;
     }
   }
 

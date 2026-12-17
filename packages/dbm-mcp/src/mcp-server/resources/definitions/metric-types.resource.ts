@@ -139,6 +139,8 @@ These are pre-defined metric combinations for common use cases:
 
 ## Example Queries
 
+These list metrics only. A metric in advertiser currency (\`METRIC_*_ADVERTISER\`) needs \`FILTER_ADVERTISER_CURRENCY\` in the query's groupBys, and one in partner currency (\`METRIC_*_PARTNER\`) needs \`FILTER_PARTNER_CURRENCY\`; Bid Manager rejects the query otherwise.
+
 ### Delivery Overview
 \`\`\`json
 {

@@ -130,7 +130,7 @@ List queries use POST to scoped query endpoints. Each endpoint is scoped to a pa
 | \`ttd_bulk_update_status\` | Batch pause/resume/archive | ✓ |
 | \`ttd_archive_entities\` | Batch archive (soft-delete) | ✓ |
 | \`ttd_adjust_bids\` | Batch bid adjustments | ✓ |
-| \`ttd_validate_entity\` | Test entity payload (NOT dry-run — creates/updates on success) | |
+| \`ttd_validate_entity\` | Validate entity payload client-side (no API call, nothing is created or updated) | |
 | \`ttd_graphql_query\` | GraphQL query/mutation passthrough | |
 | \`ttd_graphql_query_bulk\` | Submit bulk GraphQL query job | ✓ |
 | \`ttd_graphql_mutation_bulk\` | Submit bulk GraphQL mutation job (non-cancelable) | ✓ |

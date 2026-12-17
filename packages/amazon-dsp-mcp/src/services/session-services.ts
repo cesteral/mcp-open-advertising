@@ -21,6 +21,8 @@ export interface SessionServices {
    * `profileId` names a different profile than the session is bound to.
    */
   boundProfileId: string;
+  /** The regional Amazon host this session talks to (NA, EU or FE), from `AMAZON_DSP_API_BASE_URL`. */
+  apiBaseUrl: string;
 }
 
 export interface AmazonDspSessionConfig {
@@ -56,6 +58,7 @@ export function createSessionServices(
     amazonDspReportingService,
     amazonDspV1Service,
     boundProfileId: authAdapter.profileId,
+    apiBaseUrl: config.baseUrl,
   };
 }
 

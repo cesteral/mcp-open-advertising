@@ -6,6 +6,7 @@ import type { GoogleAuthAdapter } from "@cesteral/shared";
 import { fetchWithTimeout, executeWithRetry } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withDV360ApiSpan } from "../../utils/platform.js";
+import { googleErrorFields } from "./write-outcome.js";
 
 export const DV360_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -124,6 +125,9 @@ export class DV360HttpClient {
         context,
         logger: this.logger,
         fetchFn: fetchWithTimeout,
+        // The Google error envelope's status, read from the whole body: the
+        // write outcome (#422) needs it and `errorBody` is cut at 500 chars.
+        buildErrorData: (status, errorBody) => googleErrorFields(status, errorBody),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();
           return {

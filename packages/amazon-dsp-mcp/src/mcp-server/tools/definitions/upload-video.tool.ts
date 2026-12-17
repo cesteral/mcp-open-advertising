@@ -14,7 +14,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeApplied,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { WriteOutcomeField } from "../utils/write-outcome-fields.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -88,6 +93,7 @@ export const UploadVideoOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: WriteOutcomeField,
   })
   .describe("Uploaded Amazon DSP video asset");
 
@@ -134,43 +140,55 @@ export async function uploadVideoLogic(
     };
   }
 
-  const { amazonDspService } = resolveSessionServices(sdkContext);
+  // The write outcome (#444). The upload is three requests: register a
+  // location, PUT the bytes, register the asset. The download of `mediaUrl` and
+  // the file-name check send nothing to Amazon, so a failure of either is a
+  // refusal with evidence. From `markDispatched` on, which is before the first
+  // Amazon request, every failure is `unknown`: a later step failing (the PUT,
+  // the registration, a registration with no assetId) leaves an upload location
+  // or an asset that may exist. The upload is `applied` only when the
+  // registration names the asset.
+  const { assetId, asset } = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    const { amazonDspService } = resolveSessionServices(sdkContext);
 
-  const { buffer, contentType, filename } = await downloadFileToBuffer(
-    input.mediaUrl,
-    300_000, // 5 min for large videos
-    context
-  );
-
-  const registerFields: Record<string, unknown> = {
-    name: input.name,
-    assetType: "VIDEO",
-    registrationContext: {
-      associatedPrograms: [
-        { programName: DSP_PROGRAM_NAME, metadata: { dspAdvertiserId: input.accountId } },
-      ],
-    },
-    // The spec requires at least one item when the key is present.
-    ...(input.asinList?.length ? { asinList: input.asinList } : {}),
-    ...(input.tags?.length ? { tags: input.tags } : {}),
-  };
-
-  const { asset } = await amazonDspService.uploadCreativeAsset(
-    input.accountId,
-    toVideoFileName(filename, contentType),
-    buffer,
-    contentType,
-    registerFields,
-    context
-  );
-
-  const assetId = asset?.assetId as string | undefined;
-  if (!assetId) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      "Amazon asset registration returned no assetId"
+    const { buffer, contentType, filename } = await downloadFileToBuffer(
+      input.mediaUrl,
+      300_000, // 5 min for large videos
+      context
     );
-  }
+
+    const registerFields: Record<string, unknown> = {
+      name: input.name,
+      assetType: "VIDEO",
+      registrationContext: {
+        associatedPrograms: [
+          { programName: DSP_PROGRAM_NAME, metadata: { dspAdvertiserId: input.accountId } },
+        ],
+      },
+      ...(input.asinList?.length ? { asinList: input.asinList } : {}),
+      ...(input.tags?.length ? { tags: input.tags } : {}),
+    };
+    const fileName = toVideoFileName(filename, contentType);
+
+    markDispatched();
+    const { asset } = await amazonDspService.uploadCreativeAsset(
+      input.accountId,
+      fileName,
+      buffer,
+      contentType,
+      registerFields,
+      context
+    );
+
+    const assetId = asset?.assetId;
+    if (typeof assetId !== "string" || assetId === "") {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        "Amazon asset registration returned no assetId"
+      );
+    }
+    return { assetId, asset };
+  });
   const assetVersion = asset.versionId as string | undefined;
 
   const effect: EffectResult = {
@@ -185,6 +203,7 @@ export async function uploadVideoLogic(
     uploadedAt: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(sanitizeOperationId(assetId)),
   };
 }
 
@@ -277,6 +296,8 @@ export const uploadVideoTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "amazon_dsp.upload_video.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Amazon has no
       // native asset-upload validate/preview, so both axes are symbolic.
       supportsDryRun: true,
@@ -299,7 +320,7 @@ export const uploadVideoTool = {
   responseFormatter: uploadVideoResponseFormatter,
   // Formatter prints only the assetId and version (and caller mediaUrl on dry-run), so no content block carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.asset"],
+    structuredPaths: ["$.asset", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

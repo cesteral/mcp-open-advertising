@@ -15,7 +15,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -78,6 +85,9 @@ export const AdjustBidsOutputSchema = z
         previousBid: z.number().optional(),
         newBid: z.number().optional(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (the read or a check failed before the bid update was sent, or TikTok definitively rejected it) or `unknown` (the update may have been applied)."
+        ),
       })
     ),
     timestamp: z.string().datetime(),
@@ -90,16 +100,38 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any TikTok request stopped it (capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bid adjustment results");
 
 type AdjustBidsInput = z.infer<typeof AdjustBidsInputSchema>;
 type AdjustBidsOutput = z.infer<typeof AdjustBidsOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TikTok requests (capacity, a
+ * declined or unanswerable confirmation) is a refusal with evidence; the batch's
+ * own outcome follows from its rows (`bulkWriteOutcome`); a dry run states none.
+ */
 export async function adjustBidsLogic(
   input: AdjustBidsInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<AdjustBidsOutput> {
+  if (input.dry_run === true) return runAdjustBids(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(tiktokWriteOutcomeOptions, (markDispatched) =>
+    runAdjustBids(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runAdjustBids(
+  input: AdjustBidsInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<AdjustBidsOutput> {
   // Effect-class write: no canonical entity snapshot. Capability is
   // `adjust_bids` with a null entity kind on every response.
@@ -160,12 +192,14 @@ export async function adjustBidsLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { tiktokService, boundAdvertiserId } = session;
   assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
+  markDispatched();
   const result = await tiktokService.adjustBids(
     input.adjustments.map((a) => ({
       adGroupId: a.adGroupId,
@@ -195,6 +229,7 @@ export async function adjustBidsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -304,6 +339,8 @@ export const adjustBidsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "tiktok.adjust_bids.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -333,7 +370,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -1,0 +1,41 @@
+{
+  "package": "pinterest-mcp",
+  "tools": {
+    "pinterest_adjust_bids": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_bulk_create_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_bulk_update_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_bulk_update_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_delete_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_get_ad_preview": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: annotationInvalid (@cesteral/pinterest-mcp 5.0.0)."
+    },
+    "pinterest_update_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/pinterest-mcp 5.0.0)."
+    }
+  }
+}

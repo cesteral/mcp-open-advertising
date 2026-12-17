@@ -24,7 +24,18 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  bulkRowOutcomeSchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  dv360WriteOutcomeOptions,
+  dv360RowFailureOutcome,
+} from "../../../services/dv360/write-outcome.js";
 
 const TOOL_NAME = "dv360_adjust_line_item_bids";
 const TOOL_TITLE = "Adjust Line Item Bids";
@@ -127,6 +138,9 @@ export const AdjustLineItemBidsOutputSchema = z
           advertiserId: z.string().optional(),
           lineItemId: z.string().optional(),
           error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this adjustment's write did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened: a check or read before its PATCH, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, an unrecognized 4xx). Treat `unknown` as possibly applied."
+          ),
         })
       )
       .describe(
@@ -145,6 +159,11 @@ export const AdjustLineItemBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any DV360 write request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Batch bid adjustment result");
 
@@ -158,6 +177,21 @@ export async function adjustLineItemBidsLogic(
   input: AdjustLineItemBidsInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<AdjustLineItemBidsOutput> {
+  // The write outcome (#422): a failure before the first DV360 write request
+  // (validation, capacity, a declined or unanswerable confirmation or
+  // question) is a refusal with evidence; the batch's own outcome follows from
+  // its rows (`bulkWriteOutcome`); a dry run states none.
+  if (input.dry_run === true) return runAdjustLineItemBids(input, context, sdkContext);
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, () =>
+    runAdjustLineItemBids(input, context, sdkContext)
+  );
+}
+
+async function runAdjustLineItemBids(
+  input: AdjustLineItemBidsInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined
 ): Promise<AdjustLineItemBidsOutput> {
   // Effect-class write: no canonical entity snapshot. Capability is
   // `adjust_bids` with a null entity kind on every response.
@@ -179,20 +213,23 @@ export async function adjustLineItemBidsLogic(
   );
 
   if (input.dry_run === true) {
-    const dryRun = buildAdjustBidsEffectDryRun(
+    const projection = await projectAdjustBids(
       input.adjustments,
-      bulkCapacityDryRunErrors(capacityChecks)
+      bulkCapacityDryRunErrors(capacityChecks),
+      dv360Service,
+      context
     );
     return {
       confirmed: true,
-      successful: [],
-      failed: [],
+      successful: projection.successful,
+      failed: projection.failed,
       results: [],
       totalRequested: input.adjustments.length,
-      successCount: 0,
-      failureCount: 0,
+      // The projection, not an outcome: nothing was written.
+      successCount: projection.successful.length,
+      failureCount: projection.failed.length,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: projection.dryRun,
       dispatchedCapability,
     };
   }
@@ -230,6 +267,7 @@ export async function adjustLineItemBidsLogic(
       failureCount: 0,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
@@ -247,6 +285,7 @@ export async function adjustLineItemBidsLogic(
     advertiserId?: string;
     lineItemId?: string;
     error?: string;
+    outcome: BulkRowOutcome;
   }> = [];
   const failed: Array<{
     advertiserId?: string;
@@ -304,6 +343,9 @@ export async function adjustLineItemBidsLogic(
     let lineItemName: string | undefined;
     let campaignId: string | undefined;
     let insertionOrderId: string | undefined;
+    // Whether this row's PATCH was about to leave: the read of the line item,
+    // the fixed-bid check and the id resolution before it change nothing.
+    let dispatched = false;
     try {
       if (ids.error) throw ids.error;
       const resolvedAdvertiserId = ids.advertiserId as string;
@@ -348,7 +390,10 @@ export async function adjustLineItemBidsLogic(
         },
         "bidStrategy.fixedBid.bidAmountMicros",
         context,
-        currentLineItem as Record<string, unknown>
+        currentLineItem as Record<string, unknown>,
+        () => {
+          dispatched = true;
+        }
       );
 
       lineItemName = currentLineItem.displayName as string | undefined;
@@ -368,10 +413,17 @@ export async function adjustLineItemBidsLogic(
         success: true,
         advertiserId: resolvedAdvertiserId,
         lineItemId: resolvedLineItemId,
+        outcome: "applied",
       });
     } catch (error: any) {
       const message: string = error.message || String(error);
-      results.push({ success: false, advertiserId, lineItemId, error: message });
+      results.push({
+        success: false,
+        advertiserId,
+        lineItemId,
+        error: message,
+        outcome: dv360RowFailureOutcome(error, dispatched),
+      });
       failed.push({
         advertiserId,
         lineItemId,
@@ -422,36 +474,121 @@ export async function adjustLineItemBidsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
 /**
  * Symbolic effect dry-run for `adjust_bids`. Validates the batch (each
- * `newBidMicros` is a positive integer) and projects the would-be effect — a bid
- * adjustment over N line items. DV360 has no native bid validate/preview wired
- * here, so both axes are symbolic. Pure (no I/O).
+ * `newBidMicros` is a positive integer), reads each line item the way the
+ * execute path does and projects what it would do: `successful` carries
+ * previous -> new bid, `failed` the line items the real call would refuse (no
+ * fixed bid, unreadable), each also a validation error. DV360 has no native bid
+ * validate/preview, so both axes are symbolic. A batch the limiter already
+ * refuses is not read (the reads are the calls the refusal prevents), and an
+ * adjustment whose ids are still to be elicited cannot be read.
  */
-function buildAdjustBidsEffectDryRun(
+async function projectAdjustBids(
   adjustments: AdjustLineItemBidsInput["adjustments"],
-  capacityErrors: DryRunValidationError[] = []
-): EffectDryRunResult {
+  capacityErrors: DryRunValidationError[],
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<{
+  dryRun: EffectDryRunResult;
+  successful: AdjustLineItemBidsOutput["successful"];
+  failed: AdjustLineItemBidsOutput["failed"];
+}> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  adjustments.forEach((a, i) => {
+  const successful: AdjustLineItemBidsOutput["successful"] = [];
+  const failed: AdjustLineItemBidsOutput["failed"] = [];
+  // Rows not read because the batch was refused on capacity.
+  let skipped = 0;
+
+  for (const [i, a] of adjustments.entries()) {
     if (!Number.isInteger(a.newBidMicros) || a.newBidMicros <= 0) {
       validationErrors.push({
         code: "INVALID_BID_MICROS",
         message: `newBidMicros must be a positive integer (micros) — got ${String(a.newBidMicros)}`,
         field: `adjustments.${i}.newBidMicros`,
       });
+      continue;
     }
-  });
+    const advertiserId = a.advertiserId?.trim() || undefined;
+    const lineItemId = a.lineItemId?.trim() || undefined;
+    // A row with a missing id is a failure of the preview, not a row to skip:
+    // the real call would prompt for the id, which a dry run cannot do, so it
+    // could not tell whether the row would apply.
+    const missing = !lineItemId ? "lineItemId" : !advertiserId ? "advertiserId" : undefined;
+    if (missing || !advertiserId || !lineItemId) {
+      const message =
+        `adjustments.${i}.${missing ?? "lineItemId"} is missing or empty, so this row cannot be previewed. ` +
+        "Supply it (a real call would prompt for it).";
+      validationErrors.push({
+        code: missing === "advertiserId" ? "MISSING_ADVERTISER_ID" : "MISSING_LINE_ITEM_ID",
+        message,
+        field: `adjustments.${i}.${missing ?? "lineItemId"}`,
+      });
+      failed.push({ advertiserId, lineItemId, error: message });
+      continue;
+    }
+    if (capacityErrors.length > 0) {
+      skipped += 1;
+      continue;
+    }
+
+    const refuse = (code: string, message: string, extra?: { lineItemName?: string }) => {
+      validationErrors.push({ code, message, field: `adjustments.${i}.lineItemId` });
+      failed.push({ advertiserId, lineItemId, ...extra, error: message });
+    };
+    try {
+      const current = (await dv360Service.getEntity(
+        "lineItem",
+        { advertiserId, lineItemId },
+        context
+      )) as any;
+      const fixedBid = current?.bidStrategy?.fixedBid;
+      if (!fixedBid) {
+        const strategy = Object.keys(current?.bidStrategy ?? {}).join(", ") || "none";
+        refuse(
+          "NOT_FIXED_BID",
+          `Line item ${lineItemId} does not use a fixed bid (bidStrategy: ${strategy}); ` +
+            "dv360_adjust_line_item_bids only changes bidStrategy.fixedBid.bidAmountMicros.",
+          { lineItemName: current?.displayName }
+        );
+        continue;
+      }
+      successful.push({
+        advertiserId,
+        lineItemId,
+        lineItemName: current.displayName as string | undefined,
+        campaignId: current.campaignId as string | undefined,
+        insertionOrderId: current.insertionOrderId as string | undefined,
+        previousBidMicros: Number(fixedBid.bidAmountMicros ?? 0),
+        newBidMicros: a.newBidMicros,
+      });
+    } catch (err: any) {
+      refuse(
+        "LINE_ITEM_READ_FAILED",
+        `Could not read line item ${lineItemId}: ${err?.message ?? String(err)}`
+      );
+    }
+  }
 
   const expectedEffect: EffectResult = {
     effectKind: "bids_adjusted",
-    summary: { entity_label: "line_item", requested: adjustments.length },
+    summary: {
+      entity_label: "line_item",
+      requested: adjustments.length,
+      // A preview, never an applied change: nothing was written.
+      projected: true,
+      projected_changes: successful.length,
+      projected_failed: failed.length,
+      ...(skipped > 0 ? { projected_skipped: skipped } : {}),
+      applied: 0,
+    },
   };
 
-  return assertGovernedEffectDryRun(
+  const dryRun = assertGovernedEffectDryRun(
     {
       wouldSucceed: validationErrors.length === 0,
       validationErrors,
@@ -462,6 +599,7 @@ function buildAdjustBidsEffectDryRun(
     "dv360_adjust_line_item_bids",
     { requiresValidation: true, requiresSimulation: true }
   );
+  return { dryRun, successful, failed };
 }
 
 /**
@@ -482,6 +620,9 @@ export function adjustLineItemBidsResponseFormatter(
         text:
           `Dry run: adjusting bids on ${n} line item(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          (result.successful.length > 0
+            ? `\n\nProjected bid changes (NOT applied; a preview only):\n${JSON.stringify(result.successful, null, 2)}`
+            : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -571,6 +712,8 @@ export const adjustLineItemBidsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "dv360.adjust_bids.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -579,5 +722,8 @@ export const adjustLineItemBidsTool = {
   },
   logic: adjustLineItemBidsLogic,
   responseFormatter: adjustLineItemBidsResponseFormatter,
-  untrustedContent: { structuredPaths: ["$.successful", "$.failed"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.successful", "$.failed", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

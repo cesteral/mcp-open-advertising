@@ -15,7 +15,13 @@ vi.mock("../../../../src/mcp-server/tools/utils/resolve-session.js", () => ({
 vi.mock("../../../../src/mcp-server/tools/utils/entity-mapping-dynamic.js", () => ({
   getSupportedEntityTypesDynamic: vi
     .fn()
-    .mockReturnValue(["lineItem", "insertionOrder", "campaign", "advertiser"]),
+    .mockReturnValue([
+      "lineItem",
+      "insertionOrder",
+      "campaign",
+      "advertiser",
+      "customBiddingAlgorithm",
+    ]),
   getEntityConfigDynamic: vi.fn().mockReturnValue({
     parentIds: ["advertiserId"],
     filterParamIds: [],
@@ -48,7 +54,13 @@ vi.mock("../../../../src/mcp-server/tools/utils/entity-id-extraction.js", async 
     ...actual,
     extractEntityIds: vi.fn().mockImplementation((input: Record<string, unknown>) => {
       const ids: Record<string, string> = {};
-      for (const k of ["advertiserId", "campaignId", "insertionOrderId", "lineItemId"]) {
+      for (const k of [
+        "advertiserId",
+        "campaignId",
+        "insertionOrderId",
+        "lineItemId",
+        "customBiddingAlgorithmId",
+      ]) {
         if (input[k] && typeof input[k] === "string") {
           ids[k] = input[k] as string;
         }
@@ -69,11 +81,18 @@ vi.mock("../../../../src/mcp-server/tools/utils/parent-id-validation.js", () => 
 vi.mock("../../../../src/mcp-server/tools/utils/simplified-schemas.js", () => ({
   createSimplifiedUpdateEntityInputSchema: vi.fn().mockReturnValue(
     z.object({
-      entityType: z.enum(["lineItem", "insertionOrder", "campaign", "advertiser"]),
+      entityType: z.enum([
+        "lineItem",
+        "insertionOrder",
+        "campaign",
+        "advertiser",
+        "customBiddingAlgorithm",
+      ]),
       advertiserId: z.string().optional(),
       campaignId: z.string().optional(),
       insertionOrderId: z.string().optional(),
       lineItemId: z.string().optional(),
+      customBiddingAlgorithmId: z.string().optional(),
       data: z.record(z.string(), z.any()),
       updateMask: z.string(),
       reason: z.string().optional(),
@@ -149,6 +168,54 @@ describe("dv360_update_entity dry_run", () => {
     expect(result.dryRun!.wouldSucceed).toBe(true);
     expect(result.dryRun!.validationSource).toBe("symbolic");
     expect(result.dryRun!.expectedStateSource).toBe("server_symbolic_apply");
+  });
+
+  it("reports the current values of the masked fields as previousValues, as the real call does", async () => {
+    const result = await updateEntityLogic(
+      {
+        entityType: "lineItem",
+        advertiserId: "adv-1",
+        lineItemId: "li-1",
+        data: { displayName: "New Name", entityStatus: "ENTITY_STATUS_PAUSED" },
+        updateMask: "displayName,entityStatus",
+        dry_run: true,
+      } as any,
+      ctx(),
+      { sessionId: "s" } as any
+    );
+
+    expect(result.previousValues).toEqual({
+      displayName: "Old Name",
+      entityStatus: "ENTITY_STATUS_ACTIVE",
+    });
+  });
+
+  it("an out-of-scope kind (no snapshot) echoes the entity as it would read after the change", async () => {
+    dv360Service.getEntity.mockResolvedValue({
+      displayName: "Algo",
+      entityStatus: "ENTITY_STATUS_ACTIVE",
+      customBiddingAlgorithmId: "a-1",
+    });
+    const result = await updateEntityLogic(
+      {
+        entityType: "customBiddingAlgorithm",
+        advertiserId: "adv-1",
+        customBiddingAlgorithmId: "a-1",
+        data: { entityStatus: "ENTITY_STATUS_ARCHIVED" },
+        updateMask: "entityStatus",
+        dry_run: true,
+      } as any,
+      ctx(),
+      { sessionId: "s" } as any
+    );
+
+    expect(result.dryRun!.expectedStateSource).toBe("none");
+    expect(result.entity).toMatchObject({
+      customBiddingAlgorithmId: "a-1",
+      displayName: "Algo",
+      entityStatus: "ENTITY_STATUS_ARCHIVED",
+    });
+    expect(result.previousValues).toEqual({ entityStatus: "ENTITY_STATUS_ACTIVE" });
   });
 
   it("symbolic apply produces a NormalizedEntitySnapshot for line items", async () => {

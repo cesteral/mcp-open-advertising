@@ -31,9 +31,12 @@ describe("meta_bulk_create_entities governance contract (effect class)", () => {
     vi.clearAllMocks();
     svc = {
       quotaScope: { quotaUser: "u-1" },
-      bulkCreateEntities: vi
-        .fn()
-        .mockResolvedValue({ results: [{ success: true }, { success: false, error: "x" }] }),
+      bulkCreateEntities: vi.fn().mockResolvedValue({
+        results: [
+          { success: true, outcome: "applied" },
+          { success: false, error: "x", outcome: "unknown" },
+        ],
+      }),
     };
     mockResolveSessionServices.mockReturnValue({ metaService: svc });
   });

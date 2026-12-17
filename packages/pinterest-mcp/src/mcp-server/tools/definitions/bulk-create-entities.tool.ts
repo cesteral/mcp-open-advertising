@@ -2,8 +2,16 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { McpError, JsonRpcErrorCode, assertAccountScope } from "@cesteral/shared";
+import {
+  McpError,
+  JsonRpcErrorCode,
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+} from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
 import {
   assertPinterestBulkCapacity,
   pinterestBulkBuckets,
@@ -11,7 +19,7 @@ import {
 } from "../utils/bulk-capacity.js";
 import { getEntityTypeEnum, type PinterestEntityType } from "../utils/entity-mapping.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
@@ -65,7 +73,7 @@ export const BulkCreateEntitiesOutputSchema = z
     successCount: z.number(),
     failureCount: z.number(),
     results: z.array(
-      BulkOperationResultSchema.extend({
+      BulkOperationResultWithOutcomeSchema.extend({
         index: z.number(),
       })
     ),
@@ -79,6 +87,11 @@ export const BulkCreateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Pinterest request stopped it (validation, capacity, account scope, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk create result");
 
@@ -89,6 +102,18 @@ export async function bulkCreateEntitiesLogic(
   input: BulkCreateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkCreateEntitiesOutput> {
+  if (input.dry_run === true) return runBulkCreateEntities(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runBulkCreateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkCreateEntities(
+  input: BulkCreateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkCreateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -146,6 +171,7 @@ export async function bulkCreateEntitiesLogic(
 
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
 
+  markDispatched();
   const bulkResult = await pinterestService.bulkCreateEntities(
     input.entityType as PinterestEntityType,
     { adAccountId: input.adAccountId },
@@ -158,6 +184,7 @@ export async function bulkCreateEntitiesLogic(
     success: r.success,
     entity: r.entity as Record<string, unknown> | undefined,
     error: r.error,
+    outcome: r.outcome,
   }));
 
   const totalSucceeded = results.filter((r) => r.success).length;
@@ -182,6 +209,7 @@ export async function bulkCreateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -288,6 +316,8 @@ export const bulkCreateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "pinterest.bulk_create_entities.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -320,7 +350,7 @@ export const bulkCreateEntitiesTool = {
   logic: bulkCreateEntitiesLogic,
   responseFormatter: bulkCreateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

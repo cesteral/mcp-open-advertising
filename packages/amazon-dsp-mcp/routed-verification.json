@@ -1,0 +1,41 @@
+{
+  "package": "amazon-dsp-mcp",
+  "tools": {
+    "amazon_dsp_bulk_create_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_bulk_update_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_bulk_update_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_create_commitment": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_delete_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_update_commitment": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    },
+    "amazon_dsp_update_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0)."
+    }
+  }
+}

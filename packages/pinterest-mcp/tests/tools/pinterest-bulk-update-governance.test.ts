@@ -42,8 +42,8 @@ describe("pinterest_bulk_update_entities governance contract (effect class)", ()
       quotaScope: { quotaUser: "u-1" },
       bulkUpdateEntities: vi.fn().mockResolvedValue({
         results: [
-          { entityId: "1800111111111", success: true },
-          { entityId: "1800222222222", success: false, error: "x" },
+          { entityId: "1800111111111", success: true, outcome: "applied" },
+          { entityId: "1800222222222", success: false, error: "x", outcome: "unknown" },
         ],
       }),
     };

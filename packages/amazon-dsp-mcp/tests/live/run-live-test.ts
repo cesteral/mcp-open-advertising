@@ -239,7 +239,8 @@ async function main() {
   if (creativeId) {
     const r = await call(client, "amazon_dsp_get_ad_preview", {
       profileId: scope,
-      creativeId,
+      accountId: scope,
+      adId: creativeId,
     });
     record({
       tool: "amazon_dsp_get_ad_preview",

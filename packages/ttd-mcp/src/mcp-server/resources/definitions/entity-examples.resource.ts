@@ -47,10 +47,10 @@ function advertiserExamplesMarkdown(): string {
 \`\`\`json
 {
   "entityType": "advertiser",
-  "filters": {}
+  "partnerId": "your-partner-id"
 }
 \`\`\`
-> Lists all advertisers under your partner ID (automatically scoped).
+> Lists all advertisers under the partner.
 
 ## Update Advertiser
 
@@ -86,7 +86,12 @@ function campaignExamplesMarkdown(): string {
     },
     "StartDate": "2025-03-01T00:00:00",
     "EndDate": "2025-03-31T23:59:59",
-    "PacingMode": "PaceAhead"
+    "PacingMode": "PaceAhead",
+    "Objective": "Awareness",
+    "PrimaryChannel": "Video",
+    "PrimaryGoal": { "MaximizeReach": true },
+    "SeedId": "seed789",
+    "CampaignConversionReportingColumns": []
   }
 }
 \`\`\`
@@ -107,6 +112,7 @@ function campaignExamplesMarkdown(): string {
     "StartDate": "2025-03-01T00:00:00",
     "EndDate": "2025-06-30T23:59:59",
     "PacingMode": "PaceAhead",
+    "CampaignConversionReportingColumns": [],
     "FrequencyConfig": {
       "MaxImpressions": 5,
       "TimeUnitCount": 1,
@@ -121,21 +127,7 @@ function campaignExamplesMarkdown(): string {
 \`\`\`json
 {
   "entityType": "campaign",
-  "filters": {
-    "AdvertiserIds": ["abc123"]
-  }
-}
-\`\`\`
-
-## Update Campaign (Pause)
-
-\`\`\`json
-{
-  "entityType": "campaign",
-  "entityId": "camp456",
-  "data": {
-    "Availability": "Paused"
-  }
+  "advertiserId": "abc123"
 }
 \`\`\`
 
@@ -230,9 +222,8 @@ function adGroupExamplesMarkdown(): string {
 \`\`\`json
 {
   "entityType": "adGroup",
-  "filters": {
-    "CampaignId": "camp456"
-  }
+  "advertiserId": "abc123",
+  "campaignId": "camp456"
 }
 \`\`\`
 
@@ -264,7 +255,7 @@ function adGroupExamplesMarkdown(): string {
   "entityType": "adGroup",
   "entityId": "ag789",
   "data": {
-    "Availability": "Paused"
+    "IsEnabled": false
   }
 }
 \`\`\`

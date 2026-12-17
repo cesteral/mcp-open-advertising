@@ -25,6 +25,17 @@ export interface AmazonDspUnifiedPage {
   nextToken: string | undefined;
 }
 
+/**
+ * Hooks a write tool passes to a service write. `onDispatch` is called once the
+ * write's own checks have passed and just before its request path begins (the
+ * rate limiter, the token fetch, the request): a failure before it sent nothing
+ * and is a `pre_dispatch` refusal for the write outcome (#444); from it on a
+ * failure is classified by what Amazon answered.
+ */
+export interface WriteHooks {
+  onDispatch?: () => void;
+}
+
 // ─── Advertiser accounts (`POST /adsApi/v1/query/advertiserAccounts`) ────────
 
 /**
@@ -52,6 +63,26 @@ export interface AmazonDspAdvertiserAccount {
   alternateIds?: AmazonDspAlternateId[];
   displayName?: string;
   isGlobalAccount?: boolean;
+  [key: string]: unknown;
+}
+
+/**
+ * One entry of `GET /v2/profiles`, as Amazon documents it ("Retrieve and use a
+ * profile ID"). `profileId` is a JSON number on the wire.
+ */
+export interface AmazonAdsProfile {
+  profileId: number | string;
+  countryCode?: string;
+  currencyCode?: string;
+  timezone?: string;
+  accountInfo?: {
+    marketplaceStringId?: string;
+    id?: string;
+    type?: string;
+    name?: string;
+    validPaymentMethod?: boolean;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 

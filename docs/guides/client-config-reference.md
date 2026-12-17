@@ -28,10 +28,13 @@ Bid Manager reporting and query workflows for DV360 campaign performance analysi
 
 ### Credentials (stdio)
 
-| Variable               | Needed                              | Secret | What it is                                                         |
-| ---------------------- | ----------------------------------- | ------ | ------------------------------------------------------------------ |
-| `SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Bid Manager access. |
-| `SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.           |
+| Variable               | Needed                              | Secret | What it is                                                                                                                                                                                                |
+| ---------------------- | ----------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Bid Manager access.                                                                                                                                        |
+| `SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                                                                                                                                                  |
+| `DBM_CLIENT_ID`        | one of: oauth-user                  | no     | OAuth2 client ID (Desktop app), to run as your own Google user. Set with DBM_CLIENT_SECRET and DBM_REFRESH_TOKEN, and no service account.                                                                 |
+| `DBM_CLIENT_SECRET`    | one of: oauth-user                  | yes    | OAuth2 client secret.                                                                                                                                                                                     |
+| `DBM_REFRESH_TOKEN`    | one of: oauth-user                  | yes    | OAuth2 refresh token for scopes https://www.googleapis.com/auth/doubleclickbidmanager and https://www.googleapis.com/auth/display-video (the second only for dbm_list_partners and dbm_list_advertisers). |
 
 ### Claude Code, stdio
 
@@ -111,10 +114,13 @@ DV360 campaign management — writes, targeting, custom bidding, previews, and m
 
 ### Credentials (stdio)
 
-| Variable                     | Needed                              | Secret | What it is                                                   |
-| ---------------------------- | ----------------------------------- | ------ | ------------------------------------------------------------ |
-| `DV360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with DV360 access. |
-| `DV360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.     |
+| Variable                     | Needed                              | Secret | What it is                                                                                                                                    |
+| ---------------------------- | ----------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DV360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with DV360 access.                                                                                  |
+| `DV360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                                                                                      |
+| `DV360_CLIENT_ID`            | one of: oauth-user                  | no     | OAuth2 client ID (Desktop app), to run as your own Google user. Set with DV360_CLIENT_SECRET and DV360_REFRESH_TOKEN, and no service account. |
+| `DV360_CLIENT_SECRET`        | one of: oauth-user                  | yes    | OAuth2 client secret.                                                                                                                         |
+| `DV360_REFRESH_TOKEN`        | one of: oauth-user                  | yes    | OAuth2 refresh token for scope https://www.googleapis.com/auth/display-video.                                                                 |
 
 ### Claude Code, stdio
 
@@ -276,7 +282,6 @@ Google Ads management — campaign writes, GAQL reporting, bulk mutate, validati
 
 | Variable                 | Needed   | Secret | What it is                                |
 | ------------------------ | -------- | ------ | ----------------------------------------- |
-| `GADS_DEVELOPER_TOKEN`   | required | yes    | Google Ads developer token.               |
 | `GADS_CLIENT_ID`         | required | no     | OAuth2 client ID.                         |
 | `GADS_CLIENT_SECRET`     | required | yes    | OAuth2 client secret.                     |
 | `GADS_REFRESH_TOKEN`     | required | yes    | OAuth2 refresh token.                     |
@@ -294,7 +299,6 @@ Put this in `.mcp.json`:
       "args": ["-y", "@cesteral/gads-mcp"],
       "env": {
         "MCP_TRANSPORT_MODE": "stdio",
-        "GADS_DEVELOPER_TOKEN": "${GADS_DEVELOPER_TOKEN}",
         "GADS_CLIENT_ID": "${GADS_CLIENT_ID}",
         "GADS_CLIENT_SECRET": "${GADS_CLIENT_SECRET}",
         "GADS_REFRESH_TOKEN": "${GADS_REFRESH_TOKEN}"
@@ -307,7 +311,7 @@ Put this in `.mcp.json`:
 Or add it from the shell:
 
 ```bash
-claude mcp add --transport stdio cesteral-gads --env MCP_TRANSPORT_MODE=stdio --env GADS_DEVELOPER_TOKEN="$GADS_DEVELOPER_TOKEN" --env GADS_CLIENT_ID="$GADS_CLIENT_ID" --env GADS_CLIENT_SECRET="$GADS_CLIENT_SECRET" --env GADS_REFRESH_TOKEN="$GADS_REFRESH_TOKEN" -- npx -y @cesteral/gads-mcp
+claude mcp add --transport stdio cesteral-gads --env MCP_TRANSPORT_MODE=stdio --env GADS_CLIENT_ID="$GADS_CLIENT_ID" --env GADS_CLIENT_SECRET="$GADS_CLIENT_SECRET" --env GADS_REFRESH_TOKEN="$GADS_REFRESH_TOKEN" -- npx -y @cesteral/gads-mcp
 ```
 
 ### Codex, stdio
@@ -319,7 +323,7 @@ Put this in `~/.codex/config.toml`:
 command = "npx"
 args = ["-y", "@cesteral/gads-mcp"]
 env = { MCP_TRANSPORT_MODE = "stdio" }
-env_vars = ["GADS_DEVELOPER_TOKEN", "GADS_CLIENT_ID", "GADS_CLIENT_SECRET", "GADS_REFRESH_TOKEN"]
+env_vars = ["GADS_CLIENT_ID", "GADS_CLIENT_SECRET", "GADS_REFRESH_TOKEN"]
 ```
 
 ### Self-hosted HTTP
@@ -328,7 +332,6 @@ Run `./scripts/dev-server.sh gads-mcp` first. Headers the server reads:
 
 | Header                     | Needed   | Value                     | What it is                   |
 | -------------------------- | -------- | ------------------------- | ---------------------------- |
-| `X-Gads-Developer-Token`   | required | `$GADS_DEVELOPER_TOKEN`   | Google Ads developer token.  |
 | `X-Gads-Client-Id`         | required | `$GADS_CLIENT_ID`         | OAuth2 client ID.            |
 | `X-Gads-Client-Secret`     | required | `$GADS_CLIENT_SECRET`     | OAuth2 client secret.        |
 | `X-Gads-Refresh-Token`     | required | `$GADS_REFRESH_TOKEN`     | OAuth2 refresh token.        |
@@ -343,7 +346,6 @@ Claude Code:
       "type": "http",
       "url": "http://localhost:3004/mcp",
       "headers": {
-        "X-Gads-Developer-Token": "${GADS_DEVELOPER_TOKEN}",
         "X-Gads-Client-Id": "${GADS_CLIENT_ID}",
         "X-Gads-Client-Secret": "${GADS_CLIENT_SECRET}",
         "X-Gads-Refresh-Token": "${GADS_REFRESH_TOKEN}"
@@ -358,7 +360,7 @@ Codex:
 ```toml
 [mcp_servers.cesteral-gads]
 url = "http://localhost:3004/mcp"
-env_http_headers = { "X-Gads-Developer-Token" = "GADS_DEVELOPER_TOKEN", "X-Gads-Client-Id" = "GADS_CLIENT_ID", "X-Gads-Client-Secret" = "GADS_CLIENT_SECRET", "X-Gads-Refresh-Token" = "GADS_REFRESH_TOKEN" }
+env_http_headers = { "X-Gads-Client-Id" = "GADS_CLIENT_ID", "X-Gads-Client-Secret" = "GADS_CLIENT_SECRET", "X-Gads-Refresh-Token" = "GADS_REFRESH_TOKEN" }
 ```
 
 ## Meta Ads MCP Server (cesteral-meta)
@@ -525,10 +527,12 @@ TikTok Ads management — CRUD, async reports, targeting, and media uploads. Por
 
 ### Credentials (stdio)
 
-| Variable               | Needed   | Secret | What it is                          |
-| ---------------------- | -------- | ------ | ----------------------------------- |
-| `TIKTOK_ACCESS_TOKEN`  | required | yes    | TikTok Marketing API access token.  |
-| `TIKTOK_ADVERTISER_ID` | required | no     | Advertiser ID the session works on. |
+| Variable               | Needed   | Secret | What it is                                                                               |
+| ---------------------- | -------- | ------ | ---------------------------------------------------------------------------------------- |
+| `TIKTOK_ACCESS_TOKEN`  | required | yes    | TikTok Marketing API access token.                                                       |
+| `TIKTOK_ADVERTISER_ID` | required | no     | Advertiser ID the session works on.                                                      |
+| `TIKTOK_APP_ID`        | optional | no     | TikTok app ID, needed with TIKTOK_APP_SECRET to list every advertiser the token reaches. |
+| `TIKTOK_APP_SECRET`    | optional | yes    | TikTok app secret, needed with TIKTOK_APP_ID to list every advertiser the token reaches. |
 
 ### Claude Code, stdio
 
@@ -572,10 +576,12 @@ env_vars = ["TIKTOK_ACCESS_TOKEN", "TIKTOK_ADVERTISER_ID"]
 
 Run `./scripts/dev-server.sh tiktok-mcp` first. Headers the server reads:
 
-| Header                   | Needed   | Value                                      | What it is           |
-| ------------------------ | -------- | ------------------------------------------ | -------------------- |
-| `Authorization`          | required | `$TIKTOK_ACCESS_TOKEN` (prefixed `Bearer`) | TikTok access token. |
-| `X-TikTok-Advertiser-Id` | required | `$TIKTOK_ADVERTISER_ID`                    | Advertiser ID.       |
+| Header                   | Needed   | Value                                      | What it is                              |
+| ------------------------ | -------- | ------------------------------------------ | --------------------------------------- |
+| `Authorization`          | required | `$TIKTOK_ACCESS_TOKEN` (prefixed `Bearer`) | TikTok access token.                    |
+| `X-TikTok-Advertiser-Id` | required | `$TIKTOK_ADVERTISER_ID`                    | Advertiser ID.                          |
+| `X-TikTok-App-Id`        | optional | `$TIKTOK_APP_ID`                           | TikTok app ID, to list advertisers.     |
+| `X-TikTok-App-Secret`    | optional | `$TIKTOK_APP_SECRET`                       | TikTok app secret, to list advertisers. |
 
 Claude Code:
 
@@ -609,10 +615,13 @@ Campaign Manager 360 management — CRUD, Floodlight tracking, async reporting, 
 
 ### Credentials (stdio)
 
-| Variable                     | Needed                              | Secret | What it is                                                                  |
-| ---------------------------- | ----------------------------------- | ------ | --------------------------------------------------------------------------- |
-| `CM360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Campaign Manager 360 access. |
-| `CM360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                    |
+| Variable                     | Needed                              | Secret | What it is                                                                                                                                    |
+| ---------------------------- | ----------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CM360_SERVICE_ACCOUNT_FILE` | one of: service-account (preferred) | no     | Path to a Google service account JSON key with Campaign Manager 360 access.                                                                   |
+| `CM360_SERVICE_ACCOUNT_JSON` | one of: service-account             | yes    | The service account JSON itself, instead of a file path.                                                                                      |
+| `CM360_CLIENT_ID`            | one of: oauth-user                  | no     | OAuth2 client ID (Desktop app), to run as your own Google user. Set with CM360_CLIENT_SECRET and CM360_REFRESH_TOKEN, and no service account. |
+| `CM360_CLIENT_SECRET`        | one of: oauth-user                  | yes    | OAuth2 client secret.                                                                                                                         |
+| `CM360_REFRESH_TOKEN`        | one of: oauth-user                  | yes    | OAuth2 refresh token for scopes https://www.googleapis.com/auth/dfareporting and https://www.googleapis.com/auth/dfatrafficking.              |
 
 ### Claude Code, stdio
 

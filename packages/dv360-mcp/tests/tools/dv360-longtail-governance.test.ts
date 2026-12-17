@@ -73,6 +73,7 @@ describe("DV360 long-tail governance contracts (effect class)", () => {
     };
     dv360Service = {
       createEntity: vi.fn(),
+      getEntity: vi.fn(),
       uploadCustomBiddingRules: vi.fn(),
       createCustomBiddingRules: vi.fn(),
       uploadCustomBiddingScript: vi.fn(),
@@ -170,6 +171,7 @@ describe("DV360 long-tail governance contracts (effect class)", () => {
     expect(targetingService.getAssignedTargetingOption).toHaveBeenCalled();
     expect(dry.dryRun?.expectedEffect?.effectKind).toBe("assigned_targeting_deleted");
     expect(dry.dryRun?.wouldSucceed).toBe(true);
+    expect(dry.success).toBe(true);
     expect(() => DeleteAssignedTargetingOutputSchema.parse(dry)).not.toThrow();
 
     const exec = await deleteAssignedTargetingLogic(
@@ -205,6 +207,7 @@ describe("DV360 long-tail governance contracts (effect class)", () => {
     );
     expect(targetingService.deleteAssignedTargetingOption).not.toHaveBeenCalled();
     expect(dry.dryRun?.wouldSucceed).toBe(false);
+    expect(dry.success).toBe(false);
     expect(dry.dryRun?.validationErrors[0]?.code).toBe("TARGETING_OPTION_NOT_FOUND");
     expect(() => DeleteAssignedTargetingOutputSchema.parse(dry)).not.toThrow();
   });
@@ -331,4 +334,51 @@ describe("DV360 long-tail governance contracts (effect class)", () => {
     expect(() => ManageCustomBiddingScriptOutputSchema.parse(exec)).not.toThrow();
     expect(() => EffectResultSchema.parse(exec.effect)).not.toThrow();
   });
+
+  describe.each([
+    ["rules", manageCustomBiddingRulesLogic, "rulesContent", "RULE_BASED", "SCRIPT_BASED"],
+    ["script", manageCustomBiddingScriptLogic, "scriptContent", "SCRIPT_BASED", "RULE_BASED"],
+  ] as const)(
+    "manage_custom_bidding_%s dry_run checks the algorithm type",
+    (_k, logic, field, ok, wrong) => {
+      const input = (extra = {}) =>
+        ({
+          action: "upload",
+          customBiddingAlgorithmId: "algo-1",
+          advertiserId: "1",
+          [field]: "return 1;",
+          dry_run: true,
+          ...extra,
+        }) as any;
+
+      it("passes for an algorithm of the type the tool works on", async () => {
+        dv360Service.getEntity.mockResolvedValue({ customBiddingAlgorithmType: ok });
+        const dry = await logic(input(), ctx, sdk);
+        expect(dv360Service.getEntity).toHaveBeenCalledWith(
+          "customBiddingAlgorithm",
+          { customBiddingAlgorithmId: "algo-1", advertiserId: "1" },
+          ctx
+        );
+        expect(dry.dryRun?.wouldSucceed).toBe(true);
+      });
+
+      it("fails for the other type, before anything is uploaded", async () => {
+        dv360Service.getEntity.mockResolvedValue({ customBiddingAlgorithmType: wrong });
+        const dry = await logic(input(), ctx, sdk);
+        expect(dry.dryRun?.wouldSucceed).toBe(false);
+        expect(dry.dryRun?.validationErrors.map((e) => e.code)).toEqual([
+          "ALGORITHM_TYPE_MISMATCH",
+        ]);
+      });
+
+      it("fails when the algorithm cannot be read", async () => {
+        dv360Service.getEntity.mockRejectedValue(new Error("not found"));
+        const dry = await logic(input(), ctx, sdk);
+        expect(dry.dryRun?.wouldSucceed).toBe(false);
+        expect(dry.dryRun?.validationErrors.map((e) => e.field)).toEqual([
+          "customBiddingAlgorithmId",
+        ]);
+      });
+    }
+  );
 });

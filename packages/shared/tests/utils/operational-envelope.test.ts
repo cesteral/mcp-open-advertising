@@ -159,22 +159,23 @@ describe("retry policy is probed, not declared", () => {
     expect(retry?.resendSafeMethodsOn5xx).not.toContain("POST");
   });
 
-  it("reports 429 as safe for ANY method, because the platform rejected it unprocessed", () => {
-    // This is the fact the issue's proposed wording ("POST is never retried")
-    // got wrong. POST IS re-sent on 429.
-    expect(defaultEnvelope().retry?.resendSafeForAllMethods).toContain(429);
+  it("reports no status a POST is re-sent on by default, because an unconfirmed 429 does not show the call never ran", () => {
+    expect(defaultEnvelope().retry?.resendNonIdempotentOnConfirmedThrottle).toEqual([]);
   });
 
-  it("reports NO all-method-safe status when the platform predicate omits 429", () => {
+  it("reports 429 as a POST re-send status only when the client confirms the platform throttle", () => {
+    const policy = describeRetryPolicy(undefined, undefined, true);
+    expect(policy.resendNonIdempotentOnConfirmedThrottle).toEqual([429]);
+  });
+
+  it("reports NO POST re-send status when the platform predicate omits 429, hook or not", () => {
     // Amazon DSP's real posture: retry 5xx only, deliberately surfacing 429 to
-    // the caller. With 429 not retryable at all, there is no status a POST may
-    // be re-sent on — so a card publishing a fleet-wide `[429, "5xx"]` would be
-    // wrong in both directions at once.
+    // the caller.
     const amazonLike = (status: number) => status >= 500;
-    const policy = describeRetryPolicy(amazonLike, 2);
+    const policy = describeRetryPolicy(amazonLike, 2, true);
 
     expect(policy.retryOnStatus).not.toContain(429);
-    expect(policy.resendSafeForAllMethods).toEqual([]);
+    expect(policy.resendNonIdempotentOnConfirmedThrottle).toEqual([]);
     expect(policy.maxTotalAttempts).toBe(3);
   });
 

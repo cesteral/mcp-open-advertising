@@ -323,13 +323,15 @@ describe("dv360_attach_creative → creatives.create, then lineItems.patch creat
     expect(apiRequests().filter((r) => r.method !== "GET")).toHaveLength(0);
   });
 
-  it("dry_run sends nothing and projects the attach", async () => {
+  it("dry_run only reads the line item and projects the attach", async () => {
+    routeLineItem();
     const out = await attachCreativeLogic(
       AttachCreativeInputSchema.parse({ ...IMAGE_INPUT, dry_run: true }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // basis: `advertisers.lineItems.get`; no write is sent.
+    expect(calls()).toEqual([`GET ${API}/advertisers/${ADV}/lineItems/${LI}`]);
     expect(out.creativeId).toBeUndefined();
     expect(out.dryRun).toEqual({
       wouldSucceed: true,
@@ -350,6 +352,56 @@ describe("dv360_attach_creative → creatives.create, then lineItems.patch creat
     });
     expect(out.dispatchedCapability).toEqual({ operation: "create", canonicalEntityKind: null });
     expect(() => EffectDryRunResultSchema.parse(out.dryRun)).not.toThrow();
+  });
+
+  it("dry_run refuses a line item that does not exist, and an asset id of 0", async () => {
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/lineItems/${LI}`,
+      status: 404,
+      response: { error: { code: 404, message: "Not found", status: "NOT_FOUND" } },
+    });
+    const missing = await attachCreativeLogic(
+      AttachCreativeInputSchema.parse({ ...IMAGE_INPUT, dry_run: true }),
+      ctx,
+      sdk
+    );
+    expect(missing.dryRun?.wouldSucceed).toBe(false);
+    expect(missing.dryRun?.validationErrors.map((e) => e.field)).toEqual(["lineItemId"]);
+
+    const zero = await attachCreativeLogic(
+      AttachCreativeInputSchema.parse({ ...IMAGE_INPUT, assetId: "0", dry_run: true }),
+      ctx,
+      sdk
+    );
+    expect(zero.dryRun?.wouldSucceed).toBe(false);
+    expect(zero.dryRun?.validationErrors.map((e) => e.field)).toEqual(["assetId"]);
+  });
+
+  it("dry_run reads an existing creative and refuses one that does not exist", async () => {
+    routeLineItem();
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/creatives/700`,
+      status: 404,
+      response: { error: { code: 404, message: "Not found", status: "NOT_FOUND" } },
+    });
+    const out = await attachCreativeLogic(
+      AttachCreativeInputSchema.parse({
+        advertiserId: ADV,
+        lineItemId: LI,
+        displayName: "Banner",
+        mediaType: "image",
+        existingCreativeId: "700",
+        landingPageUrl: "https://example.com/sale",
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationErrors.map((e) => e.field)).toEqual(["existingCreativeId"]);
+    expect(apiRequests().filter((r) => r.method !== "GET")).toHaveLength(0);
   });
 
   it("dry_run reports bad ids and dimensions without sending anything", async () => {

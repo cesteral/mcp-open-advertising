@@ -11,6 +11,7 @@
 import { fetchGuardedDownload } from "./download-url-guard.js";
 import type { RequestContext } from "../observability/request-context.js";
 import path from "path";
+import { readErrorBody } from "./fetch-with-timeout.js";
 
 export interface DownloadedFile {
   buffer: Buffer;
@@ -47,7 +48,7 @@ export async function downloadFileToBuffer(
   });
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     throw new Error(
       `Failed to download file from ${url}: HTTP ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
     );

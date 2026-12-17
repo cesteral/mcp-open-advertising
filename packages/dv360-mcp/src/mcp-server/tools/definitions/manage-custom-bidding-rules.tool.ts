@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { checkCustomBiddingAlgorithmType } from "../utils/dry-run.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -10,7 +11,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  attachWriteFailureOutcome,
+  writeOutcomeOf,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -131,6 +138,11 @@ export const ManageCustomBiddingRulesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did. `upload` is two requests (the bytes, then the rules resource): `applied` when the resource was created, `refused` (with evidence) when a check failed before anything was sent, or when DV360 definitively rejected either request with a 4xx in Google's error format (the bytes upload, or the rules resource create after it: a rejection of the create means the resource does not exist, the uploaded bytes being only staged media), `unknown` for anything else: a timeout, a lost reply, a 5xx, or a 4xx that is not in Google's error format or does not settle whether the write applied (such as ABORTED). `list`, `get` and `getActive` send no write: `refused` with `pre_dispatch` evidence that says so. Present on every answer of a real call, error answers included; absent on a dry run."
+      ),
   })
   .describe("Manage custom bidding rules result");
 
@@ -145,6 +157,32 @@ export async function manageCustomBiddingRulesLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<ManageCustomBiddingRulesOutput> {
+  // The write outcome (#422): only `upload` writes. A failure before the bytes
+  // are sent is a refusal with evidence; a failure of the bytes upload is
+  // classified by what DV360 answered (services/dv360/write-outcome.ts); a
+  // failure of the later rules-resource create is `unknown`, because the bytes
+  // are already uploaded (it states that itself, `writeOutcomeOf`). The other
+  // actions (list, get, getActive) send no write and state no outcome at all,
+  // on success or on error, like a dry run. (An error from one still gets the
+  // factory's fallback `unknown`: the shared handler cannot tell a read action.)
+  let dispatched = false;
+  try {
+    return await runManageCustomBiddingRules(input, context, sdkContext, () => {
+      dispatched = true;
+    });
+  } catch (error) {
+    if (writeOutcomeOf(error)) throw error;
+    if (input.action !== "upload") throw error;
+    throw attachWriteFailureOutcome(error, { dispatched, upstream: dv360WriteOutcomeOptions });
+  }
+}
+
+async function runManageCustomBiddingRules(
+  input: ManageCustomBiddingRulesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
+): Promise<ManageCustomBiddingRulesOutput> {
   // Effect-class write: custom bidding rules are not a canonical entity.
   const dispatchedCapability: DispatchedCapability = {
     operation: "manage",
@@ -156,7 +194,11 @@ export async function manageCustomBiddingRulesLogic(
       action: input.action,
       customBiddingAlgorithmId: input.customBiddingAlgorithmId ?? "",
       timestamp: new Date().toISOString(),
-      dryRun: buildRulesEffectDryRun(input),
+      dryRun: await buildRulesEffectDryRun(
+        input,
+        resolveSessionServices(sdkContext).dv360Service,
+        context
+      ),
       dispatchedCapability,
     };
   }
@@ -208,16 +250,30 @@ export async function manageCustomBiddingRulesLogic(
         algorithmId,
         input.rulesContent,
         scope,
-        context
+        context,
+        markDispatched
       );
 
       // Step 2: Create rules resource
-      const rules = await dv360Service.createCustomBiddingRules(
-        algorithmId,
-        uploadResult.resourceName,
-        scope,
-        context
-      );
+      let rules: Awaited<ReturnType<typeof dv360Service.createCustomBiddingRules>>;
+      try {
+        rules = await dv360Service.createCustomBiddingRules(
+          algorithmId,
+          uploadResult.resourceName,
+          scope,
+          context
+        );
+      } catch (error) {
+        // The rules bytes are uploaded, but that is only staged media: the write
+        // is the rules resource. DV360's definitive 4xx rejection of this
+        // request (Google's error format) shows the resource was not created, so
+        // it is `refused`; a timeout, a lost reply, a 5xx or anything else is
+        // `unknown` (the resource may exist).
+        throw attachWriteFailureOutcome(error, {
+          dispatched: true,
+          upstream: dv360WriteOutcomeOptions,
+        });
+      }
 
       result.rules = {
         customBiddingAlgorithmRulesId: rules.customBiddingAlgorithmRulesId,
@@ -231,6 +287,9 @@ export async function manageCustomBiddingRulesLogic(
             }
           : undefined,
       };
+      // The rules resource was created: DV360 answered 2xx with it (its state,
+      // PENDING until processed or REJECTED with errors, is in the result).
+      result.writeOutcome = writeOutcomeApplied();
       break;
     }
 
@@ -315,9 +374,13 @@ export async function manageCustomBiddingRulesLogic(
  * Symbolic effect dry-run for `dv360_manage_custom_bidding_rules`. A preview
  * cannot elicit interactively, so action-specific required fields (algorithm id
  * always; rulesContent for upload; rules id for get; owner scope) surface as
- * validation errors when absent. Pure (no I/O); never includes rulesContent.
+ * validation errors when absent. Reads the algorithm (one GET) to check its type; never includes rulesContent.
  */
-function buildRulesEffectDryRun(input: ManageCustomBiddingRulesInput): EffectDryRunResult {
+async function buildRulesEffectDryRun(
+  input: ManageCustomBiddingRulesInput,
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<EffectDryRunResult> {
   const errors = [] as { code: string; message: string; field?: string }[];
   if (!input.customBiddingAlgorithmId)
     errors.push({
@@ -343,6 +406,22 @@ function buildRulesEffectDryRun(input: ManageCustomBiddingRulesInput): EffectDry
       message: "customBiddingAlgorithmRulesId is required for the get action",
       field: "customBiddingAlgorithmRulesId",
     });
+
+  // The algorithm must be of the type this tool works on; checked only once the
+  // ids are there to read it with.
+  if (errors.length === 0 && input.customBiddingAlgorithmId) {
+    const mismatch = await checkCustomBiddingAlgorithmType(
+      dv360Service,
+      {
+        customBiddingAlgorithmId: input.customBiddingAlgorithmId,
+        advertiserId: input.advertiserId,
+        partnerId: input.partnerId,
+      },
+      "RULE_BASED",
+      context
+    );
+    if (mismatch) errors.push(mismatch);
+  }
 
   return assertGovernedEffectDryRun(
     {
@@ -476,6 +555,8 @@ export const manageCustomBiddingRulesTool = {
       entityIdArgs: ["customBiddingAlgorithmId", "advertiserId", "partnerId"],
       schemaVersion: 1,
       contractId: "dv360.manage_custom_bidding_rules.v1",
+      // States what the write did on every answer of a real call (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -484,5 +565,8 @@ export const manageCustomBiddingRulesTool = {
   },
   logic: manageCustomBiddingRulesLogic,
   responseFormatter: manageCustomBiddingRulesResponseFormatter,
-  untrustedContent: { structuredPaths: ["$.rules", "$.rulesList"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.rules", "$.rulesList", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

@@ -14,7 +14,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -91,6 +98,11 @@ export const UploadVideoOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the upload did: `applied` (TikTok answered `code: 0` and named the uploaded video id), `refused` (with evidence: a check before any TikTok request, such as a media URL that could not be fetched, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer that names no id). Present on every answer of a real upload, error answers included; absent on a dry run, which uploads nothing."
+      ),
   })
   .describe("Uploaded TikTok video info");
 
@@ -138,35 +150,57 @@ export async function uploadVideoLogic(
   }
 
   const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  const { buffer, contentType, filename } = await downloadFileToBuffer(
-    input.mediaUrl,
-    600_000, // 10 min for large videos
-    context
-  );
+  // The write outcome (#422): fetching the media and every check before the
+  // TikTok upload request are refusals with evidence; a failure of the upload
+  // request is classified by what TikTok answered (tiktokWriteOutcomeOptions);
+  // anything that cannot show the upload did not happen is unknown. The
+  // processing poll after the upload only reads, and never fails the call.
+  let dispatched = false;
+  let writeStart = 0;
+  let videoId: string;
+  try {
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  // Per TikTok's AdUploadBody spec (official SDK): UPLOAD_BY_FILE requires
-  // `video_signature` = MD5 of the video bytes, and the library name field is
-  // `file_name` (there is no `video_name` request field).
-  const fields: Record<string, string> = {
-    upload_type: "UPLOAD_BY_FILE",
-    video_signature: createHash("md5").update(buffer).digest("hex"),
-  };
-  if (input.videoName) fields.file_name = input.videoName;
-
-  const uploadResult = (await tiktokService.uploadVideo(
-    fields,
-    { buffer, filename, contentType },
-    context
-  )) as TikTokVideoUploadResponse;
-
-  const videoId = uploadResult?.[0]?.video_id;
-  if (!videoId) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      "TikTok video upload failed: no video_id returned"
+    const { buffer, contentType, filename } = await downloadFileToBuffer(
+      input.mediaUrl,
+      600_000, // 10 min for large videos
+      context
     );
+
+    // Per TikTok's AdUploadBody spec (official SDK): UPLOAD_BY_FILE requires
+    // `video_signature` = MD5 of the video bytes, and the library name field is
+    // `file_name` (there is no `video_name` request field).
+    const fields: Record<string, string> = {
+      upload_type: "UPLOAD_BY_FILE",
+      video_signature: createHash("md5").update(buffer).digest("hex"),
+    };
+    if (input.videoName) fields.file_name = input.videoName;
+
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const uploadResult = (await tiktokService.uploadVideo(
+      fields,
+      { buffer, filename, contentType },
+      context
+    )) as TikTokVideoUploadResponse;
+
+    // `code: 0` confirms the upload only when it names the video. Without an id
+    // the call fails, and the failure is `unknown`: nothing shows whether TikTok
+    // stored the file.
+    const uploadedId = uploadResult?.[0]?.video_id;
+    if (!uploadedId) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        "TikTok video upload failed: no video_id returned"
+      );
+    }
+    videoId = uploadedId;
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
   }
 
   // The video is in the library from here on, so nothing below may fail the
@@ -206,6 +240,7 @@ export async function uploadVideoLogic(
     uploadedAt: new Date().toISOString(),
     effect: buildUploadedEffect(videoId),
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(sanitizeOperationId(videoId)),
   };
 }
 
@@ -305,6 +340,8 @@ export const uploadVideoTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "tiktok.upload_video.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. TikTok has no
       // native upload validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -327,7 +364,7 @@ export const uploadVideoTool = {
   responseFormatter: uploadVideoResponseFormatter,
   // videoName is read back from TikTok's video info (`file_name`) and may be a platform-assigned name (e.g. from the file) when the caller gave none.
   untrustedContent: {
-    structuredPaths: ["$.videoName"],
+    structuredPaths: ["$.videoName", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

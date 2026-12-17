@@ -143,7 +143,8 @@ For more granular analysis, compose a custom Bid Manager query:
       "METRIC_REVENUE_ADVERTISER"
     ],
     "groupBys": [
-      "FILTER_LINE_ITEM"
+      "FILTER_LINE_ITEM",
+      "FILTER_ADVERTISER_CURRENCY"
     ],
     "filters": [
       {

@@ -160,10 +160,8 @@ describe("Amazon DSP bulk capacity pre-check", () => {
   let http: {
     get: ReturnType<typeof vi.fn>;
     post: ReturnType<typeof vi.fn>;
-    put: ReturnType<typeof vi.fn>;
   };
-  const upstreamCalls = () =>
-    http.get.mock.calls.length + http.post.mock.calls.length + http.put.mock.calls.length;
+  const upstreamCalls = () => http.get.mock.calls.length + http.post.mock.calls.length;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -171,7 +169,6 @@ describe("Amazon DSP bulk capacity pre-check", () => {
     http = {
       get: vi.fn().mockResolvedValue({}),
       post: vi.fn().mockImplementation(unifiedPost),
-      put: vi.fn().mockResolvedValue({}),
     };
     mockResolveSessionServices.mockReturnValue({
       amazonDspService: new AmazonDspService(rateLimiter, http as any),
@@ -220,7 +217,6 @@ describe("Amazon DSP bulk capacity pre-check", () => {
       await run(3); // 9 write tokens now held in the current window
       vi.clearAllMocks();
       http.get.mockResolvedValue({});
-      http.put.mockResolvedValue({});
       http.post.mockImplementation(unifiedPost);
       mockElicit.mockResolvedValue(true);
 

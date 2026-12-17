@@ -26,10 +26,11 @@ describe("Amazon DSP resource contract", () => {
     expect(content).toContain("/adsApi/v1/create/adAssociations");
     expect(content).toContain("/adsApi/v1/delete/targets");
     expect(content).toContain("Amazon-Ads-AccountId");
-    // The retired entity endpoints appear only as the labelled legacy archive fallback.
+    // The retired /dsp entity endpoints appear nowhere: no call is made to them.
     expect(content).not.toContain("/dsp/targets");
     expect(content).not.toContain("/dsp/creativeAssociations");
-    expect(content).toContain("LEGACY archive");
+    expect(content).not.toContain("/dsp/orders");
+    expect(content).not.toContain("/dsp/lineItems");
     // Reporting is DSP reports v3, not the Sponsored Ads /reporting/reports API.
     expect(content).toContain("/accounts/{accountId}/dsp/reports");
     expect(content).not.toContain("/reporting/reports");

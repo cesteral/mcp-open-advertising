@@ -289,8 +289,8 @@ describe("MsAdsService", () => {
 
       // Should return per-entity results
       expect(result.results).toHaveLength(2);
-      expect(result.results[0]).toEqual({ entityId: "1", success: true });
-      expect(result.results[1]).toEqual({ entityId: "2", success: true });
+      expect(result.results[0]).toEqual({ entityId: "1", success: true, outcome: "applied" });
+      expect(result.results[1]).toEqual({ entityId: "2", success: true, outcome: "applied" });
     });
 
     it("reports per-entity failures without failing the entire batch", async () => {
@@ -307,11 +307,13 @@ describe("MsAdsService", () => {
       );
 
       expect(result.results).toHaveLength(2);
-      expect(result.results[0]).toEqual({ entityId: "1", success: true });
+      expect(result.results[0]).toEqual({ entityId: "1", success: true, outcome: "applied" });
+      // A failure with no upstream answer may have been applied.
       expect(result.results[1]).toEqual({
         entityId: "2",
         success: false,
         error: "Entity 2 not found",
+        outcome: "unknown",
       });
     });
   });

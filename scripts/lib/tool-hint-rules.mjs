@@ -100,6 +100,16 @@ export const WRITE_SUFFIX_CLASS = {
 };
 
 /**
+ * One named tool -> write class, where a tool is a write although its suffix is
+ * a read on every other server. Checked before the suffix.
+ */
+export const WRITE_TOOL_CLASS = {
+  // POST ad_previews creates a preview page; Pinterest classes it `ads_write`
+  // (openapi 5.32.0, `ad_previews/create`), and each call adds another (#493).
+  pinterest_get_ad_preview: "additive",
+};
+
+/**
  * Tools that never leave the process, so `openWorldHint: false`. Either a
  * suffix every server shares, or one named tool. Every other tool, read or
  * write, reaches the platform and is `true`.
@@ -129,7 +139,7 @@ export const LOCAL_TOOLS = new Set([
 export function expectedHints(tool, prefix) {
   const suffix = tool.name.startsWith(prefix) ? tool.name.slice(prefix.length) : tool.name;
   const openWorldHint = !(LOCAL_SUFFIXES.has(suffix) || LOCAL_TOOLS.has(tool.name));
-  const writeClass = WRITE_SUFFIX_CLASS[suffix];
+  const writeClass = WRITE_TOOL_CLASS[tool.name] ?? WRITE_SUFFIX_CLASS[suffix];
   if (writeClass) {
     return {
       ok: true,

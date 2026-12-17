@@ -14,7 +14,14 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
+import {
+  confirmedWriteRequestId,
+  withSnapchatWriteOutcome,
+} from "../../../services/snapchat/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -72,16 +79,38 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Snapchat confirmed the sub-request: SUCCESS with the entity), `refused` (with evidence: a check before any Snapchat write request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Snapchat's `request_id` when it sent one."
+      ),
   })
   .describe("Entity duplication result");
 
 type DuplicateEntityInput = z.infer<typeof DuplicateEntityInputSchema>;
 type DuplicateEntityOutput = z.infer<typeof DuplicateEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): the source read and every check before the
+ * create request are refusals with evidence when they fail, a failure of the
+ * create is `unknown` (no 4xx is a definitive rejection, see
+ * docs/write-outcome.md), and a confirmed create is `applied`.
+ */
 export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DuplicateEntityOutput> {
+  return withSnapchatWriteOutcome((markDispatched) =>
+    runDuplicateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDuplicateEntity(
+  input: DuplicateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DuplicateEntityOutput> {
   const { snapchatService, boundAdAccountId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
@@ -108,8 +137,12 @@ export async function duplicateEntityLogic(
     { adAccountId: input.adAccountId },
     input.entityId,
     input.options,
-    context
+    context,
+    { onSend: markDispatched }
   )) as Record<string, unknown>;
+  // The service throws on a sub-request Snapchat did not confirm, so an entity
+  // here is a confirmed create.
+  const writeOutcome = writeOutcomeApplied(confirmedWriteRequestId(newEntity));
 
   // The duplicate returns the full new entity, so normalize it directly for the
   // canonical `after` snapshot (no re-read needed). Duplicate has no `before`.
@@ -128,6 +161,7 @@ export async function duplicateEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -183,6 +217,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "snapchat.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic: read the source and project it as the copy (empty
       // new ID). `after` is normalized from the returned new entity. No `before`.
       supportsDryRun: true,
@@ -213,7 +249,7 @@ export const duplicateEntityTool = {
   logic: duplicateEntityLogic,
   responseFormatter: duplicateEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.newEntity", "$.dryRun", "$.after"],
+    structuredPaths: ["$.newEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

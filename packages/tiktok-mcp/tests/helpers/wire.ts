@@ -54,6 +54,11 @@ export interface WireRoute {
   rawBody?: Uint8Array | string;
   /** Content type for `rawBody`. */
   contentType?: string;
+  /**
+   * Answer the request with this response, or throw to model a transport failure
+   * (a timeout, a dropped connection). Takes precedence over `rawBody` and `data`.
+   */
+  respond?: (req: WireRequest) => Response | Promise<Response>;
 }
 
 export const TIKTOK_HOST = "business-api.tiktok.com";
@@ -124,6 +129,7 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
         if (r.host && r.host !== req.host) return false;
         return typeof r.path === "string" ? r.path === req.path : r.path.test(req.path);
       });
+      if (match?.respond) return match.respond(req);
       if (match?.rawBody !== undefined) {
         return new Response(match.rawBody, {
           status: match.status ?? 200,

@@ -15,10 +15,8 @@ vi.mock("../../src/auth/gads-auth-adapter.js", async () => {
   return {
     ...actual,
     GAdsRefreshTokenAuthAdapter: class {
-      developerToken: string;
       loginCustomerId: string | undefined;
-      constructor(creds: { developerToken: string; loginCustomerId?: string }) {
-        this.developerToken = creds.developerToken;
+      constructor(creds: { loginCustomerId?: string }) {
         this.loginCustomerId = creds.loginCustomerId;
       }
       async getAccessToken() {
@@ -104,7 +102,6 @@ const config: any = {
   otelExporterOtlpMetricsEndpoint: undefined,
   gadsApiBaseUrl: "https://googleads.googleapis.com/v26",
   gadsRateLimitPerMinute: 100,
-  gadsDeveloperToken: "test-dev-token",
   gadsClientId: "test-client-id",
   gadsClientSecret: "test-client-secret",
   gadsRefreshToken: "test-refresh-token",

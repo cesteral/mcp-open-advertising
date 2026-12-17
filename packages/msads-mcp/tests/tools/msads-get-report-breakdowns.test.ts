@@ -31,6 +31,7 @@ function makeRows(count: number): string[][] {
 
 function createMockServices(rowCount: number) {
   return {
+    boundAccountId: "123",
     msadsService: {} as any,
     msadsReportingService: {
       getReport: vi.fn().mockImplementation(async (_req: any, fetchLimit: number) => {

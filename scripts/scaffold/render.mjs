@@ -34,11 +34,14 @@ const WRITES_DIR = "+writes";
  * `readPartner`, so `get_entity` is a governed read; effect writes (a report
  * job, a conversion upload) have no read partner.
  */
+/** The account-listing tool every template type registers (base layer), without the key prefix. */
+export const ACCOUNT_LISTING_TOOL = "list_accounts";
+
 export const TEMPLATE_TYPES = {
   management: {
     layers: ["base", "entities", "management"],
     tools: [
-      "list_accounts",
+      ACCOUNT_LISTING_TOOL,
       "list_entities",
       "get_entity",
       "create_entity",
@@ -64,7 +67,7 @@ export const TEMPLATE_TYPES = {
   reporting: {
     layers: ["base", "reports", "reporting"],
     tools: [
-      "list_accounts",
+      ACCOUNT_LISTING_TOOL,
       "get_report",
       "submit_report",
       "check_report_status",
@@ -86,7 +89,7 @@ export const TEMPLATE_TYPES = {
   reporting_conversions: {
     layers: ["base", "entities", "reports", "reporting_conversions"],
     tools: [
-      "list_accounts",
+      ACCOUNT_LISTING_TOOL,
       "list_entities",
       "get_entity",
       "validate_entity",

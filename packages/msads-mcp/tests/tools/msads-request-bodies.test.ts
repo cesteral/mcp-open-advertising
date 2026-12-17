@@ -77,7 +77,7 @@ beforeEach(() => {
     { userId: "u1", customerId: "c1" },
     { customerClient: customer as unknown as MsAdsHttpClient, accountId: "900" }
   );
-  mockResolveSessionServices.mockReturnValue({ msadsService });
+  mockResolveSessionServices.mockReturnValue({ boundAccountId: "900", msadsService });
   mockElicitBulk.mockResolvedValue(true);
   mockElicitStatus.mockResolvedValue(true);
 });

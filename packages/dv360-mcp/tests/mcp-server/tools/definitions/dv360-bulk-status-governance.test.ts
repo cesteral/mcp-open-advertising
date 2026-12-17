@@ -72,6 +72,7 @@ describe("dv360_bulk_update_status governance contract (effect class)", () => {
     const result = await bulkUpdateStatusLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.getEntity).not.toHaveBeenCalled();
+    expect(result.totalRequested).toBe(baseInput.entityIds.length);
     expect(result.results).toEqual([]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entity_statuses_updated",

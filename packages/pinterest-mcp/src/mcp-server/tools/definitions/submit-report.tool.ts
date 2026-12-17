@@ -3,7 +3,14 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
+import {
+  assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  sanitizeOperationId,
+} from "@cesteral/shared";
 import {
   resolveDatePreset,
   DATE_PRESET_VALUES,
@@ -105,6 +112,11 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the submission did: `applied` when Pinterest's answer carried the report token (named in `operationId`), `refused` (with evidence) when a check ran before any Pinterest request, otherwise `unknown` (a timeout, a lost reply, a 5xx, any 4xx, a 2xx that does not confirm). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+      ),
   })
   .describe("Report submission result");
 
@@ -115,6 +127,18 @@ export async function submitReportLogic(
   input: SubmitReportInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<SubmitReportOutput> {
+  if (input.dry_run === true) return runSubmitReport(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runSubmitReport(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runSubmitReport(
+  input: SubmitReportInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<SubmitReportOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `submit_report` with a null entity kind on every response.
@@ -145,6 +169,7 @@ export async function submitReportLogic(
     resolvedEndDate = resolved.endDate;
   }
 
+  markDispatched();
   const result = await pinterestReportingService.submitReport(
     {
       type: input.type,
@@ -169,6 +194,7 @@ export async function submitReportLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(sanitizeOperationId(result.task_id)),
   };
 }
 
@@ -255,6 +281,8 @@ export const submitReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "pinterest.submit_report.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Pinterest has
       // no native report validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -277,5 +305,8 @@ export const submitReportTool = {
   ],
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

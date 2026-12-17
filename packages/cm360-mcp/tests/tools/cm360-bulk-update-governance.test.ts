@@ -40,8 +40,8 @@ describe("cm360_bulk_update_entities governance contract (effect class)", () => 
     vi.clearAllMocks();
     svc = {
       bulkUpdateEntities: vi.fn().mockResolvedValue([
-        { entityId: "111", success: true, entity: {} },
-        { entityId: "222", success: false, error: "x" },
+        { entityId: "111", success: true, outcome: "applied", entity: {} },
+        { entityId: "222", success: false, outcome: "unknown", error: "x" },
       ]),
     };
     mockResolveSessionServices.mockReturnValue({ cm360Service: svc });

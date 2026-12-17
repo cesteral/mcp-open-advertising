@@ -95,7 +95,9 @@ describe("amazonDsp_create_entity tool", () => {
 
       expect(result.entityType).toBe("order");
       expect(result.entity).toEqual({ campaignId: "cmp_999", name: "Test Order" });
-      expect(mockCreateEntity).toHaveBeenCalledWith("order", ACCOUNT, campaignData, baseContext);
+      expect(mockCreateEntity).toHaveBeenCalledWith("order", ACCOUNT, campaignData, baseContext, {
+        onDispatch: expect.any(Function),
+      });
     });
 
     it("creates a creative (Unified ad) — creatable since #234", async () => {
@@ -284,7 +286,7 @@ describe("amazon_dsp_create_entity governance contract", () => {
     });
   });
 
-  it("dry_run maps a legacy DAILY line-item budget and orderId", async () => {
+  it("dry_run maps a legacy LIFETIME line-item budget and orderId", async () => {
     const result = await createEntityLogic(
       {
         entityType: "lineItem",
@@ -293,7 +295,8 @@ describe("amazon_dsp_create_entity governance contract", () => {
         data: {
           name: "LI",
           orderId: "cmp_1",
-          budget: { budgetType: "DAILY", budget: 20 },
+          advertisedProductCategoryIds: ["1"],
+          budget: { budgetType: "LIFETIME", budget: 20 },
         },
         dry_run: true,
       } as any,
@@ -301,10 +304,29 @@ describe("amazon_dsp_create_entity governance contract", () => {
       sdk
     );
     expect(result.dryRun?.wouldSucceed).toBe(true);
-    expect(result.dryRun?.expectedPostState?.budget.daily).toEqual({
+    expect(result.dryRun?.expectedPostState?.budget.lifetime).toEqual({
       amountMinor: 2_000,
       currency: "USD",
     });
+  });
+
+  it("dry_run refuses a line item without advertisedProductCategoryIds or a LIFETIME budget", async () => {
+    const result = await createEntityLogic(
+      {
+        entityType: "lineItem",
+        profileId: "1",
+        accountId: ACCOUNT,
+        data: { name: "LI", campaignId: "cmp_1", budget: { budgetType: "DAILY", budget: 20 } },
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(result.dryRun?.wouldSucceed).toBe(false);
+    expect(result.dryRun?.validationErrors.map((e) => e.field)).toEqual([
+      "data.advertisedProductCategoryIds",
+      "data.budgets",
+    ]);
   });
 
   it("execute normalizes the created entity into the after snapshot (no before)", async () => {

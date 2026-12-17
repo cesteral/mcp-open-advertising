@@ -8,5 +8,11 @@ conventions, auth-mode rules, and the cross-cutting subsystems
 The public fleet overview — server list, ports, API versions, and
 tool counts — is in [README.md](README.md).
 
+**This repo is public.** Name only the ad platforms. Never name an agency,
+holding company, client or employer, and never include details of real
+accounts used for testing (IDs, account names, identifying currency or
+country), in code, docs, tests, commit messages or PR descriptions. The
+full rule is "Public Repository: Name Only the Ad Platforms" in CLAUDE.md.
+
 This file exists so agents following the AGENTS.md convention
 (e.g. non-Claude tooling) can find the guidance without guessing.

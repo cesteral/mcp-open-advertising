@@ -27,6 +27,7 @@ import {
   sanitizeParams,
 } from "../observability/interaction-logger.js";
 import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
+import { readTimeBudgetMs, startTimeBudget } from "../http/time-budget.js";
 import { getRawToolArgs, installRawToolArgsCapture } from "./raw-tool-args.js";
 import {
   APPROVAL_NONCE_PREFIX,
@@ -64,6 +65,11 @@ import { canonicalizeExecutableArgs } from "@cesteral/contract-hash";
 import { resolveTokenMode } from "../../governance/config.js";
 import { verifyDecisionToken } from "../../governance/decision-token.js";
 import type { ManifestEntryRef } from "../../governance/manifest-resolver.js";
+import {
+  ACCOUNT_LISTING_TOOLS,
+  assertAccountAllowed,
+  isAccountFreeTool,
+} from "./assert-account-scope.js";
 import { logDecisionTokenVerdict } from "../../governance/audit.js";
 import { InMemoryJtiStore, type JtiStore } from "../../governance/jti-store.js";
 import { getGovernanceJtiStore } from "../../governance/runtime.js";
@@ -351,7 +357,7 @@ export interface ToolSdkContext {
  * A concrete input example for a tool. Not forwarded to MCP clients via
  * the SDK (which has no inputExamples field). Instead, consumed by:
  *  - `createToolExamplesResource()` to generate on-demand MCP Resources
- *  - The cesteral-intelligence frontend for Anthropic API `input_examples`
+ *  - The downstream governance frontend for Anthropic API `input_examples`
  */
 export interface ToolInputExample {
   /** Short label describing the scenario, e.g. "Create a TTD campaign" */
@@ -407,7 +413,7 @@ export interface ToolDefinitionForFactory {
   /**
    * Input examples for this tool. Not forwarded to the MCP SDK during registration.
    * Consumed by `createToolExamplesResource()` for on-demand MCP Resources and
-   * by the cesteral-intelligence frontend for Anthropic API `input_examples`.
+   * by the downstream governance frontend for Anthropic API `input_examples`.
    */
   inputExamples?: ToolInputExample[];
   /**
@@ -418,13 +424,6 @@ export interface ToolDefinitionForFactory {
    * does not move `definitionHash`.
    */
   untrustedContent?: ToolUntrustedDeclaration;
-  /**
-   * The tool needs no ad account: it lists the accounts a grant reaches, or
-   * only reads this server's own registry. It is the only kind of tool that
-   * runs in an account-unbound session (`SessionAuthContext.accountUnbound`,
-   * #447). Not forwarded to the SDK, so it does not move `definitionHash`.
-   */
-  accountFree?: boolean;
   logic: (input: any, context: any, sdkContext?: any) => Promise<any>;
   responseFormatter?: (result: any, input: any) => McpTextContent[];
 }
@@ -667,6 +666,51 @@ export function truncateTextContent(
 }
 
 /**
+ * Parse a tool's arguments with its full input schema, answering a failure as
+ * InvalidParams.
+ *
+ * The SDK validates `tools/call` arguments against the schema it was given,
+ * which is the TRANSFORMED one (`transformSchema` / `extractZodShape` drop
+ * `.superRefine()` / `.refine()`). A refinement failure therefore first
+ * surfaces here, as a ZodError; left to the generic catch it became an
+ * InternalError (-32603), telling the caller the server broke when the
+ * arguments were wrong. The ZodError is recognised structurally, not with
+ * `instanceof`, because a server package can resolve its own copy of zod.
+ */
+function parseToolInput(toolName: string, schema: z.ZodTypeAny, args: unknown): unknown {
+  try {
+    return schema.parse(args);
+  } catch (error) {
+    if (isZodErrorLike(error)) {
+      const issues = error.issues.map((issue) => ({
+        path: issue.path.map((part) => (typeof part === "symbol" ? String(part) : part)),
+        message: issue.message,
+        code: issue.code,
+      }));
+      const summary = issues
+        .map((issue) => (issue.path.length > 0 ? `${issue.path.join(".")}: ` : "") + issue.message)
+        .join("; ");
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid arguments for tool ${toolName}: ${summary}`,
+        { issues }
+      );
+    }
+    throw error;
+  }
+}
+
+function isZodErrorLike(error: unknown): error is {
+  issues: Array<{ path: PropertyKey[]; message: string; code: string }>;
+} {
+  return (
+    error instanceof Error &&
+    error.name === "ZodError" &&
+    Array.isArray((error as { issues?: unknown }).issues)
+  );
+}
+
+/**
  * The validator the MCP SDK builds from a registered `outputSchema`, rebuilt
  * here so the factory can run the same check inside its own try/catch (#204).
  *
@@ -750,7 +794,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
   // operations are refused rather than confirmed by nobody.
   let confirmationGuardInstalled = false;
   // The tools an account-unbound session may run (#447), named in its refusal.
-  const accountFreeToolNames = tools.filter((t) => t.accountFree).map((t) => t.name);
+  const accountFreeToolNames = tools.filter((t) => isAccountFreeTool(t.name)).map((t) => t.name);
 
   // Deployment footgun guard (review P3): if any governed write resolves to
   // `enforce` while the jti store in use gives no CROSS-PROCESS consume-once
@@ -787,7 +831,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
   }
 
   // Fail-open visibility guard (issue #102): governance defaults to `off` off-hosted
-  // (hosted deployments default to `warn`), so a self-host deploy that never sets a
+  // (hosted deployments default to `enforce`), so a self-host deploy that never sets a
   // GOVERNANCE_TOKEN_MODE* tier ships every governed write ungoverned while the
   // manifest still advertises the tools as governed.
   // The default is intentional for staged rollout, but it must not be silent —
@@ -895,6 +939,28 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
       });
 
       const startTime = Date.now();
+      // The caller's time budget (`cesteral/timeBudgetMs`) runs from here, on the
+      // monotonic clock, so the two sides never need to agree on the time.
+      const receivedAtMs = performance.now();
+      const timeBudgetMs = readTimeBudgetMs(ctx?.mcpReq?._meta);
+      const timeBudget =
+        timeBudgetMs !== undefined ? startTimeBudget(timeBudgetMs, receivedAtMs) : undefined;
+      const reportTimeBudget = (): void => {
+        if (!timeBudget) return;
+        setSpanAttribute("mcp.time_budget.ms", timeBudget.budgetMs);
+        if (timeBudget.skippedReads.length > 0) {
+          setSpanAttribute("mcp.time_budget.reads_skipped", timeBudget.skippedReads.length);
+          logger.warn(
+            {
+              event: "time_budget_reads_skipped",
+              toolName: tool.name,
+              budgetMs: timeBudget.budgetMs,
+              skippedReads: timeBudget.skippedReads,
+            },
+            "Reads skipped because the call's time budget could not cover them"
+          );
+        }
+      };
 
       // A client-supplied `traceparent` in the request's `_meta` parents the
       // tool span, so the agent host's trace continues into ours; the HTTP
@@ -935,6 +1001,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
           upstreamRequests: [],
           // Set below, once the call's token verdict and round are known.
           confirmationAudit: undefined,
+          timeBudget,
         };
 
         return runWithRequestContext(toolAlsContext, async () => {
@@ -952,24 +1019,26 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
             });
             requestId = context.requestId;
 
-            const validatedInput = tool.inputSchema.parse(args);
+            // ── Account-unbound session gate ─────────────────────────────
+            // An account-unbound session (#447) runs only the tools that need
+            // no ad account. Its services were built for no account, so any
+            // other tool is refused here, before admission or logic.
+            if (authContextResolver?.()?.accountUnbound && !isAccountFreeTool(tool.name)) {
+              throw new McpError(
+                JsonRpcErrorCode.InvalidRequest,
+                `${tool.name} needs an ad account, and this session was opened without one. ` +
+                  `Without an account only ${accountFreeToolNames.join(", ") || "no tool"} can run: ` +
+                  "list the accounts, then connect again naming one.",
+                { reason: "account_not_selected", accountFreeTools: accountFreeToolNames }
+              );
+            }
+
+            const validatedInput = parseToolInput(tool.name, tool.inputSchema, args);
             setSpanAttribute("tool.input.validated", true);
 
             // ── Authorization check ──────────────────────────────────────
             if (authContextResolver) {
               resolvedAuthContext = authContextResolver();
-              // An account-unbound session (#447) runs only the tools that need
-              // no ad account. Its services were built for no account, so any
-              // other tool is refused here, before admission or logic.
-              if (resolvedAuthContext?.accountUnbound && !tool.accountFree) {
-                throw new McpError(
-                  JsonRpcErrorCode.InvalidRequest,
-                  `${tool.name} needs an ad account, and this session was opened without one. ` +
-                    `Without an account only ${accountFreeToolNames.join(", ") || "no tool"} can run: ` +
-                    "list the accounts, then connect again naming one.",
-                  { reason: "account_not_selected", accountFreeTools: accountFreeToolNames }
-                );
-              }
               if (resolvedAuthContext && resolvedAuthContext.allowedAdvertisers !== undefined) {
                 const input = validatedInput as Record<string, unknown>;
                 const allowedAdvertisers =
@@ -1018,6 +1087,23 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
                     };
                   }
                 }
+              }
+            }
+
+            // ── Per-call account allowlist (X-Cesteral-Allowed-Accounts) ──
+            // Absent header: no restriction. Present but empty or malformed:
+            // refuse every call. Otherwise every account the input names must be
+            // on the list. Raised before the logic starts, so a declared write
+            // tool answers a refusal. Tools that name no account in the input
+            // are checked against their bound account by `assertAccountScope`.
+            // `partnerId` is not an account the connection selects, so it is
+            // not tested here.
+            // Account-listing tools are exempt: they run before an account is chosen.
+            if (!ACCOUNT_LISTING_TOOLS.has(tool.name)) {
+              assertAccountAllowed(undefined, "account");
+              for (const identifier of collectScopedIdentifiers(validatedInput)) {
+                if (identifier.path.endsWith("partnerId")) continue;
+                assertAccountAllowed(identifier.value, identifier.path);
               }
             }
 
@@ -1292,6 +1378,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
               }
             }
             setSpanAttribute("mcp.tool.execution.success", true);
+            reportTimeBudget();
 
             const durationMs = Date.now() - startTime;
             setSpanAttribute("mcp.tool.execution.latency_ms", durationMs);
@@ -1414,6 +1501,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
           } catch (error) {
             recordSpanError(error as Error);
             setSpanAttribute("mcp.tool.execution.success", false);
+            reportTimeBudget();
             if (error instanceof McpError) {
               setSpanAttribute("mcp.tool.error_class", error.code);
             }

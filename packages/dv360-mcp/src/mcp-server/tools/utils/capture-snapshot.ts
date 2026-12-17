@@ -79,6 +79,14 @@ export async function resolveDv360Currency(
   }
 }
 
+/** A DV360 `Date` ({ year, month, day }) as `YYYY-MM-DD`, or null when absent. */
+function dateToIso(
+  date: { year?: number; month?: number; day?: number } | undefined
+): string | null {
+  if (!date) return null;
+  return `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
+}
+
 const STATUS_MAP: Record<string, CanonicalStatus> = {
   ENTITY_STATUS_ACTIVE: "active",
   ENTITY_STATUS_PAUSED: "paused",
@@ -239,7 +247,9 @@ export async function readParentBudgetUnit(
   entityType: string,
   ids: Record<string, string>,
   data: Record<string, unknown>,
-  context?: RequestContext
+  context?: RequestContext,
+  /** The parent insertion order when the caller already read it (saves a read). */
+  prefetchedParent?: Record<string, any>
 ): Promise<LineItemBudgetUnit | undefined> {
   const budget = data.budget as Record<string, unknown> | undefined;
   const advertiserId = ids.advertiserId ?? data.advertiserId;
@@ -254,12 +264,44 @@ export async function readParentBudgetUnit(
   ) {
     return undefined;
   }
-  const parent = (await service.getEntity(
+  const parent =
+    prefetchedParent ??
+    ((await service.getEntity("insertionOrder", { advertiserId, insertionOrderId }, context)) as
+      | Record<string, any>
+      | undefined);
+  return knownBudgetUnit(parent?.budget?.budgetUnit);
+}
+
+/**
+ * The insertion order a line item about to be created sits under
+ * (`data.insertionOrderId`), read from the platform. Its `campaignId` is the
+ * line item's other ancestor, which the create payload does not carry. A read
+ * failure propagates, like an unreadable pre-state does for an update dry run.
+ * `undefined` when there is no parent to read.
+ */
+export async function readParentInsertionOrder(
+  service: Dv360ServiceLike,
+  entityType: string,
+  ids: Record<string, string>,
+  data: Record<string, unknown>,
+  context?: RequestContext
+): Promise<Record<string, any> | undefined> {
+  const advertiserId = ids.advertiserId ?? data.advertiserId;
+  const insertionOrderId = data.insertionOrderId;
+  if (
+    entityType !== "lineItem" ||
+    typeof advertiserId !== "string" ||
+    typeof insertionOrderId !== "string" ||
+    !service.getEntity
+  ) {
+    return undefined;
+  }
+  const parent = await service.getEntity(
     "insertionOrder",
     { advertiserId, insertionOrderId },
     context
-  )) as Record<string, any> | undefined;
-  return knownBudgetUnit(parent?.budget?.budgetUnit);
+  );
+  return parent && typeof parent === "object" ? (parent as Record<string, any>) : undefined;
 }
 
 /**
@@ -321,21 +363,40 @@ export function buildDv360Snapshot(
     for (const seg of segArr) {
       const amountMinor = microsToMinor(seg?.budgetAmountMicros, currency);
       if (amountMinor == null) continue;
-      const start = seg?.dateRange?.startDate;
-      const end = seg?.dateRange?.endDate;
-      const startAt = start
-        ? `${start.year}-${String(start.month).padStart(2, "0")}-${String(start.day).padStart(2, "0")}`
-        : null;
-      const endAt = end
-        ? `${end.year}-${String(end.month).padStart(2, "0")}-${String(end.day).padStart(2, "0")}`
-        : null;
+      const startAt = dateToIso(seg?.dateRange?.startDate);
+      const endAt = dateToIso(seg?.dateRange?.endDate);
       segments.push({ amountMinor, currency, startAt, endAt });
     }
   }
   const lifetimeMinor = segments.reduce((sum, s) => sum + s.amountMinor, 0);
 
-  const flightStart = merged?.flight?.dateRange?.startDate;
-  const flightEnd = merged?.flight?.dateRange?.endDate;
+  // Where the entity's schedule lives depends on its kind:
+  // - line item: `flight.dateRange`;
+  // - campaign: `campaignFlight.plannedDates` (a campaign has no `flight`);
+  // - insertion order: no flight of its own, only its budget segments' date ranges. The
+  //   schedule is the span they cover: the earliest segment start to the latest segment end
+  //   (ISO dates sort lexicographically). A segment without a date does not move either end.
+  let startAt: string | null;
+  let endAt: string | null;
+  if (entityKind === "campaign") {
+    startAt = dateToIso(merged?.campaignFlight?.plannedDates?.startDate);
+    endAt = dateToIso(merged?.campaignFlight?.plannedDates?.endDate);
+  } else if (entityKind === "insertion_order") {
+    const starts = segments.map((s) => s.startAt).filter((d): d is string => d != null);
+    const ends = segments.map((s) => s.endAt).filter((d): d is string => d != null);
+    startAt = starts.length > 0 ? starts.reduce((a, b) => (b < a ? b : a)) : null;
+    endAt = ends.length > 0 ? ends.reduce((a, b) => (b > a ? b : a)) : null;
+  } else {
+    startAt = dateToIso(merged?.flight?.dateRange?.startDate);
+    endAt = dateToIso(merged?.flight?.dateRange?.endDate);
+  }
+
+  // A campaign's planned spend: micros of the advertiser currency over `plannedDates`, so it
+  // is a lifetime figure. Zero or absent is "none stated" (null), like an insertion order.
+  const campaignPlannedMinor =
+    entityKind === "campaign"
+      ? microsToMinor(merged?.campaignFlight?.plannedSpendAmountMicros, currency)
+      : undefined;
 
   // The ancestors the entity's own `campaignId` / `insertionOrderId` fields
   // name (the overlay first, so a create payload counts; the current read-back
@@ -374,19 +435,16 @@ export function buildDv360Snapshot(
               ),
               currency
             )
-          : lifetimeMinor > 0
-            ? { amountMinor: lifetimeMinor, currency }
-            : null,
+          : entityKind === "campaign"
+            ? campaignPlannedMinor != null && campaignPlannedMinor > 0
+              ? { amountMinor: campaignPlannedMinor, currency }
+              : null
+            : lifetimeMinor > 0
+              ? { amountMinor: lifetimeMinor, currency }
+              : null,
       segments: segments.length > 0 ? segments : null,
     },
-    schedule: {
-      startAt: flightStart
-        ? `${flightStart.year}-${String(flightStart.month).padStart(2, "0")}-${String(flightStart.day).padStart(2, "0")}`
-        : null,
-      endAt: flightEnd
-        ? `${flightEnd.year}-${String(flightEnd.month).padStart(2, "0")}-${String(flightEnd.day).padStart(2, "0")}`
-        : null,
-    },
+    schedule: { startAt, endAt },
     ...(parents ? { parents } : {}),
   };
 }

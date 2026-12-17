@@ -39,6 +39,7 @@ export * from "./transport/in-flight-requests.js";
 export * from "./transport/mcp-http-transport-factory.js";
 export * from "./transport/mcp-transport-helpers.js";
 export * from "./transport/operational-envelope.js";
+export * from "./transport/write-duration.js";
 export * from "./transport/server-bootstrap.js";
 export * from "./transport/stdio-server.js";
 export * from "./transport/server-card-builder.js";
@@ -56,6 +57,7 @@ export * from "./http/fetch-with-timeout.js";
 export * from "./http/multipart-form.js";
 export * from "./http/rate-limiter.js";
 export * from "./http/retryable-fetch.js";
+export * from "./http/time-budget.js";
 
 // Logging, telemetry and request context
 export * from "./observability/http-request-recorder.js";

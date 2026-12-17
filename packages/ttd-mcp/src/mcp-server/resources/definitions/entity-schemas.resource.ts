@@ -53,10 +53,13 @@ function campaignSchemaMarkdown(): string {
 | \`Budget\` | object | **Yes** | Budget configuration (see below) |
 | \`StartDate\` | string | **Yes** | ISO 8601 date (\`YYYY-MM-DDTHH:mm:ss\`) |
 | \`EndDate\` | string | No | ISO 8601 date (omit for evergreen) |
-| \`CampaignConversionReportingColumns\` | string[] | No | Conversion columns for reporting |
+| \`CampaignConversionReportingColumns\` | array | **Yes** | Conversion columns for reporting; \`[]\` is accepted |
+| \`Objective\` | string | No | e.g. \`Awareness\`. Set with \`PrimaryChannel\` and \`PrimaryGoal\`, or set none of the three |
+| \`PrimaryChannel\` | string | No | e.g. \`Video\` |
+| \`PrimaryGoal\` | object | No | e.g. \`{ "MaximizeReach": true }\` |
 | \`PacingMode\` | string | No | \`Off\`, \`PaceAhead\` |
 | \`DailyBudgetInAdvertiserCurrency\` | number | No | Daily budget cap |
-| \`Availability\` | string | No | \`Available\`, \`Paused\`, \`Archived\` |
+| \`Availability\` | string | No | \`Available\` or \`Archived\` |
 | \`FrequencyConfig\` | object | No | Frequency capping settings |
 | \`TimeZone\` | string | No | IANA time zone (e.g., \`America/New_York\`) |
 | \`PartnerCostPercentageFee\` | number | No | Partner cost percentage |
@@ -81,7 +84,7 @@ function campaignSchemaMarkdown(): string {
 - \`CampaignId\` is auto-assigned; do not include in create payloads.
 - Budget \`Amount\` is lifetime budget (not daily).
 - \`StartDate\` must be in the future for new campaigns.
-- Set \`Availability\` to \`Paused\` to stop delivery without deleting.
+- \`Availability\` has no \`Paused\` value. To stop delivery, set \`IsEnabled: false\` on the campaign's ad groups.
 `;
 }
 
@@ -100,7 +103,7 @@ function adGroupSchemaMarkdown(): string {
 | \`Description\` | string | No | Ad group description |
 | \`IsEnabled\` | boolean | No | Whether ad group is active (default: \`true\`) |
 | \`IndustryCategoryId\` | number | No | Industry category |
-| \`Availability\` | string | No | \`Available\`, \`Paused\`, \`Archived\` |
+| \`Availability\` | string | No | \`Available\` or \`Archived\` |
 | \`AssociatedBidLists\` | object[] | No | Bid lists for fine-grained bidding |
 | \`Channel\` | string | No | \`Display\`, \`Video\`, \`Audio\`, \`CTV\`, \`DOOH\`, \`Native\` |
 | \`FunnelLocation\` | string | No | \`Awareness\`, \`Consideration\`, \`Conversion\` |
@@ -128,7 +131,7 @@ function adGroupSchemaMarkdown(): string {
 |-------|------|-------------|
 | \`Budget\` | object | \`{ Amount, CurrencyCode }\` |
 | \`DailyBudget\` | object | \`{ Amount, CurrencyCode }\` |
-| \`PacingMode\` | string | \`Off\`, \`PaceAhead\` |
+| \`PacingMode\` | string | \`Off\`, \`PaceAhead\` (required on create) |
 
 ## BaseBidCPM / MaxBidCPM Object
 

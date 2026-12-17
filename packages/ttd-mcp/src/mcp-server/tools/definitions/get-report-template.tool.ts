@@ -40,7 +40,6 @@ export const GetReportTemplateOutputSchema = z
     name: z.string().optional(),
     reportFormatType: z.string().optional(),
     resultSets: z.array(TemplateResultSetOutputSchema).optional(),
-    rawResponse: z.record(z.string(), z.unknown()).optional(),
     timestamp: z.string().datetime(),
   })
   .describe("Report template structure");
@@ -104,7 +103,6 @@ export async function getReportTemplateLogic(
       metrics: rs.metrics as TemplateResultSetItem["metrics"],
       conversionMetrics: rs.conversionMetrics as TemplateResultSetItem["conversionMetrics"],
     })),
-    rawResponse: raw as Record<string, unknown>,
     timestamp: new Date().toISOString(),
   };
 }
@@ -116,7 +114,7 @@ export function getReportTemplateResponseFormatter(
     return [
       {
         type: "text" as const,
-        text: `Report template response:\n\n${JSON.stringify(result.rawResponse, null, 2)}\n\nTimestamp: ${result.timestamp}`,
+        text: `TTD returned no template for that ID.\n\nTimestamp: ${result.timestamp}`,
       },
     ];
   }
@@ -187,7 +185,7 @@ export const getReportTemplateTool = {
   logic: getReportTemplateLogic,
   responseFormatter: getReportTemplateResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.name", "$.resultSets", "$.rawResponse"],
+    structuredPaths: ["$.name", "$.resultSets"],
     contentBlocks: [0],
   },
 };

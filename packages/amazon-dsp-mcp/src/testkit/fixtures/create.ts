@@ -98,6 +98,7 @@ export const createLineItem: AmazonDspWriteFixture = {
       lifetime: null,
     },
     schedule: { startAt: "2026-07-01T00:00:00Z", endAt: "2026-07-31T00:00:00Z" },
+    parents: [{ kind: "campaign", id: "cmp-REDACTED-1" }],
   },
   description: "create: line-item (would-be-created, $20 daily)",
 };

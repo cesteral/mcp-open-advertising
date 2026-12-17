@@ -131,18 +131,17 @@ export interface AmazonDspEntityContract {
   updateUnsupportedReason?: string;
   /** Set when this server cannot remove this entity type. */
   deleteUnsupportedReason?: string;
-  /**
-   * LEGACY fallback for removal — the ONLY pre-#234 call still made. The
-   * Unified DSP spec has no delete for campaigns / ad groups, and its
-   * `DSPUpdateState` enum is `ENABLED | PAUSED` (no `ARCHIVED`), so archiving
-   * an order or line item has no Unified equivalent. `amazon_dsp_delete_entity`
-   * keeps the old `PUT {path} { state: "ARCHIVED" }` for those two types.
-   * Never verified live; whether a Unified `campaignId` / `adGroupId` is
-   * accepted as the legacy `orderId` / `lineItemId` is unverified.
-   */
-  legacyArchive?: { pathTemplate: string; mediaType: string };
   /** Fields a caller must supply on create (server-supplied `adProduct` / `state` excluded where defaulted). */
   requiredOnCreate: AmazonDspContractFieldRule[];
+  /**
+   * What Amazon requires on create beyond the spec, refused before dispatch.
+   * Live 2026-12-11 Amazon refused an ad-group create without
+   * `advertisedProductCategoryIds` and without a LIFETIME budget in `budgets[]`,
+   * although `DSPAdGroupCreate` marks both optional. (The spec's own required
+   * fields are `requiredOnCreate`, checked by `amazon_dsp_validate_entity`;
+   * Amazon's 207 names a missing one.)
+   */
+  liveRequiredOnCreate?: { fields: string[]; budgetRecurrence?: "LIFETIME" };
   /** Top-level fields present on the Unified read shape but not on its create shape. */
   readOnlyFields: string[];
   /**
@@ -154,6 +153,18 @@ export interface AmazonDspEntityContract {
   /** Top-level keys the create schema accepts (a duplicate is projected onto these). */
   createFields: string[];
   notes: string[];
+}
+
+/**
+ * Why an order (campaign) or line item (ad group) cannot be removed. The
+ * Unified spec has no delete for either, Amazon refuses `state: "ARCHIVED"` on
+ * update (enum DRAFT | ENABLED | PAUSED, live 2026-12-11), and the legacy
+ * `PUT /dsp/orders|lineItems/{id}` archive is no longer routed (Amazon's gateway
+ * answers 403 "Invalid key=value pair ... in Authorization header", its answer
+ * for a route it does not have; live 2026-12-11). `amazon_dsp.unified_entity_gaps`.
+ */
+function noRemovalReason(resource: string): string {
+  return `Amazon offers no way to delete or archive DSP ${resource}: the Unified API has no delete for them, its update state enum has no ARCHIVED, and the legacy /dsp archive call is no longer routed. Pause it with amazon_dsp_bulk_update_status instead.`;
 }
 
 const COMMON_NOTES = [
@@ -189,10 +200,7 @@ export const AMAZON_DSP_ENTITY_CONTRACT: Record<
     },
     legacyFieldRenames: {},
     createStateMustBe: "PAUSED",
-    legacyArchive: {
-      pathTemplate: "/dsp/orders/{entityId}",
-      mediaType: "application/vnd.dsporders.v2.2+json",
-    },
+    deleteUnsupportedReason: noRemovalReason("campaigns"),
     requiredOnCreate: [
       { field: "name", expectedType: "string" },
       {
@@ -246,7 +254,7 @@ export const AMAZON_DSP_ENTITY_CONTRACT: Record<
       "Created in PAUSED (the only state Amazon accepts on DSP campaign create); update `state` to ENABLED to deliver.",
       "Campaign dates come from `flights[]` — `startDateTime` / `endDateTime` are read-only on the campaign.",
       "Budgets are `budgets[]` of `{ budgetType: 'MONETARY', budgetValue: { monetaryBudgetValue: { monetaryBudget: { value } } }, recurrenceTimePeriod: 'DAILY' | 'LIFETIME' | 'MONTHLY' }`.",
-      "No Unified delete and no ARCHIVED update state: `amazon_dsp_delete_entity` archives an order through the LEGACY `PUT /dsp/orders/{id}` call (unverified).",
+      "Cannot be deleted or archived: the Unified API has no delete for campaigns and `DSPUpdateState` has no ARCHIVED (refused live); the legacy `PUT /dsp/orders/{id}` is no longer routed. Pause it instead.",
       ...COMMON_NOTES,
     ],
   },
@@ -277,10 +285,11 @@ export const AMAZON_DSP_ENTITY_CONTRACT: Record<
     },
     legacyFieldRenames: { orderId: "campaignId" },
     createStateMustBe: "PAUSED",
-    legacyArchive: {
-      pathTemplate: "/dsp/lineItems/{entityId}",
-      mediaType: "application/vnd.dsplineitems.v3.1+json",
+    liveRequiredOnCreate: {
+      fields: ["advertisedProductCategoryIds"],
+      budgetRecurrence: "LIFETIME",
     },
+    deleteUnsupportedReason: noRemovalReason("ad groups"),
     requiredOnCreate: [
       { field: "name", expectedType: "string" },
       {
@@ -288,7 +297,16 @@ export const AMAZON_DSP_ENTITY_CONTRACT: Record<
         expectedType: "string",
         hint: "Parent campaign (order) ID; legacy `orderId` is accepted",
       },
-      { field: "advertisedProductCategoryIds", expectedType: "array" },
+      {
+        field: "advertisedProductCategoryIds",
+        expectedType: "array",
+        hint: "Required by Amazon on create although the spec marks it optional (live 2026-12-11); ids from amazon_dsp_list_product_categories",
+      },
+      {
+        field: "budgets",
+        expectedType: "array",
+        hint: "Must include a LIFETIME MONETARY budget (Amazon refuses an ad group without one)",
+      },
       { field: "bid", expectedType: "object", hint: "{ baseBid: number, maxAverageBid?: number }" },
       { field: "creativeRotationType", expectedType: "string" },
       { field: "inventoryType", expectedType: "string" },
@@ -330,7 +348,7 @@ export const AMAZON_DSP_ENTITY_CONTRACT: Record<
       "A `lineItem` is a Unified DSP ad group (`/adsApi/v1/*/adGroups`); its ID field is `adGroupId` and its parent is `campaignId`.",
       "Created in PAUSED (the only state Amazon accepts on DSP ad group create); update `state` to ENABLED to deliver.",
       "`campaignId` and `inventoryType` are not updatable (absent from `DSPAdGroupUpdate`).",
-      "No Unified delete and no ARCHIVED update state: `amazon_dsp_delete_entity` archives a line item through the LEGACY `PUT /dsp/lineItems/{id}` call (unverified).",
+      "Cannot be deleted or archived: the Unified API has no delete for ad groups and `DSPUpdateState` has no ARCHIVED (refused live); the legacy `PUT /dsp/lineItems/{id}` is no longer routed. Pause it instead.",
       ...COMMON_NOTES,
     ],
   },

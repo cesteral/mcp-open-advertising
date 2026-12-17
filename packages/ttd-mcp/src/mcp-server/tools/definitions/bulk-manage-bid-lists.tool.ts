@@ -9,7 +9,12 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -101,16 +106,42 @@ export const BidListBulkOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What a `batch_update` did: `applied` when every row applied (TTD answered 200 with the written bid list and no errors), `refused` (with evidence) when a check before any TTD request stopped it (capacity), otherwise `unknown`: read each row's `outcome`. Absent on `batch_get` and on a dry run, which write nothing."
+      ),
   })
   .describe("Bulk bid list operation result");
 
 type BidListBulkInput = z.infer<typeof BidListBulkInputSchema>;
 type BidListBulkOutput = z.infer<typeof BidListBulkOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD requests (capacity,
+ * validation, a declined or unanswerable confirmation) is a refusal with
+ * evidence; the batch's own outcome follows from its rows (`bulkWriteOutcome`); a
+ * dry run states none.
+ */
 export async function bidListBulkLogic(
   input: BidListBulkInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BidListBulkOutput> {
+  // A dry run and a batch_get write nothing, so they state no outcome.
+  if (input.dry_run === true || input.operation === "batch_get") {
+    return runBidListBulk(input, context, sdkContext, () => 0);
+  }
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runBidListBulk(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBidListBulk(
+  input: BidListBulkInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BidListBulkOutput> {
   // Effect-class write: a batch bid-list job carries no per-item canonical
   // snapshot — the governed result is the batch effect.
@@ -149,6 +180,7 @@ export async function bidListBulkLogic(
 
   const selection = input.selection ?? "id name";
 
+  if (input.operation === "batch_update") markDispatched();
   const results =
     input.operation === "batch_get"
       ? await ttdService.batchGetBidLists(input.bidListIds!, context, selection)
@@ -174,6 +206,13 @@ export async function bidListBulkLogic(
     timestamp: ts,
     effect,
     dispatchedCapability,
+    ...(input.operation === "batch_update"
+      ? {
+          writeOutcome: bulkWriteOutcome(
+            results as ReadonlyArray<{ outcome?: "applied" | "refused" | "unknown" }>
+          ),
+        }
+      : {}),
   };
 }
 
@@ -257,6 +296,8 @@ export const bulkManageBidListsTool = {
       entityIdArgs: ["bidListIds"],
       schemaVersion: 1,
       contractId: "ttd.bulk_manage_bid_lists.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -294,7 +335,7 @@ export const bulkManageBidListsTool = {
   logic: bidListBulkLogic,
   responseFormatter: bidListBulkResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

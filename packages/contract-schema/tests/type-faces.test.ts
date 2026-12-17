@@ -9,11 +9,14 @@ import type {
   CesteralToolAnnotations,
   CesteralWriteOperation,
   DryRunResult,
+  EffectDryRunResult,
+  NativeEffectDryRunResult,
   NormalizedEntitySnapshot,
 } from "../src/index.js";
 import {
   cesteralAnnotationSchema,
   dryRunResultSchema,
+  nativeEffectDryRunResultSchema,
   normalizedEntitySnapshotSchema,
   writeOperationSchema,
 } from "../src/index.js";
@@ -39,6 +42,13 @@ describe("authoring types are assignable to the validation schema", () => {
 describe("dry-run / snapshot TS interfaces match their Zod mirrors", () => {
   it("DryRunResult ≡ z.infer<dryRunResultSchema>", () => {
     expectTypeOf<DryRunResult>().toEqualTypeOf<z.infer<typeof dryRunResultSchema>>();
+  });
+
+  it("NativeEffectDryRunResult ≡ z.infer<nativeEffectDryRunResultSchema>, ⊇ EffectDryRunResult", () => {
+    expectTypeOf<NativeEffectDryRunResult>().toEqualTypeOf<
+      z.infer<typeof nativeEffectDryRunResultSchema>
+    >();
+    expectTypeOf<EffectDryRunResult>().toMatchTypeOf<NativeEffectDryRunResult>();
   });
 
   it("NormalizedEntitySnapshot ≡ z.infer<normalizedEntitySnapshotSchema>", () => {

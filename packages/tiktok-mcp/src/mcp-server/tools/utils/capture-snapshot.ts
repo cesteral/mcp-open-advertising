@@ -12,7 +12,7 @@
  *   fallback), normalize both.
  *
  * Governed scope is `campaign`, `adGroup` (ad-group-equivalent) and `ad` — the
- * TikTok entities that carry a `status`. `creative` has no canonical entity
+ * TikTok entities that carry an `operation_status`. `creative` has no canonical entity
  * kind and falls through.
  *
  * TikTok budget amounts are expressed in the advertiser's currency major
@@ -22,7 +22,12 @@
  * lifetime:null}`.
  */
 
-import { majorToMinorUnits, resolveSnapshotCurrency, UNKNOWN_CURRENCY } from "@cesteral/shared";
+import {
+  buildSnapshotParents,
+  majorToMinorUnits,
+  resolveSnapshotCurrency,
+  UNKNOWN_CURRENCY,
+} from "@cesteral/shared";
 import type {
   CanonicalEntityKind,
   CanonicalStatus,
@@ -34,6 +39,8 @@ export interface TiktokServiceLike {
   // Loosened from `TikTokService.getEntity` (generic over the entity-type
   // union) so the helper accepts arbitrary `entityType` strings.
   getEntity?: (entityType: any, entityId: string, context?: RequestContext) => Promise<unknown>;
+  /** The session's advertiser id (`TikTokService.advertiserId`), the `accountId` fallback. */
+  advertiserId?: string;
   /** ISO 4217 currency of the session's advertiser (`TikTokService.getAccountCurrency`). */
   getAccountCurrency?: (context?: RequestContext) => Promise<string>;
 }
@@ -50,23 +57,98 @@ export const ENTITY_KIND_MAP: Record<string, CanonicalEntityKind> = {
 };
 
 /**
- * TikTok read `status` values are platform enums suffixed with the lifecycle
- * verb: `CAMPAIGN_STATUS_ENABLE`, `ADGROUP_STATUS_DISABLE`, `AD_STATUS_DELETE`,
- * etc. Canonicalize by suffix.
+ * TikTok reads (`campaign/get/`, `adgroup/get/`, `ad/get/`) carry the
+ * advertiser's own on/off switch as `operation_status` (`ENABLE` / `DISABLE` /
+ * `DELETE`), the same field and values the status-update writes use, so a dry-run
+ * patch and a read overlay on one key. `secondary_status` (the delivery state,
+ * `CAMPAIGN_STATUS_DELIVERY_OK` and the like) is not the canonical status. The
+ * `status` field the v1.3 read endpoints reject is not read.
+ *
+ * The one exception is deletion. A deleted entity still reads back with
+ * `operation_status: "DISABLE"`; only `secondary_status` says
+ * `{CAMPAIGN,ADGROUP,AD}_STATUS_DELETE` (seen live, 2026-12-09, after
+ * `adgroup/status/update/` with DELETE). So a `_STATUS_DELETE` secondary status
+ * wins and reports `deleted`, with that value as `platformRaw`.
  */
-function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRaw: string } {
-  const platformRaw = typeof raw === "string" ? raw : "";
-  let canonical: CanonicalStatus;
-  if (platformRaw.endsWith("_ENABLE")) {
-    canonical = "active";
-  } else if (platformRaw.endsWith("_DISABLE")) {
-    canonical = "paused";
-  } else if (platformRaw.endsWith("_DELETE")) {
-    canonical = "deleted";
-  } else {
-    canonical = "unknown";
+export function normalizeStatus(
+  raw: unknown,
+  secondaryStatus?: unknown
+): {
+  canonical: CanonicalStatus;
+  platformRaw: string;
+} {
+  if (typeof secondaryStatus === "string" && secondaryStatus.endsWith("_STATUS_DELETE")) {
+    return { canonical: "deleted", platformRaw: secondaryStatus };
   }
+  const platformRaw = typeof raw === "string" ? raw : "";
+  let canonical: CanonicalStatus = "unknown";
+  if (platformRaw === "ENABLE") canonical = "active";
+  else if (platformRaw === "DISABLE") canonical = "paused";
+  else if (platformRaw === "DELETE") canonical = "deleted";
   return { canonical, platformRaw };
+}
+
+/**
+ * The pieces of a snapshot the legacy and Upgraded Smart+ builders share, so a
+ * budget mode, an account id or a parent is read one way.
+ */
+
+/**
+ * `BUDGET_MODE_DAY` is a daily budget and so is `BUDGET_MODE_DYNAMIC_DAILY_BUDGET`
+ * (TikTok's default campaign mode, an average daily budget); `BUDGET_MODE_TOTAL`
+ * is a lifetime budget. `BUDGET_MODE_INFINITE` (and an absent mode) is neither.
+ */
+export function budgetKindOf(budgetMode: unknown): { isDaily: boolean; isLifetime: boolean } {
+  return {
+    isDaily: budgetMode === "BUDGET_MODE_DAY" || budgetMode === "BUDGET_MODE_DYNAMIC_DAILY_BUDGET",
+    isLifetime: budgetMode === "BUDGET_MODE_TOTAL",
+  };
+}
+
+/**
+ * The advertiser the entity belongs to: its own `advertiser_id` (TikTok returns
+ * a string; a number is stringified), else the session's advertiser the read was
+ * made for, else null.
+ */
+export function snapshotAccountId(
+  merged: Record<string, unknown>,
+  fallbackAccountId?: string
+): string | null {
+  const own = merged.advertiser_id;
+  if (typeof own === "string" && own.trim()) return own.trim();
+  if (typeof own === "number" && Number.isFinite(own)) return String(own);
+  return fallbackAccountId?.trim() || null;
+}
+
+/**
+ * `schedule_start_time` / `schedule_end_time` are ad group fields only (a
+ * campaign has no schedule). The contract takes any string, so TikTok's own
+ * `YYYY-MM-DD HH:MM:SS` is passed through unchanged: it names no zone, and
+ * guessing one would be wrong.
+ */
+export function snapshotSchedule(merged: Record<string, unknown>): {
+  startAt: string | null;
+  endAt: string | null;
+} {
+  const text = (raw: unknown) => (typeof raw === "string" && raw.trim() ? raw : null);
+  return { startAt: text(merged.schedule_start_time), endAt: text(merged.schedule_end_time) };
+}
+
+/**
+ * An ad group's and an ad's campaign: the only ancestor kind the contract has
+ * (`campaign` / `insertion_order`; an ad group is neither). A campaign has none
+ * above it (its advertiser is `accountId`). Absent means unknown, so a response
+ * without `campaign_id` yields no key.
+ */
+export function snapshotParentsOf(
+  entityKind: CanonicalEntityKind,
+  merged: Record<string, unknown>
+): { parents?: NonNullable<ReturnType<typeof buildSnapshotParents>> } {
+  if (entityKind === "campaign") return {};
+  const parents = buildSnapshotParents([
+    { kind: "campaign", id: merged.campaign_id, name: merged.campaign_name },
+  ]);
+  return parents ? { parents } : {};
 }
 
 /** The entity fields that carry an amount, and so need a currency. */
@@ -102,7 +184,8 @@ export function buildTiktokSnapshot(
   entityId: string,
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
-  currency: string
+  currency: string,
+  fallbackAccountId?: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -117,18 +200,18 @@ export function buildTiktokSnapshot(
   if (entityKind !== "ad") {
     const amountMinor = majorToMinorUnits(merged.budget, currency);
     money = amountMinor != null ? { amountMinor, currency } : null;
-    isDaily = merged.budget_mode === "BUDGET_MODE_DAY";
-    isLifetime = merged.budget_mode === "BUDGET_MODE_TOTAL";
+    ({ isDaily, isLifetime } = budgetKindOf(merged.budget_mode));
   }
 
-  const displayName =
-    typeof merged.campaign_name === "string"
-      ? merged.campaign_name
-      : typeof merged.adgroup_name === "string"
-        ? merged.adgroup_name
-        : typeof merged.ad_name === "string"
-          ? merged.ad_name
-          : null;
+  // The entity's own name field: ad group and ad reads also carry their
+  // ancestors' names (campaign_name, adgroup_name), which are not theirs.
+  const ownNameField =
+    entityKind === "campaign"
+      ? "campaign_name"
+      : entityKind === "ad_group"
+        ? "adgroup_name"
+        : "ad_name";
+  const displayName = typeof merged[ownNameField] === "string" ? merged[ownNameField] : null;
 
   return {
     schemaVersion: 1,
@@ -136,16 +219,14 @@ export function buildTiktokSnapshot(
     entityKind,
     platformEntityId: entityId,
     displayName,
-    accountId: typeof merged.advertiser_id === "string" ? merged.advertiser_id : null,
-    status: normalizeStatus(merged.status),
+    accountId: snapshotAccountId(merged, fallbackAccountId),
+    status: normalizeStatus(merged.operation_status, merged.secondary_status),
     budget: {
       daily: isDaily ? money : null,
       lifetime: isLifetime ? money : null,
     },
-    schedule: {
-      startAt: typeof merged.schedule_start_time === "string" ? merged.schedule_start_time : null,
-      endAt: typeof merged.schedule_end_time === "string" ? merged.schedule_end_time : null,
-    },
+    schedule: snapshotSchedule(merged),
+    ...snapshotParentsOf(entityKind, merged),
   };
 }
 
@@ -183,7 +264,14 @@ export async function captureTiktokEntity(
       | undefined;
     if (!current || typeof current !== "object") return undefined;
     const currency = await resolveTiktokCurrency(service, entityType, current, context);
-    const snapshot = buildTiktokSnapshot(entityType, entityId, current, {}, currency);
+    const snapshot = buildTiktokSnapshot(
+      entityType,
+      entityId,
+      current,
+      {},
+      currency,
+      service.advertiserId
+    );
     return { entity: current, ...(snapshot ? { snapshot } : {}) };
   } catch {
     return undefined;
@@ -202,12 +290,13 @@ export function snapshotFromTiktokEntity(
   entityType: string,
   entityId: string,
   entity: Record<string, unknown>,
-  currency: string
+  currency: string,
+  fallbackAccountId?: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
     !entity ||
-    (entity.status == null &&
+    (entity.operation_status == null &&
       entity.campaign_name == null &&
       entity.adgroup_name == null &&
       entity.ad_name == null &&
@@ -215,6 +304,13 @@ export function snapshotFromTiktokEntity(
   ) {
     return undefined;
   }
-  const snapshot = buildTiktokSnapshot(entityType, entityId, entity, {}, currency);
+  const snapshot = buildTiktokSnapshot(
+    entityType,
+    entityId,
+    entity,
+    {},
+    currency,
+    fallbackAccountId
+  );
   return snapshot ?? undefined;
 }

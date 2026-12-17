@@ -87,10 +87,14 @@ export const getAdPreviewTool = {
   description: TOOL_DESCRIPTION,
   inputSchema: GetAdPreviewInputSchema,
   outputSchema: GetAdPreviewOutputSchema,
+  // A write at the MCP boundary (#493): the preview POST creates a preview page
+  // and Pinterest classes it `ads_write` (openapi 5.32.0, `ad_previews/create`),
+  // so an `mcp:read` token must not reach it. It only adds a page, and each call
+  // adds another, hence not destructive and not idempotent.
   annotations: {
-    readOnlyHint: true,
+    readOnlyHint: false,
     openWorldHint: true,
-    idempotentHint: true,
+    idempotentHint: false,
     destructiveHint: false,
   },
   inputExamples: [

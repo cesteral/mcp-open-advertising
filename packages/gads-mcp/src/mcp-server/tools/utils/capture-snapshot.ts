@@ -11,10 +11,12 @@
  *   the :mutate write, re-read post-state (the Google Ads :mutate endpoint
  *   returns only a `resourceName`, never the patched resource), normalize both.
  *
- * The canonical shape covers status and budget. Budget only exists on the
- * `campaignBudget` entity (`amountMicros`); `campaign` / `adGroup` carry no
- * budget field, so their snapshot leaves `budget` null. Entity types outside
- * the governed scope (campaign / adGroup / campaignBudget) fall through.
+ * The canonical shape covers status and budget. Budget amounts live on the
+ * `campaignBudget` entity; a campaign references one (`campaign.campaign_budget`)
+ * and its read selects the referenced budget's amount and period alongside it
+ * (`linkedCampaignBudget`). An ad group carries no budget, so its snapshot
+ * leaves `budget` null. Entity types outside the governed scope (campaign /
+ * adGroup / campaignBudget) fall through.
  */
 
 import {
@@ -112,6 +114,61 @@ export function unwrapResource(
 }
 
 /**
+ * The campaign budget a campaign read row carries beside the campaign. The
+ * campaign read selects `campaign_budget.amount_micros`, `.period` and
+ * `.total_amount_micros` (gaql-helpers), which the REST answer nests under
+ * `campaignBudget`; `campaign_budget` is an attributed resource of `campaign`
+ * (basis: Google Ads API v26 field reference,
+ * https://developers.google.com/google-ads/api/fields/v26/campaign, "Attributed
+ * resources"). Undefined for any other entity type or a row without one.
+ */
+export function linkedCampaignBudget(
+  entityType: string,
+  row: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (entityType !== "campaign") return undefined;
+  const nested = row.campaignBudget ?? row.campaign_budget;
+  // A flat campaign resource carries `campaignBudget` as its resource-name string.
+  return nested && typeof nested === "object" ? (nested as Record<string, unknown>) : undefined;
+}
+
+/** The numeric budget id in a `customers/{cid}/campaignBudgets/{id}` resource name. */
+export function budgetIdFromResourceName(resourceName: unknown): string | undefined {
+  if (typeof resourceName !== "string") return undefined;
+  return /^customers\/\d+\/campaignBudgets\/(\d+)$/.exec(resourceName.trim())?.[1];
+}
+
+/**
+ * A budget resource's amount as canonical daily / lifetime money.
+ *
+ * basis: Google Ads API v26 field reference
+ * (https://developers.google.com/google-ads/api/fields/v26/campaign_budget):
+ * `amount_micros` is "The average daily amount to be spent by the campaign",
+ * used when `period` is `DAILY`; `total_amount_micros` is "The total amount to
+ * be spent by the campaign over its entire duration", used only when `period`
+ * is `CUSTOM_PERIOD`; `period` "Defaults to DAILY if not specified". A period
+ * this does not know leaves both null (unknown, never guessed).
+ */
+function budgetMoney(
+  budget: Record<string, unknown>,
+  currency: string
+): NormalizedEntitySnapshot["budget"] {
+  const b = budget as Record<string, any>;
+  const period = b.period ?? "DAILY";
+  const money = (micros: unknown) => {
+    const amountMinor = microsToMinorUnits(micros, currency);
+    return amountMinor != null ? { amountMinor, currency } : null;
+  };
+  if (period === "DAILY") {
+    return { daily: money(b.amountMicros ?? b.amount_micros), lifetime: null };
+  }
+  if (period === "CUSTOM_PERIOD") {
+    return { daily: null, lifetime: money(b.totalAmountMicros ?? b.total_amount_micros) };
+  }
+  return { daily: null, lifetime: null };
+}
+
+/**
  * The campaign id inside a `customers/{cid}/campaigns/{campaignId}` resource
  * name. A campaign's snapshot carries the bare numeric id as `platformEntityId`
  * (it is the id every `gads_*` tool takes, and the one `buildGetByIdQuery`
@@ -130,26 +187,30 @@ export function campaignIdFromResourceName(resourceName: unknown): string | unde
  * snapshot. `resource` is the un-nested entity (post-overlay for dry-run, or
  * the post-write read for `after`). `currency` is the customer's ISO 4217 code
  * (`resolveGAdsCurrency`): Google Ads amounts are micros of the account
- * currency, which the entity row does not carry.
+ * currency, which the entity row does not carry. `linkedBudget` is, for a
+ * campaign, the budget resource it references (`linkedCampaignBudget`); without
+ * it a campaign's budget is unknown and stays null.
  */
 export function buildGAdsSnapshot(
   entityType: string,
   customerId: string,
   entityId: string,
   resource: Record<string, unknown>,
-  currency: string
+  currency: string,
+  linkedBudget?: Record<string, unknown>
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
 
   const r = resource as Record<string, any>;
 
-  // Budget lives only on the campaignBudget entity (`amountMicros`, a daily
-  // budget). campaign / adGroup rows carry no budget field.
-  const dailyMinor =
-    entityKind === "campaign_budget"
-      ? microsToMinorUnits(r.amountMicros ?? r.amount_micros, currency)
-      : undefined;
+  // A budget's own amount, or a campaign's referenced budget's. An ad group
+  // has none.
+  const budgetSource =
+    entityKind === "campaign_budget" ? r : entityKind === "campaign" ? linkedBudget : undefined;
+  const budget = budgetSource
+    ? budgetMoney(budgetSource, currency)
+    : { daily: null, lifetime: null };
 
   // Since v23, Campaign carries the flight as `startDateTime` / `endDateTime`
   // ("yyyy-MM-dd HH:mm:ss" in the customer's time zone); the date-only
@@ -172,10 +233,7 @@ export function buildGAdsSnapshot(
     displayName: typeof r.name === "string" ? r.name : null,
     accountId: customerId || null,
     status: normalizeStatus(r.status),
-    budget: {
-      daily: dailyMinor != null ? { amountMinor: dailyMinor, currency } : null,
-      lifetime: null,
-    },
+    budget,
     schedule: {
       startAt: typeof startAt === "string" ? startAt : null,
       endAt: typeof endAt === "string" ? endAt : null,
@@ -206,8 +264,43 @@ export async function captureGAdsSnapshot(
     const resource = unwrapResource(entityType, row);
     if (!resource) return undefined;
     const currency = await resolveGAdsCurrency(gadsService, customerId, context);
-    const snapshot = buildGAdsSnapshot(entityType, customerId, entityId, resource, currency);
+    const snapshot = buildGAdsSnapshot(
+      entityType,
+      customerId,
+      entityId,
+      resource,
+      currency,
+      linkedCampaignBudget(entityType, row)
+    );
     return snapshot ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Read the campaign budget a create (or duplicate) payload names in
+ * `campaignBudget`, for the dry run's expected post-state. Undefined when the
+ * payload names no existing budget of this customer, or the read fails: the
+ * budget is then unknown and the snapshot leaves it null, never invented.
+ */
+export async function readReferencedCampaignBudget(
+  gadsService: GAdsServiceLike,
+  customerId: string,
+  data: Record<string, unknown>,
+  context?: RequestContext
+): Promise<Record<string, unknown> | undefined> {
+  const ref = data.campaignBudget;
+  const budgetId = budgetIdFromResourceName(ref);
+  if (!budgetId || !gadsService.getEntity || (ref as string).trim().split("/")[1] !== customerId) {
+    return undefined;
+  }
+  try {
+    const row = (await gadsService.getEntity("campaignBudget", customerId, budgetId, context)) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row || typeof row !== "object") return undefined;
+    return unwrapResource("campaignBudget", row);
   } catch {
     return undefined;
   }

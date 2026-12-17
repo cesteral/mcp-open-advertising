@@ -5,7 +5,7 @@
  * Google Ads Headers Auth Strategy
  *
  * Implements the shared AuthStrategy interface for Google Ads.
- * Parses OAuth2 + developer token credentials from HTTP headers,
+ * Parses OAuth2 refresh-token credentials from HTTP headers,
  * creates a GAdsRefreshTokenAuthAdapter, and validates by exchanging for a token.
  */
 

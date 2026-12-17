@@ -21,7 +21,6 @@ const mockFetchWithTimeout = vi.mocked(fetchWithTimeout);
 function createMockAdapter(overrides?: Partial<GAdsAuthAdapter>): GAdsAuthAdapter {
   return {
     getAccessToken: vi.fn().mockResolvedValue("mock-access-token"),
-    developerToken: "dev-token-123",
     loginCustomerId: undefined,
     ...overrides,
   };
@@ -77,7 +76,7 @@ describe("GAdsHttpClient", () => {
       const options = callArgs[3] as RequestInit;
       const headers = options.headers as Record<string, string>;
       expect(headers["Authorization"]).toBe("Bearer mock-access-token");
-      expect(headers["developer-token"]).toBe("dev-token-123");
+      expect(headers).not.toHaveProperty("developer-token");
       expect(headers["Content-Type"]).toBe("application/json");
     });
 
@@ -215,6 +214,92 @@ describe("GAdsHttpClient", () => {
       await expect(client.fetch("/test")).rejects.toThrow("DUPLICATE_CAMPAIGN_NAME");
     });
 
+    it("names each error's field path in the message and in data.googleAdsErrors", async () => {
+      // basis: Google Ads API reference, ErrorLocation
+      // (https://developers.google.com/google-ads/api/reference/rpc/latest/ErrorLocation):
+      // field_path_elements of FieldPathElement { field_name, index }. Body shape
+      // as answered live to an image ad create without display_url.
+      const errorBody = {
+        error: {
+          code: 400,
+          status: "INVALID_ARGUMENT",
+          message: "Request contains an invalid argument.",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { fieldError: "REQUIRED" },
+                  message: "The required field was not present.",
+                  location: {
+                    fieldPathElements: [
+                      { fieldName: "operations", index: 0 },
+                      { fieldName: "create" },
+                      { fieldName: "ad" },
+                      { fieldName: "display_url" },
+                    ],
+                  },
+                },
+                { errorCode: { urlFieldError: "INVALID_URL" }, message: "Bad URL." },
+              ],
+              requestId: "req-1",
+            },
+          ],
+        },
+      };
+      mockFetchWithTimeout.mockResolvedValueOnce(mockResponse(400, errorBody));
+
+      const error = (await client.fetch("/test").catch((e: unknown) => e)) as {
+        message: string;
+        data: { googleAdsErrors?: unknown };
+      };
+      expect(error.message).toContain(
+        "[fieldError=REQUIRED] The required field was not present. (at operations[0].create.ad.display_url); [urlFieldError=INVALID_URL] Bad URL."
+      );
+      expect(error.data.googleAdsErrors).toEqual([
+        {
+          code: "fieldError=REQUIRED",
+          message: "The required field was not present.",
+          fieldPath: "operations[0].create.ad.display_url",
+        },
+        { code: "urlFieldError=INVALID_URL", message: "Bad URL." },
+      ]);
+    });
+
+    it("points CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION at the Cloud project's access level", async () => {
+      // basis: Google Ads API reference, AuthorizationErrorEnum
+      // (https://developers.google.com/google-ads/api/reference/rpc/latest/AuthorizationErrorEnum.AuthorizationError).
+      const errorBody = {
+        error: {
+          code: 403,
+          status: "PERMISSION_DENIED",
+          message: "The caller does not have permission",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
+              errors: [
+                {
+                  errorCode: { authorizationError: "CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION" },
+                  message: "The Google Cloud project is approved for test accounts only.",
+                },
+              ],
+            },
+          ],
+        },
+      };
+      mockFetchWithTimeout.mockResolvedValueOnce(mockResponse(403, errorBody));
+
+      const error = (await client.fetch("/test").catch((e: unknown) => e)) as {
+        code: number;
+        data: { nextAction?: string };
+      };
+      expect(error.code).toBe(JsonRpcErrorCode.Forbidden);
+      expect(error.data.nextAction).toMatch(/CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION/);
+      expect(error.data.nextAction).toMatch(/Cloud Console/);
+      expect(error.data.nextAction).toMatch(/Explorer, Basic or Standard/);
+      expect(error.data.nextAction).not.toMatch(/developer token/i);
+    });
+
     it("falls back to top-level error message", async () => {
       const errorBody = {
         error: { message: "Permission denied for customer 123" },
@@ -242,10 +327,6 @@ describe("GAdsHttpClient", () => {
   });
 
   describe("properties", () => {
-    it("exposes developerToken from adapter", () => {
-      expect(client.developerToken).toBe("dev-token-123");
-    });
-
     it("exposes loginCustomerId from adapter", () => {
       expect(client.loginCustomerId).toBeUndefined();
 

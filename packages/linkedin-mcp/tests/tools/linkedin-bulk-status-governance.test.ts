@@ -38,8 +38,13 @@ describe("linkedin_bulk_update_status governance contract (effect class)", () =>
     svc = {
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
-          { entityUrn: "urn:li:sponsoredCampaign:1", success: true },
-          { entityUrn: "urn:li:sponsoredCampaign:2", success: false, error: "x" },
+          { entityUrn: "urn:li:sponsoredCampaign:1", success: true, outcome: "applied" },
+          {
+            entityUrn: "urn:li:sponsoredCampaign:2",
+            success: false,
+            error: "x",
+            outcome: "unknown",
+          },
         ],
       }),
     };

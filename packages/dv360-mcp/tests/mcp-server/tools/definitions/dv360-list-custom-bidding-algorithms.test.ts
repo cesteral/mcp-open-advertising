@@ -14,6 +14,7 @@ import {
   listCustomBiddingAlgorithmsLogic,
   listCustomBiddingAlgorithmsResponseFormatter,
   ListCustomBiddingAlgorithmsInputSchema,
+  ListCustomBiddingAlgorithmsOutputSchema,
 } from "../../../../src/mcp-server/tools/definitions/list-custom-bidding-algorithms.tool.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────────
@@ -365,6 +366,58 @@ describe("dv360_list_custom_bidding_algorithms", () => {
 
       expect(result[0].text).toContain("Model States");
       expect(result[0].text).toContain("ACTIVE");
+    });
+
+    it("accepts modelDetails that omit readinessState (the API omits it)", () => {
+      // Live 2026-12-10: DV360 returns modelDetails with only advertiserId and suspensionState.
+      const parsed = ListCustomBiddingAlgorithmsOutputSchema.safeParse({
+        algorithms: [
+          {
+            customBiddingAlgorithmId: "52422",
+            displayName: "test",
+            customBiddingAlgorithmType: "SCRIPT_BASED",
+            entityStatus: "ENTITY_STATUS_ACTIVE",
+            advertiserId: "1472139",
+            modelDetails: [
+              { advertiserId: "1472139", suspensionState: "SUSPENSION_STATE_SUSPENDED" },
+            ],
+          },
+        ],
+        pagination: {
+          nextCursor: null,
+          hasMore: false,
+          pageSize: 1,
+          nextPageInputKey: "pageToken",
+        },
+        timestamp: "2025-01-01T00:00:00.000Z",
+      });
+      expect(parsed.success).toBe(true);
+    });
+
+    it("formats model details without readinessState without printing undefined", () => {
+      const result = listCustomBiddingAlgorithmsResponseFormatter({
+        algorithms: [
+          {
+            customBiddingAlgorithmId: "52422",
+            displayName: "test",
+            customBiddingAlgorithmType: "SCRIPT_BASED",
+            entityStatus: "ENTITY_STATUS_ACTIVE",
+            advertiserId: "1472139",
+            modelDetails: [
+              { advertiserId: "1472139", suspensionState: "SUSPENSION_STATE_SUSPENDED" },
+            ],
+          },
+        ],
+        pagination: {
+          nextCursor: null,
+          hasMore: false,
+          pageSize: 1,
+          nextPageInputKey: "pageToken",
+        },
+        timestamp: "2025-01-01T00:00:00.000Z",
+      });
+      expect(result[0].text).not.toContain("undefined");
+      expect(result[0].text).toContain("SUSPENSION_STATE_SUSPENDED");
     });
 
     it("formats empty results", () => {

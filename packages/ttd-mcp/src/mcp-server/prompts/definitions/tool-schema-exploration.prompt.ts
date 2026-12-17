@@ -107,7 +107,7 @@ This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foun
 | \`ttd_update_entity\` | Update an entity (PUT) | Write |
 | \`ttd_delete_entity\` | Delete an entity | Write |
 | \`ttd_duplicate_entity\` | Duplicate an entity (clone via read + create) | Write |
-| \`ttd_validate_entity\` | Dry-run entity validation | Read/Write |
+| \`ttd_validate_entity\` | Client-side entity validation (no API call) | Read/Write |
 | \`ttd_upload_video\` | Upload + host a video creative on TTD | Write |
 
 ### Reporting
@@ -161,7 +161,7 @@ This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foun
 | \`ttd_update_report_schedule\` | Enable or disable a report schedule via GraphQL | Write |
 | \`ttd_list_report_schedules\` | List existing report schedules | Read |
 | \`ttd_get_report_schedule\` | Get a specific report schedule | Read |
-| \`ttd_delete_report_schedule\` | Delete a report schedule | Write |
+| \`ttd_delete_report_schedule\` | Delete (disable) a report schedule | Write |
 | \`ttd_cancel_report_execution\` | Cancel an in-progress report execution via GraphQL | Write |
 | \`ttd_rerun_report_schedule\` | Trigger a fresh execution from an existing schedule | Write |
 | \`ttd_get_report_executions\` | Retrieve execution history and download links | Read |

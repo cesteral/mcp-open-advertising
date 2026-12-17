@@ -2,6 +2,14 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { WRITE_OUTCOME_VERSION, bulkWriteOutcome, refusedBeforeDispatch } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  outcomeOfRowError,
+  runOutcomeRow,
+  withAmazonDspFailureOutcome,
+} from "../../../services/amazon-dsp/write-outcome.js";
+import { BulkWriteOutcomeField, RowOutcomeField } from "../utils/write-outcome-fields.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   assertAmazonDspBulkCapacity,
@@ -36,11 +44,9 @@ const TOOL_DESCRIPTION = `Remove one or more Amazon DSP entities. Irreversible.
 
 **Supported entity types:** ${getDeletableEntityTypeEnum().join(", ")}
 
-- **target**, **creativeAssociation**: deleted via the Amazon Ads Unified API (\`POST /adsApi/v1/delete/targets\` / \`delete/adAssociations\`).
-- **order**, **lineItem**: the Unified API has no delete and no ARCHIVED update state for campaigns / ad groups, so these are archived through the LEGACY \`PUT /dsp/orders|lineItems/{id} { state: "ARCHIVED" }\` call (never verified live).
-- **creative** (ad) cannot be removed here — delete its creativeAssociation, or pause it.
+Targets and creative associations are deleted via the Amazon Ads Unified API (\`POST /adsApi/v1/delete/targets\` / \`delete/adAssociations\`).
 
-Consider \`amazon_dsp_bulk_update_status\` with PAUSED first.`;
+Amazon offers no way to delete or archive an **order**, **lineItem** or **creative**: the Unified API has no delete for them and its update state enum has no ARCHIVED. Pause them with \`amazon_dsp_bulk_update_status\` instead; to take a creative out of a line item, delete its creativeAssociation.`;
 
 const EFFECT_KIND = "entities_deleted";
 
@@ -76,13 +82,8 @@ export const DeleteEntityOutputSchema = z
       z.object({
         entityId: z.string(),
         success: z.boolean(),
-        mode: z
-          .enum(["unified_delete", "legacy_archive"])
-          .optional()
-          .describe(
-            "How the entity was removed: Unified delete (targets, ad associations) or the legacy archive PUT (orders, line items)"
-          ),
         error: z.string().optional(),
+        outcome: RowOutcomeField,
       })
     ),
     timestamp: z.string().datetime(),
@@ -95,16 +96,35 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: BulkWriteOutcomeField,
   })
   .describe("Entity delete result");
 
 type DeleteEntityInput = z.infer<typeof DeleteEntityInputSchema>;
 type DeleteEntityOutput = z.infer<typeof DeleteEntityOutputSchema>;
 
+/**
+ * The write outcome (#444): a failure or decline before the Amazon requests
+ * (capacity, the confirmation prompt, a mismatched account, an entity type that
+ * cannot be removed) is a refusal with evidence; the batch's own outcome follows
+ * from its rows (`bulkWriteOutcome`); a failure from `markDispatched` on is
+ * `unknown`. A dry run states none.
+ */
 export async function deleteEntityLogic(
   input: DeleteEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteEntityOutput> {
+  return withAmazonDspFailureOutcome((markDispatched) =>
+    runDeleteEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteEntity(
+  input: DeleteEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
 ): Promise<DeleteEntityOutput> {
   // Effect-class write: a bulk batch of N deletions is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -155,6 +175,7 @@ export async function deleteEntityLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
     };
   }
 
@@ -164,26 +185,29 @@ export async function deleteEntityLogic(
   const results: Array<{
     entityId: string;
     success: boolean;
-    mode?: "unified_delete" | "legacy_archive";
+    outcome: BulkRowOutcome;
     error?: string;
   }> = [];
 
-  // One request per entity: the Unified delete takes an id array, but a
-  // per-item call keeps per-id success/failure and the legacy archive is
-  // per-entity anyway.
+  // The rows run from here; a failure of a row's own checks is that row's.
+  markDispatched();
   for (const entityId of input.entityIds) {
     try {
-      const { mode } = await amazonDspService.deleteEntity(
-        input.entityType as AmazonDspEntityType,
-        input.accountId,
-        entityId,
-        context
+      await runOutcomeRow((markRowDispatched) =>
+        amazonDspService.deleteEntity(
+          input.entityType as AmazonDspEntityType,
+          input.accountId,
+          entityId,
+          context,
+          { onDispatch: markRowDispatched }
+        )
       );
-      results.push({ entityId, success: true, mode });
+      results.push({ entityId, success: true, outcome: "applied" });
     } catch (error) {
       results.push({
         entityId,
         success: false,
+        outcome: outcomeOfRowError(error),
         error: error instanceof Error ? error.message : String(error),
       });
     }
@@ -213,6 +237,7 @@ export async function deleteEntityLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -285,9 +310,7 @@ export function deleteEntityResponseFormatter(result: DeleteEntityOutput): McpTe
 
   for (const r of result.results) {
     if (r.success) {
-      lines.push(
-        `  ${r.entityId}: ${r.mode === "legacy_archive" ? "archived (legacy /dsp PUT)" : "deleted"}`
-      );
+      lines.push(`  ${r.entityId}: deleted`);
     } else {
       lines.push(`  ${r.entityId}: FAILED - ${r.error}`);
     }
@@ -324,6 +347,8 @@ export const deleteEntityTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "amazon_dsp.delete_entity.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -341,19 +366,19 @@ export const deleteEntityTool = {
       },
     },
     {
-      label: "Archive an order (campaign) — legacy call",
+      label: "Delete a creative association (unlink an ad from its ad group)",
       input: {
-        entityType: "order",
+        entityType: "creativeAssociation",
         profileId: "1234567890",
         accountId: "5550001112223",
-        entityIds: ["581234567890123"],
+        entityIds: ["604567890123456"],
       },
     },
   ],
   logic: deleteEntityLogic,
   responseFormatter: deleteEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -177,7 +177,8 @@ describe("createEntityLogic", () => {
       "campaign",
       "123",
       { name: "New Campaign" },
-      mockContext
+      mockContext,
+      expect.any(Function)
     );
     expect(result.entity).toEqual(mockEntity);
   });

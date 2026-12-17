@@ -77,3 +77,77 @@ describe("dv360_get_delivery_estimate", () => {
     expect("parents" in (await run())).toBe(false);
   });
 });
+
+describe("dv360_get_delivery_estimate output bound", () => {
+  // basis: DV360 API v4 `lineItems.bulkListAssignedTargetingOptions` response:
+  // `lineItemAssignedTargetingOptions[]` of `{ lineItemId, assignedTargetingOption }`, each
+  // option carrying its `targetingType`. Live 2026-12-10: 147 options made a 63 KB result.
+  const option = (type: string, id: string) => ({
+    lineItemId: "li-1",
+    assignedTargetingOption: {
+      name: `advertisers/1/lineItems/li-1/targetingTypes/${type}/assignedTargetingOptions/${id}`,
+      assignedTargetingOptionId: id,
+      targetingType: type,
+      inheritance: "NOT_INHERITED",
+      geoRegionDetails: { displayName: `Region ${id}`, negative: true },
+    },
+  });
+
+  it("summarises assigned targeting per type instead of inlining every option", async () => {
+    const many = [
+      ...Array.from({ length: 140 }, (_, i) => option("TARGETING_TYPE_GEO_REGION", String(i))),
+      option("TARGETING_TYPE_ENVIRONMENT", "508010"),
+    ];
+    const getDeliveryEstimate = vi.fn().mockResolvedValue({
+      lineItem: { campaignId: "111", displayName: "LI" },
+      assignedTargetingOptions: { lineItemAssignedTargetingOptions: many },
+      source: "lineItem",
+    });
+    mockResolveSessionServices.mockReturnValue({ dv360Service: { getDeliveryEstimate } });
+
+    const result = await getDeliveryEstimateLogic(
+      { advertiserId: "1", lineItemId: "li-1" },
+      { requestId: "r" } as any,
+      { sessionId: "s" } as any
+    );
+
+    const summary = result.estimate.assignedTargetingOptions as any;
+    expect(summary.totalCount).toBe(141);
+    expect(summary.hasMore).toBe(false);
+    expect(summary.byTargetingType.TARGETING_TYPE_GEO_REGION.count).toBe(140);
+    expect(summary.byTargetingType.TARGETING_TYPE_GEO_REGION.sample).toHaveLength(3);
+    expect(summary.byTargetingType.TARGETING_TYPE_ENVIRONMENT.count).toBe(1);
+    expect(result.estimate.lineItem).toEqual({ campaignId: "111", displayName: "LI" });
+    expect(JSON.stringify(result).length).toBeLessThan(8000);
+  });
+
+  it("flags a truncated listing when the API returned a nextPageToken", async () => {
+    const getDeliveryEstimate = vi.fn().mockResolvedValue({
+      lineItem: {},
+      assignedTargetingOptions: {
+        lineItemAssignedTargetingOptions: [option("TARGETING_TYPE_GEO_REGION", "1")],
+        nextPageToken: "more",
+      },
+    });
+    mockResolveSessionServices.mockReturnValue({ dv360Service: { getDeliveryEstimate } });
+    const result = await getDeliveryEstimateLogic(
+      { advertiserId: "1", lineItemId: "li-1" },
+      { requestId: "r" } as any,
+      { sessionId: "s" } as any
+    );
+    expect((result.estimate.assignedTargetingOptions as any).hasMore).toBe(true);
+  });
+
+  it("tolerates an empty targeting response", async () => {
+    const getDeliveryEstimate = vi
+      .fn()
+      .mockResolvedValue({ lineItem: {}, assignedTargetingOptions: {} });
+    mockResolveSessionServices.mockReturnValue({ dv360Service: { getDeliveryEstimate } });
+    const result = await getDeliveryEstimateLogic(
+      { advertiserId: "1", lineItemId: "li-1" },
+      { requestId: "r" } as any,
+      { sessionId: "s" } as any
+    );
+    expect((result.estimate.assignedTargetingOptions as any).totalCount).toBe(0);
+  });
+});

@@ -23,7 +23,7 @@ describe("GAdsService rate limiting (real limiter)", () => {
     const limiter = createSpiedRateLimiter(LIMIT);
     const sent = vi.fn().mockResolvedValue({ results: [] });
     const logger: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
-    const httpClient: any = { fetch: sent, developerToken: "d", loginCustomerId: undefined };
+    const httpClient: any = { fetch: sent, loginCustomerId: undefined };
     const service = new GAdsService(logger, limiter, httpClient);
     const call = () => service.gaqlSearch("customer-abc", "SELECT campaign.id FROM campaign");
     for (let i = 0; i < LIMIT; i++) await call();

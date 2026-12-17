@@ -6,12 +6,20 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   McpError,
   JsonRpcErrorCode,
-  NO_UNTRUSTED_CONTENT,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  attachWriteOutcome,
+  classifyUpstreamWriteError,
+  writeOutcomeOf,
+  attachWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -139,6 +147,11 @@ export const AttachCreativeOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `create` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (the line item update answered with the line item), `refused` (with evidence: a check or read before any DV360 write request, or a DV360 4xx rejection in Google's error format of the one write that was sent) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the write, a failure after the creative was created, or no write needed because the creative is already on the line item). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Attached creative info");
 
@@ -172,6 +185,28 @@ export async function attachCreativeLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<AttachCreativeOutput> {
+  // The write outcome (#422): a failure before the first DV360 write request
+  // (the line-item read, the creative create) is a refusal with evidence. After
+  // the creative create left, a failure is `unknown`: the creative may exist.
+  // A failure of the line-item update on a reused creative is classified by
+  // what DV360 answered; the rewrapped error says so (`writeOutcomeOf`).
+  let dispatched = false;
+  try {
+    return await runAttachCreative(input, context, sdkContext, () => {
+      dispatched = true;
+    });
+  } catch (error) {
+    if (writeOutcomeOf(error)) throw error; // already stated by the update step
+    throw attachWriteFailureOutcome(error, { dispatched, upstream: dv360WriteOutcomeOptions });
+  }
+}
+
+async function runAttachCreative(
+  input: AttachCreativeInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => void
+): Promise<AttachCreativeOutput> {
   // Effect-class write: neither the creative nor the line item is snapshotted
   // here. The capability is `create` with a null entity kind on every response.
   const dispatchedCapability: DispatchedCapability = {
@@ -183,7 +218,11 @@ export async function attachCreativeLogic(
     return {
       lineItemId: input.lineItemId,
       attachedAt: new Date().toISOString(),
-      dryRun: buildAttachEffectDryRun(input),
+      dryRun: await buildAttachEffectDryRun(
+        input,
+        resolveSessionServices(sdkContext).dv360Service,
+        context
+      ),
       dispatchedCapability,
     };
   }
@@ -207,7 +246,8 @@ export async function attachCreativeLogic(
       "creative",
       { advertiserId: input.advertiserId },
       buildCreativeBody(input),
-      context
+      context,
+      markDispatched
     )) as { creativeId?: unknown };
     if (typeof created?.creativeId !== "string" || created.creativeId.length === 0) {
       throw new McpError(
@@ -223,7 +263,8 @@ export async function attachCreativeLogic(
     : [];
 
   let creativeIds = current;
-  if (!current.includes(creativeId)) {
+  const alreadyAttached = current.includes(creativeId);
+  if (!alreadyAttached) {
     try {
       const updated = (await dv360Service.updateEntity(
         "lineItem",
@@ -231,17 +272,30 @@ export async function attachCreativeLogic(
         { creativeIds: [...current, creativeId] },
         "creativeIds",
         context,
-        lineItem
+        lineItem,
+        markDispatched
       )) as { creativeIds?: unknown };
       creativeIds = Array.isArray(updated?.creativeIds)
         ? (updated.creativeIds as unknown[]).filter((id): id is string => typeof id === "string")
         : [...current, creativeId];
     } catch (error) {
       const code = error instanceof McpError ? error.code : JsonRpcErrorCode.InternalError;
-      throw new McpError(
+      const rewrapped = new McpError(
         code,
         `Creative ${creativeId} ${reused ? "was given" : "was created"} but adding it to line item ${input.lineItemId} failed: ${errorMessage(error)}. Retry with existingCreativeId "${creativeId}" (and no assetId) so no second creative is created.`,
         { creativeId, lineItemId: input.lineItemId, creativeCreated: !reused }
+      );
+      // The rewrapped error drops the upstream answer, so state the outcome
+      // here. The line-item update is the only write of a reused creative, so
+      // what DV360 answered to it decides; when this call created the creative,
+      // that create happened and the attach is unknown whatever the update said.
+      throw attachWriteOutcome(
+        rewrapped,
+        reused
+          ? classifyUpstreamWriteError(error, dv360WriteOutcomeOptions)
+          : writeOutcomeUnknown(
+              `The creative ${creativeId} was created, but adding it to the line item failed`
+            )
       );
     }
   }
@@ -266,6 +320,14 @@ export async function attachCreativeLogic(
     attachedAt: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // The line item update answered 2xx with the line item (the service
+    // validates it) only when a write was sent. A creative already on the line
+    // item needed no write, so nothing confirms one.
+    writeOutcome: alreadyAttached
+      ? writeOutcomeUnknown(
+          `No write was sent: creative ${creativeId} is already on line item ${input.lineItemId}`
+        )
+      : writeOutcomeApplied(),
   };
 }
 
@@ -273,9 +335,13 @@ export async function attachCreativeLogic(
  * Symbolic effect dry-run: checks what Zod cannot (numeric ids, an http(s)
  * landing URL, positive dimensions) and projects the would-be effect. DV360
  * has no validate-only mode for creatives.create or lineItems.patch, and an
- * effect dry run is symbolic by contract, so nothing is sent. Pure (no I/O).
+ * effect dry run is symbolic by contract: no write is sent, only reads.
  */
-function buildAttachEffectDryRun(input: AttachCreativeInput): EffectDryRunResult {
+async function buildAttachEffectDryRun(
+  input: AttachCreativeInput,
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<EffectDryRunResult> {
   const validationErrors: DryRunValidationError[] = [];
   for (const field of ["advertiserId", "lineItemId", "assetId", "existingCreativeId"] as const) {
     const value = input[field];
@@ -302,6 +368,47 @@ function buildAttachEffectDryRun(input: AttachCreativeInput): EffectDryRunResult
         message: `${field} must be a positive number of pixels — got ${value}`,
         field,
       });
+    }
+  }
+
+  // DV360 has no read for an uploaded asset, so `assetId` is checked for shape
+  // only (media ids are positive int64s: "0" is never one). The line item and
+  // an existing creative are read, as the real call reads them, so a missing
+  // one fails the dry run instead of the write.
+  if (input.assetId !== undefined && NUMERIC_ID.test(input.assetId) && /^0+$/.test(input.assetId)) {
+    validationErrors.push({
+      code: "INVALID_ID",
+      message: `assetId must be a positive DV360 media id — got "${input.assetId}"`,
+      field: "assetId",
+    });
+  }
+  if (validationErrors.length === 0) {
+    const reads: Array<[string, string, Record<string, string>, string]> = [
+      [
+        "lineItem",
+        "lineItemId",
+        { advertiserId: input.advertiserId, lineItemId: input.lineItemId },
+        "line item",
+      ],
+    ];
+    if (input.existingCreativeId !== undefined) {
+      reads.push([
+        "creative",
+        "existingCreativeId",
+        { advertiserId: input.advertiserId, creativeId: input.existingCreativeId },
+        "creative",
+      ]);
+    }
+    for (const [entityType, field, ids, label] of reads) {
+      try {
+        await dv360Service.getEntity(entityType, ids, context);
+      } catch (error) {
+        validationErrors.push({
+          code: "ENTITY_READ_FAILED",
+          message: `Could not read the ${label} ${ids[field] ?? ""}: ${errorMessage(error)}`,
+          field,
+        });
+      }
     }
   }
 
@@ -388,6 +495,8 @@ export const attachCreativeTool = {
       entityIdArgs: ["lineItemId"],
       schemaVersion: 1,
       contractId: "dv360.attach_creative.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection (honest true).
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
@@ -424,5 +533,8 @@ export const attachCreativeTool = {
   logic: attachCreativeLogic,
   responseFormatter: attachCreativeResponseFormatter,
   // The response carries ids only; caller-supplied text is not echoed.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

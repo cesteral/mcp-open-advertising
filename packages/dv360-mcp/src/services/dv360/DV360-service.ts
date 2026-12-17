@@ -3,13 +3,20 @@
 
 import { z } from "zod";
 import type { Logger } from "pino";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { McpError, JsonRpcErrorCode, readErrorBody } from "@cesteral/shared";
 import { RateLimiter } from "@cesteral/shared";
 import { getEntityConfigDynamic, getEntitySchemaForOperation } from "../domain/entity-mapping.js";
 import { extractEntitiesFromListResponse } from "./entity-response-parser.js";
 import { withDV360ApiSpan } from "../../utils/platform.js";
 import { setSpanAttribute } from "@cesteral/shared";
-import { type RequestContext, executeBulkConcurrent } from "@cesteral/shared";
+import {
+  type RequestContext,
+  type BulkRowOutcome,
+  executeBulkConcurrent,
+  attachWriteFailureOutcome,
+  writeOutcomeOf,
+} from "@cesteral/shared";
+import { dv360WriteOutcomeOptions, googleErrorFields } from "./write-outcome.js";
 import { DV360HttpClient, DV360_CURRENCY_LOOKUP_RETRY } from "./dv360-http-client.js";
 import type { BulkCapacityCheck } from "@cesteral/shared";
 import { dv360BulkCapacityChecks } from "./bulk-capacity-checks.js";
@@ -116,9 +123,15 @@ export const DV360_HIGH_LATENCY_TIMEOUT_MS = 120_000;
  * `advertisers.lineItems.patch` and `advertisers.campaigns.delete`. The 10s
  * default could abort one of these while it is still committing, and the
  * caller would then re-issue a write that already landed.
+ *
+ * `creatives.create` is not flagged by Discovery, but a hosted creative
+ * processes its uploaded asset: a live attach exceeded the 10s default while
+ * DV360 went on to create the creative (2026-12-10), so the write was reported
+ * `unknown` for a creative that existed. It takes the same 120s the asset
+ * upload itself uses.
  */
 const HIGH_LATENCY_WRITES: Readonly<Record<"create" | "patch" | "delete", ReadonlySet<string>>> = {
-  create: new Set(["advertiser"]),
+  create: new Set(["advertiser", "creative"]),
   patch: new Set(["lineItem"]),
   delete: new Set(["campaign"]),
 };
@@ -502,7 +515,8 @@ export class DV360Service {
     entityType: string,
     ids: Record<string, string>,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<unknown> {
     return withDV360ApiSpan("createEntity", entityType, async () => {
       const config = getEntityConfigDynamic(entityType);
@@ -522,6 +536,9 @@ export class DV360Service {
       const basePath = typeof config.apiPath === "function" ? config.apiPath(ids) : config.apiPath;
       setSpanAttribute("dv360.apiPath", basePath);
 
+      // Every check that refuses before a request is behind us; from here a
+      // failure is no longer shown not to have sent the write (#422).
+      onDispatch?.();
       // Rate limit by owner: the advertiser, else the partner (rate-limit-keys.ts)
       await consumeDv360Quota(this.rateLimiter, ids);
       if (ids.advertiserId) setSpanAttribute("dv360.advertiserId", ids.advertiserId);
@@ -557,7 +574,8 @@ export class DV360Service {
     data: Record<string, unknown>,
     updateMask: string,
     context?: RequestContext,
-    currentEntity?: Record<string, unknown>
+    currentEntity?: Record<string, unknown>,
+    onDispatch?: () => void
   ): Promise<unknown> {
     return withDV360ApiSpan("updateEntity", entityType, async () => {
       const config = getEntityConfigDynamic(entityType);
@@ -604,6 +622,10 @@ export class DV360Service {
         scopeQs ? `&${scopeQs}` : ""
       }`;
 
+      // The read of the current entity and every check that refuses before a
+      // request are behind us; from here a failure is no longer shown not to
+      // have sent the write (#422).
+      onDispatch?.();
       // Rate limit by owner: the advertiser, else the partner (rate-limit-keys.ts)
       await consumeDv360Quota(this.rateLimiter, ids);
       if (ids.advertiserId) setSpanAttribute("dv360.advertiserId", ids.advertiserId);
@@ -640,12 +662,42 @@ export class DV360Service {
       mergedData: Record<string, unknown>;
     }>,
     context?: RequestContext
-  ): Promise<Array<{ success: boolean; entity?: unknown; error?: string }>> {
-    return executeBulkConcurrent(
+  ): Promise<
+    Array<{ success: boolean; entity?: unknown; error?: string; outcome: BulkRowOutcome }>
+  > {
+    const results = await executeBulkConcurrent(
       items,
-      (item) => this.createEntity(entityType, item.entityIds, item.mergedData, context),
-      { logger: this.logger }
+      async (item) => {
+        // Rows run concurrently: each states its own outcome from its own
+        // error, so no row borrows another's answer (#422).
+        let dispatched = false;
+        try {
+          return await this.createEntity(
+            entityType,
+            item.entityIds,
+            item.mergedData,
+            context,
+            () => {
+              dispatched = true;
+            }
+          );
+        } catch (error) {
+          throw attachWriteFailureOutcome(error, {
+            dispatched,
+            upstream: dv360WriteOutcomeOptions,
+          });
+        }
+      },
+      {
+        logger: this.logger,
+        classifyFailure: (error) =>
+          writeOutcomeOf(error)?.state === "refused" ? "refused" : "unknown",
+      }
     );
+    return results.map((r) => ({
+      ...r,
+      outcome: r.outcome ?? (r.success ? "applied" : "unknown"),
+    }));
   }
 
   /**
@@ -654,7 +706,8 @@ export class DV360Service {
   async deleteEntity(
     entityType: string,
     ids: Record<string, string>,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<void> {
     return withDV360ApiSpan("deleteEntity", entityType, async () => {
       const config = getEntityConfigDynamic(entityType);
@@ -686,6 +739,8 @@ export class DV360Service {
       const path = `${basePath}/${entityId}${scopeQs ? `?${scopeQs}` : ""}`;
       setSpanAttribute("dv360.entityId", entityId);
 
+      // Every check that refuses before a request is behind us (#422).
+      onDispatch?.();
       // Rate limit by owner: the advertiser, else the partner (rate-limit-keys.ts)
       await consumeDv360Quota(this.rateLimiter, ids);
       if (ids.advertiserId) setSpanAttribute("dv360.advertiserId", ids.advertiserId);
@@ -714,7 +769,8 @@ export class DV360Service {
     customBiddingAlgorithmId: string,
     scriptContent: string,
     scope: CustomBiddingOwnerScope,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<{ resourceName: string }> {
     return withDV360ApiSpan("uploadCustomBiddingScript", customBiddingAlgorithmId, async () => {
       setSpanAttribute("dv360.customBiddingAlgorithmId", customBiddingAlgorithmId);
@@ -746,6 +802,9 @@ export class DV360Service {
         "Uploading custom bidding script bytes"
       );
 
+      // The reservation above wrote nothing. From the byte upload on, a failure
+      // is no longer shown not to have sent a write (#422).
+      onDispatch?.();
       // `media.upload` is a DV360 API method of its own and draws its own token.
       await consumeDv360Quota(this.rateLimiter, scope);
       const response = await this.httpClient.fetchRaw(uploadUrl, 30000, context, {
@@ -757,7 +816,7 @@ export class DV360Service {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           response.status >= 500
             ? JsonRpcErrorCode.ServiceUnavailable
@@ -768,6 +827,7 @@ export class DV360Service {
             httpStatus: response.status,
             customBiddingAlgorithmId,
             errorBody: errorBody.substring(0, 500),
+            ...googleErrorFields(response.status, errorBody),
           }
         );
       }
@@ -886,7 +946,8 @@ export class DV360Service {
     customBiddingAlgorithmId: string,
     rulesContent: string,
     scope: CustomBiddingOwnerScope,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<{ resourceName: string }> {
     return withDV360ApiSpan("uploadCustomBiddingRules", customBiddingAlgorithmId, async () => {
       setSpanAttribute("dv360.customBiddingAlgorithmId", customBiddingAlgorithmId);
@@ -915,6 +976,9 @@ export class DV360Service {
         "Uploading custom bidding rules bytes"
       );
 
+      // The reservation above wrote nothing. From the byte upload on, a failure
+      // is no longer shown not to have sent a write (#422).
+      onDispatch?.();
       // `media.upload` is a DV360 API method of its own and draws its own token.
       await consumeDv360Quota(this.rateLimiter, scope);
       const response = await this.httpClient.fetchRaw(uploadUrl, 30000, context, {
@@ -926,7 +990,7 @@ export class DV360Service {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           response.status >= 500
             ? JsonRpcErrorCode.ServiceUnavailable
@@ -937,6 +1001,7 @@ export class DV360Service {
             httpStatus: response.status,
             customBiddingAlgorithmId,
             errorBody: errorBody.substring(0, 500),
+            ...googleErrorFields(response.status, errorBody),
           }
         );
       }
@@ -1036,7 +1101,8 @@ export class DV360Service {
     fileBuffer: Buffer,
     filename: string,
     contentType: string,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<{
     asset: { mediaId: string; content?: string };
     assignedTargetingOptions?: unknown[];
@@ -1058,6 +1124,8 @@ export class DV360Service {
         );
       }
 
+      // Every check that refuses before a request is behind us (#422).
+      onDispatch?.();
       await this.rateLimiter.consume(`dv360:${advertiserId}`, 1);
 
       // Google media-upload endpoints require uploadType in the query string —
@@ -1098,7 +1166,7 @@ export class DV360Service {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           response.status >= 500
             ? JsonRpcErrorCode.ServiceUnavailable
@@ -1110,6 +1178,7 @@ export class DV360Service {
             advertiserId,
             filename,
             errorBody: errorBody.substring(0, 500),
+            ...googleErrorFields(response.status, errorBody),
           }
         );
       }
@@ -1142,19 +1211,22 @@ export class DV360Service {
    * @param ids - Entity IDs including advertiserId and the entity ID
    * @param displayName - Optional override display name for the copy
    * @param context - Request context
+   * @param onDispatch - Called just before the request that creates the copy,
+   *   after the source read: a failure before it sent no write (#422)
    * @returns The newly created entity
    */
   async duplicateEntity(
     entityType: string,
     ids: Record<string, string>,
     displayName?: string,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<unknown> {
     return withDV360ApiSpan("duplicateEntity", entityType, async () => {
       setSpanAttribute("dv360.entityType", entityType);
 
       if (entityType === "lineItem") {
-        return this.duplicateLineItemNative(ids, displayName, context);
+        return this.duplicateLineItemNative(ids, displayName, context, onDispatch);
       }
       if (entityType !== "insertionOrder") {
         throw new McpError(
@@ -1197,6 +1269,7 @@ export class DV360Service {
         }
       }
 
+      onDispatch?.();
       return this.createEntity(entityType, parentIds, copyData, context);
     });
   }
@@ -1207,7 +1280,8 @@ export class DV360Service {
   private async duplicateLineItemNative(
     ids: Record<string, string>,
     displayName: string | undefined,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<unknown> {
     const { advertiserId, lineItemId } = ids;
     if (!advertiserId || !lineItemId) {
@@ -1232,6 +1306,7 @@ export class DV360Service {
     await this.rateLimiter.consume(`dv360:${advertiserId}`, 1);
     setSpanAttribute("dv360.advertiserId", advertiserId);
 
+    onDispatch?.();
     const response = (await this.httpClient.fetch(
       `/advertisers/${advertiserId}/lineItems/${lineItemId}:duplicate`,
       context,

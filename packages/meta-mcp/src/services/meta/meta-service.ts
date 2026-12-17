@@ -16,6 +16,8 @@ import {
   type MetaEntityType,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
 import type { Logger } from "pino";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import { metaRowFailureOutcome } from "./write-outcome.js";
 import {
   consumeMetaAccountQuota,
   consumeMetaUserQuota,
@@ -204,15 +206,27 @@ export class MetaService {
     adAccountId: string,
     items: Record<string, unknown>[],
     context?: RequestContext
-  ): Promise<{ results: Array<{ success: boolean; entity?: unknown; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      success: boolean;
+      entity?: unknown;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     const results = await executeBulkConcurrent(
       items,
       async (data) => {
         return this.createEntity(entityType, adAccountId, data, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: metaRowFailureOutcome }
     );
-    return { results };
+    return {
+      results: results.map((r) => ({
+        ...r,
+        outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
+      })),
+    };
   }
 
   /**
@@ -223,14 +237,21 @@ export class MetaService {
     entityIds: string[],
     status: "ACTIVE" | "PAUSED" | "ARCHIVED",
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     this.logger.debug({ count: entityIds.length, status }, "Bulk status update");
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
         return this.updateEntity(entityId, { status }, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: metaRowFailureOutcome }
     );
 
     return {
@@ -238,6 +259,7 @@ export class MetaService {
         entityId: entityIds[i],
         success: r.success,
         error: r.error,
+        outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
       })),
     };
   }
@@ -249,13 +271,20 @@ export class MetaService {
   async bulkUpdateEntities(
     items: Array<{ entityId: string; data: Record<string, unknown> }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{
+    results: Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
     const bulkResults = await executeBulkConcurrent(
       items,
       async (item) => {
         return this.updateEntity(item.entityId, item.data, context);
       },
-      { logger: this.logger }
+      { logger: this.logger, classifyFailure: metaRowFailureOutcome }
     );
 
     return {
@@ -263,6 +292,7 @@ export class MetaService {
         entityId: items[i].entityId,
         success: r.success,
         error: r.error,
+        outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
       })),
     };
   }

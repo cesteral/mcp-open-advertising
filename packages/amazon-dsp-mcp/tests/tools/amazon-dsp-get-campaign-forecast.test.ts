@@ -30,6 +30,7 @@ import {
   GetCampaignForecastInputSchema,
   GetCampaignForecastOutputSchema,
 } from "../../src/mcp-server/tools/definitions/get-campaign-forecast.tool.js";
+import { DSPCampaignForecastMultiStatusResponseSchema } from "../../src/services/amazon-dsp/v1-schemas.js";
 
 const mockRetrieveForecast = vi.fn();
 
@@ -210,5 +211,35 @@ describe("amazon_dsp_get_campaign_forecast", () => {
         }).success
       ).toBe(false);
     });
+  });
+});
+
+describe("DSPCampaignForecastMultiStatusResponseSchema against a live answer", () => {
+  it("accepts a flight forecast that carries only a warning code", () => {
+    // basis: live Amazon, 2026-12-11 (EU host) — POST
+    // /adsApi/v1/retrieve/campaignForecasts/dsp for a campaign with no active
+    // flights answered 207 with this shape (ids replaced). The spec marks
+    // flightId, the forecast dates and the warning message required.
+    const live = {
+      error: [],
+      success: [
+        {
+          index: 0,
+          campaignForecast: {
+            availableForecastFlights: [],
+            campaignDisplayName: "test",
+            campaignForecastDescription: {
+              campaignId: "123456789",
+              enabledFeatures: { metrics: { allMetrics: true } },
+            },
+            campaignGoalSettings: { currencyCode: "EUR", goal: "OTHER", kpi: "OTHER" },
+            creationDateTime: "2026-12-11T09:59:01.804Z",
+            flightForecasts: [{ warnings: [{ code: "ORDER_FORECAST_NO_ACTIVE_FLIGHTS" }] }],
+            hasExistingGuidance: false,
+          },
+        },
+      ],
+    };
+    expect(DSPCampaignForecastMultiStatusResponseSchema.safeParse(live).success).toBe(true);
   });
 });

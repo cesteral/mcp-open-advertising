@@ -1106,9 +1106,10 @@ describe("pinterest_get_ad_preview → ads/get then ad_previews/create", () => {
     expect(req.url).toBe(`${API}/ad_accounts/${AD}/ad_previews`);
     expectJsonAuth(req);
     expect(req.body).toEqual({ pin_id: "813", creative_type: "MAX_WIDTH_VIDEO_COLLECTION" });
-    // One read (the ad GET) + the preview POST, which draws a read weight.
+    // One read (the ad GET) + the preview POST, which draws a write weight:
+    // Pinterest classes `ad_previews/create` as `ads_write` (#493).
     expect(rateLimiter.getRemainingTokens(ACCOUNT_KEY)).toBe(
-      mcpConfig.pinterestRateLimitPerMinute - 2 * PINTEREST_READ_TOKENS
+      mcpConfig.pinterestRateLimitPerMinute - PINTEREST_READ_TOKENS - PINTEREST_WRITE_TOKENS
     );
   });
 });

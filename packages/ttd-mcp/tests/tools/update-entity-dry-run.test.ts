@@ -30,8 +30,8 @@ function campaignEntity(overrides: Record<string, unknown> = {}) {
     Availability: "Available",
     Budget: { Amount: 50000, CurrencyCode: "USD" },
     DailyBudget: { Amount: 500, CurrencyCode: "USD" },
-    StartDateInclusiveUTC: "2026-01-01T00:00:00Z",
-    EndDateExclusiveUTC: "2026-12-31T00:00:00Z",
+    StartDate: "2026-01-01T00:00:00Z",
+    EndDate: "2026-12-31T00:00:00Z",
     ...overrides,
   };
 }
@@ -52,10 +52,10 @@ function fakeService(entity: Record<string, unknown>): TtdServiceLike {
 }
 
 describe("runTtdUpdateDryRun", () => {
-  it("symbolically validates + applies a valid pause on a campaign", async () => {
+  it("symbolically validates + applies a valid pause on an ad group", async () => {
     const result = await runTtdUpdateDryRun(
-      { entityType: "campaign", entityId: "camp_1", data: { Availability: "Paused" } },
-      fakeService(campaignEntity()),
+      { entityType: "adGroup", entityId: "ag_1", data: { IsEnabled: false } },
+      fakeService(adGroupEntity()),
       ctx
     );
 
@@ -66,13 +66,23 @@ describe("runTtdUpdateDryRun", () => {
     expect(result.expectedStateSource).toBe("server_symbolic_apply");
     expect(result.expectedPostState).toBeDefined();
     expect(result.expectedPostState!.platform).toBe("ttd");
-    expect(result.expectedPostState!.entityKind).toBe("campaign");
-    expect(result.expectedPostState!.platformEntityId).toBe("camp_1");
+    expect(result.expectedPostState!.entityKind).toBe("ad_group");
+    expect(result.expectedPostState!.platformEntityId).toBe("ag_1");
     expect(result.expectedPostState!.accountId).toBe("adv_1");
     expect(result.expectedPostState!.status).toEqual({
       canonical: "paused",
-      platformRaw: "Paused",
+      platformRaw: "Available",
     });
+  });
+
+  it("rejects Availability Paused, which TTD refuses, and names the alternative", async () => {
+    const result = await runTtdUpdateDryRun(
+      { entityType: "campaign", entityId: "camp_1", data: { Availability: "Paused" } },
+      fakeService(campaignEntity()),
+      ctx
+    );
+    expect(result.wouldSucceed).toBe(false);
+    expect(result.validationErrors[0].message).toContain("IsEnabled: false");
   });
 
   it("rejects an invalid Availability value", async () => {
@@ -123,7 +133,7 @@ describe("runTtdUpdateDryRun", () => {
 
   it("leaves an ad-group snapshot with no budget (out of round-3 scope)", async () => {
     const result = await runTtdUpdateDryRun(
-      { entityType: "adGroup", entityId: "ag_1", data: { Availability: "Paused" } },
+      { entityType: "adGroup", entityId: "ag_1", data: { IsEnabled: false } },
       fakeService(adGroupEntity()),
       ctx
     );

@@ -3,10 +3,14 @@
 
 import { describeServerCard } from "@cesteral/shared/testkit";
 import { createMcpHttpServer } from "../../src/mcp-server/transports/streamable-http-transport.js";
+import { DV360_RETRY_CONFIG } from "../../src/services/dv360/dv360-http-client.js";
+import { DV360_HIGH_LATENCY_TIMEOUT_MS } from "../../src/services/dv360/DV360-service.js";
 
 describeServerCard({
   packageName: "dv360-mcp",
   createServer: createMcpHttpServer,
+  retryConfig: DV360_RETRY_CONFIG,
+  slowestWriteTimeoutMs: DV360_HIGH_LATENCY_TIMEOUT_MS,
   platformConfig: {
     port: 3002,
     dv360ApiBaseUrl: "https://displayvideo.googleapis.com/v4",

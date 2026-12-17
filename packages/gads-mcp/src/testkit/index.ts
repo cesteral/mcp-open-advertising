@@ -3,7 +3,7 @@
 
 /**
  * `@cesteral/gads-mcp/testkit` — public testing surface for downstream
- * consumers (notably `cesteral-intelligence`'s preview test suite) and
+ * consumers (notably the downstream governance layer's preview test suite) and
  * upstream conformance tests.
  *
  * Exports:

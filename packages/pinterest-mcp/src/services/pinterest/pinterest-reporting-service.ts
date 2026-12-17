@@ -3,6 +3,7 @@
 
 import type { PinterestHttpClient } from "./pinterest-http-client.js";
 import { consumePinterestReportingQuota } from "./rate-limit-keys.js";
+import { unconfirmedAnswerError } from "./write-outcome.js";
 import type { RateLimiter } from "@cesteral/shared";
 import {
   fetchGuardedDownload,
@@ -232,8 +233,15 @@ export class PinterestReportingService {
       `/v5/ad_accounts/${adAccountId}/reports`,
       body,
       context
-    )) as { token: string };
+    )) as { token?: unknown } | undefined;
 
+    // The answer names the report by its `token`. A 2xx without one does not
+    // confirm a report was created (and there is nothing to poll).
+    if (typeof result?.token !== "string" || result.token === "") {
+      throw unconfirmedAnswerError(
+        "Pinterest report submission answered without a report token; the outcome is unknown — verify before retrying"
+      );
+    }
     return { task_id: result.token };
   }
 

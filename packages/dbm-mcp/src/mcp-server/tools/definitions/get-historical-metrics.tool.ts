@@ -49,7 +49,11 @@ export const GetHistoricalMetricsOutputSchema = z
     granularity: z.enum(["daily", "weekly", "monthly"]),
     timeSeries: z.array(
       z.object({
-        date: z.string(),
+        date: z
+          .string()
+          .describe(
+            "Start of the period, ISO 8601: YYYY-MM-DD for daily and weekly (the first day of Bid Manager's week, which can fall before startDate), YYYY-MM for monthly. The series is sorted by it."
+          ),
         metrics: z.object({
           impressions: z.number(),
           clicks: z.number(),

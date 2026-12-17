@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
 import {
   assertPinterestBulkCapacity,
   pinterestBulkBuckets,
@@ -20,6 +21,11 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -88,6 +94,7 @@ export const DeleteEntityOutputSchema = z
           entityId: z.string(),
           success: z.boolean(),
           error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema,
         })
       )
       .describe(
@@ -103,6 +110,11 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Pinterest request stopped it (validation, capacity, account scope, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity delete result");
 
@@ -120,6 +132,18 @@ export async function deleteEntityLogic(
   input: DeleteEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteEntityOutput> {
+  if (input.dry_run === true) return runDeleteEntity(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runDeleteEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteEntity(
+  input: DeleteEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DeleteEntityOutput> {
   // Effect-class write: a bulk delete batch is governed as one batch effect, not
   // one canonical entity. Snapshot-level bulk governance is a future contract.
@@ -192,12 +216,14 @@ export async function deleteEntityLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   // The service reports per-id outcomes: one ARCHIVED status PATCH per id for
   // campaign/adGroup/ad (Pinterest v5 has no DELETE for them), one
   // DELETE /v5/pins/{id} per id for creative.
+  markDispatched();
   const { results } = await pinterestService.deleteEntity(
     input.entityType as PinterestEntityType,
     { adAccountId: input.adAccountId },
@@ -232,6 +258,7 @@ export async function deleteEntityLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -344,6 +371,8 @@ export const deleteEntityTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "pinterest.delete_entity.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -372,7 +401,7 @@ export const deleteEntityTool = {
   responseFormatter: deleteEntityResponseFormatter,
   // The dry run does not read the entities; only per-id platform error messages carry platform text.
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

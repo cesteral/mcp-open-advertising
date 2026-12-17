@@ -28,7 +28,7 @@ const TOOL_NAME = "ttd_download_report";
 const TOOL_TITLE = "Download TTD Report";
 const TOOL_DESCRIPTION = `Download and parse a TTD report from a download URL.
 
-After generating a report with \`ttd_get_report\`, use the returned \`downloadUrl\` to fetch and parse the CSV data. TTD-hosted report URLs require server-side \`TTD-Auth\`, so this tool fetches the report and returns a bounded view that stays within MCP response-size limits.
+After generating a report with \`ttd_get_report\`, use the returned \`downloadUrl\` to fetch and parse the CSV data. TTD-hosted report URLs require server-side \`TTD-Auth\`, so this tool fetches the report and returns a bounded view that stays within MCP response-size limits. Excel (\`ExcelPivot\`) reports are refused.
 
 **Workflow:**
 1. Run \`ttd_get_report\` → get \`downloadUrl\`

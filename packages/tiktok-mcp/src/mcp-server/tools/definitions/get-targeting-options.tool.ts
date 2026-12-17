@@ -3,7 +3,14 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope, JsonRpcErrorCode, McpError } from "@cesteral/shared";
+import {
+  assertAccountScope,
+  buildPaginationOutput,
+  JsonRpcErrorCode,
+  McpError,
+  PaginationOutputSchema,
+} from "@cesteral/shared";
+import { boundOptions, DEFAULT_OPTION_LIMIT, MAX_OPTION_LIMIT } from "../utils/bound-options.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 
@@ -16,7 +23,13 @@ This tool dispatches to the documented TikTok list endpoints instead of the olde
 generic targeting routes.
 
 **Supported option types:** ACTION_CATEGORY, CARRIER, DEVICE_MODEL, INTEREST_CATEGORY,
-INTEREST_KEYWORD, ISP, LANGUAGE, LOCATION`;
+INTEREST_KEYWORD, ISP, LANGUAGE, LOCATION
+
+**Output is bounded.** TikTok's \`/tool/*\` endpoints answer in full (LOCATION alone is about 60,000 entries, 10 MB), so
+the result is filtered and paged here: every list in the answer returns at most \`limit\` entries (default ${DEFAULT_OPTION_LIMIT},
+max ${MAX_OPTION_LIMIT}) from \`offset\`. Narrow with \`query\` (case-insensitive substring of the entry name) and, for LOCATION,
+\`regionCodes\` / \`levels\`. \`lists\` gives each list's filtered \`total\`, \`returned\` and \`nextOffset\`; when \`truncated\`
+is true, call again with \`offset\` set to \`pagination.nextCursor\`. The upstream request is unchanged, so every call still downloads the full list.`;
 
 export const GetTargetingOptionsInputSchema = z
   .object({
@@ -61,12 +74,65 @@ export const GetTargetingOptionsInputSchema = z
       .array(z.string())
       .optional()
       .describe("Special industries used by ACTION_CATEGORY lookups"),
+    query: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Case-insensitive substring filter on each entry's name (name-like fields, else any text field), applied to every list in the answer"
+      ),
+    regionCodes: z
+      .array(z.string().min(1))
+      .optional()
+      .describe(
+        "LOCATION only: keep entries whose `region_code` is one of these (e.g. ['US']). Skipped, with a warning, if the entries carry no `region_code`"
+      ),
+    levels: z
+      .array(z.string().min(1))
+      .optional()
+      .describe(
+        "LOCATION only: keep entries whose `level` is one of these (e.g. ['COUNTRY_REGION']). Skipped, with a warning, if the entries carry no `level`"
+      ),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .default(0)
+      .describe("Entries to skip in each list (from `pagination.nextCursor` of the previous page)"),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_OPTION_LIMIT)
+      .optional()
+      .default(DEFAULT_OPTION_LIMIT)
+      .describe(`Entries per list (default ${DEFAULT_OPTION_LIMIT}, max ${MAX_OPTION_LIMIT})`),
+  })
+  .refine((d) => d.optionType === "LOCATION" || (!d.regionCodes && !d.levels), {
+    message: "regionCodes and levels apply to LOCATION lookups only",
+    path: ["optionType"],
   })
   .describe("Parameters for browsing TikTok targeting options");
 
 export const GetTargetingOptionsOutputSchema = z
   .object({
-    options: z.record(z.string(), z.any()).describe("Available targeting options"),
+    options: z
+      .record(z.string(), z.any())
+      .describe("Available targeting options (each list filtered and paged)"),
+    lists: z
+      .array(
+        z.object({
+          list: z.string().describe("Key of the list in `options`"),
+          total: z.number().int().describe("Entries after filtering, before paging"),
+          returned: z.number().int().describe("Entries in this page"),
+          nextOffset: z.number().int().nullable().describe("Offset of the next page, or null"),
+        })
+      )
+      .describe("Per-list totals and paging"),
+    truncated: z.boolean().describe("True when any list has entries beyond this page"),
+    warnings: z.array(z.string()).describe("Filters that could not be applied"),
+    pagination: PaginationOutputSchema,
     timestamp: z.string().datetime(),
   })
   .describe("Targeting options result");
@@ -92,7 +158,7 @@ export async function getTargetingOptionsLogic(
     );
   }
 
-  const options = (await tiktokService.getTargetingOptions(
+  const raw = (await tiktokService.getTargetingOptions(
     input.optionType,
     {
       ...(input.keyword ? { keyword: input.keyword } : {}),
@@ -109,8 +175,25 @@ export async function getTargetingOptionsLogic(
     context
   )) as Record<string, unknown>;
 
+  const bounded = boundOptions(raw, {
+    query: input.query,
+    regionCodes: input.regionCodes,
+    levels: input.levels,
+    offset: input.offset,
+    limit: input.limit,
+  });
+
   return {
-    options,
+    options: bounded.options,
+    lists: Object.entries(bounded.lists).map(([list, l]) => ({ list, ...l })),
+    truncated: bounded.truncated,
+    warnings: bounded.warnings,
+    pagination: buildPaginationOutput({
+      nextCursor: bounded.nextOffset === null ? null : String(bounded.nextOffset),
+      pageSize: Math.max(0, ...Object.values(bounded.lists).map((l) => l.returned)),
+      totalCount: bounded.totalCount,
+      nextPageInputKey: "offset",
+    }),
     timestamp: new Date().toISOString(),
   };
 }
@@ -121,7 +204,14 @@ export function getTargetingOptionsResponseFormatter(
   return [
     {
       type: "text" as const,
-      text: `TikTok targeting options:\n${JSON.stringify(result.options, null, 2)}\n\nTimestamp: ${result.timestamp}`,
+      text: `TikTok targeting options:\n${JSON.stringify(result.options, null, 2)}\n\n${result.lists
+        .map(
+          (l) =>
+            `${l.list}: ${l.returned} of ${l.total}${l.nextOffset === null ? "" : ` (next offset ${l.nextOffset})`}`
+        )
+        .join(
+          "\n"
+        )}${result.warnings.map((w) => `\nWarning: ${w}`).join("")}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }
@@ -153,6 +243,17 @@ export const getTargetingOptionsTool = {
         optionType: "LOCATION",
         placements: ["PLACEMENT_TIKTOK"],
         objectiveType: "TRAFFIC",
+        query: "sweden",
+        limit: 50,
+      },
+    },
+    {
+      label: "Page through interest categories",
+      input: {
+        advertiserId: "1234567890",
+        optionType: "INTEREST_CATEGORY",
+        offset: 100,
+        limit: 100,
       },
     },
   ],

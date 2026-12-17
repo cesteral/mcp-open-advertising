@@ -88,12 +88,12 @@ Navigation index for the `docs/` directory. Every file under `docs/` is reachabl
 
 Package-specific docs live next to the package, not here. Each server with platform quirks also has a `packages/<server>/CLAUDE.md`, which Claude Code loads when working in that package; the root [`CLAUDE.md`](../CLAUDE.md) lists them.
 
-| Package                                              | Docs                                                                                                                                                                                            |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`dv360-mcp`](../packages/dv360-mcp/docs/)           | Architecture, Claude Desktop and service-account setup, and the [OpenAPI schema extraction spec](../packages/dv360-mcp/docs/openapi-schema-extraction-spec.md) (implemented for dv360-mcp only) |
-| [`ttd-mcp`](../packages/ttd-mcp/docs/)               | Architecture and vendor API reference copies                                                                                                                                                    |
-| [`dbm-mcp`](../packages/dbm-mcp/docs/)               | Architecture                                                                                                                                                                                    |
-| [`amazon-dsp-mcp`](../packages/amazon-dsp-mcp/docs/) | Vendor API reference copies                                                                                                                                                                     |
+| Package                                               | Docs                                                                                                                                                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`dv360-mcp`](../packages/dv360-mcp/docs/)            | Architecture, Claude Desktop and service-account setup, and the [OpenAPI schema extraction spec](../packages/dv360-mcp/docs/openapi-schema-extraction-spec.md) (implemented for dv360-mcp only) |
+| [`ttd-mcp`](../packages/ttd-mcp/docs/ARCHITECTURE.md) | Architecture notes                                                                                                                                                                              |
+| [`dbm-mcp`](../packages/dbm-mcp/docs/)                | Architecture                                                                                                                                                                                    |
+| [`amazon-dsp-mcp`](../packages/amazon-dsp-mcp/docs/)  | Vendor API reference copies                                                                                                                                                                     |
 
 ---
 

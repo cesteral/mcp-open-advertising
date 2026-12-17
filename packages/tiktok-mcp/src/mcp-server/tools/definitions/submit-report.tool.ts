@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import { assertAccountScope } from "@cesteral/shared";
 import {
   resolveDatePreset,
   DATE_PRESET_VALUES,
@@ -11,7 +11,15 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -121,6 +129,11 @@ export const SubmitReportOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `submit_report` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the submission did: `applied` (TikTok answered `code: 0` and named the report task; `operationId` is the task id), `refused` (with evidence: a check before any TikTok request, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer that names no task). Present on every answer of a real submission, error answers included; absent on a dry run, which submits nothing."
+      ),
   })
   .describe("Report submission result");
 
@@ -151,42 +164,74 @@ export async function submitReportLogic(
   }
 
   const { tiktokReportingService, boundAdvertiserId } = resolveSessionServices(sdkContext);
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  let resolvedStartDate = input.startDate;
-  let resolvedEndDate = input.endDate;
-  if (input.datePreset) {
-    const resolved = resolveDatePreset(input.datePreset);
-    resolvedStartDate = resolved.startDate;
-    resolvedEndDate = resolved.endDate;
+  // The write outcome (#422): a failure before the TikTok request is a refusal
+  // with evidence; a failure of the request is classified by what TikTok answered
+  // (tiktokWriteOutcomeOptions); anything that cannot show the submission did not
+  // happen is unknown.
+  let dispatched = false;
+  let writeStart = 0;
+  try {
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+
+    let resolvedStartDate = input.startDate;
+    let resolvedEndDate = input.endDate;
+    if (input.datePreset) {
+      const resolved = resolveDatePreset(input.datePreset);
+      resolvedStartDate = resolved.startDate;
+      resolvedEndDate = resolved.endDate;
+    }
+
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const result = await tiktokReportingService.submitReport(
+      {
+        report_type: input.reportType,
+        service_type: input.serviceType,
+        ...(input.dataLevel ? { data_level: input.dataLevel } : {}),
+        dimensions: input.dimensions,
+        metrics: input.metrics,
+        start_date: resolvedStartDate!,
+        end_date: resolvedEndDate!,
+        ...(input.orderField ? { order_field: input.orderField } : {}),
+        ...(input.orderType ? { order_type: input.orderType } : {}),
+      },
+      context
+    );
+
+    // `code: 0` confirms the submission only when it names the report task.
+    const taskId =
+      typeof result?.task_id === "string" || typeof result?.task_id === "number"
+        ? String(result.task_id)
+        : "";
+    if (taskId === "") {
+      return {
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: writeOutcomeUnknown(
+          "TikTok answered code 0 but named no report task, so the submission is not confirmed"
+        ),
+      };
+    }
+
+    const effect: EffectResult = {
+      effectKind: "report_requested",
+      summary: { report_type: input.reportType, report_handle: taskId },
+    };
+
+    return {
+      taskId,
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: writeOutcomeApplied(sanitizeOperationId(taskId)),
+    };
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
   }
-
-  const result = await tiktokReportingService.submitReport(
-    {
-      report_type: input.reportType,
-      service_type: input.serviceType,
-      ...(input.dataLevel ? { data_level: input.dataLevel } : {}),
-      dimensions: input.dimensions,
-      metrics: input.metrics,
-      start_date: resolvedStartDate!,
-      end_date: resolvedEndDate!,
-      ...(input.orderField ? { order_field: input.orderField } : {}),
-      ...(input.orderType ? { order_type: input.orderType } : {}),
-    },
-    context
-  );
-
-  const effect: EffectResult = {
-    effectKind: "report_requested",
-    summary: { report_type: input.reportType, report_handle: result.task_id },
-  };
-
-  return {
-    taskId: result.task_id,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
 }
 
 /**
@@ -272,6 +317,8 @@ export const submitReportTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "tiktok.submit_report.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. TikTok has no
       // native report validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -293,5 +340,9 @@ export const submitReportTool = {
   ],
   logic: submitReportLogic,
   responseFormatter: submitReportResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries TikTok's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

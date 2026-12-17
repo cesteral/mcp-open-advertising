@@ -26,9 +26,12 @@ describe("linkedin_bulk_create_entities governance contract (effect class)", () 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
-      bulkCreateEntities: vi
-        .fn()
-        .mockResolvedValue({ results: [{ success: true }, { success: false, error: "x" }] }),
+      bulkCreateEntities: vi.fn().mockResolvedValue({
+        results: [
+          { success: true, outcome: "applied" },
+          { success: false, error: "x", outcome: "unknown" },
+        ],
+      }),
     };
     mockResolveSessionServices.mockReturnValue({ linkedInService: svc });
   });

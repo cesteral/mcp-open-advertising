@@ -284,8 +284,48 @@ export function translateCreatePayload(
     });
   }
 
+  checkRequiredOnCreate(contract, item, issues);
   checkBudgets(item, issues);
   return { item, issues };
+}
+
+/**
+ * Refuse a create that omits what Amazon requires beyond the spec
+ * (`liveRequiredOnCreate`), before a request leaves: Amazon answers such a
+ * create with a per-item 207 error.
+ */
+function checkRequiredOnCreate(
+  contract: ReturnType<typeof getAmazonDspEntityContract>,
+  item: Record<string, unknown>,
+  issues: UnifiedPayloadIssue[]
+): void {
+  const required = contract.liveRequiredOnCreate;
+  if (!required) return;
+  const label = contract.displayName.toLowerCase();
+  for (const field of required.fields) {
+    const value = item[field];
+    if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) {
+      issues.push({
+        code: "MISSING_REQUIRED_FIELD",
+        message: `Amazon requires ${field} to create a DSP ${label}`,
+        field: `data.${field}`,
+      });
+    }
+  }
+  const recurrence = required.budgetRecurrence;
+  if (
+    recurrence &&
+    !(
+      Array.isArray(item.budgets) &&
+      item.budgets.some((b) => isRecord(b) && b.recurrenceTimePeriod === recurrence)
+    )
+  ) {
+    issues.push({
+      code: "MISSING_REQUIRED_FIELD",
+      message: `Amazon requires a ${recurrence} budget in budgets[] to create a DSP ${label}`,
+      field: "data.budgets",
+    });
+  }
 }
 
 /**
@@ -310,7 +350,7 @@ export function translateUpdatePayload(
       code: "INVALID_STATE",
       message:
         item.state === "ARCHIVED"
-          ? "ARCHIVED is not an update state on the Unified DSP API (DSPUpdateState is ENABLED | PAUSED). Use amazon_dsp_delete_entity to remove an entity."
+          ? "ARCHIVED is not an update state on the Unified DSP API (DSPUpdateState is ENABLED | PAUSED), and Amazon has no way to delete or archive an order, line item or creative: set PAUSED instead."
           : `state must be one of ${UNIFIED_UPDATE_STATES.join(", ")} (DSPUpdateState) — got ${String(item.state)}`,
       field: "data.state",
     });

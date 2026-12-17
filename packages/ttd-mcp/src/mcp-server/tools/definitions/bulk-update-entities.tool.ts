@@ -3,11 +3,12 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { summarizeTtdEntity } from "../utils/summarize-entity.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getBulkEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
 import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
   elicitBulkMutationConfirmation,
   findTerminalTransitions,
   terminalStatusValuesFor,
@@ -16,7 +17,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
   RequestContext,
@@ -91,7 +98,7 @@ export const BulkUpdateEntitiesOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(BulkOperationResultSchema),
+    results: z.array(BulkOperationResultWithOutcomeSchema),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No entities were updated."
@@ -102,16 +109,39 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any TTD request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk entity update results");
 
 type BulkUpdateInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TTD requests (capacity,
+ * validation, a declined or unanswerable confirmation) is a refusal with
+ * evidence; the batch's own outcome follows from its rows (`bulkWriteOutcome`); a
+ * dry run states none.
+ */
 export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateOutput> {
+  if (input.dry_run === true) return runBulkUpdateEntities(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(ttdWriteOutcomeOptions, (markDispatched) =>
+    runBulkUpdateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkUpdateOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -176,6 +206,7 @@ export async function bulkUpdateEntitiesLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
@@ -184,6 +215,7 @@ export async function bulkUpdateEntitiesLogic(
     data: mergeParentIdsIntoData(item.data, input as Record<string, unknown>),
   }));
 
+  markDispatched();
   const { results } = await ttdService.bulkUpdateEntities(
     input.entityType as TtdEntityType,
     items,
@@ -210,14 +242,20 @@ export async function bulkUpdateEntitiesLogic(
     totalRequested: items.length,
     successCount: succeeded,
     failureCount,
-    results: results.map((r) => ({
+    results: results.map((r, i) => ({
       success: r.success,
-      entity: r.entity as Record<string, any> | undefined,
+      entity: summarizeTtdEntity(
+        input.entityType as TtdEntityType,
+        r.entity,
+        Object.keys(items[i].data)
+      ),
       error: r.error,
+      outcome: r.outcome!,
     })),
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -325,6 +363,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "ttd.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -395,7 +435,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

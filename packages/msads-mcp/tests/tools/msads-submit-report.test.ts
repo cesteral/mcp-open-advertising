@@ -20,6 +20,7 @@ import type { SessionServices } from "../../src/services/session-services.js";
 
 function createMockServices(): SessionServices {
   return {
+    boundAccountId: "123",
     msadsService: {} as any,
     msadsReportingService: {
       submitReport: vi.fn().mockResolvedValue("rpt-req-1"),

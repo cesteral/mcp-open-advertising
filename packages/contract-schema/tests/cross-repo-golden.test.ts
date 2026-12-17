@@ -7,7 +7,7 @@ import { cesteralAnnotationSchema, CROSS_REPO_ANNOTATION_PARITY_GOLDEN } from ".
  * Producer self-test for the cross-repo annotation-schema parity vector.
  *
  * Asserts THIS package's `cesteralAnnotationSchema` reproduces the pinned
- * accept/reject behavior. The governance consumer (cesteral-governance-layer)
+ * accept/reject behavior. The governance consumer (the downstream governance layer)
  * imports the SAME exported constant and runs the equivalent assertion against
  * its installed copy, so a one-sided version bump that changed accept/reject
  * behavior fails on whichever side drifted. See cross-repo-golden.ts.

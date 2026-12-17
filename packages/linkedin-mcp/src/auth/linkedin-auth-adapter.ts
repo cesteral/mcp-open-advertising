@@ -23,6 +23,7 @@ import {
   JsonRpcErrorCode,
   McpError,
   OAuth2RefreshAdapterBase,
+  readErrorBody,
 } from "@cesteral/shared";
 
 /**
@@ -68,7 +69,7 @@ async function fetchLinkedInPersonId(
   );
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     throw new McpError(
       JsonRpcErrorCode.Unauthorized,
       `LinkedIn token validation failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -165,7 +166,7 @@ export class LinkedInRefreshTokenAdapter
         );
 
         if (!response.ok) {
-          const errorBody = await response.text().catch(() => "");
+          const errorBody = await readErrorBody(response);
           // An expired/revoked refresh token or bad client credentials come back
           // as an RFC 6749 §5.2 error (`invalid_grant`, `invalid_client`, …).
           // That is an auth failure the account owner must fix — Unauthorized

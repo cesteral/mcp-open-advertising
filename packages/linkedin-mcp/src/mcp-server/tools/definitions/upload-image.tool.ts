@@ -6,13 +6,16 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import { UploadOwnerUrnSchema } from "../utils/media-types.js";
 import {
   downloadFileToBuffer,
-  NO_UNTRUSTED_CONTENT,
   McpError,
   JsonRpcErrorCode,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  writeOutcomeApplied,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -24,6 +27,8 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+
+import { linkedinWriteOutcomeOptions } from "../../../services/linkedin/write-outcome.js";
 
 const TOOL_NAME = "linkedin_upload_image";
 const TOOL_TITLE = "Upload Image to LinkedIn Ads";
@@ -78,16 +83,39 @@ export const UploadImageOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the upload did: `applied`, `refused` (with evidence: a check, or the download of the file, before any LinkedIn request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx, or a failure after the first request left: the media may already exist upstream). Present on every answer of a real upload, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Uploaded LinkedIn image");
 
 type UploadImageInput = z.infer<typeof UploadImageInputSchema>;
 type UploadImageOutput = z.infer<typeof UploadImageOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure before the first LinkedIn request
+ * (the download, the size check) is a refusal with evidence. An upload is several
+ * requests; once the first has left, LinkedIn may hold the media, so every later
+ * failure is `unknown` (`markLaterUploadStep`); a dry run states none.
+ */
 export async function uploadImageLogic(
   input: UploadImageInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UploadImageOutput> {
+  if (input.dry_run === true) return runImageUpload(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runImageUpload(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runImageUpload(
+  input: UploadImageInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UploadImageOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `upload` with a null entity kind on every response.
@@ -122,6 +150,7 @@ export async function uploadImageLogic(
     );
   }
 
+  markDispatched();
   const imageUrn = await linkedInService.uploadImage(input.ownerUrn, buffer, contentType, context);
 
   const effect: EffectResult = {
@@ -134,6 +163,8 @@ export async function uploadImageLogic(
     uploadedAt: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // The upload's last request answered 2xx and the answers named the media.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -234,6 +265,7 @@ export const uploadImageTool = {
       // native upload validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       requiresValidation: true,
       requiresSimulation: true,
     } satisfies CesteralWriteToolAnnotations,
@@ -249,5 +281,8 @@ export const uploadImageTool = {
   ],
   logic: uploadImageLogic,
   responseFormatter: uploadImageResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

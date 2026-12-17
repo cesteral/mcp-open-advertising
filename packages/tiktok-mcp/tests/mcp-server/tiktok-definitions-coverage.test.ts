@@ -31,20 +31,44 @@ const tiktokService = {
   deleteEntity: vi.fn(async () => ({})),
   listAdvertisers: vi.fn(async () => ({ list: [{ advertiser_id: "123" }] })),
   bulkUpdateStatus: vi.fn(async (_entityType: string, entityIds: string[]) => ({
-    results: entityIds.map((entityId) => ({ entityId, success: true })),
+    results: entityIds.map((entityId) => ({
+      entityId,
+      success: true,
+      outcome: "applied" as const,
+    })),
   })),
   bulkCreateEntities: vi.fn(async (_entityType: string, items: unknown[]) => ({
-    results: items.map(() => ({ success: true, entity: { id: "new" } })),
+    results: items.map(() => ({
+      success: true,
+      entity: { id: "new" },
+      outcome: "applied" as const,
+    })),
   })),
   bulkUpdateEntities: vi.fn(async (_entityType: string, items: Array<{ entityId: string }>) => ({
-    results: items.map((item) => ({ entityId: item.entityId, success: true })),
+    results: items.map((item) => ({
+      entityId: item.entityId,
+      success: true,
+      outcome: "applied" as const,
+    })),
   })),
   adjustBids: vi.fn(async (adjustments: Array<{ adGroupId: string }>) => ({
-    results: adjustments.map((a) => ({ adGroupId: a.adGroupId, success: true, newBid: 1 })),
+    results: adjustments.map((a) => ({
+      adGroupId: a.adGroupId,
+      success: true,
+      newBid: 1,
+      outcome: "applied" as const,
+    })),
   })),
   searchTargeting: vi.fn(async () => ({ targeting_tag_list: [{ name: "Stockholm" }] })),
   getTargetingOptions: vi.fn(async () => ({ list: [{ id: "targeting-option-1" }] })),
-  duplicateEntity: vi.fn(async () => ({ id: "copy" })),
+  duplicateEntity: vi.fn(async () => ({
+    campaign: {
+      campaign_id: "1800000000000099",
+      campaign_name: "COPIED_c",
+      status: "CAMPAIGN_STATUS_DISABLE",
+    },
+    copy: { taskId: "1", taskStatus: "SUCCESS", totalAdCount: 1, successAdCount: 1, warnings: [] },
+  })),
   getAudienceEstimate: vi.fn(async () => ({ audience_size: 1000 })),
   getAdPreviews: vi.fn(async () => ({ previews: [{ html: "<div></div>" }] })),
   uploadImage: vi.fn(async () => ({
@@ -106,7 +130,7 @@ import {
   promptRegistry,
 } from "../../src/mcp-server/prompts/index.js";
 
-const REFUSING_TOOLS = new Set(["tiktok_duplicate_entity", "tiktok_get_ad_preview"]);
+const REFUSING_TOOLS = new Set(["tiktok_get_ad_preview"]);
 
 describe("TikTok MCP definitions coverage", () => {
   beforeEach(() => {
@@ -137,8 +161,8 @@ describe("TikTok MCP definitions coverage", () => {
 
       const parsedInput = tool.inputSchema.parse(example);
 
-      // TikTok v1.3 has no copy or ad-preview endpoint; these tools refuse
-      // with InvalidRequest instead of calling a path that does not exist.
+      // TikTok v1.3 has no ad-preview endpoint; this tool refuses with
+      // InvalidRequest instead of calling a path that does not exist.
       if (REFUSING_TOOLS.has(tool.name)) {
         await expect(
           tool.logic(parsedInput as never, requestContext, sdkContext)
@@ -168,7 +192,7 @@ describe("TikTok MCP definitions coverage", () => {
     expect(tiktokService.adjustBids).toHaveBeenCalled();
     expect(tiktokReportingService.getReport).toHaveBeenCalled();
     expect(tiktokReportingService.getReportBreakdowns).toHaveBeenCalled();
-    expect(tiktokService.duplicateEntity).not.toHaveBeenCalled();
+    expect(tiktokService.duplicateEntity).toHaveBeenCalled();
     expect(tiktokService.getAdPreviews).not.toHaveBeenCalled();
   });
 

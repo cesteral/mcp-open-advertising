@@ -25,6 +25,7 @@ import {
   JsonRpcErrorCode,
   McpError,
   OAuth2RefreshAdapterBase,
+  readErrorBody,
 } from "@cesteral/shared";
 import {
   AMAZON_ADS_V1_ADVERTISER_ACCOUNTS_QUERY_PATH,
@@ -83,7 +84,7 @@ async function fetchAmazonDspUserId(
   );
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     throw new McpError(
       JsonRpcErrorCode.Unauthorized,
       `AmazonDsp token validation HTTP error: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -174,7 +175,7 @@ export class AmazonDspRefreshTokenAdapter
           }
         );
         if (!response.ok) {
-          const errorBody = await response.text().catch(() => "");
+          const errorBody = await readErrorBody(response);
           // LwA returns 400 {"error":"invalid_grant"} for an expired or revoked
           // refresh token — notably once a token passes Amazon's 365-day
           // lifetime (consent granted after 2026-07-30). That is Unauthorized

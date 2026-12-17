@@ -14,7 +14,19 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkRowOutcomeOfFailure,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  metaRowFailureOutcome,
+  metaWriteOutcomeOptions,
+} from "../../../services/meta/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -87,6 +99,9 @@ export const AdjustBidsOutputSchema = z
         newBidAmount: z.number().optional(),
         warning: z.string().optional(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (the read or a check failed before the bid update was sent, or Graph definitively rejected it) or `unknown` (the update may have been applied)."
+        ),
       })
     ),
     timestamp: z.string().datetime(),
@@ -99,6 +114,11 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Graph request stopped it (capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bid adjustment results");
 
@@ -115,14 +135,32 @@ interface AdjustBidsResult {
   newBidAmount?: number;
   warning?: string;
   error?: string;
+  outcome: BulkRowOutcome;
 }
 
 // ─── Logic ──────────────────────────────────────────────────────────
 
+/**
+ * The write outcome (#422): a failure before the Graph requests (capacity, a
+ * declined or unanswerable confirmation) is a refusal with evidence; the batch's
+ * own outcome follows from its rows (`bulkWriteOutcome`); a dry run states none.
+ */
 export async function adjustBidsLogic(
   input: AdjustBidsInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<AdjustBidsOutput> {
+  if (input.dry_run === true) return runAdjustBids(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(metaWriteOutcomeOptions, (markDispatched) =>
+    runAdjustBids(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runAdjustBids(
+  input: AdjustBidsInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<AdjustBidsOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `adjust_bids` with a null entity kind on every response.
@@ -185,13 +223,18 @@ export async function adjustBidsLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
+  markDispatched();
   const results: AdjustBidsResult[] = [];
 
   // Process adjustments sequentially to respect rate limits
   for (const adjustment of input.adjustments) {
+    // Set just before the bid update leaves: a failure of the read before it
+    // sent nothing, so that row is refused; from the update on it is classified.
+    let updateSent = false;
     try {
       // Step 1: Read current ad set state
       const entity = await metaService.getEntity(
@@ -212,6 +255,7 @@ export async function adjustBidsLogic(
       }
 
       // Step 3: Update bid amount
+      updateSent = true;
       await metaService.updateEntity(
         adjustment.adSetId,
         { bid_amount: adjustment.bidAmount },
@@ -221,6 +265,7 @@ export async function adjustBidsLogic(
       results.push({
         adSetId: adjustment.adSetId,
         success: true,
+        outcome: "applied",
         adSetName,
         previousBidAmount,
         newBidAmount: adjustment.bidAmount,
@@ -231,6 +276,9 @@ export async function adjustBidsLogic(
         adSetId: adjustment.adSetId,
         success: false,
         error: error instanceof Error ? error.message : String(error),
+        outcome: updateSent
+          ? metaRowFailureOutcome(error)
+          : bulkRowOutcomeOfFailure(error, { dispatched: false }),
       });
     }
   }
@@ -258,6 +306,7 @@ export async function adjustBidsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -386,6 +435,8 @@ export const adjustBidsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "meta.adjust_bids.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. Meta has no
       // native bid validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -415,7 +466,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -99,7 +99,12 @@ function expectNothingSent(): void {
 beforeEach(() => {
   vi.clearAllMocks();
   limiter = createPlatformRateLimiter("ttd", mcpConfig.ttdRateLimitPerMinute);
-  fetch = vi.fn().mockResolvedValue({});
+  // A write answers the entity it wrote, which is what confirms it (#444).
+  fetch = vi
+    .fn()
+    .mockImplementation(async (_p: string, _c: unknown, o?: { body?: string }) =>
+      o?.body ? JSON.parse(o.body) : {}
+    );
   fetchDirect = vi.fn().mockResolvedValue({ data: { bidListUpdate: { data: { id: "bl" } } } });
   const service = new TtdService(
     { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any,

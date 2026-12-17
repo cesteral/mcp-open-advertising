@@ -185,7 +185,8 @@ describe("dv360_delete_entity", () => {
       expect(mockDv360Service.deleteEntity).toHaveBeenCalledWith(
         "lineItem",
         expect.objectContaining({ advertiserId: "adv-1", lineItemId: "li-999" }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Function) // onDispatch
       );
     });
 
@@ -268,6 +269,27 @@ describe("dv360_delete_entity", () => {
         operation: "delete",
         canonicalEntityKind: "line_item",
       });
+    });
+
+    it("dry_run shows the entity that would be deleted", async () => {
+      const entity = {
+        displayName: "LI",
+        entityStatus: "ENTITY_STATUS_ARCHIVED",
+        lineItemId: "li-999",
+        advertiserId: "adv-1",
+      };
+      mockDv360Service.getEntity.mockResolvedValue(entity);
+      const result = await deleteEntityLogic(
+        {
+          entityType: "lineItem",
+          advertiserId: "adv-1",
+          lineItemId: "li-999",
+          dry_run: true,
+        } as any,
+        createMockContext(),
+        createMockSdkContext()
+      );
+      expect(result.deletedEntity).toEqual(entity);
     });
 
     it("dry_run on a non-archived line item reports wouldSucceed:false", async () => {

@@ -4,7 +4,7 @@
 /**
  * Public testkit types for the TikTok platform package.
  *
- * Consumers (e.g. `cesteral-intelligence`) import these from
+ * Consumers (e.g. the downstream governance layer) import these from
  * `@cesteral/tiktok-mcp/testkit` to verify their own preview/symbolic-apply
  * implementations against canonical fixture pairs the platform owns. Mirrors
  * the Amazon DSP / Meta / DV360 testkit shape.

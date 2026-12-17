@@ -5,10 +5,12 @@ import { describe, expect, it } from "vitest";
 import { describeServerCard, readServerCard } from "@cesteral/shared/testkit";
 import { createMcpHttpServer } from "../../src/mcp-server/transports/streamable-http-transport.js";
 import { TEST_LINKEDIN_API_VERSION } from "../testkit/api-version.js";
+import { LINKEDIN_RETRY_CONFIG } from "../../src/services/linkedin/linkedin-http-client.js";
 
 const serverCard = {
   packageName: "linkedin-mcp",
   createServer: createMcpHttpServer,
+  retryConfig: LINKEDIN_RETRY_CONFIG,
   platformConfig: {
     port: 3006,
     linkedinApiBaseUrl: "https://api.linkedin.com",

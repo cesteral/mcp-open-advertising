@@ -73,12 +73,12 @@ export class SA360ReportingService {
    * Submit an async report request.
    *
    * POST /reports
-   * Returns: { id: string }
+   * Returns: { id: string } (id is undefined when a 2xx answer carries none)
    */
   async submitReport(
     reportRequest: ReportRequest,
     context?: RequestContext
-  ): Promise<{ id: string }> {
+  ): Promise<{ id: string | undefined }> {
     // Keys must match the limiter's `sa360:*` pattern. These were `sa360v2:…`,
     // which matches nothing, so the v2 API was never throttled.
     await this.rateLimiter.consume(`sa360:v2:reports`);
@@ -107,9 +107,12 @@ export class SA360ReportingService {
       body: JSON.stringify(body),
     });
 
-    const response = result as { id: string };
-    this.logger.debug({ reportId: response.id }, "SA360 report submitted");
-    return { id: response.id };
+    // A 2xx whose body carries no string id does not confirm the submission; the
+    // caller states that in its write outcome (#444) rather than failing here.
+    const id = (result as { id?: unknown } | null | undefined)?.id;
+    const reportId = typeof id === "string" && id.length > 0 ? id : undefined;
+    this.logger.debug({ reportId }, "SA360 report submitted");
+    return { id: reportId };
   }
 
   /**

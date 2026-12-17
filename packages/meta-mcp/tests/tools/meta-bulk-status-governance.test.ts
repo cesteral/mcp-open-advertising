@@ -39,8 +39,8 @@ describe("meta_bulk_update_status governance contract (effect class)", () => {
       quotaScope: { quotaUser: "u-1" },
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
-          { entityId: "23456789012345", success: true },
-          { entityId: "23456789012346", success: false, error: "x" },
+          { entityId: "23456789012345", success: true, outcome: "applied" },
+          { entityId: "23456789012346", success: false, error: "x", outcome: "unknown" },
         ],
       }),
     };

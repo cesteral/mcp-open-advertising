@@ -168,7 +168,7 @@ describe("ttd_create_entity governance contract", () => {
       createEntity: vi.fn().mockResolvedValue({
         CampaignId: "cmp-999",
         CampaignName: "New Campaign",
-        Availability: "Paused",
+        Availability: "Archived",
       }),
     };
     mockResolveSessionServices.mockReturnValue({ ttdService: mockTtdService });
@@ -181,7 +181,7 @@ describe("ttd_create_entity governance contract", () => {
         advertiserId: "adv-1",
         data: {
           CampaignName: "New Campaign",
-          Availability: "Paused",
+          Availability: "Archived",
           Budget: { Amount: 30000, CurrencyCode: "USD" },
         },
         dry_run: true,
@@ -190,7 +190,7 @@ describe("ttd_create_entity governance contract", () => {
       createMockSdkContext()
     );
     expect(mockTtdService.createEntity).not.toHaveBeenCalled();
-    expect(result.dryRun?.expectedPostState?.status.canonical).toBe("paused");
+    expect(result.dryRun?.expectedPostState?.status.canonical).toBe("archived");
     expect(result.dryRun?.expectedPostState?.budget.lifetime?.amountMinor).toBe(3_000_000);
     expect(result.dispatchedCapability).toEqual({
       operation: "create",
@@ -203,13 +203,13 @@ describe("ttd_create_entity governance contract", () => {
       {
         entityType: "campaign" as any,
         advertiserId: "adv-1",
-        data: { CampaignName: "New Campaign", Availability: "Paused" },
+        data: { CampaignName: "New Campaign" },
       },
       createMockContext(),
       createMockSdkContext()
     );
     expect(mockTtdService.createEntity).toHaveBeenCalledOnce();
-    expect(result.after?.status.canonical).toBe("paused");
+    expect(result.after?.status.canonical).toBe("archived");
     expect(result.after?.platformEntityId).toBe("cmp-999");
     expect((result as any).before).toBeUndefined();
   });

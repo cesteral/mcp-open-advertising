@@ -15,6 +15,7 @@ export {
   DispatchedCapabilitySchema,
   EffectResultSchema,
   EffectDryRunResultSchema,
+  NativeEffectDryRunResultSchema,
 } from "./schemas/dry-run-result.js";
 export type {
   ToolDefinition,
@@ -29,6 +30,7 @@ export type {
   CesteralEffectWriteToolAnnotations,
   CesteralReadToolAnnotations,
   CesteralWriteOperation,
+  ValidationOnlyControl,
 } from "./types/cesteral-annotations.js";
 export {
   isEntityWrite,
@@ -52,6 +54,7 @@ export { buildSnapshotParents } from "./utils/mcp/snapshot-parents.js";
 export {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
+  writeOutcomeReaderSchema,
   writeOutcomeApplied,
   writeOutcomeUnknown,
   refusedBeforeDispatch,
@@ -64,7 +67,13 @@ export {
   attachWriteFailureOutcome,
   writeOutcomeOf,
   fallbackWriteOutcome,
+  bulkRowOutcomeOfFailure,
+  bulkRowApplied,
+  bulkWriteOutcome,
+  withWriteFailureOutcome,
   type WriteOutcome,
+  type BulkRowOutcome,
+  bulkRowOutcomeSchema,
   type UpstreamWriteErrorOptions,
 } from "./utils/mcp/write-outcome.js";
 export {
@@ -84,4 +93,5 @@ export type {
   DispatchedCapability,
   EffectResult,
   EffectDryRunResult,
+  NativeEffectDryRunResult,
 } from "./types/dry-run-result.js";

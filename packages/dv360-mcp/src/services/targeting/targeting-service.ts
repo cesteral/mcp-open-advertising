@@ -21,6 +21,9 @@ import {
   TARGETING_PARENT_TYPES,
 } from "../domain/targeting-metadata.js";
 
+/** Upper bound on pages read per (entity, targeting type) by validateTargetingConfig. */
+const MAX_VALIDATION_PAGES = 50;
+
 /**
  * Response from list targeting options
  */
@@ -191,7 +194,8 @@ export class TargetingService {
     ids: Record<string, string>,
     targetingType: TargetingType,
     data: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<unknown> {
     return withDV360ApiSpan("createAssignedTargetingOption", parentType, async () => {
       // Validate targeting type
@@ -225,6 +229,8 @@ export class TargetingService {
       setSpanAttribute("dv360.parentType", parentType);
       setSpanAttribute("dv360.operation", "create");
 
+      // Every check that refuses before a request is behind us (#422).
+      onDispatch?.();
       // Rate limit by advertiser
       await this.rateLimiter.consume(`dv360:${ids.advertiserId}`, 1);
       setSpanAttribute("dv360.advertiserId", ids.advertiserId);
@@ -245,7 +251,8 @@ export class TargetingService {
     ids: Record<string, string>,
     targetingType: TargetingType,
     assignedTargetingOptionId: string,
-    context?: RequestContext
+    context?: RequestContext,
+    onDispatch?: () => void
   ): Promise<void> {
     return withDV360ApiSpan("deleteAssignedTargetingOption", parentType, async () => {
       // Validate targeting type
@@ -280,6 +287,8 @@ export class TargetingService {
       setSpanAttribute("dv360.assignedTargetingOptionId", assignedTargetingOptionId);
       setSpanAttribute("dv360.operation", "delete");
 
+      // Every check that refuses before a request is behind us (#422).
+      onDispatch?.();
       // Rate limit by advertiser
       await this.rateLimiter.consume(`dv360:${ids.advertiserId}`, 1);
       setSpanAttribute("dv360.advertiserId", ids.advertiserId);
@@ -338,14 +347,34 @@ export class TargetingService {
 
       for (const targetingType of targetingTypesToCheck) {
         try {
-          const result = await this.listAssignedTargetingOptions(
-            parentType,
-            ids,
-            targetingType,
-            undefined,
-            100,
-            context
-          );
+          // Page through every result: a type with more than one page of options
+          // (e.g. 100+ negative geo regions) must be counted in full.
+          const options: unknown[] = [];
+          let pageToken: string | undefined;
+          let pages = 0;
+          do {
+            const page = await this.listAssignedTargetingOptions(
+              parentType,
+              ids,
+              targetingType,
+              pageToken,
+              100,
+              context
+            );
+            options.push(...page.assignedTargetingOptions);
+            pageToken = page.nextPageToken;
+            pages++;
+          } while (pageToken && pages < MAX_VALIDATION_PAGES);
+          const result = { assignedTargetingOptions: options };
+          if (pageToken) {
+            issues.push({
+              entityType: parentType,
+              entityId,
+              targetingType,
+              issue: `More than ${MAX_VALIDATION_PAGES * 100} assigned options; the count is truncated`,
+              severity: "warning",
+            });
+          }
 
           totalTargetingOptionsFound += result.assignedTargetingOptions.length;
 

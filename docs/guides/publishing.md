@@ -186,6 +186,11 @@ cd packages/dv360-mcp && mcp-publisher publish
 
 **Prerequisite:** the corresponding npm package version must already be live on npm, because the registry resolves the npm tarball during publish.
 
+A version npm has just accepted can take a while to appear there, and the registry then answers `version 'X' was not found (status: 404)` (#507). Two defences:
+
+- **One bounded npm wait** until `npm view <pkg>@<version>` answers for every package (`scripts/wait-for-npm-versions.mjs --fleet`, `NPM_WAIT_TIMEOUT_SECONDS`, default 480). `release.yml` runs it once, as its own step before `mcp-publisher login`, and runs the Registry step as `publish-all.sh --registry-only --skip-npm-wait`, so the Registry JWT (about ten minutes) is never spent polling npm. A manual `--registry-only` run without the flag waits itself.
+- **Retries of that exact 404 within one shared deadline.** Each server's pauses grow (`MCP_REGISTRY_RETRY_DELAYS`, default `10 20 40 60` s), but all servers share one budget (`MCP_REGISTRY_RETRY_BUDGET_SECONDS`, default 180), no pause runs past what is left of it, and once it is spent a 404 fails at once. 180 s of pauses plus the publish calls themselves (13 servers took 9 s in the v1.18.0 run) ends the step well inside the token's lifetime.
+
 ### Registry constraints (enforced server-side)
 
 These are non-obvious from the schema docs and have rejected real publishes — keep them in mind when editing `registry.json`:
@@ -201,9 +206,10 @@ The **routine release path is the tag-triggered `.github/workflows/release.yml`*
 1. **Verify clean** — `pnpm run build && pnpm run typecheck && pnpm run test`
 2. **Bump versions** in affected `package.json` files
 3. **Sync metadata** — `pnpm run sync:registry-tools && pnpm run generate:registry`
-4. **Commit** the version + manifest changes; merge to `main`
-5. **Tag the release** — push a `vX.Y.Z` git tag; `release.yml` picks it up and runs the rest of the pipeline.
-6. **Smoke-test hosted:** `./scripts/deploy.sh dev` → verify → `./scripts/deploy.sh prod` → `./scripts/smoke-test.sh prod`
+4. **Write the hash-diff report** — on a build of the release commit, `pnpm run generate:hash-diff-report <previous tag> HEAD --release vX.Y.Z --out docs/reviews/<yyyy-mm>-vX.Y.Z-hash-diff.md`, then fill in its TODO comments (what changed, the PR behind each package's moved hashes, why each version moved). Re-run it after a late merge rather than editing counts or tables by hand.
+5. **Commit** the version + manifest changes and the report; merge to `main`
+6. **Tag the release** — push a `vX.Y.Z` git tag; `release.yml` picks it up and runs the rest of the pipeline.
+7. **Smoke-test hosted:** `./scripts/deploy.sh dev` → verify → `./scripts/deploy.sh prod` → `./scripts/smoke-test.sh prod`
 
 Release notes need no manual step: `release.yml` creates the GitHub Release with `--generate-notes`, built from the merged PR titles since the previous tag. The repo has no `CHANGELOG.md` to update.
 

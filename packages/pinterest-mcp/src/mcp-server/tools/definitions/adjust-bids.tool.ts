@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
 import {
   assertPinterestBulkCapacity,
   pinterestBulkBuckets,
@@ -15,6 +16,11 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
   assertAccountScope,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -78,6 +84,7 @@ export const AdjustBidsOutputSchema = z
         previousBid: z.number().optional(),
         newBid: z.number().optional(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema,
       })
     ),
     timestamp: z.string().datetime(),
@@ -90,6 +97,11 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every ad group's bid update applied, `refused` (with evidence) when a check before any Pinterest request stopped it (capacity, account scope, a declined confirmation), otherwise `unknown`: read each row's `outcome`. A row whose own read failed before its update was sent is `refused`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bid adjustment results");
 
@@ -100,6 +112,18 @@ export async function adjustBidsLogic(
   input: AdjustBidsInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<AdjustBidsOutput> {
+  if (input.dry_run === true) return runAdjustBids(input, context, sdkContext, () => 0);
+  return withPinterestWriteOutcome((markDispatched) =>
+    runAdjustBids(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runAdjustBids(
+  input: AdjustBidsInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<AdjustBidsOutput> {
   // Effect-class write: no canonical entity snapshot. Capability is
   // `adjust_bids` with a null entity kind on every response.
@@ -165,9 +189,13 @@ export async function adjustBidsLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
+  // The service reads each ad group before it updates it; a failed read is a
+  // refused row (nothing was sent), a failed update is classified.
+  markDispatched();
   const result = await pinterestService.adjustBids(
     { adAccountId: input.adAccountId },
     input.adjustments.map((a) => ({
@@ -198,6 +226,7 @@ export async function adjustBidsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -307,6 +336,8 @@ export const adjustBidsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "pinterest.adjust_bids.v1",
+      // States what the write did on every answer of a real write (#422, #444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -336,7 +367,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

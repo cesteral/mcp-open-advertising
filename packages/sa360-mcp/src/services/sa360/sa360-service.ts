@@ -86,7 +86,9 @@ export class SA360Service {
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      // A search reads; it carries no write.
+      { readOnly: true }
     )) as Record<string, unknown>;
 
     return {
@@ -188,10 +190,16 @@ export class SA360Service {
       body.pageToken = pageToken;
     }
 
-    const result = (await this.httpClient.fetch("/searchAds360Fields:search", context, {
-      method: "POST",
-      body: JSON.stringify(body),
-    })) as Record<string, unknown>;
+    const result = (await this.httpClient.fetch(
+      "/searchAds360Fields:search",
+      context,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+      // A field-metadata search reads; it carries no write.
+      { readOnly: true }
+    )) as Record<string, unknown>;
 
     return {
       fields: (result.results as unknown[]) || [],

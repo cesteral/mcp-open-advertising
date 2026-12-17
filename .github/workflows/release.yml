@@ -11,8 +11,8 @@ name: Release
 # security fix (#165) and the contract-schema annotation tightening (#171) both
 # sat unpublished while the governance repo kept resolving the older, weaker
 # published bytes under the same version number. These two packages are
-# consumed directly by cesteral-intelligence and version-skew between the repos
-# is a live correctness/security seam, so they get their own cadence.
+# consumed directly by the downstream governance layer and version skew
+# between the repos is a live correctness/security seam, so they get their own cadence.
 on:
   push:
     tags:
@@ -50,7 +50,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -129,12 +129,22 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/mcp-publisher" /usr/local/bin/mcp-publisher
           mcp-publisher --help > /dev/null
 
+      # #507: the MCP Registry validates each server against npm, and a version
+      # npm has just accepted can take a while to appear there. v1.17.1 and
+      # v1.18.0 both failed the Registry step with "version 'X' was not found
+      # (status: 404)". Wait, bounded, until npm serves every package's version.
+      # Before the login, because the Registry JWT lives about ten minutes. This
+      # is the ONLY npm wait in CI: the Registry step passes --skip-npm-wait, and
+      # retries that exact 404 within one shared deadline (publish-all.sh).
+      - name: Wait for npm to serve the new versions
+        run: node scripts/wait-for-npm-versions.mjs --fleet
+
       - name: Authenticate mcp-publisher (GitHub OIDC)
         run: mcp-publisher login github-oidc
 
       # No NODE_AUTH_TOKEN here: the downloaded binary never runs with the npm token.
       - name: Publish to the MCP Registry
-        run: ./scripts/publish-all.sh --registry-only
+        run: ./scripts/publish-all.sh --registry-only --skip-npm-wait
 
   github-release:
     needs: release
@@ -166,7 +176,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm

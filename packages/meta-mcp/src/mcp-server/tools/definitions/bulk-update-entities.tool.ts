@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { META_BULK_UPDATE_VALIDATE_ONLY } from "../utils/validation-only-controls.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   assertMetaBulkCapacity,
@@ -16,7 +17,7 @@ import {
   metaWarningsOf,
 } from "../utils/targeting-warnings.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
   elicitBulkMutationConfirmation,
   findTerminalTransitions,
   terminalStatusValuesFor,
@@ -25,7 +26,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -85,7 +92,7 @@ export const BulkUpdateEntitiesOutputSchema = z
     confirmed: z.boolean(),
     declineReason: z.string().optional(),
     results: z.array(
-      BulkOperationResultSchema.extend({
+      BulkOperationResultWithOutcomeSchema.extend({
         entityId: z.string(),
       })
     ),
@@ -101,16 +108,39 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any Graph request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk update result");
 
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the Graph requests (validation,
+ * capacity, a declined or unanswerable confirmation) is a refusal with
+ * evidence; the batch's own outcome follows from its rows (`bulkWriteOutcome`);
+ * a dry run states none.
+ */
 export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   _context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateEntitiesOutput> {
+  if (input.dry_run === true) return runBulkUpdateEntities(input, _context, sdkContext, () => 0);
+  return withWriteFailureOutcome(metaWriteOutcomeOptions, (markDispatched) =>
+    runBulkUpdateEntities(input, _context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateEntitiesInput,
+  _context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkUpdateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -191,9 +221,11 @@ export async function bulkUpdateEntitiesLogic(
       failureCount: 0,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
+  markDispatched();
   const result = await metaService.bulkUpdateEntities(input.items, _context);
 
   const successCount = result.results.filter((r) => r.success).length;
@@ -219,6 +251,7 @@ export async function bulkUpdateEntitiesLogic(
       timestamp: new Date().toISOString(),
       effect,
       dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(result.results),
     },
     targetingWarnings
   );
@@ -326,6 +359,9 @@ export const bulkUpdateEntitiesTool = {
       kind: "write",
       writeClass: "effect",
       executableArgsExclude: ["dry_run"],
+      // Meta's `execution_options: ["validate_only"]` passes through in the Graph body:
+      // governance refuses a call that turns it on (owner ruling, 5 Dec 2026).
+      validationOnlyControls: META_BULK_UPDATE_VALIDATE_ONLY,
       platform: "meta_ads",
       contractPlatformSlug: "meta",
       contractToolSlug: "bulk_update_entities",
@@ -336,6 +372,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "meta.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -363,7 +401,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

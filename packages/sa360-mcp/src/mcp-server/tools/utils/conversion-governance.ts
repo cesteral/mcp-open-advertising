@@ -250,9 +250,9 @@ function isRowAccepted(row: Record<string, unknown>): boolean {
  *
  * When the response echoes a `conversion` array, each row is checked for
  * acceptance and any rows the API did not acknowledge are counted as failed.
- * When the response carries no parseable per-row data, there is no evidence of
- * failure, so the request is treated as fully accepted (HTTP success is the only
- * signal available). Pure (no I/O).
+ * When the response carries no parseable per-row data, nothing is confirmed:
+ * no row counts as accepted (HTTP success alone does not show a row was written,
+ * and the write outcome is `unknown` then, #444). Pure (no I/O).
  */
 export function summarizeConversionOutcome(
   result: unknown,
@@ -260,7 +260,7 @@ export function summarizeConversionOutcome(
 ): ConversionOutcome {
   const rows = extractConversionRows(result);
   if (rows === null) {
-    return { requested: requestedCount, succeeded: requestedCount, failed: 0 };
+    return { requested: requestedCount, succeeded: 0, failed: requestedCount };
   }
   const accepted = rows.filter(isRowAccepted).length;
   const succeeded = Math.min(accepted, requestedCount);

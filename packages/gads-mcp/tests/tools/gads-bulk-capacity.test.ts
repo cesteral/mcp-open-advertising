@@ -51,7 +51,7 @@ beforeEach(() => {
   fetch = vi.fn(async (path: string) =>
     path.endsWith("googleAds:search")
       ? { results: [{ adGroup: { id: "1", name: "AG", cpcBidMicros: "1000000" } }] }
-      : { results: [{}] }
+      : { results: [{ resourceName: "customers/1234567890/adGroups/1" }] }
   );
   const service = new GAdsService(
     { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } as any,
@@ -113,7 +113,12 @@ describe("gads_adjust_bids bulk capacity pre-check", () => {
       ctx,
       sdk
     );
-    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.dryRun?.validationErrors.map((e) => e.code)).not.toContain(
+      "BULK_EXCEEDS_CAPACITY"
+    );
+    // The stubbed read returns one ad group only, so the others are not found
+    // and the dry run stops after the read (#526).
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("a batch that fits proceeds: one prompt, a read + a mutate per ad group", async () => {

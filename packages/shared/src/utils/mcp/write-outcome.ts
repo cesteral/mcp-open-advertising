@@ -10,7 +10,8 @@
  * honest:
  *
  * - a refusal needs evidence, so the only refusals are a check that ran before
- *   any upstream request ({@link refusedBeforeDispatch}) and an upstream 4xx
+ *   any upstream request ({@link refusedBeforeDispatch}), an upstream 4xx, and a
+ *   2xx carrying a platform error code the platform documents as a rejection
  *   ({@link classifyUpstreamWriteError});
  * - everything else, a timeout, a network error, a 5xx, a failure of this code
  *   after the request left, is `unknown`.
@@ -22,15 +23,30 @@
  * as they were.
  */
 
-import { WRITE_OUTCOME_VERSION, writeOutcomeSchema } from "@cesteral/contract-schema";
-import type { WriteOutcome } from "@cesteral/contract-schema";
+import {
+  WRITE_OUTCOME_VERSION,
+  bulkRowOutcomeSchema,
+  writeOutcomeReaderSchema,
+  writeOutcomeSchema,
+} from "@cesteral/contract-schema";
+import type { BulkRowOutcome, WriteOutcome } from "@cesteral/contract-schema";
 import { McpError } from "../mcp-errors.js";
 import { ConfirmationRequired } from "./confirmation-rounds.js";
 import { EARLIER_ATTEMPT_MAY_HAVE_APPLIED } from "../http/retryable-fetch.js";
 import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
+import {
+  DEADLINE_AFTER_DISPATCH,
+  DEADLINE_BEFORE_DISPATCH,
+  isTimeBudgetStop,
+} from "../http/time-budget.js";
 
-export { WRITE_OUTCOME_VERSION, writeOutcomeSchema };
-export type { WriteOutcome };
+export {
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeReaderSchema,
+  bulkRowOutcomeSchema,
+};
+export type { WriteOutcome, BulkRowOutcome };
 
 export function writeOutcomeApplied(operationId?: string): WriteOutcome {
   return {
@@ -74,6 +90,17 @@ export interface UpstreamWriteErrorOptions {
    */
   definitiveRejection?: (data: Record<string, unknown>) => boolean;
   /**
+   * Whether a 2xx answer is the platform's own error envelope carrying a code
+   * the platform documents as rejecting the request (TikTok answers most errors
+   * as HTTP 200 with a non-zero `code`, and its docs make that code, not the
+   * HTTP status, decide whether the call succeeded). Such an answer is
+   * `refused` with `upstream_envelope_rejection` evidence, and only when
+   * `platformCode` names the code. Absent means no 2xx is a rejection: a 2xx
+   * error stays `unknown`. A package sets it only for codes it cites a vendor
+   * basis for.
+   */
+  envelopeRejection?: (data: Record<string, unknown>) => boolean;
+  /**
    * Platform error codes that can answer a request which was nevertheless
    * applied (a generic "unknown error" the platform documents as ambiguous).
    * An answer carrying one is `unknown` whatever its HTTP status.
@@ -114,6 +141,12 @@ export function sanitizeOperationId(value: unknown): string | undefined {
  * Classify an error thrown by the upstream request of a write that was
  * dispatched.
  *
+ * - The call's time budget ran out (`DeadlineExceeded`, `time-budget.ts`) and
+ *   the connector stopped before any request that could change anything had
+ *   left (`deadline_before_dispatch`): `refused`, with `pre_dispatch` evidence.
+ *   After one had (`deadline_after_dispatch`: a stop before a re-send, a poll):
+ *   `unknown`. Read from the error's own `data.reason`, which the stop sets from
+ *   what this call actually sent, so it never overrides an upstream answer.
  * - The platform answered with a 4xx in its own error format
  *   (`definitiveRejection`): it processed the request and rejected it (429
  *   included: the platform did not process it). `refused`, with the
@@ -127,6 +160,10 @@ export function sanitizeOperationId(value: unknown): string | undefined {
  *   a plain `Error`), a 5xx, a 408, an `ambiguous` platform code, or a 4xx that
  *   is not a recognized `definitiveRejection` (a proxy's plain-text 400, an HTML
  *   page): the request may have been applied. `unknown`.
+ * - A 2xx whose body is the platform's error envelope (`envelopeRejection`)
+ *   with a code it documents as a rejection: `refused`, with
+ *   `upstream_envelope_rejection` evidence (contract-schema 2.8.0). Any other
+ *   2xx that ended in an error did not confirm the write: `unknown`.
  */
 export function classifyUpstreamWriteError(
   error: unknown,
@@ -146,6 +183,20 @@ export function classifyUpstreamWriteError(
         : undefined
     );
   const httpStatus = typeof data?.httpStatus === "number" ? data.httpStatus : undefined;
+
+  if (isTimeBudgetStop(error) && data) {
+    if (data.reason === DEADLINE_BEFORE_DISPATCH) {
+      // Nothing that could change anything upstream had been sent: the refusal's
+      // evidence is the stop itself. Its message starts with the reason.
+      return refusedBeforeDispatch(error);
+    }
+    if (data.reason === DEADLINE_AFTER_DISPATCH) {
+      return writeOutcomeUnknown(
+        `The call's time budget ran out after a write request may have left (${String(data.stage)}): the write may have been applied`,
+        operationId
+      );
+    }
+  }
 
   if (httpStatus === undefined) {
     return writeOutcomeUnknown(
@@ -167,6 +218,28 @@ export function classifyUpstreamWriteError(
       `Upstream answered ${httpStatus}: the request may have been applied`,
       operationId
     );
+  }
+  if (httpStatus >= 200 && httpStatus < 300 && options.envelopeRejection?.(data)) {
+    const envelopeCode = options.platformCode?.(data);
+    if (envelopeCode !== undefined && envelopeCode !== "" && !options.ambiguous?.(data)) {
+      const body =
+        typeof data.errorBody === "string" && data.errorBody ? data.errorBody : undefined;
+      return {
+        version: WRITE_OUTCOME_VERSION,
+        state: "refused",
+        evidence: {
+          kind: "upstream_envelope_rejection",
+          httpStatus,
+          platformCode: envelopeCode,
+          message:
+            error instanceof Error && error.message
+              ? error.message
+              : `Upstream answered ${httpStatus} with error code ${String(envelopeCode)}`,
+          ...(body ? { body } : {}),
+        },
+        ...(operationId ? { operationId } : {}),
+      };
+    }
   }
   if (httpStatus < 400) {
     return writeOutcomeUnknown(
@@ -236,7 +309,7 @@ export function writeOutcomeOf(error: unknown): WriteOutcome | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const attached = outcomeByError.get(error);
   if (attached === undefined) return undefined;
-  const parsed = writeOutcomeSchema.safeParse(attached);
+  const parsed = writeOutcomeReaderSchema.safeParse(attached);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -273,6 +346,70 @@ export function attachWriteFailureOutcome<E>(
       : refusedBeforeDispatch(error)
   );
 }
+
+/**
+ * The outcome of one bulk row that failed, for its `results[]` entry. Same rules
+ * as a whole write: `refused` only for a check that ran before the row's
+ * request left (`dispatched: false`) or the platform's definitive rejection of
+ * it ({@link classifyUpstreamWriteError}); anything else, including a row whose
+ * request never got an answer, is `unknown`. A succeeded row is `applied`:
+ * {@link bulkRowApplied}.
+ */
+export function bulkRowOutcomeOfFailure(
+  error: unknown,
+  state: { dispatched: boolean; upstream?: UpstreamWriteErrorOptions }
+): Exclude<BulkRowOutcome, "applied"> {
+  const outcome = state.dispatched
+    ? classifyUpstreamWriteError(error, state.upstream)
+    : refusedBeforeDispatch(error);
+  return outcome.state === "refused" ? "refused" : "unknown";
+}
+
+/**
+ * The outcome of a whole bulk write from its rows. Every row applied is
+ * `applied`. Anything else is `unknown`: the batch holds a mix, or only rows
+ * that did not apply, and each row's own `outcome` says which. Fails closed: a
+ * batch with a row that may have landed never reads as "nothing changed".
+ */
+export function bulkWriteOutcome(rows: ReadonlyArray<{ outcome?: BulkRowOutcome }>): WriteOutcome {
+  const total = rows.length;
+  const applied = rows.filter((r) => r.outcome === "applied").length;
+  if (total > 0 && applied === total) return writeOutcomeApplied();
+  const refused = rows.filter((r) => r.outcome === "refused").length;
+  return writeOutcomeUnknown(
+    `${total - applied} of ${total} rows did not apply (${refused} refused, ${total - applied - refused} unknown); each row's outcome says which`
+  );
+}
+
+/**
+ * Run the body of a write tool and attach the write outcome to whatever it
+ * throws: a refusal before `markDispatched()` is called, a classified upstream
+ * failure after. The body calls `markDispatched()` just before its first
+ * upstream request; it returns the recorder position to pass to
+ * `recordedUpstreamTraceId`. For the tools that are not a single upstream call this is
+ * the whole `try`/`catch (error)` of docs/architecture/write-outcome.md.
+ */
+export async function withWriteFailureOutcome<T>(
+  upstream: UpstreamWriteErrorOptions | ((dispatchedAt: number) => UpstreamWriteErrorOptions),
+  run: (markDispatched: () => number) => Promise<T>
+): Promise<T> {
+  let dispatched = false;
+  let since = 0;
+  try {
+    return await run(() => {
+      dispatched = true;
+      since = markUpstreamRecords();
+      return since;
+    });
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: typeof upstream === "function" ? upstream(since) : upstream,
+    });
+  }
+}
+
+export const bulkRowApplied = "applied" as const satisfies BulkRowOutcome;
 
 // ---------------------------------------------------------------------------
 // Backstop for failures the factory's callback never sees
@@ -323,7 +460,8 @@ export function installWriteOutcomeBackstop(
       | undefined;
     if (!r || r.isError !== true || !declared.has(name)) return result;
     if ((params?.arguments as Record<string, unknown> | undefined)?.dry_run === true) return result;
-    if (writeOutcomeSchema.safeParse(r.structuredContent?.writeOutcome).success) return result;
+    if (writeOutcomeReaderSchema.safeParse(r.structuredContent?.writeOutcome).success)
+      return result;
 
     const text = textOf(result);
     const writeOutcome = /^input validation error/i.test(text)

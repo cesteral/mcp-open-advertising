@@ -15,8 +15,15 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
 import type {
+  BulkRowOutcome,
   RequestContext,
   McpTextContent,
   SdkContext,
@@ -27,6 +34,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 
+import { linkedinWriteOutcomeOptions } from "../../../services/linkedin/write-outcome.js";
 const TOOL_NAME = "linkedin_adjust_bids";
 const TOOL_TITLE = "LinkedIn Ads Bid Adjustment";
 const TOOL_DESCRIPTION = `Batch adjust campaign bid amounts.
@@ -92,6 +100,9 @@ export const AdjustBidsOutputSchema = z
         newAmount: z.string().optional(),
         currencyCode: z.string().optional(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened, including a row skipped after a rate limit) or `unknown` (a timeout, a lost reply, a 5xx, an unrecognized 4xx). Treat `unknown` as possibly applied."
+        ),
       })
     ),
     timestamp: z.string().datetime(),
@@ -104,6 +115,11 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any LinkedIn request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bid adjustment results");
 
@@ -116,12 +132,30 @@ interface AdjustBidsResult {
   newAmount?: string;
   currencyCode?: string;
   error?: string;
+  outcome: BulkRowOutcome;
 }
 
+/**
+ * The write outcome (#422, #444): a failure or decline before the LinkedIn
+ * requests is a refusal with evidence; a failure of a request is classified by
+ * what LinkedIn answered (`linkedinWriteOutcomeOptions`); a dry run states none.
+ */
 export async function adjustBidsLogic(
   input: AdjustBidsInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<AdjustBidsOutput> {
+  if (input.dry_run === true) return runAdjustBids(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runAdjustBids(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runAdjustBids(
+  input: AdjustBidsInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<AdjustBidsOutput> {
   // Effect-class write: no canonical entity snapshot. Capability is
   // `adjust_bids` with a null entity kind on every response.
@@ -174,12 +208,14 @@ export async function adjustBidsLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { linkedInService } = resolveSessionServices(sdkContext);
 
   // Pass all adjustments to the service in one call
+  markDispatched();
   const serviceResult = await linkedInService.adjustBids(
     input.adAccountUrn,
     input.adjustments.map((a) => ({
@@ -198,6 +234,7 @@ export async function adjustBidsLogic(
     newAmount: r.success ? input.adjustments[i].amount : undefined,
     currencyCode: r.success ? input.adjustments[i].currencyCode : undefined,
     error: r.error,
+    outcome: r.outcome,
   }));
 
   const totalSucceeded = results.filter((r) => r.success).length;
@@ -221,6 +258,7 @@ export async function adjustBidsLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -338,6 +376,7 @@ export const adjustBidsTool = {
       contractId: "linkedin_ads.adjust_bids.v1",
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       requiresValidation: true,
       requiresSimulation: true,
     } satisfies CesteralWriteToolAnnotations,
@@ -379,7 +418,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

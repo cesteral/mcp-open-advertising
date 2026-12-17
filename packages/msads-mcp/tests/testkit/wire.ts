@@ -41,6 +41,12 @@ export interface WireRoute {
   path: string | RegExp;
   status?: number;
   response?: unknown | ((req: WireRequest) => unknown);
+  /** Raw (non-JSON) response body, e.g. a proxy's plain text. Takes precedence over `response`. */
+  rawBody?: string;
+  /** Content type for `rawBody`. */
+  contentType?: string;
+  /** Extra response headers, e.g. Microsoft's `TrackingId`. */
+  headers?: Record<string, string>;
 }
 
 export const CAMPAIGN_HOST = "campaign.api.bingads.microsoft.com";
@@ -131,9 +137,15 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
         typeof match?.response === "function"
           ? (match.response as (r: WireRequest) => unknown)(req)
           : (match?.response ?? {});
+      if (match?.rawBody !== undefined) {
+        return new Response(match.rawBody, {
+          status: match.status ?? 200,
+          headers: { "content-type": match.contentType ?? "text/plain", ...match.headers },
+        });
+      }
       return new Response(JSON.stringify(payload), {
         status: match?.status ?? 200,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...match?.headers },
       });
     });
 

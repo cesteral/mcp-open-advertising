@@ -148,7 +148,7 @@ Compare the returned values with what you set in Step 2.
 - **Arrays replace**: send the complete new array (current items plus additions).
 - **Entity IDs in body**: TTD typically requires the entity ID inside the body (e.g., \`CampaignId\` in the campaign object) in addition to the URL.
 - **Budget is lifetime**: Campaign \`Budget.Amount\` is the total lifetime budget, not daily. Use ad group \`DailyBudget\` for day-level pacing.
-- **Status changes**: To pause/resume entities, prefer \`ttd_bulk_update_status\` over manual status field updates.
+- **Status changes**: Pause or resume ad groups with \`ttd_bulk_update_status\`. TTD has no paused state for campaigns.
 - **Bid adjustments**: For bid changes, prefer \`ttd_adjust_bids\` over manual update — it sends only the changed bid fields.
 
 ---

@@ -107,7 +107,8 @@ describe("dv360_manage_custom_bidding_rules", () => {
           "algo-1",
           '{"rules": []}',
           expect.objectContaining({ advertiserId: "adv-1" }),
-          expect.any(Object)
+          expect.any(Object),
+          expect.any(Function) // onDispatch
         );
         expect(mockDv360Service.createCustomBiddingRules).toHaveBeenCalledWith(
           "algo-1",

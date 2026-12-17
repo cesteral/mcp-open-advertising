@@ -34,3 +34,39 @@ describe("dv360_get_pacing_status formatter", () => {
     expect(text).toMatch(/Projected End Spend: [\d.,]+ EUR/);
   });
 });
+
+describe("dv360_get_pacing_status flight edge cases", () => {
+  const parse = (over: Record<string, unknown>) =>
+    GetPacingStatusInputSchema.parse({
+      advertiserId: "1472139",
+      campaignId: "55691067",
+      spendToDate: 10,
+      budgetTotal: 100,
+      flightStartDate: "2999-01-01",
+      flightEndDate: "2999-01-31",
+      ...over,
+    });
+
+  it("reports a flight that has not started as NOT_STARTED, not BEHIND", async () => {
+    const result = await getPacingStatusLogic(parse({}), ctx);
+    expect(result.pacing.status).toBe("NOT_STARTED");
+    expect(result.flight.totalDays).toBe(31);
+    expect(getPacingStatusTool.outputSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("rejects a flight that ends before it starts instead of returning negative days", async () => {
+    await expect(
+      getPacingStatusLogic(
+        parse({ flightStartDate: "2026-03-31", flightEndDate: "2026-03-01" }),
+        ctx
+      )
+    ).rejects.toThrow(/before flightStartDate/);
+  });
+
+  it("says in the campaignId description that the id is not verified", () => {
+    const shape =
+      (GetPacingStatusInputSchema as any).shape ??
+      (GetPacingStatusInputSchema as any)._zod.def.shape;
+    expect(shape.campaignId.description).toMatch(/not checked/);
+  });
+});

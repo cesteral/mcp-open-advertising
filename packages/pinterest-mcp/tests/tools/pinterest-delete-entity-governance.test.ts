@@ -40,8 +40,8 @@ describe("pinterest_delete_entity governance contract (effect class)", () => {
       deleteEntity: vi.fn().mockResolvedValue({
         removal: "archived",
         results: [
-          { entityId: "1800111", success: true },
-          { entityId: "1800222", success: true },
+          { entityId: "1800111", success: true, outcome: "applied" },
+          { entityId: "1800222", success: true, outcome: "applied" },
         ],
       }),
     };
@@ -106,8 +106,8 @@ describe("pinterest_delete_entity governance contract (effect class)", () => {
     svc.deleteEntity.mockResolvedValueOnce({
       removal: "archived",
       results: [
-        { entityId: "1800111", success: true },
-        { entityId: "1800222", success: false, error: "404 not found" },
+        { entityId: "1800111", success: true, outcome: "applied" },
+        { entityId: "1800222", success: false, error: "404 not found", outcome: "unknown" },
       ],
     });
     const result = await deleteEntityLogic({ ...baseInput } as any, ctx, sdk);
@@ -128,7 +128,7 @@ describe("pinterest_delete_entity governance contract (effect class)", () => {
   it("creative (Pin) removal is reported as a real delete", async () => {
     svc.deleteEntity.mockResolvedValueOnce({
       removal: "deleted",
-      results: [{ entityId: "900", success: true }],
+      results: [{ entityId: "900", success: true, outcome: "applied" }],
     });
     const result = await deleteEntityLogic(
       { ...baseInput, entityType: "creative", entityIds: ["900"] } as any,

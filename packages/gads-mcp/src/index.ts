@@ -20,14 +20,14 @@ import { allTools } from "./mcp-server/tools/definitions/index.js";
 const transportMode = detectTransportMode();
 const logger = createServerLogger("gads-mcp", transportMode, otelLogMixin());
 
-/** Stdio credentials come from env vars: developer token and OAuth2 refresh credentials. */
+/** Stdio credentials come from env vars: OAuth2 refresh credentials. */
 const setupStdioCredentials = createStdioSessionSetup({
   sessionServiceStore,
   logger,
   buildEnvAdapter: () => buildEnvAuthAdapter(mcpConfig),
   buildServices: (adapter) => buildSessionServices(mcpConfig, adapter, logger),
   missingCredentialsWarning:
-    "No Google Ads credentials found in env vars. Set GADS_DEVELOPER_TOKEN, GADS_CLIENT_ID, GADS_CLIENT_SECRET, and GADS_REFRESH_TOKEN for stdio mode.",
+    "No Google Ads credentials found in env vars. Set GADS_CLIENT_ID, GADS_CLIENT_SECRET, and GADS_REFRESH_TOKEN for stdio mode.",
 });
 
 bootstrapMcpServer({

@@ -6,7 +6,6 @@ import { mcpConfig } from "./config/index.js";
 import { createMcpServer } from "./mcp-server/server.js";
 import { startHttpServer } from "./mcp-server/transports/streamable-http-transport.js";
 import { initializeOpenTelemetry, otelLogMixin } from "@cesteral/shared";
-import { TikTokAccessTokenAdapter } from "./auth/tiktok-auth-adapter.js";
 import {
   detectTransportMode,
   createServerLogger,
@@ -14,7 +13,7 @@ import {
   createStdioSessionSetup,
 } from "@cesteral/shared";
 import { sessionServiceStore } from "./services/session-services.js";
-import { buildSessionServices } from "./services/session-wiring.js";
+import { buildEnvAuthAdapter, buildSessionServices } from "./services/session-wiring.js";
 import { rateLimiter } from "./utils/platform.js";
 import { allTools } from "./mcp-server/tools/definitions/index.js";
 
@@ -22,21 +21,17 @@ const transportMode = detectTransportMode();
 const logger = createServerLogger("tiktok-mcp", transportMode, otelLogMixin());
 
 /**
- * Stdio credentials come from env vars: a static access token only. TikTok
- * documents no refresh endpoint, so there is no refresh-token flow here.
+ * Stdio credentials come from env vars, through the same `buildEnvAuthAdapter` the
+ * none/jwt HTTP modes use: a static access token (with TIKTOK_APP_ID and
+ * TIKTOK_APP_SECRET it also lists every authorized advertiser). With no token,
+ * a configured refresh token yields an adapter that refuses at validation with
+ * a clear error (TikTok documents no refresh endpoint), instead of a stdio
+ * process that starts with no credentials.
  */
 const setupStdioCredentials = createStdioSessionSetup({
   sessionServiceStore,
   logger,
-  buildEnvAdapter: () =>
-    mcpConfig.tiktokAccessToken && mcpConfig.tiktokAdvertiserId
-      ? new TikTokAccessTokenAdapter(
-          mcpConfig.tiktokAccessToken,
-          mcpConfig.tiktokAdvertiserId,
-          mcpConfig.tiktokApiBaseUrl,
-          mcpConfig.tiktokApiVersion
-        )
-      : undefined,
+  buildEnvAdapter: () => buildEnvAuthAdapter(mcpConfig),
   buildServices: (adapter) => buildSessionServices(mcpConfig, adapter, logger),
   missingCredentialsWarning:
     "No TikTok credentials found in env vars. " +

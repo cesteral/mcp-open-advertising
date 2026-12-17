@@ -60,7 +60,11 @@ describe("AmazonDspV1Service", () => {
     expect(post).toHaveBeenCalledWith(
       AMAZON_DSP_V1_PATHS.retrieveCommitments,
       { commitmentIds: ["c1"] },
-      undefined
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { readOnly: true }
     );
     expect(result).toEqual(body);
   });
@@ -76,7 +80,11 @@ describe("AmazonDspV1Service", () => {
     expect(post).toHaveBeenCalledWith(
       AMAZON_DSP_V1_PATHS.retrieveCommitments,
       { commitmentIds: ["c1"] },
-      undefined
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { readOnly: true }
     );
     expect(result).toEqual(sampleCommitment);
   });
@@ -179,7 +187,8 @@ describe("AmazonDspV1Service", () => {
       undefined,
       undefined,
       undefined,
-      { "Amazon-Ads-AccountId": "adv-123" }
+      { "Amazon-Ads-AccountId": "adv-123" },
+      { readOnly: true }
     );
   });
 
@@ -191,7 +200,11 @@ describe("AmazonDspV1Service", () => {
     expect(post).toHaveBeenCalledWith(
       AMAZON_DSP_V1_PATHS.retrieveCommitmentSpend,
       expect.objectContaining({ commitmentIds: [] }),
-      undefined
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { readOnly: true }
     );
   });
 });

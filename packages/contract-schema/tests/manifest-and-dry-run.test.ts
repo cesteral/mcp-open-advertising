@@ -8,6 +8,7 @@ import {
   cesteralManifestSchema,
   dryRunResultSchema,
   effectDryRunResultSchema,
+  nativeEffectDryRunResultSchema,
   normalizedEntitySnapshotSchema,
 } from "../src/index.js";
 
@@ -142,6 +143,85 @@ describe("effectDryRunResultSchema", () => {
       expectedEffect: { effectKind: "asset_created", summary: { assetId: "a1", count: 3 } },
     });
     expect(r.success).toBe(true);
+  });
+});
+
+describe("nativeEffectDryRunResultSchema (2.9.0)", () => {
+  const expectedEffect = { effectKind: "creative_attached", summary: { parent_id: "1" } };
+
+  it("accepts a native verdict with field-path validation errors", () => {
+    const r = nativeEffectDryRunResultSchema.safeParse({
+      wouldSucceed: false,
+      validationErrors: [
+        {
+          code: "GOOGLE_ADS_VALIDATION",
+          message: "[imageError=UNEXPECTED_SIZE] The image is not of legal dimensions.",
+          field: "operations[0].create.ad.image_ad.image_asset.asset",
+        },
+      ],
+      validationSource: "native_validator",
+      expectedEffectSource: "symbolic",
+      expectedEffect,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("accepts a symbolic result (a local check refused before the platform was asked)", () => {
+    const r = nativeEffectDryRunResultSchema.safeParse({
+      wouldSucceed: false,
+      validationErrors: [{ code: "INVALID_ASSET_RESOURCE_NAME", message: "bad", field: "x" }],
+      validationSource: "symbolic",
+      expectedEffectSource: "symbolic",
+      expectedEffect,
+    });
+    expect(r.success).toBe(true);
+  });
+
+  it("is a superset of effectDryRunResultSchema", () => {
+    for (const validationSource of ["symbolic", "none"] as const) {
+      for (const expectedEffectSource of ["symbolic", "none"] as const) {
+        const v = {
+          wouldSucceed: true,
+          validationErrors: [],
+          validationSource,
+          expectedEffectSource,
+          ...(expectedEffectSource === "symbolic" ? { expectedEffect } : {}),
+        };
+        expect(effectDryRunResultSchema.safeParse(v).success).toBe(true);
+        expect(nativeEffectDryRunResultSchema.safeParse(v).success).toBe(true);
+      }
+    }
+  });
+
+  it("leaves effectDryRunResultSchema refusing native_validator", () => {
+    const v = {
+      wouldSucceed: true,
+      validationErrors: [],
+      validationSource: "native_validator",
+      expectedEffectSource: "symbolic",
+      expectedEffect,
+    };
+    expect(effectDryRunResultSchema.safeParse(v).success).toBe(false);
+    expect(nativeEffectDryRunResultSchema.safeParse(v).success).toBe(true);
+  });
+
+  it("refuses a native expected effect and an unknown source", () => {
+    const base = {
+      wouldSucceed: true,
+      validationErrors: [],
+      validationSource: "native_validator",
+      expectedEffectSource: "symbolic",
+      expectedEffect,
+    };
+    expect(
+      nativeEffectDryRunResultSchema.safeParse({
+        ...base,
+        expectedEffectSource: "native_simulator",
+      }).success
+    ).toBe(false);
+    expect(
+      nativeEffectDryRunResultSchema.safeParse({ ...base, validationSource: "platform" }).success
+    ).toBe(false);
   });
 });
 

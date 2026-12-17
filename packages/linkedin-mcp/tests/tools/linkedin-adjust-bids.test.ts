@@ -32,7 +32,7 @@ describe("linkedin_adjust_bids governance contract (effect class)", () => {
     vi.clearAllMocks();
     svc = {
       adjustBids: vi.fn().mockResolvedValue({
-        results: [{ campaignUrn: "urn:li:sponsoredCampaign:1", success: true }],
+        results: [{ campaignUrn: "urn:li:sponsoredCampaign:1", success: true, outcome: "applied" }],
       }),
     };
     mockResolveSessionServices.mockReturnValue({ linkedInService: svc });

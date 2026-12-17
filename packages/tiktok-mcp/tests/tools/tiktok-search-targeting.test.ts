@@ -107,4 +107,17 @@ describe("tiktok_list_advertisers", () => {
     expect(listAdvertisers).toHaveBeenCalledWith(["adv-1"], ctx);
     expect(result.count).toBe(1);
   });
+
+  it("refuses in an account-unbound session before any TikTok call", async () => {
+    const listAdvertisers = vi.fn();
+    mockResolveSessionServices.mockReturnValue({
+      tiktokService: { listAdvertisers },
+      boundAdvertiserId: "",
+    });
+
+    await expect(listAdvertisersLogic({}, ctx, sdk)).rejects.toMatchObject({
+      data: { reason: "account_not_selected" },
+    });
+    expect(listAdvertisers).not.toHaveBeenCalled();
+  });
 });

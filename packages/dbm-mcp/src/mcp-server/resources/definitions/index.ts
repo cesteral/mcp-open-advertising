@@ -26,6 +26,7 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
   namespace: "dbm",
   allToolNames: allTools.map((tool) => tool.name),
   toolGroups: {
+    accounts: ["dbm_list_partners", "dbm_list_advertisers"],
     delivery: ["dbm_get_campaign_delivery", "dbm_get_pacing_status"],
     performance: ["dbm_get_performance_metrics", "dbm_get_historical_metrics"],
     custom: ["dbm_run_custom_query"],
@@ -33,6 +34,7 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
   },
   commonWorkflows: ["delivery_troubleshooting", "custom_query"],
   discoveryFlow: [
+    "Use dbm_list_partners, then dbm_list_advertisers, to find advertiser IDs (needs the display-video OAuth scope).",
     "Use dbm_get_campaign_delivery or dbm_get_pacing_status for quick campaign health checks.",
     "Read metric-types://dbm/all, filter-types://dbm/all, and compatibility-rules://dbm before custom reports.",
   ],

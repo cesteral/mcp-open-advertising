@@ -20,7 +20,11 @@ const amazonDspService = {
   getEntity: vi.fn(async () => ({ campaignId: "cmp_123" })),
   createEntity: vi.fn(async () => ({ campaignId: "cmp_new" })),
   updateEntity: vi.fn(async () => ({})),
-  deleteEntity: vi.fn(async () => ({ mode: "unified_delete", entity: {} })),
+  deleteEntity: vi.fn(async () => ({})),
+  listProductCategories: vi.fn(async () => ({
+    categories: [{ id: "351221714828292141", name: "Accessories", parentId: "358205388281561617" }],
+    nextToken: undefined,
+  })),
   listAdvertisers: vi.fn(async () => ({
     accounts: [
       {
@@ -32,28 +36,39 @@ const amazonDspService = {
     nextToken: undefined,
   })),
   bulkUpdateStatus: vi.fn(async (_entityType: string, _accountId: string, entityIds: string[]) => ({
-    results: entityIds.map((entityId) => ({ entityId, success: true })),
+    results: entityIds.map((entityId) => ({ entityId, success: true, outcome: "applied" })),
   })),
   bulkCreateEntities: vi.fn(async (_entityType: string, _accountId: string, items: unknown[]) => ({
-    results: items.map(() => ({ success: true, entity: { id: "new" } })),
+    results: items.map(() => ({ success: true, outcome: "applied", entity: { id: "new" } })),
   })),
   bulkUpdateEntities: vi.fn(
     async (_entityType: string, _accountId: string, items: Array<{ entityId: string }>) => ({
-      results: items.map((item) => ({ entityId: item.entityId, success: true })),
+      results: items.map((item) => ({
+        entityId: item.entityId,
+        success: true,
+        outcome: "applied",
+      })),
     })
   ),
   adjustBids: vi.fn(async (_accountId: string, adjustments: Array<{ lineItemId: string }>) => ({
-    results: adjustments.map((a) => ({ lineItemId: a.lineItemId, success: true, newBid: 1 })),
+    results: adjustments.map((a) => ({
+      lineItemId: a.lineItemId,
+      success: true,
+      outcome: "applied",
+      newBid: 1,
+    })),
   })),
   searchAudienceSegments: vi.fn(async () => ({
     audienceSegments: [{ id: "seg-1", name: "Gamers" }],
   })),
   duplicateEntity: vi.fn(async () => ({ campaignId: "cmp_copy" })),
-  getAdPreviews: vi.fn(async () => ({ previews: [{ html: "<div></div>" }] })),
   uploadCreativeAsset: vi.fn(async () => ({
     uploadUrl: "https://s3.example/u",
     asset: { assetId: "asset_new" },
   })),
+  listProfiles: vi.fn(async () => [
+    { profileId: 123456789, countryCode: "US", accountInfo: { type: "seller", id: "ENTITY1" } },
+  ]),
   client: {
     postMultipart: vi.fn(async (path: string) => {
       if (path.includes("image")) {
@@ -133,6 +148,7 @@ vi.mock("../../src/mcp-server/tools/utils/resolve-session.js", () => ({
     amazonDspReportingService,
     amazonDspV1Service,
     boundProfileId: "1234567890",
+    apiBaseUrl: "https://advertising-api.amazon.com",
   }),
 }));
 
@@ -156,12 +172,13 @@ describe("Amazon DSP MCP definitions coverage", () => {
 
   it("exposes expected definitions", () => {
     const conformanceEnabled = process.env.MCP_INCLUDE_CONFORMANCE_TOOLS === "true";
-    // 28 business = 18 entity tools + amazon_dsp_get_pacing_status +
+    // 30 = 18 entity tools + amazon_dsp_get_pacing_status +
+    // amazon_dsp_list_product_categories + amazon_dsp_list_profiles +
     // amazon_dsp_upload_video + amazon_dsp_search_tools + 7 v1 commitment tools
     // (list/get-batch/get-singular/create/update + get-campaign-forecast +
     // get-commitment-spend).
     // +6 conformance when MCP_INCLUDE_CONFORMANCE_TOOLS=true.
-    expect(allTools).toHaveLength(conformanceEnabled ? 34 : 28);
+    expect(allTools).toHaveLength(conformanceEnabled ? 36 : 30);
     expect(allResources.length).toBeGreaterThan(4);
     // 10: the TikTok-copied targeting-discovery prompt was removed (#235) — Amazon DSP
     // has no targeting search, options or audience-estimate tool for it to call.

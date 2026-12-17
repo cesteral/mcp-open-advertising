@@ -20,7 +20,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -115,6 +121,11 @@ export const CreateAssignedTargetingOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class; an assigned targeting option is not a canonical entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (DV360 answered with the created assigned targeting option), `refused` (with evidence: a check before any DV360 request, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the create). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Created assigned targeting option result");
 
@@ -128,6 +139,20 @@ export async function createAssignedTargetingLogic(
   input: CreateAssignedTargetingInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<CreateAssignedTargetingOutput> {
+  // The write outcome (#422): a failure before the create request is a refusal
+  // with evidence, a failure of the request is classified by what DV360
+  // answered (services/dv360/write-outcome.ts); a dry run states none.
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runCreateAssignedTargeting(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runCreateAssignedTargeting(
+  input: CreateAssignedTargetingInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<CreateAssignedTargetingOutput> {
   // Effect-class write: an assigned targeting option is not a canonical entity,
   // so there is no before/after snapshot — the create is governed as an effect.
@@ -158,7 +183,10 @@ export async function createAssignedTargetingLogic(
     ids,
     input.targetingType as TargetingType,
     input.data,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   );
 
   const resultObj = result as Record<string, any>;
@@ -184,6 +212,14 @@ export async function createAssignedTargetingLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    // The create is confirmed by the answer carrying the created option (its id
+    // or its resource name); a 2xx with neither confirms nothing.
+    writeOutcome:
+      typeof resultObj.assignedTargetingOptionId === "string" || typeof resultObj.name === "string"
+        ? writeOutcomeApplied()
+        : writeOutcomeUnknown(
+            "DV360 answered 2xx without an assigned targeting option, so the create is not confirmed"
+          ),
   };
 }
 
@@ -306,6 +342,8 @@ export const createAssignedTargetingTool = {
       entityIdArgs: ["advertiserId"],
       schemaVersion: 1,
       contractId: "dv360.create_assigned_targeting.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -315,5 +353,8 @@ export const createAssignedTargetingTool = {
   logic: createAssignedTargetingLogic,
   responseFormatter: createAssignedTargetingResponseFormatter,
   // The dry run is symbolic (no read).
-  untrustedContent: { structuredPaths: ["$.createdTargetingOption"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.createdTargetingOption", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

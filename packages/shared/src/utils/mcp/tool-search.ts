@@ -82,6 +82,16 @@ const QUERY_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   edit: ["update"],
   modify: ["update"],
   change: ["update"],
+  // Pausing, resuming and activating are status changes. No platform names a
+  // tool `pause_*`; they say `update_status` / `update_entity`, so without these
+  // "pause a line item" went to whatever tool names "line" and "item" (#513). "archive" is not
+  // here: it is terminal, and TTD has a real `ttd_archive_entities`.
+  pause: ["status", "update"],
+  resume: ["status", "update"],
+  activate: ["status", "update"],
+  unpause: ["status", "update"],
+  enable: ["status", "update"],
+  disable: ["status", "update"],
 };
 
 /**
@@ -345,8 +355,6 @@ If the result is empty or low-confidence, fall back to listing all tools.`;
     // Results are this server's own tool metadata; the only other text is the
     // caller's query.
     untrustedContent: NO_UNTRUSTED_CONTENT,
-    // Reads only this server's registry, so it runs before an account is chosen (#447).
-    accountFree: true,
     responseFormatter: (result: SearchOutput): McpTextContent[] => {
       if (result.results.length === 0) {
         return [

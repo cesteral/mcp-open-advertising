@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { assertMsAdsPayloadAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   getEntityTypeEnum,
@@ -15,7 +16,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
+import { guardBeforeWrite, withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -63,6 +70,9 @@ export const DeleteEntityOutputSchema = z
           entityId: z.string(),
           success: z.boolean(),
           error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's write did: `applied` when Microsoft Ads' answer confirms it, `refused` when nothing was sent for it, otherwise `unknown` (an item listed in PartialErrors, a 2xx that does not confirm it)."
+          ),
         })
       )
       .describe("Per-id outcome, in the order of `entityIds`"),
@@ -86,6 +96,11 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any request stopped it (validation, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity deletion result");
 
@@ -97,6 +112,9 @@ export async function deleteEntityLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<DeleteEntityOutput> {
+  guardBeforeWrite(input.dry_run, () =>
+    assertMsAdsPayloadAccountScope(sdkContext, input.additionalParams, "additionalParams")
+  );
   // Effect-class write: a bulk delete batch is governed as one batch effect, not
   // one canonical entity. Snapshot-level bulk governance is a future contract.
   const dispatchedCapability: DispatchedCapability = {
@@ -119,6 +137,21 @@ export async function deleteEntityLogic(
     };
   }
 
+  // The write outcome (#422, #444): a failure before the Delete request (a
+  // declined confirmation, no session) is a refusal with evidence; the batch's
+  // own outcome follows from its rows (`bulkWriteOutcome`).
+  return withMsAdsWriteOutcome((markDispatched) =>
+    runDelete(input, context, sdkContext, dispatchedCapability, markDispatched)
+  );
+}
+
+async function runDelete(
+  input: DeleteEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  dispatchedCapability: DispatchedCapability,
+  markDispatched: () => number
+): Promise<DeleteEntityOutput> {
   const confirmed = await elicitBulkDeleteConfirmation({
     count: input.entityIds.length,
     entityLabel: input.entityType,
@@ -136,11 +169,13 @@ export async function deleteEntityLogic(
       failureCount: 0,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { msadsService } = resolveSessionServices(sdkContext);
 
+  markDispatched();
   const result = (await msadsService.deleteEntity(
     input.entityType as MsAdsEntityType,
     input.entityIds,
@@ -153,10 +188,14 @@ export async function deleteEntityLogic(
   // them so the effect reports the real outcome rather than blanket success.
   const requested = input.entityIds.length;
   const outcomes = mapMsAdsItemOutcomes(result, requested);
+  // A row is applied only when the answer is a JSON object that lists no error
+  // for it; a row Microsoft Ads listed in PartialErrors is unknown.
+  const answerIsObject = typeof result === "object" && result !== null && !Array.isArray(result);
   const results = outcomes.map((o) => ({
     entityId: input.entityIds[o.index] ?? String(o.index),
     success: o.success,
     ...(o.error ? { error: o.error } : {}),
+    outcome: o.success && answerIsObject ? ("applied" as const) : ("unknown" as const),
   }));
   const failedCount = outcomes.filter((o) => !o.success).length;
   const succeeded = requested - failedCount;
@@ -183,6 +222,7 @@ export async function deleteEntityLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -296,6 +336,8 @@ export const deleteEntityTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.delete_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -316,7 +358,7 @@ export const deleteEntityTool = {
   responseFormatter: deleteEntityResponseFormatter,
   // results[].error and response are the raw delete response (PartialErrors text), printed in block 0. dryRun not declared: the bulk effect dry run is symbolic over caller ids (no read).
   untrustedContent: {
-    structuredPaths: ["$.results", "$.response"],
+    structuredPaths: ["$.results", "$.response", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

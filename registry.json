@@ -20,6 +20,8 @@
       "platform_display_name": "DBM",
       "documentation_url": "https://developers.google.com/bid-manager",
       "tools": [
+        "dbm_list_partners",
+        "dbm_list_advertisers",
         "dbm_get_campaign_delivery",
         "dbm_get_performance_metrics",
         "dbm_get_historical_metrics",
@@ -71,6 +73,27 @@
               "secret": true,
               "group": "service-account",
               "description": "The service account JSON itself, instead of a file path."
+            },
+            {
+              "name": "DBM_CLIENT_ID",
+              "requirement": "alternative",
+              "secret": false,
+              "group": "oauth-user",
+              "description": "OAuth2 client ID (Desktop app), to run as your own Google user. Set with DBM_CLIENT_SECRET and DBM_REFRESH_TOKEN, and no service account."
+            },
+            {
+              "name": "DBM_CLIENT_SECRET",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 client secret."
+            },
+            {
+              "name": "DBM_REFRESH_TOKEN",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 refresh token for scopes https://www.googleapis.com/auth/doubleclickbidmanager and https://www.googleapis.com/auth/display-video (the second only for dbm_list_partners and dbm_list_advertisers)."
             }
           ]
         },
@@ -229,6 +252,27 @@
               "secret": true,
               "group": "service-account",
               "description": "The service account JSON itself, instead of a file path."
+            },
+            {
+              "name": "DV360_CLIENT_ID",
+              "requirement": "alternative",
+              "secret": false,
+              "group": "oauth-user",
+              "description": "OAuth2 client ID (Desktop app), to run as your own Google user. Set with DV360_CLIENT_SECRET and DV360_REFRESH_TOKEN, and no service account."
+            },
+            {
+              "name": "DV360_CLIENT_SECRET",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 client secret."
+            },
+            {
+              "name": "DV360_REFRESH_TOKEN",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 refresh token for scope https://www.googleapis.com/auth/display-video."
             }
           ]
         },
@@ -529,12 +573,6 @@
         "stdio": {
           "env": [
             {
-              "name": "GADS_DEVELOPER_TOKEN",
-              "requirement": "required",
-              "secret": true,
-              "description": "Google Ads developer token."
-            },
-            {
               "name": "GADS_CLIENT_ID",
               "requirement": "required",
               "secret": false,
@@ -562,12 +600,6 @@
         },
         "http": {
           "headers": [
-            {
-              "name": "X-Gads-Developer-Token",
-              "requirement": "required",
-              "env": "GADS_DEVELOPER_TOKEN",
-              "description": "Google Ads developer token."
-            },
             {
               "name": "X-Gads-Client-Id",
               "requirement": "required",
@@ -956,6 +988,18 @@
               "requirement": "required",
               "secret": false,
               "description": "Advertiser ID the session works on."
+            },
+            {
+              "name": "TIKTOK_APP_ID",
+              "requirement": "optional",
+              "secret": false,
+              "description": "TikTok app ID, needed with TIKTOK_APP_SECRET to list every advertiser the token reaches."
+            },
+            {
+              "name": "TIKTOK_APP_SECRET",
+              "requirement": "optional",
+              "secret": true,
+              "description": "TikTok app secret, needed with TIKTOK_APP_ID to list every advertiser the token reaches."
             }
           ]
         },
@@ -973,6 +1017,18 @@
               "requirement": "required",
               "env": "TIKTOK_ADVERTISER_ID",
               "description": "Advertiser ID."
+            },
+            {
+              "name": "X-TikTok-App-Id",
+              "requirement": "optional",
+              "env": "TIKTOK_APP_ID",
+              "description": "TikTok app ID, to list advertisers."
+            },
+            {
+              "name": "X-TikTok-App-Secret",
+              "requirement": "optional",
+              "env": "TIKTOK_APP_SECRET",
+              "description": "TikTok app secret, to list advertisers."
             }
           ]
         }
@@ -1103,6 +1159,27 @@
               "secret": true,
               "group": "service-account",
               "description": "The service account JSON itself, instead of a file path."
+            },
+            {
+              "name": "CM360_CLIENT_ID",
+              "requirement": "alternative",
+              "secret": false,
+              "group": "oauth-user",
+              "description": "OAuth2 client ID (Desktop app), to run as your own Google user. Set with CM360_CLIENT_SECRET and CM360_REFRESH_TOKEN, and no service account."
+            },
+            {
+              "name": "CM360_CLIENT_SECRET",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 client secret."
+            },
+            {
+              "name": "CM360_REFRESH_TOKEN",
+              "requirement": "alternative",
+              "secret": true,
+              "group": "oauth-user",
+              "description": "OAuth2 refresh token for scopes https://www.googleapis.com/auth/dfareporting and https://www.googleapis.com/auth/dfatrafficking."
             }
           ]
         },
@@ -1546,6 +1623,7 @@
         "amazon_dsp_update_entity",
         "amazon_dsp_delete_entity",
         "amazon_dsp_list_advertisers",
+        "amazon_dsp_list_product_categories",
         "amazon_dsp_get_report",
         "amazon_dsp_get_report_breakdowns",
         "amazon_dsp_submit_report",
@@ -1567,7 +1645,8 @@
         "amazon_dsp_list_commitments",
         "amazon_dsp_update_commitment",
         "amazon_dsp_get_pacing_status",
-        "amazon_dsp_upload_video"
+        "amazon_dsp_upload_video",
+        "amazon_dsp_list_profiles"
       ],
       "resources": [
         "entity-hierarchy://amazon_dsp",

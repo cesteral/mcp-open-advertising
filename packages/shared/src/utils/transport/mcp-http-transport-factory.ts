@@ -27,8 +27,13 @@ import {
   UNTRUSTED_CONTENT_DECLARATION,
   type UntrustedPathReporting,
 } from "../mcp/untrusted-content.js";
+import {
+  ALLOWED_ACCOUNTS_HEADER,
+  parseAllowedAccountsHeader,
+} from "../mcp/assert-account-scope.js";
 import { runInServingEra } from "../mcp/serving-era.js";
 import { buildOperationalEnvelope, type TerminalOperation } from "./operational-envelope.js";
+import type { WriteDurationInput } from "./write-duration.js";
 import { resolveInteractionLogMode } from "../observability/interaction-logger.js";
 import type { RateLimiter } from "../http/rate-limiter.js";
 
@@ -254,9 +259,19 @@ export interface TransportFactoryConfig {
   retryDescriptor?: {
     maxRetries?: number;
     isRetryable?: (status: number, errorBody: string) => boolean;
+    /** True when the client supplies `isPlatformThrottle` (a POST re-sent after a confirmed 429). */
+    confirmsPlatformThrottle?: boolean;
     /** Set false for a server that does not route through `executeWithRetry`. */
     usesSharedRetryLayer?: boolean;
   };
+  /**
+   * The inputs to `operational.writeDuration`: pass the SAME `RetryConfig` the
+   * platform HTTP client uses, so the published worst-case write duration is
+   * derived from it (cesteral-governance-layer#3689). Omit it and the card
+   * publishes `worstCaseMs: null` rather than a guess; a server with no write
+   * tool passes `unboundedReason` instead.
+   */
+  writeDuration?: Omit<WriteDurationInput, "rateLimiter">;
   /**
    * Create session services from the auth result.
    * Called when a new session is created. Must call sessionServiceStore.set() internally.
@@ -842,10 +857,12 @@ export function createMcpHttpTransport(
       operational: buildOperationalEnvelope({
         rateLimiter: platformConfig.rateLimiter,
         isRetryable: platformConfig.retryDescriptor?.isRetryable,
+        confirmsPlatformThrottle: platformConfig.retryDescriptor?.confirmsPlatformThrottle,
         maxRetries: platformConfig.retryDescriptor?.maxRetries,
         usesSharedRetryLayer: platformConfig.retryDescriptor?.usesSharedRetryLayer,
         interactionLogMode: resolveInteractionLogMode({ gcsBucket: config.gcsBucketName }),
         terminalOperations: extras?.terminalOperations ?? [],
+        writeDuration: platformConfig.writeDuration,
       }),
     };
     return c.json(body, 200);
@@ -928,6 +945,9 @@ export function createMcpHttpTransport(
     // from the request context to verify governed write calls. Header lookup is
     // case-insensitive via Hono.
     reqCtx.decisionToken = c.req.header("x-cesteral-decision-token");
+    // Per-call account allowlist: absent = unrestricted; present but empty or
+    // malformed = every call refused (parseAllowedAccountsHeader).
+    reqCtx.allowedAccounts = parseAllowedAccountsHeader(c.req.header(ALLOWED_ACCOUNTS_HEADER));
 
     return runWithRequestContext(reqCtx, async () => {
       // 2026-07-28 requests carry their own envelope and have no session.
@@ -972,7 +992,17 @@ export function createMcpHttpTransport(
           recordAuthValidation(config.mcpAuthMode, "failure");
           return authFailure(c, error);
         }
-        return c.json({ error: "Session not found or expired" }, 404);
+        // A JSON-RPC error object: the MCP spec has a client re-initialize on a
+        // 404 for a session id it sent, and a governance-layer client only
+        // recognises this shape (#448). -32001 is JsonRpcErrorCode.NotFound.
+        return c.json(
+          {
+            jsonrpc: "2.0",
+            error: { code: -32001, message: "Session not found or expired" },
+            id: null,
+          },
+          404
+        );
       }
 
       if (providedSessionId) {

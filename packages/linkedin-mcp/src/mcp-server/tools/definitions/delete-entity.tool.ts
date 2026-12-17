@@ -12,7 +12,15 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
+import {
+  linkedinWriteOutcomeOptions,
+  outcomeOfWriteAnswer,
+} from "../../../services/linkedin/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -78,16 +86,38 @@ export const DeleteEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check before any LinkedIn request, or a 429 QUOTA_EXCEEDED answer) or `unknown` (a timeout, a lost reply, a 5xx, any other 4xx, a 2xx that does not confirm the write). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity deletion result");
 
 type DeleteEntityInput = z.infer<typeof DeleteEntityInputSchema>;
 type DeleteEntityOutput = z.infer<typeof DeleteEntityOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure or decline before the LinkedIn
+ * request is a refusal with evidence; a failure of the request is classified by
+ * what LinkedIn answered (`linkedinWriteOutcomeOptions`); a dry run states none.
+ */
 export async function deleteEntityLogic(
   input: DeleteEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DeleteEntityOutput> {
+  if (input.dry_run === true) return runDeleteEntity(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runDeleteEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDeleteEntity(
+  input: DeleteEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DeleteEntityOutput> {
   const { linkedInService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveLinkedInDeleteCapability(input.entityType);
@@ -128,6 +158,7 @@ export async function deleteEntityLogic(
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The deletion was declined at the confirmation prompt"),
     };
   }
 
@@ -151,7 +182,8 @@ export async function deleteEntityLogic(
     before = undefined;
   }
 
-  await linkedInService.deleteEntity(
+  markDispatched();
+  const answer = await linkedInService.deleteEntity(
     input.entityType as LinkedInEntityType,
     input.entityUrn,
     input.adAccountUrn,
@@ -172,6 +204,7 @@ export async function deleteEntityLogic(
     ...(before ? { before } : {}),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome: outcomeOfWriteAnswer(answer, "the delete"),
   };
 }
 
@@ -229,6 +262,7 @@ export const deleteEntityTool = {
       // + symbolic apply (expected post-state = entity with status `deleted`).
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: true,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       requiresValidation: true,
       requiresSimulation: true,
     } satisfies CesteralWriteToolAnnotations,
@@ -246,7 +280,7 @@ export const deleteEntityTool = {
   logic: deleteEntityLogic,
   responseFormatter: deleteEntityResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.dryRun", "$.before", "$.after"],
+    structuredPaths: ["$.dryRun", "$.before", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [],
   },
 };

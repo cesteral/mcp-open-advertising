@@ -184,6 +184,7 @@ describe("tiktok bulk capacity pre-check (real default limiter: 10/min, 120s bud
     });
 
     it("a batch that fits proceeds", async () => {
+      http.post.mockResolvedValue({ campaign_id: "1800000000000001" });
       const result = await bulkCreateEntitiesLogic(input(3), ctx, sdk);
       expect(http.post).toHaveBeenCalledTimes(3);
       expect(result.successCount).toBe(3);

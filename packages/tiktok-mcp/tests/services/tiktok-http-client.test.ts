@@ -229,6 +229,18 @@ describe("TikTokHttpClient", () => {
       }
     });
 
+    it("marks an envelope error as an HTTP 200 and carries the TikTok code (#448)", async () => {
+      mockTikTokErrorResponse(40999, "unlisted");
+
+      try {
+        await client.get("/open_api/v1.3/campaign/get/");
+        expect.fail("Should have thrown");
+      } catch (error: any) {
+        expect(error.data?.httpStatus).toBe(200);
+        expect(error.data?.tiktokCode).toBe(40999);
+      }
+    });
+
     it("does not treat 40002 PARAM_ERROR as an auth failure", async () => {
       mockTikTokErrorResponse(40002, "Invalid parameter");
 
@@ -238,6 +250,44 @@ describe("TikTokHttpClient", () => {
       } catch (error: any) {
         expect(error.code).not.toBe(-32006);
         expect(error.data?.nextAction ?? "").not.toMatch(/Renew the TikTok access token/);
+      }
+    });
+
+    it("gives a parameter-oriented hint for 40002, even when the message names advertiser_id", async () => {
+      mockTikTokErrorResponse(
+        40002,
+        "fields.2: one or more value of the param is not acceptable. advertiser_id 123 error is status"
+      );
+
+      try {
+        await client.get("/open_api/v1.3/campaign/get/");
+        expect.fail("Should have thrown");
+      } catch (error: any) {
+        expect(error.data?.nextAction).toMatch(/rejected a request parameter/);
+        expect(error.data?.nextAction).not.toMatch(/tiktok_list_advertisers/);
+      }
+    });
+
+    it("gives the advertiser / permission hint only for the advertiser and permission codes", async () => {
+      for (const code of [40001, 40300, 40301, 40013]) {
+        mockTikTokErrorResponse(code, "No permission to operate advertiser");
+        try {
+          await client.get("/open_api/v1.3/campaign/get/");
+          expect.fail("Should have thrown");
+        } catch (error: any) {
+          expect(error.data?.nextAction, String(code)).toMatch(/tiktok_list_advertisers/);
+        }
+      }
+    });
+
+    it("gives no hint to an unlisted code whose message happens to mention an advertiser", async () => {
+      mockTikTokErrorResponse(40118, "Asynchronous report is not enabled for this advertiser");
+
+      try {
+        await client.get("/open_api/v1.3/campaign/get/");
+        expect.fail("Should have thrown");
+      } catch (error: any) {
+        expect(error.data?.nextAction).toBeUndefined();
       }
     });
 

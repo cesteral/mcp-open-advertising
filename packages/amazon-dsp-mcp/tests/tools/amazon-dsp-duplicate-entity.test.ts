@@ -129,7 +129,16 @@ describe("amazon_dsp_duplicate_entity governance contract", () => {
       ctx,
       sdk
     );
-    expect(svc.duplicateEntity).toHaveBeenCalledWith("order", "adv-1", "cmp-SRC-1", undefined, ctx);
+    expect(svc.duplicateEntity).toHaveBeenCalledWith(
+      "order",
+      "adv-1",
+      "cmp-SRC-1",
+      undefined,
+      ctx,
+      {
+        onDispatch: expect.any(Function),
+      }
+    );
     expect(result.after?.status.canonical).toBe("paused");
     expect(result.after?.platformEntityId).toBe("cmp-COPY-1");
     expect((result as any).before).toBeUndefined();

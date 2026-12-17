@@ -14,10 +14,137 @@ import {
   type MutateOp,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
 import { buildListQuery, buildGetByIdQuery } from "../../mcp-server/tools/utils/gaql-helpers.js";
-import { CAMPAIGN_BIDDING_SELECT_FIELDS } from "../../mcp-server/tools/utils/duplicate-copy.js";
+import {
+  CAMPAIGN_BIDDING_SELECT_FIELDS,
+  CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
+} from "../../mcp-server/tools/utils/duplicate-copy.js";
 import type { GoogleAdsQueryRow } from "./types.js";
+import type { GAdsErrorDetail } from "./gads-http-client.js";
+import { bulkRowOutcomeOfFailure } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  gadsRowFailureOutcome,
+  mutateAnswerOutcome,
+  mutateRowOutcome,
+  partialFailureErrors,
+} from "./write-outcome.js";
 
 export type { GoogleAdsQueryRow };
+
+/** One ad group of `adjustBids`; `outcome` is what its write did (#444). */
+/** An ad group's bids as `gads_adjust_bids`' dry run reads them (#526). */
+export interface AdGroupBids {
+  adGroupId: string;
+  name?: string;
+  status?: string;
+  cpcBidMicros?: string;
+  cpmBidMicros?: string;
+}
+
+/**
+ * The `adGroups:mutate` update operation `gads_adjust_bids` sends for one ad
+ * group: only the bid fields given, masked by `updateMask`. The real call and
+ * its dry run (#526) both build it here, so the dry run validates exactly what
+ * the write would send.
+ */
+export function bidUpdateOperation(
+  customerId: string,
+  adjustment: { adGroupId: string; cpcBidMicros?: string; cpmBidMicros?: string }
+): { update: Record<string, unknown>; updateMask: string } {
+  const update: Record<string, unknown> = {};
+  const maskFields: string[] = [];
+  if (adjustment.cpcBidMicros !== undefined) {
+    update.cpcBidMicros = adjustment.cpcBidMicros;
+    maskFields.push("cpcBidMicros");
+  }
+  if (adjustment.cpmBidMicros !== undefined) {
+    update.cpmBidMicros = adjustment.cpmBidMicros;
+    maskFields.push("cpmBidMicros");
+  }
+  return {
+    update: {
+      ...update,
+      resourceName: buildResourceName("adGroup", customerId, adjustment.adGroupId),
+    },
+    updateMask: maskFields.join(","),
+  };
+}
+
+export interface AdjustBidsRow {
+  adGroupId: string;
+  adGroupName?: string;
+  success: boolean;
+  outcome: BulkRowOutcome;
+  previousCpcBidMicros?: string;
+  previousCpmBidMicros?: string;
+  newCpcBidMicros?: string;
+  newCpmBidMicros?: string;
+  error?: string;
+}
+
+/**
+ * A `validateOnly` verdict. `errors` holds one message per Google Ads error;
+ * `issues` (when Google's error body was parsed) pairs each with the failing
+ * field, relative to the entity (`entityFieldPath`), or "" when none is named.
+ */
+export interface GAdsValidationVerdict {
+  valid: boolean;
+  errors?: string[];
+  issues?: Array<{ field: string; message: string }>;
+  /**
+   * On a refusal: whether the 400's body was the Google Ads error envelope
+   * carrying a `GoogleAdsFailure` (the error Google documents for a rejected
+   * request), as `googleAdsErrorFields` recognises it. A bare or unrecognised
+   * 400 (a front end's or proxy's) is `false`.
+   */
+  googleAdsFailure?: boolean;
+}
+
+/**
+ * A Google Ads request field path relative to the operation's entity:
+ * `operations[0].create.ad.display_url` → `ad.display_url`. A path that does
+ * not start at an operation is returned unchanged.
+ */
+export function entityFieldPath(fieldPath: string): string {
+  return fieldPath.replace(/^operations(\[\d+\])?\.(create|update|remove)\.?/, "");
+}
+
+/**
+ * A field path of the duplicate's `googleAds:mutate` relative to the campaign:
+ * `mutate_operations[1].campaign_operation.create.name` → `name`, and the new
+ * budget's `mutate_operations[0].campaign_budget_operation.create.amount_micros`
+ * → `campaign_budget.amount_micros`. Anything else is returned unchanged.
+ */
+export function campaignWithBudgetFieldPath(fieldPath: string): string {
+  return fieldPath
+    .replace(/^mutate_operations(\[\d+\])?\.campaign_operation\.(create|update|remove)\.?/, "")
+    .replace(
+      /^mutate_operations(\[\d+\])?\.campaign_budget_operation\.(create|update|remove)\.?/,
+      "campaign_budget."
+    );
+}
+
+/**
+ * The temporary resource name the duplicate's new budget is created under, so
+ * the campaign create in the same `googleAds:mutate` can reference it.
+ * basis: Google Ads API v26 Discovery (revision 20261208),
+ * `customers.googleAds.mutate`: "if a campaign budget is created with
+ * `resource_name` equal to `customers/123/campaignBudgets/-1`, that resource
+ * name can be reused in the `Campaign.budget` field in the same request. …
+ * To create a temp resource name, put a negative number in the part of the
+ * name that the server would normally allocate."
+ */
+export function tempCampaignBudgetResourceName(customerId: string): string {
+  return `customers/${customerId}/campaignBudgets/-1`;
+}
+
+/** One entity of `bulkUpdateStatus`; `outcome` is what its write did (#444). */
+export interface BulkStatusRow {
+  entityId: string;
+  success: boolean;
+  outcome: BulkRowOutcome;
+  error?: string;
+}
 
 /**
  * Prefix marking a cursor this service minted (as opposed to a raw upstream
@@ -226,7 +353,9 @@ export class GAdsService {
       {
         method: "POST",
         body: JSON.stringify(body),
-      }
+      },
+      // GAQL search reads; it carries no mutation, so a 429 or 5xx is safe to re-send.
+      { readOnly: true }
     )) as Record<string, unknown>;
 
     return {
@@ -282,7 +411,8 @@ export class GAdsService {
 
   /**
    * Read a campaign for `gads_duplicate_entity`: the default fields plus its
-   * bidding strategy type, portfolio strategy and standard-scheme parameters.
+   * bidding strategy type, portfolio strategy and standard-scheme parameters,
+   * and whether its budget is explicitly shared (with what a new budget needs).
    * Kept separate from `getEntity` so `gads_get_entity` reads are unchanged.
    */
   async getCampaignForDuplicate(
@@ -290,7 +420,10 @@ export class GAdsService {
     entityId: string,
     context?: RequestContext
   ): Promise<GoogleAdsQueryRow> {
-    const query = buildGetByIdQuery("campaign", entityId, CAMPAIGN_BIDDING_SELECT_FIELDS);
+    const query = buildGetByIdQuery("campaign", entityId, [
+      ...CAMPAIGN_BIDDING_SELECT_FIELDS,
+      ...CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
+    ]);
     const { results } = await this.gaqlSearch(customerId, query, 1, undefined, context);
 
     if (results.length === 0) {
@@ -453,7 +586,7 @@ export class GAdsService {
     entityId?: string,
     updateMask?: string,
     context?: RequestContext
-  ): Promise<{ valid: boolean; errors?: string[] }> {
+  ): Promise<GAdsValidationVerdict> {
     try {
       assertMutateOpSupported(entityType, mode);
     } catch (err) {
@@ -500,18 +633,132 @@ export class GAdsService {
       });
       return { valid: true };
     } catch (error: unknown) {
-      // Only a 400 is Google Ads judging the payload. A 401/403/429/5xx says
-      // nothing about validity, so it is rethrown instead of being reported as
-      // "payload invalid" (the governed dry runs already treat a thrown
-      // validate as a failure to validate, not a verdict).
-      const httpStatus = (error as { data?: { httpStatus?: number } } | null)?.data?.httpStatus;
-      if (httpStatus !== 400) {
-        throw error;
-      }
-      // The error message carries parseGAdsErrors' summary ("[code] message; …")
-      // rather than the raw, truncated JSON body.
-      const errorMessage = (error as { message?: string })?.message ?? String(error);
-      return { valid: false, errors: [errorMessage] };
+      return validationVerdictOf(error, entityFieldPath);
+    }
+  }
+
+  /**
+   * Create a campaign together with a new campaign budget for it, in one
+   * atomic `googleAds:mutate`: the budget under a temporary resource name, then
+   * the campaign referencing it. With `validateOnly` nothing is created.
+   *
+   * basis: Google Ads API v26 Discovery (revision 20261208),
+   * `customers.googleAds.mutate` (POST `v26/customers/{+customerId}/googleAds:mutate`):
+   * "This method supports atomic transactions with multiple types of resources
+   * … you can atomically create a campaign and a campaign budget";
+   * "Resources must be created with a temp name before the name can be
+   * reused", so the budget operation comes first. `Services__MutateGoogleAdsRequest`
+   * = { mutateOperations[], partialFailure, validateOnly, responseContentType };
+   * `partialFailure` "If false, all operations will be carried out in one
+   * transaction if and only if they are all valid. Default is false." It is
+   * not sent, so a refused campaign create leaves no budget behind.
+   * `Services__MutateOperation` carries `campaignBudgetOperation` /
+   * `campaignOperation`; the answer's `mutateOperationResponses[]` carry
+   * `campaignBudgetResult` / `campaignResult`, each with a `resourceName`.
+   */
+  async createCampaignWithNewBudget(
+    customerId: string,
+    budget: Record<string, unknown>,
+    campaign: Record<string, unknown>,
+    context?: RequestContext,
+    validateOnly = false
+  ): Promise<unknown> {
+    await this.rateLimiter.consume(`gads:${customerId}`);
+    this.logger.debug(
+      { customerId, validateOnly },
+      "Creating a Google Ads campaign with a new campaign budget"
+    );
+    const tempBudget = tempCampaignBudgetResourceName(customerId);
+    return this.httpClient.fetch(`/customers/${customerId}/googleAds:mutate`, context, {
+      method: "POST",
+      body: JSON.stringify({
+        mutateOperations: [
+          { campaignBudgetOperation: { create: { ...budget, resourceName: tempBudget } } },
+          { campaignOperation: { create: { ...campaign, campaignBudget: tempBudget } } },
+        ],
+        ...(validateOnly ? { validateOnly: true } : {}),
+      }),
+    });
+  }
+
+  /**
+   * Validate {@link createCampaignWithNewBudget} with `validateOnly: true`.
+   * A failing field is named relative to the campaign (the budget's as
+   * `campaign_budget.<field>`).
+   */
+  async validateCampaignWithNewBudget(
+    customerId: string,
+    budget: Record<string, unknown>,
+    campaign: Record<string, unknown>,
+    context?: RequestContext
+  ): Promise<GAdsValidationVerdict> {
+    try {
+      await this.createCampaignWithNewBudget(customerId, budget, campaign, context, true);
+      return { valid: true };
+    } catch (error: unknown) {
+      return validationVerdictOf(error, campaignWithBudgetFieldPath);
+    }
+  }
+
+  /**
+   * The current bids of the given ad groups, one GAQL query for all of them
+   * (`gads_adjust_bids` dry run, #526). An id Google does not return is absent
+   * from the map. The ids must be numeric (they are interpolated into GAQL).
+   */
+  async readAdGroupBids(
+    customerId: string,
+    adGroupIds: string[],
+    context?: RequestContext
+  ): Promise<Map<string, AdGroupBids>> {
+    const ids = [...new Set(adGroupIds)];
+    if (ids.some((id) => !/^\d+$/.test(id))) {
+      throw new Error("readAdGroupBids: ad group ids must be numeric");
+    }
+    const query = `SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.cpc_bid_micros, ad_group.cpm_bid_micros FROM ad_group WHERE ad_group.id IN (${ids.join(", ")})`;
+    const { results } = await this.gaqlSearch(customerId, query, undefined, undefined, context);
+    const bids = new Map<string, AdGroupBids>();
+    for (const row of results as Array<Record<string, any>>) {
+      const ag = row.adGroup ?? {};
+      const id = ag.id?.toString();
+      if (!id) continue;
+      bids.set(id, {
+        adGroupId: id,
+        name: ag.name,
+        status: ag.status,
+        cpcBidMicros: ag.cpcBidMicros?.toString(),
+        cpmBidMicros: ag.cpmBidMicros?.toString(),
+      });
+    }
+    return bids;
+  }
+
+  /**
+   * Google's verdict on a batch of bid updates: the operations the real
+   * `gads_adjust_bids` would send (`bidUpdateOperation`), in one
+   * `adGroups:mutate` with `validateOnly: true` (#526). The caller keeps at
+   * most one update per ad group in a batch: Google refuses two operations on
+   * one resource in one request (`ID_EXISTS_IN_MULTIPLE_MUTATES`). Issue field paths stay
+   * as Google gave them (`operations[i]. …`), so each maps back to its row.
+   * A 400 is a refusal (see `GAdsValidationVerdict.googleAdsFailure`); any
+   * other failure is rethrown.
+   */
+  async validateBidAdjustments(
+    customerId: string,
+    adjustments: Array<{ adGroupId: string; cpcBidMicros?: string; cpmBidMicros?: string }>,
+    context?: RequestContext
+  ): Promise<GAdsValidationVerdict> {
+    await this.rateLimiter.consume(`gads:${customerId}`);
+    try {
+      await this.httpClient.fetch(buildMutateUrl("adGroup", customerId), context, {
+        method: "POST",
+        body: JSON.stringify({
+          operations: adjustments.map((a) => bidUpdateOperation(customerId, a)),
+          validateOnly: true,
+        }),
+      });
+      return { valid: true };
+    } catch (error: unknown) {
+      return validationVerdictOf(error, (fieldPath) => fieldPath);
     }
   }
 
@@ -590,28 +837,8 @@ export class GAdsService {
       cpmBidMicros?: string;
     }>,
     context?: RequestContext
-  ): Promise<{
-    results: Array<{
-      adGroupId: string;
-      adGroupName?: string;
-      success: boolean;
-      previousCpcBidMicros?: string;
-      previousCpmBidMicros?: string;
-      newCpcBidMicros?: string;
-      newCpmBidMicros?: string;
-      error?: string;
-    }>;
-  }> {
-    const results: Array<{
-      adGroupId: string;
-      adGroupName?: string;
-      success: boolean;
-      previousCpcBidMicros?: string;
-      previousCpmBidMicros?: string;
-      newCpcBidMicros?: string;
-      newCpmBidMicros?: string;
-      error?: string;
-    }> = [];
+  ): Promise<{ results: AdjustBidsRow[] }> {
+    const results: AdjustBidsRow[] = [];
 
     for (const adjustment of adjustments) {
       // The id is interpolated into GAQL and into the resource name, and an
@@ -621,10 +848,14 @@ export class GAdsService {
         results.push({
           adGroupId: adjustment.adGroupId,
           success: false,
+          outcome: "refused",
           error: `adGroupId must be a numeric ad group ID, got ${JSON.stringify(adjustment.adGroupId)}`,
         });
         continue;
       }
+      // Set just before the update leaves; a failure before it is a refusal
+      // (the read sent no write), a failure after it is classified by answer.
+      let updateSent = false;
       try {
         // 1. Read — fetch current ad group to capture previous bids
         const readQuery = `SELECT ad_group.id, ad_group.name, ad_group.cpc_bid_micros, ad_group.cpm_bid_micros FROM ad_group WHERE ad_group.id = ${adjustment.adGroupId}`;
@@ -640,6 +871,7 @@ export class GAdsService {
           results.push({
             adGroupId: adjustment.adGroupId,
             success: false,
+            outcome: "refused",
             error: `Ad group ${adjustment.adGroupId} not found in customer ${customerId}`,
           });
           continue;
@@ -651,42 +883,38 @@ export class GAdsService {
         const previousCpcBidMicros = adGroup.cpcBidMicros?.toString();
         const previousCpmBidMicros = adGroup.cpmBidMicros?.toString();
 
-        // 2. Modify — build update payload with only the bid fields being changed
-        const updateData: Record<string, unknown> = {};
-        const maskFields: string[] = [];
-
-        if (adjustment.cpcBidMicros !== undefined) {
-          updateData.cpcBidMicros = adjustment.cpcBidMicros;
-          maskFields.push("cpcBidMicros");
-        }
-
-        if (adjustment.cpmBidMicros !== undefined) {
-          updateData.cpmBidMicros = adjustment.cpmBidMicros;
-          maskFields.push("cpmBidMicros");
-        }
-
-        // 3. Write — call :mutate with update operation
-        const resourceName = buildResourceName("adGroup", customerId, adjustment.adGroupId);
+        // 2. Modify + 3. Write — only the bid fields being changed, the same
+        // operation the dry run validates.
         const mutateUrl = buildMutateUrl("adGroup", customerId);
 
+        updateSent = true;
         await this.rateLimiter.consume(`gads:${customerId}`);
 
-        await this.httpClient.fetch(mutateUrl, context, {
+        const answer = await this.httpClient.fetch(mutateUrl, context, {
           method: "POST",
           body: JSON.stringify({
-            operations: [
-              {
-                update: { ...updateData, resourceName },
-                updateMask: maskFields.join(","),
-              },
-            ],
+            operations: [bidUpdateOperation(customerId, adjustment)],
           }),
         });
+
+        // Only a result naming the ad group confirms the update.
+        if (mutateAnswerOutcome(answer, 1).state !== "applied") {
+          results.push({
+            adGroupId: adjustment.adGroupId,
+            adGroupName,
+            success: false,
+            outcome: "unknown",
+            error:
+              "Google Ads answered 2xx without a resource name for the update, so the bid change is not confirmed",
+          });
+          continue;
+        }
 
         results.push({
           adGroupId: adjustment.adGroupId,
           adGroupName,
           success: true,
+          outcome: "applied",
           previousCpcBidMicros,
           previousCpmBidMicros,
           newCpcBidMicros: adjustment.cpcBidMicros,
@@ -701,46 +929,15 @@ export class GAdsService {
         results.push({
           adGroupId: adjustment.adGroupId,
           success: false,
+          outcome: updateSent
+            ? gadsRowFailureOutcome(error)
+            : bulkRowOutcomeOfFailure(error, { dispatched: false }),
           error: errorMessage,
         });
       }
     }
 
     return { results };
-  }
-
-  // ─── Helpers ─────────────────────────────────────────────────────
-
-  /**
-   * Parse per-operation error messages from a Google Ads partial failure response.
-   * Returns a Map from operation index to error message string.
-   */
-  private parsePartialFailureErrors(result: Record<string, unknown>): Map<number, string> {
-    const errorsByIndex = new Map<number, string>();
-    const partialErrors = (result.partialFailureError as Record<string, unknown>) ?? null;
-    if (!partialErrors) return errorsByIndex;
-
-    const errorDetails = (partialErrors.details ?? []) as Array<Record<string, unknown>>;
-    for (const detail of errorDetails) {
-      const errors = (detail?.errors ?? []) as Array<Record<string, unknown>>;
-      for (const err of errors) {
-        const location = err?.location as Record<string, unknown> | undefined;
-        const fieldPathElements = (location?.fieldPathElements ?? []) as Array<
-          Record<string, unknown>
-        >;
-        const opElement = fieldPathElements.find(
-          (el) => el.fieldName === "operations" && el.index != null
-        );
-        const opIndex = opElement ? Number(opElement.index) : -1;
-        const message =
-          (err?.message as string) ??
-          (err?.errorCode ? JSON.stringify(err.errorCode) : "Unknown error");
-        if (opIndex >= 0) {
-          errorsByIndex.set(opIndex, message);
-        }
-      }
-    }
-    return errorsByIndex;
   }
 
   // ─── Bulk Operations ──────────────────────────────────────────────
@@ -755,7 +952,7 @@ export class GAdsService {
     entityIds: string[],
     status: "ENABLED" | "PAUSED" | "REMOVED",
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityId: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: BulkStatusRow[] }> {
     await this.rateLimiter.consume(`gads:${customerId}`);
 
     this.logger.debug(
@@ -766,12 +963,14 @@ export class GAdsService {
     const config = getEntityConfig(entityType);
     const mutateUrl = buildMutateUrl(entityType, customerId);
 
-    // Reject entity types without a status field (e.g., campaignBudget, asset)
+    // Reject entity types without a status field (e.g., campaignBudget, asset).
+    // Decided locally, before any request: a refusal.
     if (!config.statusField && status !== "REMOVED") {
       return {
         results: entityIds.map((entityId) => ({
           entityId,
           success: false,
+          outcome: "refused" as const,
           error: `Entity type "${entityType}" does not have a status field and cannot be set to ${status}`,
         })),
       };
@@ -781,92 +980,83 @@ export class GAdsService {
     const statusFieldParts = (config.statusField || "").split(".");
     const statusProperty = statusFieldParts[statusFieldParts.length - 1] || "status";
 
-    if (status === "REMOVED") {
-      // Use remove operations for REMOVED status
-      const operations = entityIds.map((entityId) => ({
-        remove: buildResourceName(entityType, customerId, entityId),
-      }));
-
-      try {
-        const result = (await this.httpClient.fetch(mutateUrl, context, {
-          method: "POST",
-          body: JSON.stringify({ operations, partialFailure: true }),
-        })) as Record<string, unknown>;
-
-        // Parse per-operation errors from partial failure details
-        const errorsByIndex = this.parsePartialFailureErrors(result);
-        const mutateResults = (result.results as Array<Record<string, unknown>>) || [];
-
-        return {
-          results: entityIds.map((entityId, idx) => {
-            const error = errorsByIndex.get(idx);
-            if (error) {
-              return { entityId, success: false, error };
-            }
-            const resultEntry = mutateResults[idx];
-            const hasResult = resultEntry && Object.keys(resultEntry).length > 0;
-            return {
-              entityId,
-              success: hasResult,
-              error: !hasResult ? "Operation produced no result" : undefined,
-            };
-          }),
-        };
-      } catch (error: unknown) {
-        const errorMessage = (error as { message?: string })?.message ?? String(error);
-        return {
-          results: entityIds.map((entityId) => ({
-            entityId,
-            success: false,
-            error: errorMessage,
-          })),
-        };
-      }
-    }
-
-    // For ENABLED/PAUSED, use update operations
-    const operations = entityIds.map((entityId) => ({
-      update: {
-        resourceName: buildResourceName(entityType, customerId, entityId),
-        [statusProperty]: status,
-      },
-      updateMask: statusProperty,
-    }));
+    // REMOVED uses remove operations; ENABLED/PAUSED use update operations.
+    const operations =
+      status === "REMOVED"
+        ? entityIds.map((entityId) => ({
+            remove: buildResourceName(entityType, customerId, entityId),
+          }))
+        : entityIds.map((entityId) => ({
+            update: {
+              resourceName: buildResourceName(entityType, customerId, entityId),
+              [statusProperty]: status,
+            },
+            updateMask: statusProperty,
+          }));
 
     try {
+      // `partialFailure: true`: the 200 answer names each operation that failed,
+      // so one row's failure never reads as the batch's.
       const result = (await this.httpClient.fetch(mutateUrl, context, {
         method: "POST",
         body: JSON.stringify({ operations, partialFailure: true }),
       })) as Record<string, unknown>;
 
-      // Parse per-operation errors from partial failure details
-      const errorsByIndex = this.parsePartialFailureErrors(result);
-      const mutateResults = (result.results as Array<Record<string, unknown>>) || [];
-
+      const partial = partialFailureErrors(result);
       return {
-        results: entityIds.map((entityId, idx) => {
-          const error = errorsByIndex.get(idx);
-          if (error) {
-            return { entityId, success: false, error };
-          }
-          const resultEntry = mutateResults[idx];
-          const hasResult = resultEntry && Object.keys(resultEntry).length > 0;
-          return {
-            entityId,
-            success: hasResult,
-            error: !hasResult ? "Operation produced no result" : undefined,
-          };
+        results: entityIds.map((entityId, idx): BulkStatusRow => {
+          const row = mutateRowOutcome(result, idx, partial);
+          return row.outcome === "applied"
+            ? { entityId, success: true, outcome: "applied" }
+            : { entityId, success: false, outcome: row.outcome, error: row.error };
         }),
       };
     } catch (error: unknown) {
       const errorMessage = (error as { message?: string })?.message ?? String(error);
+      // Sent with `partialFailure: true`: an error answer is never a refusal.
+      const outcome = gadsRowFailureOutcome(error, true, true);
       return {
         results: entityIds.map((entityId) => ({
           entityId,
           success: false,
+          outcome,
           error: errorMessage,
         })),
       };
     }
   }
+}
+
+/**
+ * A thrown `validateOnly` mutate as a verdict. Only a 400 is Google Ads
+ * judging the payload. A 401/403/429/5xx says nothing about validity, so it is
+ * rethrown instead of being reported as "payload invalid" (the governed dry
+ * runs already treat a thrown validate as a failure to validate, not a
+ * verdict). One entry per Google Ads error, each naming the failing field
+ * (through `fieldOf`) when Google gives one. Without the parsed errors, the
+ * message carries parseGAdsErrors' summary ("[code] message (at path); …").
+ */
+function validationVerdictOf(
+  error: unknown,
+  fieldOf: (fieldPath: string) => string
+): GAdsValidationVerdict {
+  const httpStatus = (error as { data?: { httpStatus?: number } } | null)?.data?.httpStatus;
+  if (httpStatus !== 400) {
+    throw error;
+  }
+  const data = (error as { data?: { googleAdsErrors?: unknown; googleStatus?: unknown } }).data;
+  const googleAdsFailure = typeof data?.googleStatus === "string";
+  const details = data?.googleAdsErrors;
+  if (Array.isArray(details) && details.length > 0) {
+    const issues = (details as GAdsErrorDetail[]).map((d) => {
+      const field = d.fieldPath ? fieldOf(d.fieldPath) : "";
+      return {
+        field,
+        message: `[${d.code}] ${d.message}${d.fieldPath ? ` (at ${d.fieldPath})` : ""}`,
+      };
+    });
+    return { valid: false, errors: issues.map((i) => i.message), issues, googleAdsFailure };
+  }
+  const errorMessage = (error as { message?: string })?.message ?? String(error);
+  return { valid: false, errors: [errorMessage], googleAdsFailure };
 }

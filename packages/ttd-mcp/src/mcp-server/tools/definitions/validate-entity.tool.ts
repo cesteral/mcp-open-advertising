@@ -28,6 +28,7 @@ import {
   OPTIONAL_ENUM_FIELDS,
   READ_ONLY_FIELDS,
   POSITIVE_NUMBER_FIELDS,
+  findTtdCreateRuleViolations,
 } from "../../resources/utils/field-rules.js";
 
 // ---------------------------------------------------------------------------
@@ -121,6 +122,11 @@ export async function validateEntityLogic(
 
   if (mode === "create") {
     issues.push(...validateRequiredFieldsStructured(data, rules));
+    for (const { field, message } of findTtdCreateRuleViolations(entityType, data)) {
+      if (!issues.some((issue) => issue.field === field)) {
+        issues.push({ field, code: "missing", message, severity: "error" });
+      }
+    }
 
     // Campaign-specific: Budget must have Amount and CurrencyCode
     if (entityType === "campaign" && data.Budget && typeof data.Budget === "object") {

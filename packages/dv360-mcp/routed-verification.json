@@ -1,0 +1,13 @@
+{
+  "package": "dv360-mcp",
+  "tools": {
+    "dv360_manage_custom_bidding_rules": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/dv360-mcp 5.2.2)."
+    },
+    "dv360_manage_custom_bidding_script": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/dv360-mcp 5.2.2)."
+    }
+  }
+}

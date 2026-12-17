@@ -917,12 +917,19 @@ describe("snapchat_bulk_create_entities → ONE POST carrying every item", () =>
     });
     expect(snapRequests()).toHaveLength(1);
     expect(out.results).toEqual([
-      { index: 0, success: true, entity: { id: "new-1", name: "A" }, error: undefined },
+      {
+        index: 0,
+        success: true,
+        entity: { id: "new-1", name: "A" },
+        error: undefined,
+        outcome: "applied",
+      },
       {
         index: 1,
         success: false,
         entity: undefined,
         error: "daily_budget_micro below minimum",
+        outcome: "unknown",
       },
     ]);
     expect(remaining()).toBe(LIMIT - 3);
@@ -971,7 +978,9 @@ describe("snapchat_adjust_bids → read-modify-write of bid_micro per ad squad",
     expect(req.url).toBe(`${API}/v1/campaigns/${CAMP}/adsquads`);
     expectSnapJson(req, { body: true });
     expect(req.body).toEqual({ adsquads: [merged(SQUAD, { bid_micro: 1_500_000 })] });
-    expect(out.results).toEqual([{ adGroupId: SQUAD, success: true, previousBid: 1, newBid: 1.5 }]);
+    expect(out.results).toEqual([
+      { adGroupId: SQUAD, success: true, previousBid: 1, newBid: 1.5, outcome: "applied" },
+    ]);
     expect(remaining()).toBe(LIMIT - 2 - 3 - 1);
   });
 

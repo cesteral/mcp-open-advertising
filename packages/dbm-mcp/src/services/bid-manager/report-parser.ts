@@ -33,38 +33,107 @@ export interface ParsedRow {
 }
 
 // =============================================================================
-// Generic CSV Parser
+// Bid Manager report layout
 // =============================================================================
 
 /**
- * Generic CSV to JSON parser for Bid Manager reports.
+ * A Bid Manager CSV report is not a plain table: the data is followed by a
+ * totals row and a metadata footer. Layout observed live on 2026-12-11
+ * (STANDARD query, `format: CSV`, Bid Manager API v2; structure only):
  *
- * Delegates CSV tokenization to the shared `parseCSV` helper (quote/CRLF/BOM
- * handling), then applies the DBM-specific "drop any row where a non-nullable
- * field is empty" filter that discards Bid Manager's summary/footer rows.
+ *   Date,Impressions,Clicks                    <- header
+ *   2026/12/01,1234,56                         <- data rows
+ *   ...
+ *   ,98765,4321                                <- totals: every dimension column
+ *                                                 empty, metrics summed (a metric
+ *                                                 that cannot be summed, e.g. cost
+ *                                                 across currencies, is empty too)
+ *                                              <- blank line: end of data
+ *   Report Time:,2026/12/11 10:00 GMT          <- key/value metadata footer
+ *   Date Range:,2026/12/04 to 2026/12/10
+ *   Group By:,Date                             (one line per groupBy)
+ *   MRC Accredited Metrics,"Clicks(...)",Active View metrics are accredited ...
+ *   "Reporting numbers from the previous month are finalized ..."
+ *   Filter by Partner ID:,<name> (<id>),...    (as many fields as partners)
+ *
+ * A report with no rows has the header, the blank line, then
+ * `No data returned by the reporting service.` and the same footer.
+ *
+ * The footer lines are comma-separated too, so a narrow report reads them as
+ * rows with every column filled (`{Date: "Filter by Partner ID:", ...}`).
+ * Data therefore ends at the first blank line, and the totals row is dropped
+ * by position: the last row, when its first (dimension) column is empty.
+ */
+export interface BidManagerReportTable {
+  headers: string[];
+  rows: Record<string, string>[];
+}
+
+/** Physical lines of a CSV document; a quoted field may span lines. */
+function splitPhysicalLines(text: string): string[] {
+  const lines: string[] = [];
+  let current = "";
+  let inQuotes = false;
+  for (const ch of text) {
+    if (ch === '"') inQuotes = !inQuotes;
+    if (ch === "\n" && !inQuotes) {
+      lines.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current.length > 0) lines.push(current);
+  return lines;
+}
+
+/**
+ * Parse a Bid Manager CSV report into its header and data rows only: the
+ * totals row, the blank separator and the metadata footer are not data (see
+ * the layout above). Every consumer of report CSV goes through this.
  *
  * Bid Manager reports are always comma-delimited, matching the shared parser.
  */
-export function csvToJson(csv: string, nullableFields: string[] = []): Record<string, string>[] {
-  const { headers, rows } = sharedParseCSV(csv);
-  if (headers.length === 0) return [];
+export function parseBidManagerReport(csv: string): BidManagerReportTable {
+  let text = csv.charCodeAt(0) === 0xfeff ? csv.slice(1) : csv;
+  text = text.replace(/\r\n/g, "\n");
 
-  const nullable = new Set(nullableFields);
-  return rows
-    .map((record) => {
-      const cleaned: Record<string, string> = {};
-      let allFieldsHaveValues = true;
-      for (const header of headers) {
-        const value = (record[header] ?? "").trim();
-        if (value === "" && !nullable.has(header)) {
-          allFieldsHaveValues = false;
-        } else {
-          cleaned[header] = value;
-        }
-      }
-      return allFieldsHaveValues ? cleaned : null;
-    })
-    .filter((row): row is Record<string, string> => row !== null);
+  const lines = splitPhysicalLines(text);
+  // Skip blank lines before the header, then cut at the first blank line after it.
+  const headerIndex = lines.findIndex((line) => line.trim() !== "");
+  if (headerIndex === -1) return { headers: [], rows: [] };
+  const endIndex = lines.findIndex((line, i) => i > headerIndex && line.trim() === "");
+  const hasFooter = endIndex !== -1;
+  const section = lines.slice(headerIndex, hasFooter ? endIndex : undefined).join("\n");
+
+  const { headers, rows } = sharedParseCSV(section);
+  if (headers.length === 0) return { headers: [], rows: [] };
+
+  const cleaned = rows.map((record) => {
+    const out: Record<string, string> = {};
+    for (const header of headers) out[header] = (record[header] ?? "").trim();
+    return out;
+  });
+
+  // The totals row is the last row before the blank line, and its dimension
+  // columns are empty. Every report has at least one groupBy and Bid Manager
+  // writes groupBy columns first, so the first column is a dimension. A file
+  // that ends without the blank line and footer (cut off, or another report
+  // layout) is held to the same rule: a last row with an empty first column is
+  // the totals row, and counting it as data would double every total.
+  const firstHeader = headers[0]!;
+  const last = cleaned[cleaned.length - 1];
+  if (last && last[firstHeader] === "") cleaned.pop();
+
+  return { headers, rows: cleaned };
+}
+
+/**
+ * Bid Manager report rows as records keyed by column header (data rows only;
+ * see {@link parseBidManagerReport}). Empty cells are kept as "".
+ */
+export function csvToJson(csv: string): Record<string, string>[] {
+  return parseBidManagerReport(csv).rows;
 }
 
 // =============================================================================
@@ -98,7 +167,15 @@ export function parseIntValue(value: string | undefined): number {
 }
 
 /**
- * Parse date from various formats into YYYY-MM-DD
+ * Parse a report's time bucket into an ISO 8601 form that sorts as text.
+ *
+ * Bid Manager writes its own formats (seen live, 2026-12-11): a day as
+ * `2026/12/04`, a FILTER_WEEK bucket as `2026/11/29 - 2026/12/05`, a
+ * FILTER_MONTH bucket as `2026/12`. They become:
+ *   - day   → `YYYY-MM-DD`
+ *   - week  → `YYYY-MM-DD`, the week's first day (which can fall before the
+ *             requested start date when the range starts mid-week)
+ *   - month → `YYYY-MM`
  */
 export function parseDateValue(value: string | undefined): string | undefined {
   if (!value || value === "" || value === "-") return undefined;
@@ -107,6 +184,14 @@ export function parseDateValue(value: string | undefined): string | undefined {
 
   // YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) return cleaned;
+
+  // Bid Manager day (YYYY/MM/DD) or week (YYYY/MM/DD - YYYY/MM/DD): the (first) day
+  const bmDay = /^(\d{4})\/(\d{2})\/(\d{2})(?:\s*-\s*\d{4}\/\d{2}\/\d{2})?$/.exec(cleaned);
+  if (bmDay) return `${bmDay[1]}-${bmDay[2]}-${bmDay[3]}`;
+
+  // Bid Manager month (YYYY/MM)
+  const bmMonth = /^(\d{4})\/(\d{2})$/.exec(cleaned);
+  if (bmMonth) return `${bmMonth[1]}-${bmMonth[2]}`;
 
   // MM/DD/YYYY
   if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(cleaned)) {

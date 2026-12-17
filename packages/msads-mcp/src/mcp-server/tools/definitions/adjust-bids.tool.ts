@@ -12,7 +12,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
+import { withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -98,6 +104,9 @@ export const AdjustBidsOutputSchema = z
           entityId: z.string(),
           success: z.boolean(),
           error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's write did: `applied` when Microsoft Ads' answer confirms it, `refused` when nothing was sent for it (the entity was not found on the read), otherwise `unknown` (an item listed in PartialErrors, a 2xx that does not confirm it)."
+          ),
         })
       )
       .describe("Per-adjustment outcome, in the order of `adjustments`"),
@@ -119,6 +128,11 @@ export const AdjustBidsOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `adjust_bids` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any request stopped it (validation, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bid adjustment result");
 
@@ -152,90 +166,98 @@ export async function adjustBidsLogic(
     };
   }
 
-  const scopeErrors = validateScope(input);
-  if (scopeErrors.length > 0) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Invalid bid adjustment: ${scopeErrors.map((e) => e.message).join("; ")}`
+  return withMsAdsWriteOutcome(async (markDispatched) => {
+    const scopeErrors = validateScope(input);
+    if (scopeErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid bid adjustment: ${scopeErrors.map((e) => e.message).join("; ")}`
+      );
+    }
+
+    const confirmed = await elicitBidChangeConfirmation({
+      count: input.adjustments.length,
+      entityLabel: input.entityType,
+      summary: "Applying bid changes via read-modify-write.",
+      impactPreview: input.adjustments.map((a) => a.entityId),
+      sdkContext,
+    });
+    if (!confirmed) {
+      return {
+        confirmed: false,
+        declineReason: "user_declined",
+        results: [],
+        entityType: input.entityType,
+        totalRequested: 0,
+        successCount: 0,
+        failureCount: 0,
+        timestamp: new Date().toISOString(),
+        dispatchedCapability,
+        writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
+      };
+    }
+
+    const { msadsService } = resolveSessionServices(sdkContext);
+    const queryParams: Record<string, unknown> = {};
+
+    if (input.scope?.campaignId) {
+      queryParams.CampaignId = Number(input.scope.campaignId);
+    }
+    if (input.scope?.adGroupId) {
+      queryParams.AdGroupId = Number(input.scope.adGroupId);
+    }
+
+    // The service reads the entities first; a failure of that read is marked as
+    // sent-nothing, so it reads as a refusal rather than a failed write.
+    markDispatched();
+    const { response, results } = await msadsService.adjustBids(
+      input.entityType as MsAdsEntityType,
+      input.adjustments,
+      queryParams,
+      context
     );
-  }
 
-  const confirmed = await elicitBidChangeConfirmation({
-    count: input.adjustments.length,
-    entityLabel: input.entityType,
-    summary: "Applying bid changes via read-modify-write.",
-    impactPreview: input.adjustments.map((a) => a.entityId),
-    sdkContext,
-  });
-  if (!confirmed) {
-    return {
-      confirmed: false,
-      declineReason: "user_declined",
-      results: [],
-      entityType: input.entityType,
-      totalRequested: 0,
-      successCount: 0,
-      failureCount: 0,
-      timestamp: new Date().toISOString(),
-      dispatchedCapability,
+    // Microsoft Ads returns HTTP 200 even when bids are rejected (PartialErrors),
+    // and entities missing on read are never sent. The service resolves both to a
+    // per-adjustment outcome; report those instead of blanket success. The raw
+    // Update response is kept as-is and `adjustmentResults` is added beside it —
+    // its PartialErrors[].Index counts only the entities actually submitted, so it
+    // cannot be read against `adjustments` on its own.
+    const succeeded = results.filter((r) => r.success).length;
+    const failed = results.length - succeeded;
+    const rawResponse: Record<string, unknown> =
+      response && typeof response === "object" ? (response as Record<string, unknown>) : {};
+
+    const effect: EffectResult = {
+      effectKind: "bids_adjusted",
+      summary: {
+        entity_label: input.entityType,
+        requested: input.adjustments.length,
+        succeeded,
+        failed,
+        partial_success: succeeded > 0 && failed > 0,
+      },
     };
-  }
 
-  const { msadsService } = resolveSessionServices(sdkContext);
-  const queryParams: Record<string, unknown> = {};
-
-  if (input.scope?.campaignId) {
-    queryParams.CampaignId = Number(input.scope.campaignId);
-  }
-  if (input.scope?.adGroupId) {
-    queryParams.AdGroupId = Number(input.scope.adGroupId);
-  }
-
-  const { response, results } = await msadsService.adjustBids(
-    input.entityType as MsAdsEntityType,
-    input.adjustments,
-    queryParams,
-    context
-  );
-
-  // Microsoft Ads returns HTTP 200 even when bids are rejected (PartialErrors),
-  // and entities missing on read are never sent. The service resolves both to a
-  // per-adjustment outcome; report those instead of blanket success. The raw
-  // Update response is kept as-is and `adjustmentResults` is added beside it —
-  // its PartialErrors[].Index counts only the entities actually submitted, so it
-  // cannot be read against `adjustments` on its own.
-  const succeeded = results.filter((r) => r.success).length;
-  const failed = results.length - succeeded;
-  const rawResponse: Record<string, unknown> =
-    response && typeof response === "object" ? (response as Record<string, unknown>) : {};
-
-  const effect: EffectResult = {
-    effectKind: "bids_adjusted",
-    summary: {
-      entity_label: input.entityType,
-      requested: input.adjustments.length,
-      succeeded,
-      failed,
-      partial_success: succeeded > 0 && failed > 0,
-    },
-  };
-
-  return {
-    confirmed: true,
-    results: results.map((r) => ({
-      entityId: r.entityId,
-      success: r.success,
-      ...(r.error ? { error: r.error } : {}),
-    })),
-    response: rawResponse,
-    entityType: input.entityType,
-    totalRequested: input.adjustments.length,
-    successCount: succeeded,
-    failureCount: failed,
-    timestamp: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
+    return {
+      confirmed: true,
+      results: results.map((r) => ({
+        entityId: r.entityId,
+        success: r.success,
+        ...(r.error ? { error: r.error } : {}),
+        outcome: r.outcome,
+      })),
+      response: rawResponse,
+      entityType: input.entityType,
+      totalRequested: input.adjustments.length,
+      successCount: succeeded,
+      failureCount: failed,
+      timestamp: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: bulkWriteOutcome(results),
+    };
+  });
 }
 
 /** The parent the Update body needs (`updatekeywords.md` AdGroupId, `updateadgroups.md` CampaignId). */
@@ -350,6 +372,8 @@ export const adjustBidsTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.adjust_bids.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -373,7 +397,7 @@ export const adjustBidsTool = {
   responseFormatter: adjustBidsResponseFormatter,
   // results[].error and response carry the raw Microsoft response (BatchErrors/PartialErrors text) and is printed in block 0. dryRun is symbolic over caller input (no read), so it is not declared.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.response"],
+    structuredPaths: ["$.results", "$.response", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

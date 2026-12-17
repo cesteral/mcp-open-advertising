@@ -23,8 +23,7 @@ describe("ttd-mcp testkit conformance", () => {
   it("ships at least one fixture per round-3 (operation, entityKind) pair", () => {
     const pairs = new Set(fixtures.map((fx) => `${fx.operation}::${fx.entityKind}`));
     expect(pairs).toContain("update_budget::campaign");
-    expect(pairs).toContain("pause::campaign");
-    expect(pairs).toContain("resume::campaign");
+    // TTD has no paused state for a campaign, so there is no campaign pair.
     expect(pairs).toContain("pause::adGroup");
     expect(pairs).toContain("resume::adGroup");
   });

@@ -23,7 +23,7 @@ import {
   getGettableEntityTypeEnum,
   getSupportedEntityTypes,
   getUpdatableEntityTypeEnum,
-  interpolatePath,
+  encodePathSegment,
 } from "../../src/mcp-server/tools/utils/entity-mapping.js";
 import { unifiedEntityPath } from "../../src/services/amazon-dsp/amazon-dsp-api-contract.js";
 
@@ -69,18 +69,11 @@ describe("Amazon DSP entity mapping (Unified API)", () => {
     }
   });
 
-  it("orders and line items keep the LEGACY archive fallback, clearly separate", () => {
-    expect(getEntityContract("order").legacyArchive).toEqual({
-      pathTemplate: "/dsp/orders/{entityId}",
-      mediaType: "application/vnd.dsporders.v2.2+json",
-    });
-    expect(getEntityContract("lineItem").legacyArchive).toEqual({
-      pathTemplate: "/dsp/lineItems/{entityId}",
-      mediaType: "application/vnd.dsplineitems.v3.1+json",
-    });
-    for (const t of ["creative", "target", "creativeAssociation"] as const) {
-      expect(getEntityContract(t).legacyArchive, t).toBeUndefined();
+  it("orders, line items and creatives cannot be removed (no delete, no ARCHIVED, legacy route gone)", () => {
+    for (const t of ["order", "lineItem", "creative"] as const) {
+      expect(getEntityContract(t).deleteUnsupportedReason, t).toMatch(/ARCHIVED/);
     }
+    expect(getEntityContract("order").deleteUnsupportedReason).toMatch(/no longer routed/);
   });
 
   it("capability enums follow the spec's operation set", () => {
@@ -105,13 +98,8 @@ describe("Amazon DSP entity mapping (Unified API)", () => {
       "creative",
       "creativeAssociation",
     ]);
-    // No delete/ads and no ARCHIVED update state.
-    expect(getDeletableEntityTypeEnum()).toEqual([
-      "order",
-      "lineItem",
-      "target",
-      "creativeAssociation",
-    ]);
+    // No delete for campaigns / ad groups / ads and no ARCHIVED update state.
+    expect(getDeletableEntityTypeEnum()).toEqual(["target", "creativeAssociation"]);
     expect(getDuplicableEntityTypeEnum()).toEqual([
       "order",
       "lineItem",
@@ -149,27 +137,15 @@ describe("Amazon DSP entity mapping (Unified API)", () => {
     });
   });
 
-  describe("interpolatePath (legacy archive path)", () => {
-    it("replaces {entityId}", () => {
-      expect(interpolatePath("/dsp/orders/{entityId}", { entityId: "ord_1" })).toBe(
-        "/dsp/orders/ord_1"
-      );
-    });
-
+  describe("encodePathSegment", () => {
     it("URI-encodes IDs so they cannot rewrite the upstream path", () => {
-      expect(interpolatePath("/dsp/orders/{entityId}", { entityId: "../advertisers" })).toBe(
-        "/dsp/orders/..%2Fadvertisers"
-      );
-      expect(interpolatePath("/dsp/orders/{entityId}", { entityId: "a?b#c" })).toBe(
-        "/dsp/orders/a%3Fb%23c"
-      );
+      expect(encodePathSegment("../advertisers", "accountId")).toBe("..%2Fadvertisers");
+      expect(encodePathSegment("a?b#c", "accountId")).toBe("a%3Fb%23c");
     });
 
     it("rejects dot-segment and empty IDs", () => {
       for (const bad of ["..", ".", ""]) {
-        expect(() => interpolatePath("/dsp/orders/{entityId}", { entityId: bad })).toThrow(
-          /Invalid entityId/
-        );
+        expect(() => encodePathSegment(bad, "accountId")).toThrow(/Invalid accountId/);
       }
     });
   });

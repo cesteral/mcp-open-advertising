@@ -44,7 +44,7 @@ export function getEntityUpdateWorkflowMessage(args?: Record<string, string>): s
 }
 \`\`\`
 
-## Step 2: Validate Changes (Dry Run)
+## Step 2: Validate Changes (no API call)
 
 \`\`\`json
 {
@@ -59,7 +59,7 @@ export function getEntityUpdateWorkflowMessage(args?: Record<string, string>): s
 
 ## Step 3: Apply Update
 
-Send only the changed fields (use \`dry_run: true\` first to preview the merged result):
+Send only the changed fields (Preview change first to see the merged result):
 
 \`\`\`json
 {

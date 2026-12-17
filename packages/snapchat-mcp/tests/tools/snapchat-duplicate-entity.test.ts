@@ -58,7 +58,8 @@ describe("snapchat_duplicate_entity", () => {
       { adAccountId: "acct-1" },
       "src-1",
       undefined,
-      ctx
+      ctx,
+      { onSend: expect.any(Function) }
     );
     expect(result.newEntity).toEqual({ id: "new-1", name: "Copy", status: "PAUSED" });
     expect(result.sourceEntityId).toBe("src-1");

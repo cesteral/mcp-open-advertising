@@ -37,7 +37,9 @@ describe("tiktok_adjust_bids governance contract (effect class)", () => {
         costPerItem,
       }),
       adjustBids: vi.fn().mockResolvedValue({
-        results: [{ adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5 }],
+        results: [
+          { adGroupId: "ag-1", success: true, previousBid: 1, newBid: 1.5, outcome: "applied" },
+        ],
       }),
     };
     mockResolveSessionServices.mockReturnValue({ tiktokService: svc, boundAdvertiserId: "1" });

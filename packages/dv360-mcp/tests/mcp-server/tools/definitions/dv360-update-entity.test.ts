@@ -261,7 +261,8 @@ describe("dv360_update_entity", () => {
         expect.objectContaining({ entityStatus: "ENTITY_STATUS_PAUSED" }),
         "entityStatus",
         expect.any(Object),
-        expect.any(Object) // currentEntity passed to avoid redundant GET
+        expect.any(Object), // currentEntity passed to avoid redundant GET
+        expect.any(Function) // onDispatch
       );
     });
 

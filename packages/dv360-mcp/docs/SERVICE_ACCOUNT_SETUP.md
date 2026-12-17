@@ -1,5 +1,7 @@
 # DV360 Service Account Setup Guide
 
+> To run stdio mode as your own Google user instead of a service account, see [OAUTH_USER_SETUP.md](./OAUTH_USER_SETUP.md).
+
 This guide walks you through creating and configuring a Google Cloud service account for DV360 API access.
 
 ## Overview

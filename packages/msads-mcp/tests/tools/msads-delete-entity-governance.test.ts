@@ -34,7 +34,7 @@ describe("msads_delete_entity governance contract (effect class)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     svc = { deleteEntity: vi.fn().mockResolvedValue({ ok: true }) };
-    mockResolveSessionServices.mockReturnValue({ msadsService: svc });
+    mockResolveSessionServices.mockReturnValue({ boundAccountId: "987654321", msadsService: svc });
     mockElicit.mockResolvedValue(true);
   });
 

@@ -56,7 +56,10 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
     // amazon-dsp's budget is 2, not 3, and its predicate omits 429.
     retryDescriptor: {
       maxRetries: META_RETRY_CONFIG.maxRetries,
+      confirmsPlatformThrottle: true,
     },
+    // cesteral-governance-layer#3689: the card's worst-case write duration is derived from this config.
+    writeDuration: { retryConfig: META_RETRY_CONFIG },
     createSessionForAuth: createSessionForAuthWithEnvFallback({
       sessionServiceStore,
       adapterFromAuth: (authResult) =>

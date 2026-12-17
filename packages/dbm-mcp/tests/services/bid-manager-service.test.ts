@@ -6,10 +6,13 @@ import type { AppConfig } from "../../src/config/index.js";
 // ---------------------------------------------------------------------------
 
 vi.mock("../../src/services/bid-manager/report-parser.js", () => ({
-  csvToJson: vi.fn().mockReturnValue([
-    { impressions: "1000", clicks: "50" },
-    { impressions: "2000", clicks: "100" },
-  ]),
+  parseBidManagerReport: vi.fn().mockReturnValue({
+    headers: ["impressions", "clicks"],
+    rows: [
+      { impressions: "1000", clicks: "50" },
+      { impressions: "2000", clicks: "100" },
+    ],
+  }),
   parseCSVToDeliveryMetrics: vi.fn().mockReturnValue({
     impressions: 10000,
     clicks: 200,
@@ -749,6 +752,43 @@ describe("BidManagerService", () => {
       expect(error.message).toContain("Metric METRIC_FOO is not compatible");
       expect(error.code).toBe(-32602); // InvalidParams
       expect(mockClient.queries.create).toHaveBeenCalledOnce();
+    });
+
+    it("tells the caller to group by currency when Bid Manager requires it", async () => {
+      // Bid Manager's 400 for an advertiser-currency metric without the
+      // FILTER_ADVERTISER_CURRENCY dimension (message as seen live).
+      mockClient.queries.create.mockRejectedValue(
+        googleApiError(400, "Advertiser Currency must be included as a dimension.")
+      );
+
+      const { error } = await settle(service.executeQueryWithRetry(createQuerySpec(), fastOptions));
+
+      expect(error).toBeInstanceOf(QueryCreationError);
+      expect(error.code).toBe(-32602); // InvalidParams
+      expect(error.message).toContain("Advertiser Currency must be included as a dimension.");
+      expect(error.message).toContain("Add FILTER_ADVERTISER_CURRENCY to groupBys");
+      expect(error.data).toMatchObject({
+        httpStatus: 400,
+        nextAction: expect.stringContaining("FILTER_ADVERTISER_CURRENCY"),
+      });
+    });
+
+    it("names the partner-currency dimension for a partner-currency metric", async () => {
+      mockClient.queries.create.mockRejectedValue(
+        googleApiError(400, "Partner Currency must be included as a dimension.")
+      );
+
+      const { error } = await settle(service.executeQueryWithRetry(createQuerySpec(), fastOptions));
+
+      expect(error.message).toContain("Add FILTER_PARTNER_CURRENCY to groupBys");
+    });
+
+    it("adds no hint to an unrelated 400", async () => {
+      mockClient.queries.create.mockRejectedValue(googleApiError(400, "Invalid filter value"));
+
+      const { error } = await settle(service.executeQueryWithRetry(createQuerySpec(), fastOptions));
+
+      expect(error.data).toEqual({ httpStatus: 400 });
     });
 
     it("does not retry 401/403 and keeps the auth code", async () => {

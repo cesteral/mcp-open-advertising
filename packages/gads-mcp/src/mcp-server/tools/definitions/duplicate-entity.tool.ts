@@ -4,10 +4,14 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getDuplicateEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  assertMutateOpSupported,
+  getDuplicateEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { runGAdsDuplicateDryRun, resolveGAdsDuplicateCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
-import { buildGAdsDuplicateCopy } from "../utils/duplicate-copy.js";
+import { buildGAdsDuplicateCopy, planDuplicateBudget } from "../utils/duplicate-copy.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -15,7 +19,17 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   createLogger,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import {
+  gadsRequestId,
+  gadsWriteOutcomeOptions,
+  googleAdsMutateAnswerOutcome,
+  mutateAnswerOutcome,
+  resourceNameOfMutateResult,
+} from "../../../services/gads/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -35,8 +49,13 @@ const TOOL_DESCRIPTION = `Duplicate a Google Ads entity (copy it).
 
 Creates a copy of the entity (clone via read + create — Google Ads has no native copy op).
 Reads the source with GAQL, strips the server-assigned id/resourceName, and creates a new
-entity via the :mutate endpoint. The copy reuses the source's shared budget. Use \`options\`
-(e.g. \`{ "name": "Copy of …" }\`) to rename or re-state the copy; a \`null\` value removes a field.
+entity via the :mutate endpoint. Use \`options\` (e.g. \`{ "name": "Copy of …" }\`) to rename or
+re-state the copy; a \`null\` value removes a field.
+
+**Budget:** an explicitly shared source budget is reused. Otherwise (Google lets only a shared
+budget serve more than one campaign) the copy gets its own new budget with the source's amount,
+created together with the copy in one atomic request. \`options.campaignBudget\` (a budget
+resource name) overrides both.
 
 **The copy is always created \`PAUSED\`**, whatever the source's status, so it cannot spend
 until you enable it with \`gads_update_entity\` or \`gads_bulk_update_status\`. A \`status\` in
@@ -51,10 +70,22 @@ its default start). A source \`endDateTime\` that may already have passed is ref
 \`options.endDateTime\` sets a future end, or \`null\` to run indefinitely. Every change made
 to the source's values is listed in \`copyAdjustments\`.`;
 
-/** Extract the new numeric ID from a mutate result's resourceName. */
+/**
+ * Extract the new campaign's numeric ID from the create answer: a
+ * `campaigns:mutate` answer's `results[0]`, or the `campaignResult` of a
+ * `googleAds:mutate` answer's `mutateOperationResponses` (the budget's result
+ * comes first).
+ */
 function extractNewId(result: unknown): string {
-  const results = (result as { results?: Array<{ resourceName?: string }> })?.results;
-  const resourceName = results?.[0]?.resourceName;
+  const answer = result as {
+    results?: unknown[];
+    mutateOperationResponses?: Array<{ campaignResult?: unknown }>;
+  };
+  const resourceName = Array.isArray(answer?.mutateOperationResponses)
+    ? resourceNameOfMutateResult(
+        answer.mutateOperationResponses.find((r) => r?.campaignResult !== undefined)?.campaignResult
+      )
+    : resourceNameOfMutateResult(answer?.results?.[0]);
   if (typeof resourceName !== "string") return "";
   const tail = resourceName.split("/").pop() ?? "";
   // Composite IDs (e.g. adGroupId~adId) — take the last segment.
@@ -103,6 +134,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (Google Ads confirmed it with a resource name), `refused` (with evidence: a check that ran before any Google Ads request, or a 4xx in Google Ads' own error format whose status Google documents as rejecting the whole request, see docs/write-outcome.md) or `unknown` (a timeout, a lost reply, a 5xx, any other 4xx, or a 2xx that does not confirm the write; treat as possibly applied). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing. `operationId` is Google's request id when it gave one."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -113,6 +149,21 @@ export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DuplicateEntityOutput> {
+  // A dry run writes nothing and states no outcome. A real run: the source read
+  // and the copy build are checks before the create request (a refusal with
+  // evidence); the :mutate answer decides the rest (#444).
+  if (input.dry_run === true) return runDuplicateEntity(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, (markDispatched) =>
+    runDuplicateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDuplicateEntity(
+  input: DuplicateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DuplicateEntityOutput> {
   const { gadsService } = resolveSessionServices(sdkContext);
   const dispatchedCapability = resolveGAdsDuplicateCapability(input.entityType);
@@ -129,6 +180,11 @@ export async function duplicateEntityLogic(
     row,
     input.options
   );
+  // The source's budget is reused only when it is explicitly shared; otherwise
+  // the copy is created with a new budget of the same amount, atomically.
+  const budgetPlan = planDuplicateBudget(row, payload, input.options);
+  if (budgetPlan.kind === "new") adjustments.push(budgetPlan.adjustment);
+  const newBudget = budgetPlan.kind === "new" ? budgetPlan.budget : undefined;
   const copyAdjustments = adjustments.length > 0 ? { copyAdjustments: adjustments } : {};
   if (ignoredStatus !== undefined) {
     logger.warn(
@@ -145,7 +201,12 @@ export async function duplicateEntityLogic(
 
   if (input.dry_run === true) {
     const dryRun = await runGAdsDuplicateDryRun(
-      { entityType: input.entityType, customerId: input.customerId, data: payload },
+      {
+        entityType: input.entityType,
+        customerId: input.customerId,
+        data: payload,
+        ...(newBudget ? { newBudget } : {}),
+      },
       gadsService,
       context
     );
@@ -160,12 +221,25 @@ export async function duplicateEntityLogic(
     };
   }
 
-  const result = (await gadsService.createEntity(
-    input.entityType as GAdsEntityType,
-    input.customerId,
-    payload,
-    context
-  )) as Record<string, unknown>;
+  assertMutateOpSupported(input.entityType as GAdsEntityType, "create");
+
+  const since = markDispatched();
+  // A new budget and the campaign go in one atomic googleAds:mutate (sent
+  // without partialFailure), so a refused campaign create leaves no budget
+  // behind and the answer applies both or neither.
+  const result = (
+    newBudget
+      ? await gadsService.createCampaignWithNewBudget(input.customerId, newBudget, payload, context)
+      : await gadsService.createEntity(
+          input.entityType as GAdsEntityType,
+          input.customerId,
+          payload,
+          context
+        )
+  ) as Record<string, unknown>;
+  const writeOutcome = newBudget
+    ? googleAdsMutateAnswerOutcome(result, 2, gadsRequestId(since))
+    : mutateAnswerOutcome(result, 1, gadsRequestId(since));
 
   // Re-read the created copy by its new ID for the canonical `after` snapshot.
   // Duplicate has no `before`. Best-effort: undefined on read failure.
@@ -182,6 +256,7 @@ export async function duplicateEntityLogic(
     ...copyAdjustments,
     ...(after ? { after } : {}),
     dispatchedCapability,
+    writeOutcome,
   };
 }
 
@@ -250,6 +325,8 @@ export const duplicateEntityTool = {
       supportsBeforeAfterSnapshot: true,
       requiresValidation: true,
       requiresSimulation: true,
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
     } satisfies CesteralWriteToolAnnotations,
   },
   inputExamples: [
@@ -275,7 +352,7 @@ export const duplicateEntityTool = {
   responseFormatter: duplicateEntityResponseFormatter,
   // The dry run reads the source entity and validationErrors carry Google's raw validateOnly error body, printed in the dry-run text.
   untrustedContent: {
-    structuredPaths: ["$.result", "$.dryRun", "$.after"],
+    structuredPaths: ["$.result", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

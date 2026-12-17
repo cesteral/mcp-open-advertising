@@ -18,30 +18,34 @@ import {
 } from "@cesteral/shared";
 import { sessionServiceStore } from "./services/session-services.js";
 import { buildSessionServices } from "./services/session-wiring.js";
+import { DV360_SCOPE, selectStdioCredentials } from "./utils/stdio-credentials.js";
 import { rateLimiter } from "./utils/platform.js";
 import { allTools } from "./mcp-server/tools/definitions/index.js";
 
 const transportMode = detectTransportMode();
 const logger = createServerLogger("dv360-mcp", transportMode, otelLogMixin());
 
-/** Stdio credentials come from a service account in env vars (file path or base64 JSON). */
+/** Stdio credentials come from env vars: a service account (file path or base64 JSON) or an OAuth2 user refresh token. */
 const setupStdioCredentials = createStdioSessionSetup({
   sessionServiceStore,
   logger,
   buildEnvAdapter: () => {
-    let credentialsJson: string | undefined;
+    const selection = selectStdioCredentials(mcpConfig);
 
-    if (mcpConfig.dv360ServiceAccountFile) {
-      logger.info(
-        { file: mcpConfig.dv360ServiceAccountFile },
-        "Loading service account from file (stdio mode)"
-      );
-      credentialsJson = readFileSync(mcpConfig.dv360ServiceAccountFile, "utf-8");
-    } else if (mcpConfig.dv360ServiceAccountJson) {
-      credentialsJson = Buffer.from(mcpConfig.dv360ServiceAccountJson, "base64").toString();
+    if (selection.kind === "none") return undefined;
+
+    if (selection.kind === "oauth2") {
+      logger.info("Using OAuth2 user refresh token credentials (stdio mode)");
+      return createGoogleAuthAdapter(selection.credentials, [DV360_SCOPE]);
     }
 
-    if (!credentialsJson) return undefined;
+    let credentialsJson: string;
+    if (selection.source === "file") {
+      logger.info({ file: selection.file }, "Loading service account from file (stdio mode)");
+      credentialsJson = readFileSync(selection.file, "utf-8");
+    } else {
+      credentialsJson = Buffer.from(selection.base64Json, "base64").toString();
+    }
 
     let credentials: ServiceAccountCredentials;
     try {
@@ -51,11 +55,11 @@ const setupStdioCredentials = createStdioSessionSetup({
         "Failed to parse DV360 service account credentials — ensure the JSON in DV360_SERVICE_ACCOUNT_JSON (base64) or DV360_SERVICE_ACCOUNT_FILE is valid"
       );
     }
-    return createGoogleAuthAdapter(credentials, ["https://www.googleapis.com/auth/display-video"]);
+    return createGoogleAuthAdapter(credentials, [DV360_SCOPE]);
   },
   buildServices: (adapter) => buildSessionServices(mcpConfig, adapter, logger),
   missingCredentialsWarning:
-    "No DV360 service account credentials found in env vars. Set DV360_SERVICE_ACCOUNT_JSON or DV360_SERVICE_ACCOUNT_FILE for stdio mode.",
+    "No DV360 credentials found in env vars. Set DV360_SERVICE_ACCOUNT_FILE or DV360_SERVICE_ACCOUNT_JSON, or DV360_CLIENT_ID, DV360_CLIENT_SECRET and DV360_REFRESH_TOKEN for stdio mode.",
 });
 
 bootstrapMcpServer({

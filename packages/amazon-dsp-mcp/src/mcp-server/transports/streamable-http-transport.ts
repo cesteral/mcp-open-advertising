@@ -66,6 +66,8 @@ function buildPlatformConfig(config: AppConfig, logger: Logger): TransportFactor
       maxRetries: AMAZON_DSP_RETRY_CONFIG.maxRetries,
       isRetryable: isAmazonDspRetryable,
     },
+    // cesteral-governance-layer#3689: the card's worst-case write duration is derived from this config.
+    writeDuration: { retryConfig: AMAZON_DSP_RETRY_CONFIG },
     // Age of the env-configured refresh token (opt-in via
     // AMAZON_DSP_REFRESH_TOKEN_ISSUED_AT) so alerting can scrape /health and
     // page before Amazon's 365-day lifetime expires it. Per-session tokens

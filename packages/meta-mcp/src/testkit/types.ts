@@ -4,7 +4,7 @@
 /**
  * Public testkit types for the Meta platform package.
  *
- * Consumers (e.g. `cesteral-intelligence`) import these from
+ * Consumers (e.g. the downstream governance layer) import these from
  * `@cesteral/meta-mcp/testkit` to verify their own preview/symbolic-apply
  * implementations against canonical fixture pairs the platform owns.
  */

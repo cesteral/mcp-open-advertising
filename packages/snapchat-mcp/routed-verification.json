@@ -1,0 +1,37 @@
+{
+  "package": "snapchat-mcp",
+  "tools": {
+    "snapchat_adjust_bids": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    },
+    "snapchat_bulk_create_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    },
+    "snapchat_bulk_update_entities": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    },
+    "snapchat_bulk_update_status": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    },
+    "snapchat_create_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    },
+    "snapchat_delete_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    },
+    "snapchat_duplicate_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    },
+    "snapchat_update_entity": {
+      "status": "gateway-hidden",
+      "reason": "Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/snapchat-mcp 4.2.1)."
+    }
+  }
+}

@@ -172,8 +172,8 @@ export async function graphqlBulkJobLogic(
   const job = result.data?.bulkJob ?? result.bulkJob;
   if (!job) {
     throw new McpError(
-      JsonRpcErrorCode.InvalidRequest,
-      "GraphQL response contained no bulkJob data"
+      JsonRpcErrorCode.NotFound,
+      `TTD returned no bulk job for id ${input.jobId}. Check the id returned when the job was submitted.`
     );
   }
 

@@ -9,6 +9,8 @@ export const getPacingStatusTool = createPacingTool({
   accountId: { field: "advertiserId", schema: z.string().min(1).describe("TikTok Advertiser ID") },
   campaignIdSchema: z.string().min(1).describe("TikTok Campaign ID to check pacing for"),
   platformApi: "the TikTok API",
+  // Never default to USD: an omitted currency is reported as unknown (XXX).
+  currencyOptional: true,
   populateGuidance:
     "To populate spend, first call `tiktok_get_report`; to populate budget and flight dates, call `tiktok_get_entity` for the campaign (budget) and for its ad groups (flight dates: TikTok schedules live on ad groups as `schedule_start_time` / `schedule_end_time`; campaigns have none).",
   exampleIds: [

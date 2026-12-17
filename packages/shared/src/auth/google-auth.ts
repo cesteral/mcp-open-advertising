@@ -9,7 +9,7 @@
  * supplied by the end-user via HTTP headers at SSE connection time.
  */
 
-import { fetchWithTimeout } from "../utils/http/fetch-with-timeout.js";
+import { fetchWithTimeout, readErrorBody } from "../utils/http/fetch-with-timeout.js";
 import { fingerprintCredentials } from "./fingerprint.js";
 import { authSettingError } from "../utils/mcp-errors.js";
 
@@ -137,7 +137,7 @@ export class ServiceAccountAuthAdapter implements GoogleAuthAdapter {
     );
 
     if (!response.ok) {
-      const body = await response.text().catch(() => "");
+      const body = await readErrorBody(response);
       throw new Error(
         `OAuth2 token exchange failed: ${response.status} ${response.statusText} — ${body.substring(0, 200)}`
       );
@@ -216,7 +216,7 @@ export class OAuth2RefreshTokenAuthAdapter implements GoogleAuthAdapter {
     );
 
     if (!response.ok) {
-      const body = await response.text().catch(() => "");
+      const body = await readErrorBody(response);
       throw new Error(
         `OAuth2 refresh token exchange failed: ${response.status} ${response.statusText} — ${body.substring(0, 200)}`
       );

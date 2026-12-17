@@ -3,10 +3,12 @@
 
 import { describeServerCard } from "@cesteral/shared/testkit";
 import { createMcpHttpServer } from "../../src/mcp-server/transports/streamable-http-transport.js";
+import { GADS_RETRY_CONFIG } from "../../src/services/gads/gads-http-client.js";
 
 describeServerCard({
   packageName: "gads-mcp",
   createServer: createMcpHttpServer,
+  retryConfig: GADS_RETRY_CONFIG,
   platformConfig: {
     port: 3004,
     gadsApiBaseUrl: "https://googleads.googleapis.com/v26",

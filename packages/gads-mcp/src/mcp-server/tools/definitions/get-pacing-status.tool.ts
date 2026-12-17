@@ -15,6 +15,8 @@ export const getPacingStatusTool = createPacingTool({
   descriptions: {
     spendToDate: "Total spend to date in account currency (not micros — actual currency units)",
   },
+  // Never default to USD (root CLAUDE.md): an omitted currency is XXX (unknown).
+  currencyOptional: true,
   exampleIds: [
     { accountId: "1234567890", campaignId: "9876543" },
     { accountId: "9876543210", campaignId: "1122334" },

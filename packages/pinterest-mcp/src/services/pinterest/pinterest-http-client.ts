@@ -9,6 +9,7 @@ import {
   executeWithRetry,
   McpError,
   mapHttpStatusToJsonRpc,
+  readErrorBody,
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withPinterestApiSpan } from "../../utils/platform.js";
@@ -124,15 +125,26 @@ export class PinterestHttpClient {
   /**
    * Make an authenticated POST request with JSON body.
    * Body can be an object or an array (Pinterest v5 create/update use array bodies).
+   * `retry.readOnly` marks a POST that carries no write (audience sizing).
    */
-  async post(path: string, data?: unknown, context?: RequestContext): Promise<unknown> {
+  async post(
+    path: string,
+    data?: unknown,
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
+  ): Promise<unknown> {
     const url = this.buildUrl(path);
     const body = JSON.stringify(data ?? {});
 
-    return this.executeRequest(url, context, {
-      method: "POST",
-      body,
-    });
+    return this.executeRequest(
+      url,
+      context,
+      {
+        method: "POST",
+        body,
+      },
+      retry
+    );
   }
 
   /**
@@ -195,7 +207,7 @@ export class PinterestHttpClient {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text().catch(() => "");
+        const errorBody = await readErrorBody(response);
         throw new McpError(
           mapHttpStatusToJsonRpc(response.status),
           `Pinterest S3 upload failed: ${response.status} ${response.statusText}. ${errorBody.substring(0, 200)}`
@@ -222,7 +234,8 @@ export class PinterestHttpClient {
   private async executeRequest(
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
 
@@ -231,6 +244,7 @@ export class PinterestHttpClient {
       span.setAttribute("http.url", url);
       return executeWithRetry(PINTEREST_RETRY_CONFIG, {
         url,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         fetchOptions: options,
         context,
         logger: this.logger,

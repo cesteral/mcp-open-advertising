@@ -13,8 +13,13 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
-  NO_UNTRUSTED_CONTENT,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -105,6 +110,11 @@ export const UploadImageOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied` (DV360 answered the upload with the created asset's media id), `refused` (with evidence: the media could not be fetched or a check failed before any DV360 request, or a DV360 4xx rejection in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, an unreadable 2xx, or a 2xx without a media id). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Uploaded image asset info");
 
@@ -115,6 +125,21 @@ export async function uploadImageLogic(
   input: UploadImageInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UploadImageOutput> {
+  // The write outcome (#422): a failure before the upload request (resolving or
+  // downloading the media, a size check) is a refusal with evidence, a failure
+  // of the request is classified by what DV360 answered
+  // (services/dv360/write-outcome.ts); a dry run states none.
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runUploadImage(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUploadImage(
+  input: UploadImageInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UploadImageOutput> {
   // Effect-class write: no canonical entity snapshot. The capability is
   // `upload` with a null entity kind on every response.
@@ -158,8 +183,25 @@ export async function uploadImageLogic(
     buffer,
     effectiveName,
     contentType,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   );
+
+  // The upload answered 2xx with a readable body; only a media id in it
+  // confirms the asset exists.
+  const mediaId = result?.asset?.mediaId;
+  if (typeof mediaId !== "string" || mediaId.length === 0) {
+    return {
+      name: effectiveName,
+      uploadedAt: new Date().toISOString(),
+      dispatchedCapability,
+      writeOutcome: writeOutcomeUnknown(
+        "DV360 answered the upload 2xx without an asset media id, so the upload is not confirmed"
+      ),
+    };
+  }
 
   const effect: EffectResult = {
     effectKind: "asset_uploaded",
@@ -172,6 +214,7 @@ export async function uploadImageLogic(
     uploadedAt: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -282,6 +325,8 @@ export const uploadImageTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "dv360.upload_image.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. DV360 has no
       // native upload validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -303,5 +348,5 @@ export const uploadImageTool = {
   logic: uploadImageLogic,
   responseFormatter: uploadImageResponseFormatter,
   // Output is the platform-generated asset id plus the locally derived filename (caller input or its own URL); no platform text.
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  untrustedContent: { structuredPaths: ["$.writeOutcome.evidence"], contentBlocks: [] },
 };

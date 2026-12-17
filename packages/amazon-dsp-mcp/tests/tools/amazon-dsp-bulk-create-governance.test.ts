@@ -30,9 +30,12 @@ describe("amazon_dsp_bulk_create_entities governance contract (effect class)", (
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
-      bulkCreateEntities: vi
-        .fn()
-        .mockResolvedValue({ results: [{ success: true }, { success: false, error: "x" }] }),
+      bulkCreateEntities: vi.fn().mockResolvedValue({
+        results: [
+          { success: true, outcome: "applied" },
+          { success: false, outcome: "unknown", error: "x" },
+        ],
+      }),
     };
     mockResolveSessionServices.mockReturnValue({
       amazonDspService: svc,
@@ -112,5 +115,43 @@ describe("amazon_dsp_bulk_create_entities governance contract (effect class)", (
     } as any);
     expect(content[0].text).toContain("Dry run: bulk-creating 2 order(s) would succeed");
     expect(content[0].text).not.toContain("[0]:");
+  });
+});
+
+describe("amazon_dsp_bulk_create_entities text", () => {
+  it("names each created entity by its new id, not its full JSON", () => {
+    const content = bulkCreateEntitiesResponseFormatter({
+      totalRequested: 2,
+      successCount: 1,
+      failureCount: 1,
+      results: [
+        {
+          index: 0,
+          success: true,
+          outcome: "applied",
+          entity: {
+            adGroupId: "592345678901234",
+            campaignId: "581234567890123",
+            name: "TEST ad group 2",
+          },
+        },
+        { index: 1, success: false, outcome: "refused", error: "no category" },
+      ],
+      timestamp: "2026-12-11T00:00:00.000Z",
+      effect: {
+        effectKind: "entities_created",
+        summary: {
+          entity_kind: "lineItem",
+          requested: 2,
+          succeeded: 1,
+          failed: 1,
+          partial_success: true,
+        },
+      },
+      dispatchedCapability: { operation: "bulk_job", canonicalEntityKind: null },
+    } as any);
+    expect(content[0].text).toContain("[0]: created adGroupId 592345678901234 — TEST ad group 2");
+    expect(content[0].text).toContain("[1]: FAILED - no category");
+    expect(content[0].text).not.toContain("campaignId");
   });
 });

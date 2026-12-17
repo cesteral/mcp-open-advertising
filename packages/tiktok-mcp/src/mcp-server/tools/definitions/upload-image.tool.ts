@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { assertAccountScope, NO_UNTRUSTED_CONTENT } from "@cesteral/shared";
+import { assertAccountScope } from "@cesteral/shared";
 import {
   downloadFileToBuffer,
   McpError,
@@ -13,7 +13,14 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  attachWriteFailureOutcome,
+  markUpstreamRecords,
+  sanitizeOperationId,
 } from "@cesteral/shared";
+import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -80,6 +87,11 @@ export const UploadImageOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `upload` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the upload did: `applied` (TikTok answered `code: 0` and named the uploaded image id), `refused` (with evidence: a check before any TikTok request, such as a media URL that could not be fetched, or a real 4xx answer in TikTok's own envelope with a throttle or access-token code) or `unknown` (a timeout, a lost reply, a 5xx, an HTTP 200 envelope error, a `code: 0` answer that names no id). Present on every answer of a real upload, error answers included; absent on a dry run, which uploads nothing."
+      ),
   })
   .describe("Uploaded TikTok image info");
 
@@ -116,48 +128,68 @@ export async function uploadImageLogic(
   }
 
   const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
-  assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  const { buffer, contentType, filename } = await downloadFileToBuffer(
-    input.mediaUrl,
-    120_000,
-    context
-  );
+  // The write outcome (#422): fetching the media and every check before the
+  // TikTok upload request are refusals with evidence; a failure of the upload
+  // request is classified by what TikTok answered (tiktokWriteOutcomeOptions);
+  // anything that cannot show the upload did not happen is unknown.
+  let dispatched = false;
+  let writeStart = 0;
+  try {
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  const effectiveFilename = input.filename ?? filename;
-
-  // Per TikTok's FileImageAdUpload spec (official SDK), UPLOAD_BY_FILE requires
-  // `image_signature` = MD5 of the image bytes, for server-side verification.
-  const result = (await tiktokService.uploadImage(
-    {
-      upload_type: "UPLOAD_BY_FILE",
-      image_signature: createHash("md5").update(buffer).digest("hex"),
-    },
-    { buffer, filename: effectiveFilename, contentType },
-    context
-  )) as TikTokImageUploadResponse;
-
-  const imageId = result.image_id;
-  if (!imageId) {
-    throw new McpError(
-      JsonRpcErrorCode.InternalError,
-      "TikTok image upload failed: no image_id returned"
+    const { buffer, contentType, filename } = await downloadFileToBuffer(
+      input.mediaUrl,
+      120_000,
+      context
     );
+
+    const effectiveFilename = input.filename ?? filename;
+
+    // Per TikTok's FileImageAdUpload spec (official SDK), UPLOAD_BY_FILE requires
+    // `image_signature` = MD5 of the image bytes, for server-side verification.
+    dispatched = true;
+    writeStart = markUpstreamRecords();
+    const result = (await tiktokService.uploadImage(
+      {
+        upload_type: "UPLOAD_BY_FILE",
+        image_signature: createHash("md5").update(buffer).digest("hex"),
+      },
+      { buffer, filename: effectiveFilename, contentType },
+      context
+    )) as TikTokImageUploadResponse;
+
+    // `code: 0` confirms the upload only when it names the image. Without an id
+    // the call fails below, and the failure is `unknown`: nothing shows whether
+    // TikTok stored the file.
+    const imageId = result?.image_id;
+    if (!imageId) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        "TikTok image upload failed: no image_id returned"
+      );
+    }
+
+    const effect: EffectResult = {
+      effectKind: "asset_uploaded",
+      summary: { asset_type: ASSET_TYPE, asset_handle: imageId },
+    };
+
+    return {
+      imageId,
+      url: result.image_url,
+      size: result.size,
+      uploadedAt: new Date().toISOString(),
+      effect,
+      dispatchedCapability,
+      writeOutcome: writeOutcomeApplied(sanitizeOperationId(imageId)),
+    };
+  } catch (error) {
+    throw attachWriteFailureOutcome(error, {
+      dispatched,
+      upstream: tiktokWriteOutcomeOptions(writeStart),
+    });
   }
-
-  const effect: EffectResult = {
-    effectKind: "asset_uploaded",
-    summary: { asset_type: ASSET_TYPE, asset_handle: imageId },
-  };
-
-  return {
-    imageId,
-    url: result.image_url,
-    size: result.size,
-    uploadedAt: new Date().toISOString(),
-    effect,
-    dispatchedCapability,
-  };
 }
 
 /**
@@ -249,6 +281,8 @@ export const uploadImageTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "tiktok.upload_image.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic validate + symbolic effect projection. TikTok has no
       // native upload validate/preview, so both axes are symbolic (honest true).
       supportsDryRun: true,
@@ -268,5 +302,9 @@ export const uploadImageTool = {
   ],
   logic: uploadImageLogic,
   responseFormatter: uploadImageResponseFormatter,
-  untrustedContent: NO_UNTRUSTED_CONTENT,
+  // A refusal's evidence carries TikTok's own error message.
+  untrustedContent: {
+    structuredPaths: ["$.writeOutcome.evidence"],
+    contentBlocks: [],
+  },
 };

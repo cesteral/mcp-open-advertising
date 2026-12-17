@@ -3,13 +3,19 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { runDv360UpdateDryRun } from "../utils/dry-run.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getUpdatableEntityTypesDynamic } from "../utils/entity-mapping-dynamic.js";
 import { extractEntityIds } from "../utils/entity-id-extraction.js";
 import { getEntitySchemaForOperation } from "../utils/entity-mapping-dynamic.js";
 import { mergeIdsIntoData } from "../utils/parent-id-validation.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
   elicitBulkMutationConfirmation,
   findTerminalTransitions,
   terminalStatusValuesFor,
@@ -20,6 +26,10 @@ import {
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
 } from "@cesteral/shared";
+import {
+  dv360WriteOutcomeOptions,
+  dv360RowFailureOutcome,
+} from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -100,7 +110,7 @@ export const BulkUpdateEntitiesOutputSchema = z
     failureCount: z.number().describe("Total items that failed"),
     results: z
       .array(
-        BulkOperationResultSchema.extend({
+        BulkOperationResultWithOutcomeSchema.extend({
           index: z.number().describe("Index of the item in the input array"),
           entityId: z.string().describe("Entity ID that was targeted"),
         })
@@ -116,6 +126,11 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any DV360 write request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk update entities result");
 
@@ -129,6 +144,21 @@ export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateEntitiesOutput> {
+  // The write outcome (#422): a failure before the first DV360 write request
+  // (validation, capacity, a declined or unanswerable confirmation) is a
+  // refusal with evidence; the batch's own outcome follows from its rows
+  // (`bulkWriteOutcome`); a dry run states none.
+  if (input.dry_run === true) return runBulkUpdateEntities(input, context, sdkContext);
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, () =>
+    runBulkUpdateEntities(input, context, sdkContext)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined
 ): Promise<BulkUpdateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -154,11 +184,16 @@ export async function bulkUpdateEntitiesLogic(
   );
 
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input, bulkCapacityDryRunErrors(capacityChecks));
+    const dryRun = await buildBulkEffectDryRun(
+      input,
+      bulkCapacityDryRunErrors(capacityChecks),
+      dv360Service,
+      context
+    );
     return {
       confirmed: true,
       entityType: input.entityType,
-      totalRequested: 0,
+      totalRequested: input.items.length,
       successCount: 0,
       failureCount: 0,
       results: [],
@@ -203,6 +238,7 @@ export async function bulkUpdateEntitiesLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
@@ -212,6 +248,9 @@ export async function bulkUpdateEntitiesLogic(
 
   for (let i = 0; i < input.items.length; i++) {
     const item = input.items[i];
+    // Whether this row's PATCH request was about to leave: the read of the
+    // entity and the schema checks before it send nothing that changes DV360.
+    let dispatched = false;
 
     try {
       // Merge advertiserId and entity-specific ID into data
@@ -238,13 +277,18 @@ export async function bulkUpdateEntitiesLogic(
         entityIds,
         mergedData,
         item.updateMask,
-        context
+        context,
+        undefined,
+        () => {
+          dispatched = true;
+        }
       );
 
       results.push({
         index: i,
         entityId: item.entityId,
         success: true,
+        outcome: "applied",
         entity: updated as Record<string, any>,
       });
       successCount++;
@@ -253,6 +297,7 @@ export async function bulkUpdateEntitiesLogic(
         index: i,
         entityId: item.entityId,
         success: false,
+        outcome: dv360RowFailureOutcome(error, dispatched),
         error: error.message || String(error),
       });
       failureCount++;
@@ -283,21 +328,16 @@ export async function bulkUpdateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
 /**
- * Per-item validation for the dry-run, mirroring what the execute path sends to
- * DV360: the same `mergeIdsIntoData` + per-entity **update** schema
- * (`getEntitySchemaForOperation(entityType, "update")`) that `updateEntity`
- * enforces at execute (P4). Previously the dry-run checked only non-emptiness of
- * entityId/data/updateMask, so an approver could green-light a batch whose items
- * then fail the update schema per-item at execute. Structural checks
- * (entityId / updateMask presence) run first because they are not covered by the
- * data schema. Pure (no I/O).
+ * Structural per-item checks for the dry-run (entityId / updateMask / data
+ * presence), which the per-entity schema does not cover. The schema check is
+ * {@link validateBulkUpdateItemAgainstCurrent}. Pure (no I/O).
  */
-function validateBulkUpdateItem(
-  input: BulkUpdateEntitiesInput,
+function validateBulkUpdateItemStructure(
   item: BulkUpdateEntitiesInput["items"][number],
   index: number
 ): DryRunValidationError[] {
@@ -327,7 +367,24 @@ function validateBulkUpdateItem(
     return errors;
   }
 
-  // Mirror the execute path's field mapping + schema validation exactly.
+  return errors;
+}
+
+/**
+ * Validate one item as an UPDATE, the way `dv360_update_entity`'s dry run does
+ * and the execute path (`DV360Service.updateEntity`) does: read the current
+ * entity, overlay the item's `updateMask` fields, and check the result against
+ * the per-entity update schema. An item carries only the fields to change, so
+ * checking it alone against the schema (which requires every field of the full
+ * resource) would reject every partial update.
+ */
+async function validateBulkUpdateItemAgainstCurrent(
+  input: BulkUpdateEntitiesInput,
+  item: BulkUpdateEntitiesInput["items"][number],
+  index: number,
+  dv360Service: Parameters<typeof runDv360UpdateDryRun>[1],
+  context: RequestContext
+): Promise<DryRunValidationError[]> {
   const merged = mergeIdsIntoData(
     input.entityType,
     item.data as Record<string, unknown>,
@@ -336,45 +393,85 @@ function validateBulkUpdateItem(
       [`${input.entityType}Id`]: item.entityId,
     } as Record<string, unknown>
   );
+  const ids = extractEntityIds(
+    { advertiserId: input.advertiserId, [`${input.entityType}Id`]: item.entityId },
+    input.entityType
+  );
+
+  const prefix = (message: string, path?: string): string =>
+    `items[${index}]${path ? "." + path : ""}: ${message}`;
+  const fieldOf = (path?: string): string => (path ? `items.${index}.${path}` : `items.${index}`);
 
   try {
-    getEntitySchemaForOperation(input.entityType, "update").parse(merged);
-  } catch (err: any) {
-    if (err?.issues && Array.isArray(err.issues)) {
-      for (const issue of err.issues) {
-        const path = Array.isArray(issue.path) ? issue.path.join(".") : undefined;
-        errors.push({
-          code: issue.code ?? "ZOD",
-          message: `items[${index}]${path ? "." + path : ""}: ${issue.message ?? String(err)}`,
-          field: path ? `items.${index}.${path}` : `items.${index}`,
-        });
+    const result = await runDv360UpdateDryRun(
+      { entityType: input.entityType, ids, data: merged, updateMask: item.updateMask },
+      dv360Service,
+      context,
+      (entityType, applied) => {
+        const errors: DryRunValidationError[] = [];
+        try {
+          getEntitySchemaForOperation(entityType, "update").parse(applied);
+        } catch (err: any) {
+          if (err?.issues && Array.isArray(err.issues)) {
+            for (const issue of err.issues) {
+              const path = Array.isArray(issue.path) ? issue.path.join(".") : undefined;
+              errors.push({
+                code: issue.code ?? "ZOD",
+                message: prefix(issue.message ?? String(err), path),
+                field: fieldOf(path),
+              });
+            }
+          } else {
+            errors.push({ code: "ZOD", message: prefix(err?.message ?? String(err)) });
+          }
+        }
+        return errors;
       }
-    } else {
-      errors.push({
-        code: "ZOD",
-        message: `items[${index}]: ${err?.message ?? String(err)}`,
-        field: `items.${index}`,
-      });
-    }
+    );
+    return result.validationErrors.map((e) =>
+      e.field?.startsWith("items.")
+        ? e
+        : { ...e, message: prefix(e.message), field: fieldOf(e.field) }
+    );
+  } catch (err: any) {
+    // The current entity could not be read (not found, no access): the update
+    // cannot be checked, and would fail at execute.
+    return [
+      {
+        code: "ENTITY_READ_FAILED",
+        message: prefix(`could not read the current ${input.entityType}: ${err?.message ?? err}`),
+        field: fieldOf("entityId"),
+      },
+    ];
   }
-
-  return errors;
 }
 
 /**
- * Symbolic effect dry-run for `bulk_update_entities`. Validates every item
- * against the per-entity update schema (the same one execute enforces) and
- * projects the would-be effect (an N-item update of one entity kind). DV360 has
- * no native bulk validate, so both axes are symbolic. Pure (no I/O).
+ * Symbolic effect dry-run for `bulk_update_entities`. Validates every item as
+ * an update of its current entity (see
+ * {@link validateBulkUpdateItemAgainstCurrent}) and projects the would-be effect
+ * (an N-item update of one entity kind). DV360 has no native bulk validate, so
+ * both axes are symbolic; the only I/O is one read per item, which the
+ * capacity check already counts.
  */
-function buildBulkEffectDryRun(
+async function buildBulkEffectDryRun(
   input: BulkUpdateEntitiesInput,
-  capacityErrors: DryRunValidationError[] = []
-): EffectDryRunResult {
+  capacityErrors: DryRunValidationError[],
+  dv360Service: Parameters<typeof runDv360UpdateDryRun>[1],
+  context: RequestContext
+): Promise<EffectDryRunResult> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  input.items.forEach((item, i) => {
-    validationErrors.push(...validateBulkUpdateItem(input, item, i));
-  });
+  for (const [i, item] of input.items.entries()) {
+    const structural = validateBulkUpdateItemStructure(item, i);
+    validationErrors.push(...structural);
+    // A batch the limiter cannot admit is already refused; reading each entity
+    // for it would send (and reserve) the calls the refusal exists to prevent.
+    if (structural.length === 0 && capacityErrors.length === 0) {
+      validationErrors.push(
+        ...(await validateBulkUpdateItemAgainstCurrent(input, item, i, dv360Service, context))
+      );
+    }
+  }
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -531,6 +628,8 @@ export const bulkUpdateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "dv360.bulk_update_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -539,5 +638,8 @@ export const bulkUpdateEntitiesTool = {
   },
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
-  untrustedContent: { structuredPaths: ["$.results"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

@@ -54,6 +54,7 @@ describe("ttd_adjust_bids governance contract (effect class)", () => {
           {
             adGroupId: "ag-1",
             success: true,
+            outcome: "applied",
             entity: { RTBAttributes: { BaseBidCPM: { Amount: 4.5 } } },
           },
         ],

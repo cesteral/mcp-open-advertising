@@ -89,7 +89,14 @@ describe("dv360_adjust_line_item_bids governance contract (effect class)", () =>
     expect(svc.updateEntity).not.toHaveBeenCalled();
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "bids_adjusted",
-      summary: { entity_label: "line_item", requested: 1 },
+      summary: {
+        entity_label: "line_item",
+        requested: 1,
+        projected: true,
+        projected_changes: 1,
+        projected_failed: 0,
+        applied: 0,
+      },
     });
     expect(result.dryRun?.validationSource).toBe("symbolic");
     expect(result.dispatchedCapability).toEqual({
@@ -98,6 +105,130 @@ describe("dv360_adjust_line_item_bids governance contract (effect class)", () =>
     });
     expect(() => AdjustLineItemBidsOutputSchema.parse(result)).not.toThrow();
     expect(() => EffectDryRunResultSchema.parse(result.dryRun)).not.toThrow();
+  });
+
+  it("dry_run reads the current bid and projects previous -> new per line item", async () => {
+    svc.getEntity.mockResolvedValue({
+      displayName: "LI 1",
+      campaignId: "c-1",
+      insertionOrderId: "io-1",
+      bidStrategy: { fixedBid: { bidAmountMicros: "3000000" } },
+    });
+    const result = await adjustLineItemBidsLogic(
+      {
+        adjustments: [{ advertiserId: "adv-1", lineItemId: "li-1", newBidMicros: 5000000 }],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(svc.getEntity).toHaveBeenCalledWith(
+      "lineItem",
+      { advertiserId: "adv-1", lineItemId: "li-1" },
+      ctx
+    );
+    expect(svc.updateEntity).not.toHaveBeenCalled();
+    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.successful).toEqual([
+      {
+        advertiserId: "adv-1",
+        lineItemId: "li-1",
+        lineItemName: "LI 1",
+        campaignId: "c-1",
+        insertionOrderId: "io-1",
+        previousBidMicros: 3000000,
+        newBidMicros: 5000000,
+      },
+    ]);
+    expect(result.totalRequested).toBe(1);
+    expect(() => AdjustLineItemBidsOutputSchema.parse(result)).not.toThrow();
+  });
+
+  it("dry_run fails a line item the real call would refuse (not a fixed bid, or unreadable)", async () => {
+    svc.getEntity
+      .mockResolvedValueOnce({ bidStrategy: { maximizeSpendAutoBid: {} } })
+      .mockRejectedValueOnce(new Error("not found"));
+    const result = await adjustLineItemBidsLogic(
+      {
+        adjustments: [
+          { advertiserId: "adv-1", lineItemId: "li-1", newBidMicros: 5000000 },
+          { advertiserId: "adv-1", lineItemId: "li-2", newBidMicros: 5000000 },
+        ],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(result.dryRun?.wouldSucceed).toBe(false);
+    expect(result.dryRun?.validationErrors.map((e) => e.field)).toEqual([
+      "adjustments.0.lineItemId",
+      "adjustments.1.lineItemId",
+    ]);
+    expect(result.successful).toEqual([]);
+    expect(result.failed.map((f) => f.lineItemId)).toEqual(["li-1", "li-2"]);
+  });
+
+  it("dry_run flags a row with a missing or empty line item id as failed, never skips it", async () => {
+    const result = await adjustLineItemBidsLogic(
+      {
+        adjustments: [
+          { advertiserId: "adv-1", newBidMicros: 5000000 },
+          { advertiserId: "adv-1", lineItemId: "  ", newBidMicros: 5000000 },
+          { lineItemId: "li-3", newBidMicros: 5000000 },
+        ],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(svc.getEntity).not.toHaveBeenCalled();
+    expect(result.dryRun?.wouldSucceed).toBe(false);
+    expect(result.dryRun?.validationErrors.map((e) => e.field)).toEqual([
+      "adjustments.0.lineItemId",
+      "adjustments.1.lineItemId",
+      "adjustments.2.advertiserId",
+    ]);
+    expect(result.failed).toHaveLength(3);
+    expect(result.failureCount).toBe(3);
+    expect(result.successful).toEqual([]);
+    expect(() => AdjustLineItemBidsOutputSchema.parse(result)).not.toThrow();
+  });
+
+  it("dry_run does not report wouldSucceed when only some rows are valid", async () => {
+    const result = await adjustLineItemBidsLogic(
+      {
+        adjustments: [
+          { advertiserId: "adv-1", lineItemId: "li-1", newBidMicros: 5000000 },
+          { advertiserId: "adv-1", newBidMicros: 5000000 },
+        ],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(result.dryRun?.wouldSucceed).toBe(false);
+    expect(result.successful).toHaveLength(1);
+    expect(result.failed).toHaveLength(1);
+  });
+
+  it("dry_run labels the projection as a projection and counts failed rows", async () => {
+    const result = await adjustLineItemBidsLogic(
+      {
+        adjustments: [
+          { advertiserId: "adv-1", lineItemId: "li-1", newBidMicros: 5000000 },
+          { advertiserId: "adv-1", newBidMicros: 5000000 },
+        ],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(result.dryRun?.expectedEffect?.summary).toMatchObject({
+      projected: true,
+      projected_changes: 1,
+      projected_failed: 1,
+      applied: 0,
+    });
   });
 
   it("execute returns the effect identity + null-kind capability", async () => {

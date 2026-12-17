@@ -69,3 +69,20 @@ moved {
   from = module.msads_mcp
   to   = module.mcp_service["msads-mcp"]
 }
+
+# The connector, router and NAT became optional (`enable_vpc_egress`). These
+# keep an existing deployment that turns the switch on from recreating them.
+moved {
+  from = module.networking.google_vpc_access_connector.connector
+  to   = module.networking.google_vpc_access_connector.connector[0]
+}
+
+moved {
+  from = module.networking.google_compute_router.router
+  to   = module.networking.google_compute_router.router[0]
+}
+
+moved {
+  from = module.networking.google_compute_router_nat.nat
+  to   = module.networking.google_compute_router_nat.nat[0]
+}

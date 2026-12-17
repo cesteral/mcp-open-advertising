@@ -132,6 +132,44 @@ TTD **can** host video creatives (they need not be third-party VAST-hosted). `tt
 
 A DSP video creative references an `assetId` and version from the account's Creative Asset Library. `amazon_dsp_upload_video` runs the three-step flow: `POST /assets/upload {fileName}` (presigned URL, 15-min TTL) → `PUT` the bytes → `POST /assets/register {url, name, assetType: "VIDEO", registrationContext.associatedPrograms[AMAZON_DSP + dspAdvertiserId], …}` (returns `assetId` and `versionId`). Both POSTs send `Amazon-Ads-AccountId`. **Verification note:** built from the Creative Assets OpenAPI file (found through a third-party link); the `PUT` content type is not documented and nothing has been run against Amazon.
 
+## Per-call account allowlist (`X-Cesteral-Allowed-Accounts`)
+
+A caller may send `X-Cesteral-Allowed-Accounts: <id>,<id>,...` on any `/mcp` request, naming the accounts the connection selected. It works in every auth mode and is read per request, so it needs no session state.
+
+| Header                                                     | Effect                                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| absent                                                     | No restriction. Existing clients are unaffected.                                        |
+| present, ids listed                                        | A tool that targets an account outside the list is refused before any upstream request. |
+| present but empty, or any entry empty or not an account id | Every call is refused (fail closed), except the listing tools below.                    |
+
+- **Enforcement.** `assertAccountScope` (the single-account session guard) also checks the account the call acts on, the declared one or else the session-bound one. The tool handler factory checks every account the input names under `advertiserId`, `customerId`, `adAccountId`, `adAccountUrn` and `accountId` (and the plural array forms) before the tool logic starts. `partnerId` is not tested: a partner is not the account a connection selects. Ids compare after dropping `act_`, `urn:li:sponsoredAccount:`, `customers/` and the dashes of `123-456-7890`.
+- **Refusal.** The error is `InvalidParams`, and a write tool that declares a write outcome states `refused` (nothing was sent).
+- **Exempt: account-listing tools** (`ACCOUNT_LISTING_TOOLS` in `@cesteral/shared`): `amazon_dsp_list_advertisers`, `amazon_dsp_list_profiles`, `cm360_list_user_profiles`, `dbm_list_advertisers`, `dbm_list_partners`, `gads_list_accounts`, `linkedin_list_ad_accounts`, `meta_list_ad_accounts`, `msads_list_accounts`, `pinterest_list_ad_accounts`, `sa360_list_accounts`, `snapchat_list_ad_accounts`, `tiktok_list_advertisers`. They run during account discovery, before an account is selected.
+- **Not yet covered.** A tool that states no account in its input and relies on the session-bound account is checked only on tiktok, pinterest, snapchat and amazon-dsp (they call `assertAccountScope`), and on msads. On the other platforms such a tool (for example `meta_get_entity`, and most cm360 tools, which name a `profileId`) is checked only for the empty-header case. Closing that needs each platform's bound account exposed to the guard.
+- **msads.** Microsoft Ads pins the account in the `CustomerAccountId` header; a tool's `accountId` argument (or a body `AccountId` in `data` / `additionalParams`) must equal it, else the call is refused before any upstream request.
+
+## Per-call time budget (`cesteral/timeBudgetMs`)
+
+A caller may send how much time a governed write has left in the `tools/call` request's `params._meta`, under `cesteral/timeBudgetMs` (`TIME_BUDGET_META_KEY` in `@cesteral/shared`, beside `UNTRUSTED_RESULT_META_KEY`). The connector then stops queueing and retrying once a further step cannot finish in time, instead of working on after the caller has given up (it does not cancel when the client disconnects).
+
+| Value                                                     | Effect                                                                    |
+| --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| absent                                                    | No budget. Behaviour is exactly as before, so older clients keep working. |
+| a whole number of milliseconds, `1` to `900000` (15 min)  | The budget. It is **relative**, so the two clocks never have to agree.    |
+| anything else (string, float, `0`, negative, over 15 min) | Ignored, as if absent. Never clamped, never an error.                     |
+
+- **Clock.** The connector starts its own monotonic clock (`performance.now()`, never `Date.now()`) when the request arrives. It works on both protocol eras: the key is read from `params._meta`, which both carry.
+- **Where it is enforced** (the shared layer, so a tool passes nothing by hand; the budget travels in the request's `AsyncLocalStorage` context): `RateLimiter.consume` refuses a queue wait that would cross the deadline, before it reserves a slot. `executeWithRetry` checks before every attempt, clamps each attempt's fetch timeout to the time left and never sleeps a backoff past the deadline. `fetchWithTimeout` (every upstream request) clamps its timeout and will not start with too little time. `pollUntilComplete` stops polling at the deadline. "Too little" is under 2 s (`TIME_BUDGET_MIN_ATTEMPT_MS`).
+- **Token refresh.** A token fetch keeps its own timeout, because one refresh is shared by every caller waiting on it. Only a caller's wait for it is bounded by its budget.
+- **Reads.** A read made after a write may have left (the after-snapshot read) must leave 2 s for the answer to travel, so a short budget skips it instead of losing the write's answer. A skipped read is logged (`time_budget_reads_skipped`) and counted on the tool span; the write's outcome is unchanged.
+- **How a stop is answered.** `DeadlineExceeded`, JSON-RPC code **-32008**, with `data.reason`:
+  - `deadline_before_dispatch`: no request that could change anything had been sent. A declared write tool states `refused` with `pre_dispatch` evidence.
+  - `deadline_after_dispatch`: a write request may have left (a stop before a re-send, a poll after the write). `unknown`, never `applied`. A multi-step upload that stops polling answers `unknown` with its media or job id as the `operationId`.
+  - `data` also carries `stage`, `budgetMs`, `elapsedMs`, `remainingMs`, `requiredMs` and `nextAction`.
+- **Bulk rows** track on their own whether a write left, so a row stopped before its own request is `refused` while a sibling that already wrote is not.
+- **Card.** `operational.writeDuration.honoursTimeBudget` says whether the server does all of this, and `timeBudgetMetaKey` names the key. It is false only for a server with no write tool (`dbm-mcp`). `scripts/lib/time-budget-coverage.test.mjs` keeps a server that claims it from sending a request past the shared layer.
+- **Contract schema.** The key lives on the request, not in a tool annotation, a snapshot or the manifest, so `@cesteral/contract-schema` is unchanged and no tool definition hash moves.
+
 ## Required Tool Structure
 
 Every tool definition object passed to `registerToolsFromDefinitions()` must include these required fields:
@@ -198,6 +236,10 @@ The search tool excludes itself from results. Returned items carry `name`, `titl
 //    Read that resource, fix the payload, retry.
 ```
 
+## Idempotency key
+
+A write tool may declare `cesteral.acceptsIdempotencyKey: true` (optional boolean, default `false`; `@cesteral/contract-schema` 2.5.0). The declaration means: **deduplicate on the `Idempotency-Key` header and replay the stored result.** A repeated key returns the result the first call stored, without a second write. A caller may resend a write whose answer was lost only when the tool declares it; for every other tool a lost answer is an unknown outcome. No tool declares it today, so nothing reads the header yet: a tool must implement the deduplication before it sets the flag. The flag is not part of the executable args, so it never enters an `actionHash`.
+
 ## Bulk Result Conventions
 
 Every tool that writes several items in one call returns the same three keys, so a client reads one shape: `*_bulk_create_entities`, `*_bulk_update_entities`, `*_bulk_update_status`, `*_adjust_bids` (dv360: `dv360_adjust_line_item_bids`), `ttd_archive_entities`, `ttd_bulk_manage_bid_lists`, and `delete_entity` on the servers whose input is `entityIds[]` (amazon-dsp, msads, pinterest, snapchat, tiktok). `scripts/lib/fleet-naming-shape.test.mjs` enforces it from the fleet snapshot.
@@ -205,6 +247,7 @@ Every tool that writes several items in one call returns the same three keys, so
 - `results[]` — one item per input item; each carries
   - `success: boolean`
   - `error?: string` (present when success is false)
+  - `outcome: "applied" | "refused" | "unknown"` — what the row's write did (contract-schema 2.6.0, `bulkRowOutcomeFieldsSchema`). `applied` exactly when `success` is true. A failed row is `refused` only when it is shown not to have happened (a check before the row's request, or the platform's definitive rejection of it) and `unknown` for anything else: a timeout, a lost reply, a 5xx, an unrecognized 4xx, a re-sent write that ended in a 4xx. A caller that cannot read `outcome` treats a failed row as `unknown`, never as not applied. Tools adopt it as they declare `writeOutcomeVersion` (`scripts/lib/write-outcome-exceptions.json` lists those that have not); until then a tool's rows carry no `outcome`.
   - the item's identifier under the key its entity uses (`entityId`, `entityUrn`, `adGroupId`, `lineItemId`, or `index` for a create that has no id yet; where `index` (the item's zero-based position in the request) is the only reference a row carries, a failed create has no entity id to report)
 - `successCount: number` — items that succeeded
 - `failureCount: number` — items that failed

@@ -54,7 +54,7 @@ export function getUpdatableEntityTypeEnum(): [string, ...string[]] {
   return supportedWhere((c) => c.updateUnsupportedReason);
 }
 
-/** Entity types this server can remove (excludes `creative`: no Unified delete/ads, no ARCHIVED update). */
+/** Entity types this server can remove: targets and ad associations (Amazon has no way to remove a campaign, ad group or ad). */
 export function getDeletableEntityTypeEnum(): [string, ...string[]] {
   return supportedWhere((c) => c.deleteUnsupportedReason);
 }
@@ -72,17 +72,6 @@ export function getCanonicalEntityType(
 
 export function getEntityContract(entityType: AmazonDspEntityType): AmazonDspEntityContract {
   return getAmazonDspEntityContract(entityType);
-}
-
-/**
- * Interpolate path template placeholders. Values are URI-encoded as single
- * path segments, so an ID can never add, remove or climb path segments.
- */
-export function interpolatePath(path: string, params: Record<string, string>): string {
-  return Object.entries(params).reduce(
-    (acc, [key, val]) => acc.replace(`{${key}}`, encodePathSegment(val, key)),
-    path
-  );
 }
 
 /**

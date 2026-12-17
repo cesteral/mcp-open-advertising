@@ -11,6 +11,7 @@ import {
 } from "@cesteral/shared";
 import type { RequestContext } from "@cesteral/shared";
 import { withCM360ApiSpan } from "../../utils/platform.js";
+import { cm360ErrorFields } from "./write-outcome.js";
 
 export const RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -44,6 +45,7 @@ export class CM360HttpClient {
         fetchOptions: options,
         context,
         logger: this.logger,
+        buildErrorData: (status, errorBody) => cm360ErrorFields(status, errorBody),
         getHeaders: async () => {
           const accessToken = await this.authAdapter.getAccessToken();
           return { Authorization: `Bearer ${accessToken}` };

@@ -90,6 +90,7 @@ describe("Microsoft Ads bulk capacity pre-check", () => {
 
   function useScope(scope: { userId: string; customerId: string }) {
     mockResolveSessionServices.mockReturnValue({
+      boundAccountId: "789",
       msadsService: new MsAdsService(rateLimiter, http as any, logger, scope),
     });
   }

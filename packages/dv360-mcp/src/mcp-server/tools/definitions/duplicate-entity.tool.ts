@@ -9,7 +9,12 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeApplied,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -107,6 +112,11 @@ export const DuplicateEntityOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to. Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did: `applied`, `refused` (with evidence: a check or source read that failed before the request that creates the copy, or a DV360 4xx rejection of it in Google's error format) or `unknown` (a timeout, a lost reply, a 5xx, a 2xx that does not confirm the copy, or any failure after the create request left, such as the read-back or the pause of the copy). Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Entity duplication result");
 
@@ -117,6 +127,21 @@ export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<DuplicateEntityOutput> {
+  // The write outcome (#422): a failure before the request that creates the copy
+  // is a refusal with evidence; once it left, a failure is classified by what
+  // DV360 answered, and a failure of a later step (the read-back, the pause of
+  // an ACTIVE copy) is unknown because the copy exists.
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, (markDispatched) =>
+    runDuplicateEntity(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runDuplicateEntity(
+  input: DuplicateEntityInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<DuplicateEntityOutput> {
   const { dv360Service } = resolveSessionServices(sdkContext);
 
@@ -153,7 +178,10 @@ export async function duplicateEntityLogic(
     entityType,
     ids,
     input.displayName,
-    context
+    context,
+    () => {
+      markDispatched();
+    }
   )) as Record<string, unknown>;
 
   // The duplicate returns the created copy. Fold its new ID into the ids so the
@@ -179,6 +207,9 @@ export async function duplicateEntityLogic(
     timestamp: new Date().toISOString(),
     ...(after ? { after } : {}),
     dispatchedCapability,
+    // The create answered 2xx and the copy was read back (line item: with the
+    // `duplicateLineItemId` the answer must carry), the documented success.
+    writeOutcome: writeOutcomeApplied(),
   };
 }
 
@@ -257,6 +288,8 @@ export const duplicateEntityTool = {
       },
       schemaVersion: 1,
       contractId: "dv360.duplicate_entity.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // `dry_run` = symbolic: read the source and project it as the non-running
       // DRAFT copy (empty new ID).
       // `after` re-reads the created copy by its new ID. No `before`.
@@ -289,7 +322,7 @@ export const duplicateEntityTool = {
   responseFormatter: duplicateEntityResponseFormatter,
   // The dry run reads the source entity, so its expected post-state carries platform text.
   untrustedContent: {
-    structuredPaths: ["$.duplicatedEntity", "$.dryRun", "$.after"],
+    structuredPaths: ["$.duplicatedEntity", "$.dryRun", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

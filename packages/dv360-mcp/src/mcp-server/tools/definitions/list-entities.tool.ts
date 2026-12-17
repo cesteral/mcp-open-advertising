@@ -14,6 +14,8 @@ import {
   PaginationOutputSchema,
   buildPaginationOutput,
   formatPaginationHint,
+  assertAccountAllowed,
+  assertMultiAccountReadAllowed,
 } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
@@ -101,6 +103,31 @@ type ListEntitiesInput = z.infer<typeof ListEntitiesInputSchema>;
 type ListEntitiesOutput = z.infer<typeof ListEntitiesOutputSchema>;
 
 /**
+ * Entity types listed by partner: `partner` itself, and every type whose only
+ * owner scope is `partnerId` (`advertiser`) or that DV360 lists by `partnerId`
+ * OR `advertiserId` (custom bidding algorithms, inventory sources and groups).
+ * A partner-wide listing returns every advertiser's and other partners'
+ * configurations, so an advertiser-restricted connection may not make one.
+ */
+function isPartnerWideListing(input: ListEntitiesInput): boolean {
+  if (input.entityType === "partner") return true;
+  const config = getEntityConfigDynamic(input.entityType);
+  const listedByPartner =
+    config.parentIds.includes("partnerId") || config.queryParamIds.includes("partnerId");
+  if (!listedByPartner) return false;
+  // Listed by partner or advertiser: advertiser-scoped only when the caller
+  // names an advertiser and no partner (both sent is ambiguous, so it counts).
+  return Boolean(input.partnerId) || !input.advertiserId;
+}
+
+function assertListScopeAllowed(input: ListEntitiesInput): void {
+  if (isPartnerWideListing(input)) {
+    assertMultiAccountReadAllowed(`Listing '${input.entityType}' entities by partner`);
+  }
+  assertAccountAllowed(input.advertiserId, "advertiserId");
+}
+
+/**
  * List entities tool logic
  */
 export async function listEntitiesLogic(
@@ -110,6 +137,11 @@ export async function listEntitiesLogic(
 ): Promise<ListEntitiesOutput> {
   // Resolve services for this session
   const { dv360Service } = resolveSessionServices(sdkContext);
+
+  // On a connection restricted to specific advertisers
+  // (X-Cesteral-Allowed-Accounts) a listing may not reach other advertisers or
+  // other partners' data: refuse before DV360 is called.
+  assertListScopeAllowed(input);
 
   // Extract parent IDs using utility
   const parentIds = extractParentIds(input);

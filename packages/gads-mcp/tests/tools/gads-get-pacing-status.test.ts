@@ -27,4 +27,16 @@ describe("gads_get_pacing_status input schema", () => {
       GetPacingStatusInputSchema.safeParse({ ...valid, customerId: "123-456-7890" }).success
     ).toBe(false);
   });
+
+  it("has no USD default: an omitted currency is XXX (unknown)", async () => {
+    const parsed = GetPacingStatusInputSchema.parse(valid);
+    expect(parsed.currency).toBeUndefined();
+    const out = await getPacingStatusTool.logic(parsed, {} as any);
+    expect(out.budget.currency).toBe("XXX");
+    const named = await getPacingStatusTool.logic(
+      GetPacingStatusInputSchema.parse({ ...valid, currency: "EUR" }),
+      {} as any
+    );
+    expect(named.budget.currency).toBe("EUR");
+  });
 });

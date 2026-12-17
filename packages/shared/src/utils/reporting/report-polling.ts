@@ -2,14 +2,30 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
+import type { McpErrorData } from "../mcp-errors.js";
+import {
+  TIME_BUDGET_MIN_ATTEMPT_MS,
+  describeBudgetStop,
+  getTimeBudget,
+  isTimeBudgetStop,
+  remainingBudgetMs,
+} from "../http/time-budget.js";
 
 /**
  * Thrown when {@link pollUntilComplete} exhausts its configured
- * `maxAttempts` budget without observing a terminal state.
+ * `maxAttempts` budget without observing a terminal state, or when the call's
+ * time budget (`time-budget.ts`) leaves no time for another poll. The second
+ * case carries `DeadlineExceeded` and `data.reason` `deadline_after_dispatch`:
+ * the job was started and is not confirmed, which the callers that already
+ * handle a timeout (the uploads) answer as `unknown` with the job's id.
  */
 export class ReportTimeoutError extends McpError {
-  constructor(attempts: number) {
-    super(JsonRpcErrorCode.InternalError, `Report polling exceeded ${attempts} attempts`);
+  constructor(attempts: number, deadline?: { message: string; data: McpErrorData }) {
+    super(
+      deadline ? JsonRpcErrorCode.DeadlineExceeded : JsonRpcErrorCode.InternalError,
+      deadline?.message ?? `Report polling exceeded ${attempts} attempts`,
+      deadline?.data
+    );
     this.name = "ReportTimeoutError";
   }
 }
@@ -83,7 +99,8 @@ export interface PollOptions<T> {
  * - Between attempts, sleeps with exponential backoff capped at `maxDelayMs`.
  * - Throws {@link ReportFailedError} as soon as `isFailed` returns true.
  * - Throws {@link ReportTimeoutError} if no terminal state is observed
- *   within `maxAttempts`.
+ *   within `maxAttempts`, or if the call's time budget cannot cover the next
+ *   poll or the sleep before it.
  * - Throws {@link ReportAbortedError} if the optional `signal` is aborted
  *   before the first fetch or while sleeping.
  *
@@ -101,13 +118,41 @@ export async function pollUntilComplete<T>(opts: PollOptions<T>): Promise<T> {
     signal,
   } = opts;
 
+  // A poll always follows the request that started the job, so a stop here is
+  // `deadline_after_dispatch` whatever the budget's dispatch flag says.
+  const stopForBudget = (attempt: number, requiredMs: number): ReportTimeoutError => {
+    const budget = getTimeBudget()!;
+    return new ReportTimeoutError(
+      attempt,
+      describeBudgetStop(budget, { stage: "poll", requiredMs, afterDispatch: true })
+    );
+  };
+
   let delay = initialDelayMs;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (signal?.aborted) throw new ReportAbortedError();
-    const status = await fetchStatus();
+    const budget = getTimeBudget();
+    if (budget && remainingBudgetMs(budget) < TIME_BUDGET_MIN_ATTEMPT_MS) {
+      throw stopForBudget(attempt, TIME_BUDGET_MIN_ATTEMPT_MS);
+    }
+    let status: T;
+    try {
+      status = await fetchStatus();
+    } catch (error) {
+      // A status request the budget could not cover (the limiter, or the fetch
+      // itself) ends the poll the same way a spent budget does, so a caller that
+      // handles a timeout still answers "started, not confirmed" with its id.
+      if (budget && isTimeBudgetStop(error) && !(error instanceof ReportTimeoutError)) {
+        throw stopForBudget(attempt, TIME_BUDGET_MIN_ATTEMPT_MS);
+      }
+      throw error;
+    }
     if (isFailed?.(status)) throw new ReportFailedError(status);
     if (isComplete(status)) return status;
     if (attempt === maxAttempts) break;
+    if (budget && remainingBudgetMs(budget) < delay + TIME_BUDGET_MIN_ATTEMPT_MS) {
+      throw stopForBudget(attempt, delay + TIME_BUDGET_MIN_ATTEMPT_MS);
+    }
     await sleep(delay, signal);
     delay = Math.min(Math.round(delay * backoffFactor), maxDelayMs);
   }

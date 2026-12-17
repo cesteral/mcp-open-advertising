@@ -104,7 +104,7 @@ Read-only fields (IDs, timestamps, \`status\`, currency codes) are dropped.
 }
 \`\`\`
 
-Pass \`dry_run: true\` first to see the copy's expected state. The response's \`newEntity\` carries the new ID (\`campaignId\` / \`adGroupId\` / \`adId\` / \`adAssociationId\`).
+Preview change first to see the copy's expected state. The response's \`newEntity\` carries the new ID (\`campaignId\` / \`adGroupId\` / \`adId\` / \`adAssociationId\`).
 
 ⚠️ **GOTCHA**: Copies are created **PAUSED**. Orders and line items can only be created PAUSED, so \`options.state\` other than PAUSED is refused.
 

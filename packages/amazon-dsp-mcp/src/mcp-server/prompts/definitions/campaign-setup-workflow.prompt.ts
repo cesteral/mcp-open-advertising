@@ -37,7 +37,7 @@ Entity management uses the Amazon Ads Unified API (\`POST /adsApi/v1/{create|upd
 ⚠️ **GOTCHA: Orders and line items can only be created PAUSED.** Enable them at the end.
 ⚠️ **GOTCHA: Budget amounts are advertiser-currency major units** (e.g. 50000 = 50,000.00), not micros.
 ⚠️ **GOTCHA: There is no advertiserId body field** — the advertiser is \`accountId\`.
-⚠️ **GOTCHA: ARCHIVED is not an update state.** Orders and line items are removed with \`amazon_dsp_delete_entity\` (a legacy archive call); targets and creative associations are deleted.
+⚠️ **GOTCHA: ARCHIVED is not an update state.** Orders and line items cannot be deleted or archived, so a test order stays in the account (pause it); only targets and creative associations can be deleted.
 
 ## Step 1: Create the Order (Unified campaign)
 
@@ -89,12 +89,19 @@ amazon_dsp_create_entity({
     "endDateTime": "2026-03-31T23:59:59Z",
     "optimization": { "bidStrategy": "SPEND_BUDGET_IN_FULL" },
     "pacing": { "deliveryProfile": "EVEN" },
-    "targetingSettings": { "timeZoneType": "VIEWER", "userLocationSignal": "ANYWHERE" }
+    "budgets": [
+      {
+        "budgetType": "MONETARY",
+        "budgetValue": { "monetaryBudgetValue": { "monetaryBudget": { "value": 5000 } } },
+        "recurrenceTimePeriod": "LIFETIME"
+      }
+    ],
+    "targetingSettings": { "timeZoneType": "VIEWER", "userLocationSignal": "CURRENT" }
   }
 })
 \`\`\`
 
-The response \`entity.adGroupId\` is the line item ID.
+Amazon requires \`advertisedProductCategoryIds\` (ids from \`amazon_dsp_list_product_categories\`) and a LIFETIME budget on every line item it creates, and \`userLocationSignal\` is CURRENT or MULTIPLE_SIGNALS. The response \`entity.adGroupId\` is the line item ID.
 
 ## Step 3: Add Targets
 

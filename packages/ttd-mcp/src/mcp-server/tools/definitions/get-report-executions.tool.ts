@@ -14,7 +14,7 @@ Use this after \`ttd_create_template_schedule\` or \`ttd_rerun_report_schedule\`
 
 **Two modes:**
 - **Single schedule** (provide \`scheduleId\`): Uses \`myReportsReportSchedule\` — fastest when you know the schedule ID. Returns status, filters, and all executions.
-- **List mode** (omit \`scheduleId\`): Uses \`myReportsReportSchedules\` — supports pagination and optional filtering by recent execution activity via \`lastStatusChangeAfter\`.
+- **List mode** (omit \`scheduleId\`): Uses \`myReportsReportSchedules\` — supports pagination and optional filtering by recent execution activity via \`lastStatusChangeAfter\`. It can return nothing even when \`ttd_list_report_schedules\` shows schedules; look one of those up by \`scheduleId\`.
 
 **Download links** appear in \`delivery.downloadLink\` when an execution's \`state\` is \`COMPLETED\`.`;
 
@@ -28,7 +28,7 @@ export const GetReportExecutionsInputSchema = z
       .string()
       .optional()
       .describe(
-        "ISO date filter for executions, e.g. 2025-07-01 (only used when scheduleId is not provided)"
+        "ISO date or datetime filter for executions, e.g. 2025-07-01; a date means midnight UTC (only used when scheduleId is not provided)"
       ),
     first: z
       .number()
@@ -141,10 +141,14 @@ export async function getReportExecutionsLogic(
   // List mode
   let where: Record<string, unknown> | undefined;
   if (input.lastStatusChangeAfter) {
+    // TTD's DateTime scalar rejects a bare date.
+    const after = /^\d{4}-\d{2}-\d{2}$/.test(input.lastStatusChangeAfter)
+      ? `${input.lastStatusChangeAfter}T00:00:00Z`
+      : input.lastStatusChangeAfter;
     where = {
       executions: {
         some: {
-          lastStatusChangeDate: { gte: input.lastStatusChangeAfter },
+          lastStatusChangeDate: { gte: after },
         },
       },
     };
@@ -168,7 +172,8 @@ export async function getReportExecutionsLogic(
     mode: "list",
     schedules: nodes,
     hasNextPage: pageInfo.hasNextPage as boolean | undefined,
-    endCursor: pageInfo.endCursor as string | undefined,
+    // TTD sends `endCursor: null` for an empty page.
+    endCursor: (pageInfo.endCursor as string | null | undefined) ?? undefined,
     rawResponse: raw,
     timestamp: new Date().toISOString(),
   };

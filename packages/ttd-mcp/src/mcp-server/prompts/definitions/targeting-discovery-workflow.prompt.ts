@@ -121,18 +121,17 @@ TTD uses ISO country codes and region identifiers for geo targeting.
 
 ### Geo Bid Adjustments via Bid Lists
 
-To bid differently by region (not just include/exclude), create a bid list with \`ttd_manage_bid_list\`. It calls TTD's GraphQL \`bidListCreate\` mutation, so \`data\` is a \`BidListCreateInput\` object, not the retired REST shape (\`BidListName\`, \`BidListEntries\`). This server does not document that input's fields; take them from TTD's GraphQL schema documentation. Preview it first:
+To bid differently by region (not just include/exclude), create a bid list with \`ttd_manage_bid_list\`. It calls TTD's GraphQL \`bidListCreate\` mutation, so \`data\` is a \`BidListCreateInput\` object, not the retired REST shape (\`BidListName\`, \`BidListEntries\`). This server does not document that input's fields; take them from TTD's GraphQL schema documentation. Preview change first, then create it:
 
 \`\`\`
 Tool: ttd_manage_bid_list
 Input: {
   "operation": "create",
-  "data": { /* BidListCreateInput for advertiser ${advertiserId} */ },
-  "dry_run": true
+  "data": { /* BidListCreateInput for advertiser ${advertiserId} */ }
 }
 \`\`\`
 
-Then run it again without \`dry_run\`. Note the returned bid list \`id\`.
+Note the returned bid list \`id\`.
 
 ---
 

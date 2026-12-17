@@ -101,7 +101,7 @@ export const updateBudgetIncreaseInsertionOrder: Dv360WriteFixture = {
         },
       ],
     },
-    schedule: { startAt: null, endAt: null },
+    schedule: { startAt: "2026-01-01", endAt: "2026-12-31" },
   },
   description: "update_budget: insertion-order single-segment budget increase $50 → $75",
 };
@@ -252,7 +252,7 @@ export const pauseInsertionOrderFromActive: Dv360WriteFixture = {
         },
       ],
     },
-    schedule: { startAt: null, endAt: null },
+    schedule: { startAt: "2026-01-01", endAt: "2026-12-31" },
   },
   description: "pause: insertion-order ACTIVE → PAUSED (budget preserved)",
 };
@@ -340,7 +340,7 @@ export const resumeInsertionOrderFromPaused: Dv360WriteFixture = {
         },
       ],
     },
-    schedule: { startAt: null, endAt: null },
+    schedule: { startAt: "2026-01-01", endAt: "2026-12-31" },
   },
   description: "resume: insertion-order PAUSED → ACTIVE (budget preserved)",
 };
@@ -508,7 +508,7 @@ export const createInsertionOrder: Dv360WriteFixture = {
         },
       ],
     },
-    schedule: { startAt: null, endAt: null },
+    schedule: { startAt: "2026-01-01", endAt: "2026-12-31" },
   },
   description: "create: insertion-order (would-be-created, $50 single-segment)",
 };
@@ -588,7 +588,7 @@ export const duplicateInsertionOrder: Dv360WriteFixture = {
         },
       ],
     },
-    schedule: { startAt: null, endAt: null },
+    schedule: { startAt: "2026-01-01", endAt: "2026-12-31" },
   },
   description:
     "duplicate: insertion-order copy lands DRAFT, budget preserved (projected from source)",

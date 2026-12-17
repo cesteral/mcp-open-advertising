@@ -80,6 +80,8 @@ Choose the metrics you want to measure.
 - \`METRIC_TOTAL_MEDIA_COST_ADVERTISER\` - Total spend
 - \`METRIC_TOTAL_CONVERSIONS\` - Total conversions
 
+A metric in advertiser currency (\`METRIC_*_ADVERTISER\`) needs \`FILTER_ADVERTISER_CURRENCY\` in groupBys, and one in partner currency (\`METRIC_*_PARTNER\`) needs \`FILTER_PARTNER_CURRENCY\`; Bid Manager rejects the query otherwise.
+
 Fetch \`metric-types://dbm/all\` for the complete list of ${100} available metrics.
 
 ---
@@ -125,7 +127,7 @@ Example query for ${queryGoal}:
 \`\`\`json
 {
   "reportType": "STANDARD",
-  "groupBys": ["FILTER_DATE", "FILTER_MEDIA_PLAN"],
+  "groupBys": ["FILTER_DATE", "FILTER_MEDIA_PLAN", "FILTER_ADVERTISER_CURRENCY"],
   "metrics": [
     "METRIC_IMPRESSIONS",
     "METRIC_CLICKS",

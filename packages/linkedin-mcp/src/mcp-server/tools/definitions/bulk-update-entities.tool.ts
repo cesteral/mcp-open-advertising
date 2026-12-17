@@ -15,7 +15,7 @@ import { creativeStatusFieldError } from "../utils/dry-run.js";
 import {
   McpError,
   JsonRpcErrorCode,
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
   elicitBulkMutationConfirmation,
   findTerminalTransitions,
   terminalStatusValuesFor,
@@ -24,6 +24,11 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  withWriteFailureOutcome,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -36,6 +41,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 
+import { linkedinWriteOutcomeOptions } from "../../../services/linkedin/write-outcome.js";
 const TOOL_NAME = "linkedin_bulk_update_entities";
 /** This platform's one-way statuses, from registry.json (`terminalStatusValues`). */
 const TERMINAL_STATUS_VALUES = terminalStatusValuesFor(TOOL_NAME);
@@ -85,7 +91,7 @@ export const BulkUpdateEntitiesOutputSchema = z
     confirmed: z.boolean(),
     declineReason: z.string().optional(),
     results: z.array(
-      BulkOperationResultSchema.extend({
+      BulkOperationResultWithOutcomeSchema.extend({
         entityUrn: z.string(),
       })
     ),
@@ -101,16 +107,38 @@ export const BulkUpdateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any LinkedIn request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk update result");
 
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+/**
+ * The write outcome (#422, #444): a failure or decline before the LinkedIn
+ * requests is a refusal with evidence; a failure of a request is classified by
+ * what LinkedIn answered (`linkedinWriteOutcomeOptions`); a dry run states none.
+ */
 export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkUpdateEntitiesOutput> {
+  if (input.dry_run === true) return runBulkUpdateEntities(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(linkedinWriteOutcomeOptions(), (markDispatched) =>
+    runBulkUpdateEntities(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runBulkUpdateEntities(
+  input: BulkUpdateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<BulkUpdateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -181,11 +209,13 @@ export async function bulkUpdateEntitiesLogic(
       failureCount: 0,
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
   const { linkedInService } = resolveSessionServices(sdkContext);
 
+  markDispatched();
   const result = await linkedInService.bulkUpdateEntities(
     input.entityType as LinkedInEntityType,
     input.adAccountUrn,
@@ -215,6 +245,7 @@ export async function bulkUpdateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(result.results),
   };
 }
 
@@ -330,6 +361,7 @@ export const bulkUpdateEntitiesTool = {
       contractId: "linkedin_ads.bulk_update_entities.v1",
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       requiresValidation: true,
       requiresSimulation: true,
     } satisfies CesteralWriteToolAnnotations,
@@ -356,7 +388,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

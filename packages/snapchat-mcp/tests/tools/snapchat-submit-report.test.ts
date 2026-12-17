@@ -83,7 +83,8 @@ describe("submitReportLogic", () => {
         granularity: "DAY",
         dimension_type: "CAMPAIGN",
       }),
-      baseContext
+      baseContext,
+      { onSend: expect.any(Function) }
     );
   });
 

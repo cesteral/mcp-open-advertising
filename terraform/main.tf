@@ -120,8 +120,7 @@ resource "google_storage_bucket" "gcs_persistence" {
   # Interaction logs hold tool-call parameters and upstream error bodies, which
   # can include free text supplied by end users, so they are treated as personal
   # data. The age-based delete bounds how long a record is kept: 28 days leaves
-  # room for lifecycle lag, which Cloud Storage gives no deadline for
-  # (issue cesteral/cesteral-governance-layer#855).
+  # room for lifecycle lag, which Cloud Storage gives no deadline for.
   lifecycle_rule {
     condition { age = 28 }
     action { type = "Delete" }
@@ -236,6 +235,7 @@ module "networking" {
   region      = var.region
   environment = var.environment
 
+  enable_vpc_egress                   = var.enable_vpc_egress
   create_vpc                          = var.create_vpc
   existing_vpc_name                   = var.existing_vpc_name
   existing_subnet_name                = var.existing_subnet_name
@@ -336,10 +336,12 @@ module "mcp_service" {
   vpc_connector_name                    = module.networking.vpc_connector_id
   mcp_auth_mode                         = each.value.auth_mode
   log_level                             = var.log_level
-  governance_token_mode                 = var.governance_token_mode
+  governance_token_mode                 = lookup(var.governance_token_mode_overrides, each.key, var.governance_token_mode)
   governance_token_secret_name          = var.governance_token_secret_name
   governance_token_secret_previous_name = var.governance_token_secret_previous_name
   governance_token_enforce_contracts    = var.governance_token_enforce_contracts
+  governance_jti_store_enabled          = var.enable_governance_jti_store
+  governance_jti_collection             = var.governance_jti_collection
   request_state_secret_name             = var.request_state_secret_name
   enable_gcs_persistence                = var.enable_gcs_persistence
   gcs_bucket_name                       = var.gcs_bucket_name
@@ -378,7 +380,7 @@ module "monitoring" {
 # ── Fleet load balancer (custom domain) ──────────────────────────────────────
 # Serves every MCP server under one host: https://<fleet_domain>/<platform>/mcp.
 # The per-service path prefix is the service name minus the "-mcp" suffix,
-# matching the platform slugs the cesteral-intelligence connection templates
+# matching the platform slugs the Cesteral Intelligence connection templates
 # already use. Tokens minted for https://<fleet_domain> are accepted by every
 # service via custom_audiences (local.fleet_custom_audiences, wired into every
 # mcp-service module call).
@@ -408,4 +410,37 @@ module "fleet_lb" {
     module.mcp_service,
     google_project_service.required,
   ]
+}
+
+# A hosted connector whose resolved decision-token mode is `enforce` refuses to boot
+# without a distributed jti store. Refuse the plan instead of crash-looping the fleet:
+# any service resolving to `enforce` (an explicit "enforce", an empty value, which
+# leaves the in-code hosted default `enforce`, or a per-contract enforce list) needs
+# enable_governance_jti_store, which wires GOVERNANCE_JTI_STORE=firestore and the
+# runtime service accounts' Firestore role.
+locals {
+  governance_resolved_token_modes = {
+    for name in keys(local.mcp_service_inputs) :
+    name => lookup(var.governance_token_mode_overrides, name, var.governance_token_mode)
+  }
+  governance_services_needing_jti_store = [
+    for name, mode in local.governance_resolved_token_modes : name
+    if mode == "" || mode == "enforce" || length(var.governance_token_enforce_contracts) > 0
+  ]
+}
+
+resource "terraform_data" "governance_enforce_requires_jti_store" {
+  lifecycle {
+    precondition {
+      condition     = var.enable_governance_jti_store || length(local.governance_services_needing_jti_store) == 0
+      error_message = "These services resolve to decision-token mode 'enforce' without a distributed jti store and would refuse to boot: ${join(", ", local.governance_services_needing_jti_store)}. Set enable_governance_jti_store = true first, or keep them at 'warn'."
+    }
+    # The connector opens the project's default Firestore database (`new Firestore()`
+    # in packages/shared/src/governance/jti-store.ts), so a named database would leave
+    # the TTL policy on a database nothing writes to.
+    precondition {
+      condition     = !var.enable_governance_jti_store || var.governance_jti_database_name == "(default)"
+      error_message = "The connectors' jti store uses the default Firestore database; set governance_jti_database_name = \"(default)\" or teach jti-store.ts the database id first."
+    }
+  }
 }

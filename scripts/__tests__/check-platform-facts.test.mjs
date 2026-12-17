@@ -72,13 +72,17 @@ describe("the shipped ledger", () => {
     ["tiktok.async_report_download_endpoint", "2026-09-30"],
     ["tiktok.async_task_statuses", "2026-09-30"],
     ["tiktok.async_report_create_options", "2026-09-30"],
+    ["dv360.line_item_eu_political_ads_declaration", "2026-12-10"],
     ["tiktok.legacy_create_cutoff_2027", "2026-11-13"],
     ["tiktok.smart_plus_objectives", "2026-11-13"],
     ["tiktok.smart_plus_legacy_compat", "2026-11-13"],
+    ["tiktok.campaign_copy_task", "2026-12-07"],
     ["ttd.bulk_mutation_variable_binding", "2026-10-01"],
     ["ttd.bulk_job_poll_fields", "2026-10-01"],
     ["ttd.bulk_mutation_limits", "2026-10-01"],
     ["google_ads.api_version", "2026-11-13"],
+    // Read with curl from Google's Developer token, Access levels and AuthorizationErrorEnum pages.
+    ["google_ads.developer_token_sunset", "2026-12-10"],
     ["dv360.api_version", "2026-11-13"],
     ["dbm.api_version", "2026-11-13"],
     ["cm360.api_version", "2026-11-13"],
@@ -86,6 +90,10 @@ describe("the shipped ledger", () => {
     ["sa360.legacy_api_version", "2026-11-13"],
     ["ttd.api_version", "2026-11-13"],
     ["amazon_dsp.refresh_token_expires_at_365_days", "2026-11-13"],
+    ["amazon_dsp.commitments_profile_scope_header", "2026-12-11"],
+    ["amazon_dsp.campaign_adgroup_not_removable", "2026-12-11"],
+    ["amazon_dsp.ad_group_create_live_requirements", "2026-12-11"],
+    ["amazon_dsp.product_categories_api", "2026-12-11"],
     ["linkedin.api_version", "2026-11-13"],
     ["linkedin.rest_is_the_versioned_surface", "2026-10-01"],
     ["linkedin.campaigns_are_account_scoped", "2026-10-01"],
@@ -124,6 +132,8 @@ describe("the shipped ledger", () => {
     ["pinterest.api_base", "2026-11-18"],
     ["tiktok.api_base", "2026-11-18"],
     ["amazon_dsp.api_base", "2026-11-18"],
+    // Read with curl from Meta's v27.0 reference pages (see the fact's note).
+    ["meta.execution_options_validate_only", "2026-12-05"],
   ]);
 
   it("records a fact as verified only when it is in the reviewed set, with the date it was read", () => {

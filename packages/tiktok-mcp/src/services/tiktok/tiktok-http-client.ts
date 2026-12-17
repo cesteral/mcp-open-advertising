@@ -2,11 +2,21 @@
 // See LICENSE.md in the project root for full license terms.
 
 import type { Logger } from "pino";
-import type { TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
-import { McpError, JsonRpcErrorCode, mapHttpStatusToJsonRpc } from "@cesteral/shared";
-import { fetchWithTimeout, buildMultipartFormData, executeWithRetry } from "@cesteral/shared";
+import type { TikTokAppCredentials, TikTokAuthAdapter } from "../../auth/tiktok-auth-adapter.js";
+import { McpError, JsonRpcErrorCode, mapHttpStatusToJsonRpc, redactUrl } from "@cesteral/shared";
+import {
+  fetchWithTimeout,
+  buildMultipartFormData,
+  executeWithRetry,
+  REJECTED_WITHOUT_PROCESSING,
+} from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withTikTokApiSpan } from "../../utils/platform.js";
+import {
+  classifyTikTokAccessError,
+  tiktokAccessErrorData,
+  tiktokAccessErrorFromEnvelope,
+} from "./access-errors.js";
 
 export const TIKTOK_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -52,13 +62,28 @@ interface TikTokApiResponse {
 /** Access-token failures: 40102 ACCESS_TOKEN_EXPIRE, 40104 EMPTY_ACCESS_TOKEN, 40105 INVALID_ACCESS_TOKEN. */
 const AUTH_ERROR_CODES = new Set([40102, 40104, 40105]);
 
-/** Authenticated but not allowed: 40001 PERMISSION_ERROR, 40003 FORBIDDEN, 40130 SCOPE_NOT_AUTHORIZED. */
+/**
+ * Authenticated but not allowed: 40001 PERMISSION_ERROR, 40003 FORBIDDEN, 40130 SCOPE_NOT_AUTHORIZED.
+ * A 40001 with the authorization FAQ's advertiser-role message, a 40001 with its
+ * app-scope message, and every 40130 are typed instead (`access-errors.ts`, #502).
+ */
 const PERMISSION_ERROR_CODES = new Set([40001, 40003, 40130]);
 
 /** Request rejected as invalid: 40000 INVALID_PARAMS, 40002 PARAM_ERROR. */
 const INVALID_PARAM_CODES = new Set([40000, 40002]);
 
-/** Throttling: 40100 REQUEST_TOO_FREQUENT, 40132 REQUEST_FREQUENCY_LIMITED. */
+/**
+ * Throttling: 40100 REQUEST_TOO_FREQUENT, 40132 REQUEST_FREQUENCY_LIMITED.
+ *
+ * basis: TikTok's "Rate limits" page (https://business-api.tiktok.com/portal/docs?id=1740029171730433):
+ * once a limit is met "the server returns "code": 40100, which means your request
+ * was throttled"; the "Return codes" appendix
+ * (https://business-api.tiktok.com/portal/docs?id=1737172488964097, "Rate limit or
+ * quota related") describes 40100 as "your request is throttled" and 40132 as a
+ * request that "has been denied" under a per-field-value QPS limit. A throttled
+ * call is not run, so a write re-sent after one is not marked as possibly applied
+ * (REJECTED_WITHOUT_PROCESSING).
+ */
 const RATE_LIMIT_CODES = new Set([40100, 40132]);
 
 /** Advertiser problems: 40300 ADVERTISER_NOT_EXIST, 40301 ADVERTISER_ROLE_ERROR, 40013 SANDBOX_ADV_NOT_EXIST. */
@@ -83,27 +108,78 @@ function mapTikTokErrorToJsonRpc(tiktokCode: number, httpStatus: number): JsonRp
   return mapHttpStatusToJsonRpc(httpStatus);
 }
 
-function buildTikTokEnvelopeNextAction(tiktokCode: number, message: string): string | undefined {
+function buildTikTokEnvelopeNextAction(tiktokCode: number): string | undefined {
   if (AUTH_ERROR_CODES.has(tiktokCode)) {
     return "Renew the TikTok access token. Regenerate it in TikTok Business Center and update TIKTOK_ACCESS_TOKEN.";
   }
   if (RATE_LIMIT_CODES.has(tiktokCode)) {
     return "Back off and retry with exponential delay. TikTok rate limits are per-app and per-advertiser; reduce concurrent requests.";
   }
-  if (ADVERTISER_ERROR_CODES.has(tiktokCode) || /advertiser/i.test(message)) {
+  // By code only. TikTok's message text names the advertiser in unrelated errors too
+  // (a bad `fields` value answers 40002 with a message that mentions advertiser_id).
+  if (ADVERTISER_ERROR_CODES.has(tiktokCode)) {
     return "Verify the advertiser_id with tiktok_list_advertisers; the authenticated user may not have access to this advertiser.";
   }
-  if (PERMISSION_ERROR_CODES.has(tiktokCode) || /permission/i.test(message)) {
-    return "Verify the token has Ads Management scopes and the user has manager-level access in TikTok Business Center.";
+  if (PERMISSION_ERROR_CODES.has(tiktokCode)) {
+    return "Verify the token has Ads Management scopes, the user has manager-level access in TikTok Business Center, and the advertiser_id (tiktok_list_advertisers) is one the user may operate.";
+  }
+  if (INVALID_PARAM_CODES.has(tiktokCode)) {
+    return "TikTok rejected a request parameter: read the error message for the field it names, and fix that value (for example an entity field name or enum) before retrying.";
   }
   return undefined;
 }
 
+/** TikTok's `code` and `message` from an error body in its envelope, if it is one. */
+function parseTikTokEnvelope(
+  errorBody: string
+): { code: number; message?: string; requestId?: string } | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(errorBody);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const {
+    code,
+    message,
+    request_id: requestId,
+  } = parsed as {
+    code?: unknown;
+    message?: unknown;
+    request_id?: unknown;
+  };
+  if (typeof code !== "number" || !Number.isInteger(code) || code === 0) return undefined;
+  return {
+    code,
+    ...(typeof message === "string" ? { message } : {}),
+    ...(typeof requestId === "string" ? { requestId } : {}),
+  };
+}
+
+/**
+ * Whether a non-2xx answer is worth re-sending (#502). The shared default
+ * decides from the HTTP status alone (429 and 5xx), which would re-send a
+ * typed access error carried on one of those statuses: a 429 with 40130 made
+ * four calls. An access error is fixed by a person, never by a retry, so a
+ * body TikTok's envelope classifies as one is never retried, whatever the
+ * status. Anything else keeps the shared default; the shared retry layer still
+ * applies its own method-safety rules on top (a POST is not re-sent on a 5xx).
+ */
+export function isTikTokRetryable(status: number, errorBody: string): boolean {
+  const envelope = parseTikTokEnvelope(errorBody);
+  if (envelope && classifyTikTokAccessError(envelope.code, envelope.message)) return false;
+  return status === 429 || status >= 500;
+}
+
 function buildTikTokHttpNextAction(
   status: number,
-  _errorBody: string,
+  errorBody: string,
   defaultHint: string | undefined
 ): string | undefined {
+  const envelope = parseTikTokEnvelope(errorBody);
+  const accessError = envelope && classifyTikTokAccessError(envelope.code, envelope.message);
+  if (accessError) return tiktokAccessErrorData(accessError).nextAction;
   if (status === 401) {
     return "Renew the TikTok access token. Regenerate it in TikTok Business Center and update TIKTOK_ACCESS_TOKEN.";
   }
@@ -117,6 +193,25 @@ function buildTikTokHttpNextAction(
 }
 
 /**
+ * The platform's own error fields of a non-2xx answer, when its body is TikTok's
+ * envelope: a non-zero numeric `code`. A proxy's plain text or an HTML page
+ * yields none, so the write outcome never reads it as a platform rejection.
+ * `tiktokCode` and `tiktokRequestId` are the names the 200-envelope errors use.
+ */
+function tiktokEnvelopeErrorData(_status: number, errorBody: string): Record<string, unknown> {
+  const envelope = parseTikTokEnvelope(errorBody);
+  if (!envelope) return {};
+  // An access error on a real 4xx carries the same type and hint as on HTTP 200
+  // (#502). The shared client throws it, so the type is in `data`, not the class.
+  const accessError = classifyTikTokAccessError(envelope.code, envelope.message);
+  return {
+    tiktokCode: envelope.code,
+    ...(envelope.requestId !== undefined ? { tiktokRequestId: envelope.requestId } : {}),
+    ...(accessError ? tiktokAccessErrorData(accessError) : {}),
+  };
+}
+
+/**
  * Validate the TikTok response envelope.
  * Returns `json.data` on success (code === 0).
  * Throws McpError on failure, with `retryable = true` for rate-limit codes.
@@ -127,14 +222,27 @@ function validateTikTokEnvelope(body: unknown): unknown {
     return json.data;
   }
 
-  const jsonRpcCode = mapTikTokErrorToJsonRpc(json.code, 200);
-  const retryable = RATE_LIMIT_CODES.has(json.code);
-  const nextAction = buildTikTokEnvelopeNextAction(json.code, json.message ?? "");
-
-  throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
+  // The HTTP response was 200: the refusal is only in the envelope. Say so,
+  // so a consumer does not read the mapped JSON-RPC code as a clean 4xx.
+  const envelopeData = {
+    httpStatus: 200,
     tiktokCode: json.code,
     tiktokRequestId: json.request_id,
+  };
+
+  // The authorizing user's role is too low, or the app lacks the scope (#502):
+  // a typed Forbidden that is never retried.
+  const accessError = tiktokAccessErrorFromEnvelope(json.code, json.message, envelopeData);
+  if (accessError) throw accessError;
+
+  const jsonRpcCode = mapTikTokErrorToJsonRpc(json.code, 200);
+  const retryable = RATE_LIMIT_CODES.has(json.code);
+  const nextAction = buildTikTokEnvelopeNextAction(json.code);
+
+  throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
+    ...envelopeData,
     retryable,
+    ...(retryable ? { [REJECTED_WITHOUT_PROCESSING]: true } : {}),
     ...(nextAction ? { nextAction } : {}),
   });
 }
@@ -168,6 +276,11 @@ export class TikTokHttpClient {
     return this.authAdapter.quotaClient;
   }
 
+  /** The app's id and secret, when the session was opened with them. */
+  get appCredentials(): TikTokAppCredentials | undefined {
+    return this.authAdapter.appCredentials;
+  }
+
   /**
    * Build a versioned API path: `/open_api/{version}/{suffix}`.
    * Use this instead of hardcoding the version in tool handlers.
@@ -193,13 +306,27 @@ export class TikTokHttpClient {
   }
 
   /**
+   * Make an authenticated GET request that names no advertiser: for the
+   * endpoints scoped by the token or the app rather than an account
+   * (`oauth2/advertiser/get/`). Nothing is injected.
+   */
+  async getUnscoped(
+    path: string,
+    params: Record<string, string>,
+    context?: RequestContext
+  ): Promise<unknown> {
+    return this.executeRequest(this.buildUrl(path, params), context, { method: "GET" });
+  }
+
+  /**
    * Make an authenticated POST request with JSON body.
    * advertiser_id is automatically injected into the body.
    */
   async post(
     path: string,
     data?: Record<string, unknown>,
-    context?: RequestContext
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const url = this.buildUrl(path);
     const body = JSON.stringify({
@@ -207,13 +334,18 @@ export class TikTokHttpClient {
       ...data,
     });
 
-    return this.executeRequest(url, context, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+    return this.executeRequest(
+      url,
+      context,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body,
       },
-      body,
-    });
+      retry
+    );
   }
 
   /**
@@ -258,7 +390,7 @@ export class TikTokHttpClient {
 
     return withTikTokApiSpan("api.multipart.POST", path, async (span) => {
       span.setAttribute("http.request.method", "POST");
-      span.setAttribute("http.url", url);
+      span.setAttribute("http.url", redactUrl(url));
       const allFields = { advertiser_id: this.advertiserId, ...fields };
       const { body, contentType } = buildMultipartFormData(
         allFields,
@@ -284,6 +416,8 @@ export class TikTokHttpClient {
         },
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
+        buildErrorData: tiktokEnvelopeErrorData,
+        isRetryable: isTikTokRetryable,
       });
       span.setAttribute("http.response.status_code", 200);
       return result;
@@ -305,15 +439,20 @@ export class TikTokHttpClient {
   private async executeRequest(
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
+    // A query param can carry the app secret (`oauth2/advertiser/get/`): spans
+    // get the redacted URL. `executeWithRetry` redacts its own logs and trail.
+    const tracedUrl = redactUrl(url);
 
-    return withTikTokApiSpan(`api.${method}`, url, async (span) => {
+    return withTikTokApiSpan(`api.${method}`, tracedUrl, async (span) => {
       span.setAttribute("http.request.method", method);
-      span.setAttribute("http.url", url);
+      span.setAttribute("http.url", tracedUrl);
       return executeWithRetry(TIKTOK_RETRY_CONFIG, {
         url,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         fetchOptions: options,
         context,
         logger: this.logger,
@@ -331,6 +470,8 @@ export class TikTokHttpClient {
         },
         validateResponseBody: validateTikTokEnvelope,
         buildNextAction: buildTikTokHttpNextAction,
+        buildErrorData: tiktokEnvelopeErrorData,
+        isRetryable: isTikTokRetryable,
       });
     });
   }

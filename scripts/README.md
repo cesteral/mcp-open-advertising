@@ -38,11 +38,12 @@ Each takes `dev` or `prod` and reads the project ID from `GCP_PROJECT_DEV` or `G
 
 ### Release
 
-| Script                    | Run it as                                    | What it does                                                                                                                                  |
-| ------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `publish-all.sh`          | `./scripts/publish-all.sh [--dry-run]`       | Publishes the packages to npm and the MCP Registry. The tag-triggered `release.yml` calls it. See [publishing](../docs/guides/publishing.md). |
-| `inspect-tarball.mjs`     | `node scripts/inspect-tarball.mjs <tgz>`     | Pre-publish check of a packed tarball (called by `publish-all.sh`).                                                                           |
-| `is-governed-package.mjs` | `node scripts/is-governed-package.mjs <pkg>` | Exit 0 if the package is `governed: true` in `registry.json` (called by `publish-all.sh`).                                                    |
+| Script                      | Run it as                                        | What it does                                                                                                                                        |
+| --------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publish-all.sh`            | `./scripts/publish-all.sh [--dry-run]`           | Publishes the packages to npm and the MCP Registry. The tag-triggered `release.yml` calls it. See [publishing](../docs/guides/publishing.md).       |
+| `inspect-tarball.mjs`       | `node scripts/inspect-tarball.mjs <tgz>`         | Pre-publish check of a packed tarball (called by `publish-all.sh`).                                                                                 |
+| `is-governed-package.mjs`   | `node scripts/is-governed-package.mjs <pkg>`     | Exit 0 if the package is `governed: true` in `registry.json` (called by `publish-all.sh`).                                                          |
+| `wait-for-npm-versions.mjs` | `node scripts/wait-for-npm-versions.mjs --fleet` | Waits, bounded, until npm serves every package's workspace version, before the MCP Registry step (#507; run by `release.yml` and `publish-all.sh`). |
 
 ### `check/`: guards that fail CI
 
@@ -65,21 +66,22 @@ Read-only; each exits non-zero on a violation.
 
 The sync scripts and `generate-server-json.mjs` take `--check` (or have a `check:` alias) to verify without writing.
 
-| Script                            | Alias                                             | What it writes                                                                                                                            |
-| --------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `generate-meta-graph-spec.mjs`    | none; takes a codegen commit sha                  | meta-mcp's vendored Graph field lists (`tests/fixtures/graph-spec.json`), read from Meta's codegen with `gh`.                             |
-| `generate-manifests.mjs`          | `generate:manifests`                              | `dist/cesteral-manifest.json` for every package with governed tools (needs a build).                                                      |
-| `generate-client-configs.mjs`     | `generate:client-configs`, `check:client-configs` | The Claude Code and Codex configs and the client reference, from the `client` block of `registry.json`.                                   |
-| `generate-server-json.mjs`        | `generate:registry`, `check:registry`             | Each package's MCP Registry `server.json`, from `registry.json` and `package.json`.                                                       |
-| `sync-registry-tools.mjs`         | `sync:registry-tools`, `check:registry-tools`     | The tool lists in `registry.json`, from the tool definition files.                                                                        |
-| `sync-registry-data.mjs`          | `sync:registry-data`                              | `packages/shared/src/utils/transport/registry-data.generated.ts`, run by `@cesteral/shared`'s `prebuild`.                                 |
-| `sync-untrusted-declarations.mjs` | `sync:untrusted-declarations`                     | `scripts/lib/untrusted-declarations.snapshot.json`; run after an intended `untrustedContent` change.                                      |
-| `sync-tool-definition-hashes.mjs` | `sync:tool-definition-hashes`                     | `scripts/lib/tool-definition-hashes.snapshot.json`; run after an intended change to any tool's name, description, schemas or annotations. |
+| Script                            | Alias                                             | What it writes                                                                                                                                                                                                                            |
+| --------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `generate-meta-graph-spec.mjs`    | none; takes a codegen commit sha                  | meta-mcp's vendored Graph field lists (`tests/fixtures/graph-spec.json`), read from Meta's codegen with `gh`.                                                                                                                             |
+| `generate-manifests.mjs`          | `generate:manifests`                              | `dist/cesteral-manifest.json` for every package with governed tools (needs a build).                                                                                                                                                      |
+| `generate-client-configs.mjs`     | `generate:client-configs`, `check:client-configs` | The Claude Code and Codex configs and the client reference, from the `client` block of `registry.json`.                                                                                                                                   |
+| `generate-server-json.mjs`        | `generate:registry`, `check:registry`             | Each package's MCP Registry `server.json`, from `registry.json` and `package.json`.                                                                                                                                                       |
+| `sync-registry-tools.mjs`         | `sync:registry-tools`, `check:registry-tools`     | The tool lists in `registry.json`, from the tool definition files.                                                                                                                                                                        |
+| `sync-registry-data.mjs`          | `sync:registry-data`                              | `packages/shared/src/utils/transport/registry-data.generated.ts`, run by `@cesteral/shared`'s `prebuild`.                                                                                                                                 |
+| `sync-untrusted-declarations.mjs` | `sync:untrusted-declarations`                     | `scripts/lib/untrusted-declarations.snapshot.json`; run after an intended `untrustedContent` change.                                                                                                                                      |
+| `sync-tool-definition-hashes.mjs` | `sync:tool-definition-hashes`                     | `scripts/lib/tool-definition-hashes.snapshot.json`; run after an intended change to any tool's name, description, schemas or annotations.                                                                                                 |
+| `generate-hash-diff-report.mjs`   | `generate:hash-diff-report`                       | The release's `docs/reviews/<yyyy-mm>-<release>-hash-diff.md` between two refs: moved hashes split governed / ungoverned, published verification demotions, version bumps. Prose is left as TODO comments (needs a build of the new ref). |
 
 ### `lib/`, `__tests__/` and `scaffold/`
 
 - `lib/` holds the modules the scripts share (server boot harness and fleet snapshot, manifest building, ledger and audit logic) and the repo-wide invariant tests that read every server, such as write-tool governance coverage and the script-path guard. Their allowlists and snapshots (`*.json`) live beside them.
-- `__tests__/` holds the tests for the scripts in `check/`, for `ci-local.mjs` and `publish-all.sh`, and the pin on the release workflow's identity.
+- `__tests__/` holds the tests for the scripts in `check/`, for `ci-local.mjs`, `publish-all.sh` and `wait-for-npm-versions.mjs`, for the hash-diff report, and the pin on the release workflow's identity.
 - `scaffold/` holds the logic behind `new-server.mjs` and `promote-server.mjs` and its tests.
 - All three are run by `pnpm test:scripts` (Vitest, config in `vitest.config.scripts.ts`), which CI runs on every pull request. These tests read built servers, so run `pnpm run build` first.
 

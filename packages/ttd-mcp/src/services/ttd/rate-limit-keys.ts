@@ -6,8 +6,8 @@ import type { BulkCapacityBucket, RateLimiter } from "@cesteral/shared";
 /**
  * Rate-limit scope of a TTD session: the API client TTD counts calls against.
  *
- * TTD Foundations §12 "Rate Limits" (vendored at
- * `packages/ttd-mcp/docs/api/TTD_Foundations.md`; platform-facts
+ * TTD Foundations §12 "Rate Limits" (open.thetradedesk.com
+ * Foundations docs; platform-facts
  * `ttd.rate_limit_default`): "API endpoint limits are defined as a maximum
  * number of calls **a client** can make to each platform endpoint within a time
  * period (usually a minute)", lowered dynamically under system load, and the

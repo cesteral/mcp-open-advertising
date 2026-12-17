@@ -8,8 +8,8 @@
  * list and a free-form GraphQL mutation cannot be reversed through this server.
  *
  * basis: request shapes as pinned in ttd-wire-requests.test.ts (partial PUT
- * /v3/{entity}, docs/api/TTD_Foundations.md:502-510; bidListDelete,
- * docs/api/ttd_partner_portal_api_docs.md:6278-6290; createMutationBulk on the
+ * /v3/{entity}, TTD Foundations §8 "Partial Object Updates"; bidListDelete,
+ * TTD Partner Portal docs, page "Create and Manage Bid Lists in GraphQL" (retired; no public equivalent located); createMutationBulk on the
  * sandbox). This file asserts only WHETHER a write is sent.
  */
 
@@ -105,7 +105,7 @@ describe("ttd-mcp: irreversible changes are confirmed before the first write", (
         ordinary: BulkUpdateStatusInputSchema.parse({
           entityType: "campaign",
           entityIds: ["camp001", "camp002"],
-          status: "Paused",
+          status: "Available",
         }),
         ordinaryAsks: true,
       },

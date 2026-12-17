@@ -82,7 +82,7 @@ Use for general delivery metrics, campaign performance, and cost analysis.
 \`\`\`json
 {
   "reportType": "STANDARD",
-  "groupBys": ["FILTER_DATE", "FILTER_MEDIA_PLAN"],
+  "groupBys": ["FILTER_DATE", "FILTER_MEDIA_PLAN", "FILTER_ADVERTISER_CURRENCY"],
   "metrics": ["METRIC_IMPRESSIONS", "METRIC_CLICKS", "METRIC_TOTAL_MEDIA_COST_ADVERTISER"]
 }
 \`\`\`
@@ -102,7 +102,7 @@ Use for YouTube-specific campaign analysis.
 \`\`\`json
 {
   "reportType": "YOUTUBE",
-  "groupBys": ["FILTER_DATE", "FILTER_LINE_ITEM"],
+  "groupBys": ["FILTER_DATE", "FILTER_LINE_ITEM", "FILTER_ADVERTISER_CURRENCY"],
   "metrics": ["METRIC_TRUEVIEW_VIEWS", "METRIC_TRUEVIEW_VIEW_RATE", "METRIC_TRUEVIEW_CPV_ADVERTISER"]
 }
 \`\`\`

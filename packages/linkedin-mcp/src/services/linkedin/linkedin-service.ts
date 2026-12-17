@@ -12,6 +12,8 @@ import {
 import type { RateLimiter } from "@cesteral/shared";
 import { type RequestContext, executeBulkConcurrent } from "@cesteral/shared";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import { createdKey, linkedinRowFailureOutcome, markLaterUploadStep } from "./write-outcome.js";
 import {
   getEntityConfig,
   entityItemRequest,
@@ -186,6 +188,21 @@ type LinkedInUpdateEntityInputMap = {
   [K in LinkedInEntityType]: Partial<LinkedInEntityMap[K]> & Record<string, unknown>;
 };
 
+export interface LinkedInBulkUpdateRow {
+  entityUrn: string;
+  success: boolean;
+  error?: string;
+  outcome: BulkRowOutcome;
+}
+
+/** An update LinkedIn answered 2xx confirms the write only when the body is an object (204 reads as `{}`). */
+function updateRowOutcome(answer: unknown, outcome: BulkRowOutcome): BulkRowOutcome {
+  return outcome === "applied" &&
+    (typeof answer !== "object" || answer === null || Array.isArray(answer))
+    ? "unknown"
+    : outcome;
+}
+
 /**
  * LinkedIn Service — Generic CRUD operations for LinkedIn Ads entities,
  * plus bulk operations and targeting search.
@@ -236,19 +253,25 @@ export class LinkedInService {
     )) as LinkedInInitializeImageUploadResponse;
     const uploadUrl = init.value?.uploadUrl;
     const imageUrn = init.value?.image;
-    if (!uploadUrl || !imageUrn) {
-      throw new McpError(
-        JsonRpcErrorCode.InternalError,
-        "LinkedIn image initializeUpload returned no uploadUrl or image URN"
+    // From here on the initialize request has left and LinkedIn has created the
+    // image: a failure of a later step never shows the upload did not happen.
+    try {
+      if (!uploadUrl || !imageUrn) {
+        throw new McpError(
+          JsonRpcErrorCode.InternalError,
+          "LinkedIn image initializeUpload returned no uploadUrl or image URN"
+        );
+      }
+      await this.httpClient.putBinary(
+        uploadUrl,
+        buffer,
+        contentType,
+        { withAccessToken: true },
+        context
       );
+    } catch (error) {
+      throw markLaterUploadStep(error);
     }
-    await this.httpClient.putBinary(
-      uploadUrl,
-      buffer,
-      contentType,
-      { withAccessToken: true },
-      context
-    );
     return imageUrn;
   }
 
@@ -275,45 +298,51 @@ export class LinkedInService {
       context
     )) as LinkedInInitializeVideoUploadResponse;
     const videoUrn = init.value?.video;
-    if (!videoUrn) {
-      throw new McpError(
-        JsonRpcErrorCode.InternalError,
-        "LinkedIn video initializeUpload returned no video URN"
-      );
-    }
-    const parts = videoUploadParts(init.value?.uploadInstructions, buffer.length);
-
-    const uploadedPartIds: string[] = [];
-    for (const part of parts) {
-      const { etag } = await this.httpClient.putBinary(
-        part.uploadUrl,
-        buffer.subarray(part.firstByte, part.lastByte + 1),
-        "application/octet-stream",
-        { withAccessToken: false },
-        context
-      );
-      if (!etag) {
+    // From here on the initialize request has left and LinkedIn has created the
+    // video: a failure of a later step never shows the upload did not happen.
+    try {
+      if (!videoUrn) {
         throw new McpError(
           JsonRpcErrorCode.InternalError,
-          `LinkedIn returned no ETag for video part bytes ${part.firstByte}-${part.lastByte}, so the upload cannot be finalized`
+          "LinkedIn video initializeUpload returned no video URN"
         );
       }
-      uploadedPartIds.push(unquoteEtag(etag));
-    }
+      const parts = videoUploadParts(init.value?.uploadInstructions, buffer.length);
 
-    await this.rateLimiter.consume(`linkedin:default`, LINKEDIN_WRITE_TOKENS);
-    await this.httpClient.post(
-      "/rest/videos?action=finalizeUpload",
-      {
-        finalizeUploadRequest: {
-          video: videoUrn,
-          uploadToken: init.value?.uploadToken ?? "",
-          uploadedPartIds,
+      const uploadedPartIds: string[] = [];
+      for (const part of parts) {
+        const { etag } = await this.httpClient.putBinary(
+          part.uploadUrl,
+          buffer.subarray(part.firstByte, part.lastByte + 1),
+          "application/octet-stream",
+          { withAccessToken: false },
+          context
+        );
+        if (!etag) {
+          throw new McpError(
+            JsonRpcErrorCode.InternalError,
+            `LinkedIn returned no ETag for video part bytes ${part.firstByte}-${part.lastByte}, so the upload cannot be finalized`
+          );
+        }
+        uploadedPartIds.push(unquoteEtag(etag));
+      }
+
+      await this.rateLimiter.consume(`linkedin:default`, LINKEDIN_WRITE_TOKENS);
+      await this.httpClient.post(
+        "/rest/videos?action=finalizeUpload",
+        {
+          finalizeUploadRequest: {
+            video: videoUrn,
+            uploadToken: init.value?.uploadToken ?? "",
+            uploadedPartIds,
+          },
         },
-      },
-      context
-    );
-    return videoUrn;
+        context
+      );
+    } catch (error) {
+      throw markLaterUploadStep(error);
+    }
+    return videoUrn as string;
   }
 
   // ─── Standard CRUD ─────────────────────────────────────────────────
@@ -479,18 +508,23 @@ export class LinkedInService {
     adAccountUrn: string | undefined,
     status: string,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityUrn: string; success: boolean; error?: string }> }> {
+  ): Promise<{ results: Array<LinkedInBulkUpdateRow> }> {
     // A creative's status field on the Creatives API is `intendedStatus`.
     const patch = entityType === "creative" ? { intendedStatus: status } : { status };
-    const bulkResults = await executeBulkConcurrent(entityUrns, async (entityUrn) => {
-      return this.updateEntity(entityType, entityUrn, adAccountUrn, patch, context);
-    });
+    const bulkResults = await executeBulkConcurrent(
+      entityUrns,
+      async (entityUrn) => {
+        return this.updateEntity(entityType, entityUrn, adAccountUrn, patch, context);
+      },
+      { classifyFailure: linkedinRowFailureOutcome }
+    );
 
     return {
       results: bulkResults.map((r, i) => ({
         entityUrn: entityUrns[i],
         success: r.success,
         error: r.error,
+        outcome: updateRowOutcome(r.entity, r.outcome ?? "unknown"),
       })),
     };
   }
@@ -505,12 +539,30 @@ export class LinkedInService {
     items: LinkedInCreateEntityInputMap[T][],
     context?: RequestContext
   ): Promise<{
-    results: Array<{ success: boolean; entity?: LinkedInEntityMap[T]; error?: string }>;
+    results: Array<{
+      success: boolean;
+      entity?: LinkedInEntityMap[T];
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
   }> {
-    const results = await executeBulkConcurrent(items, async (data) => {
-      return this.createEntity(entityType, data, adAccountUrn, context);
-    });
-    return { results };
+    const results = await executeBulkConcurrent(
+      items,
+      async (data) => {
+        return this.createEntity(entityType, data, adAccountUrn, context);
+      },
+      { classifyFailure: linkedinRowFailureOutcome }
+    );
+    return {
+      results: results.map((r) => ({
+        ...r,
+        // A 2xx that names nothing it created does not confirm the write.
+        outcome:
+          r.success && createdKey(r.entity) === undefined
+            ? ("unknown" as const)
+            : (r.outcome ?? "unknown"),
+      })),
+    };
   }
 
   /**
@@ -522,16 +574,21 @@ export class LinkedInService {
     adAccountUrn: string | undefined,
     items: Array<{ entityUrn: string; data: LinkedInUpdateEntityInputMap[T] }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ entityUrn: string; success: boolean; error?: string }> }> {
-    const bulkResults = await executeBulkConcurrent(items, async (item) => {
-      return this.updateEntity(entityType, item.entityUrn, adAccountUrn, item.data, context);
-    });
+  ): Promise<{ results: Array<LinkedInBulkUpdateRow> }> {
+    const bulkResults = await executeBulkConcurrent(
+      items,
+      async (item) => {
+        return this.updateEntity(entityType, item.entityUrn, adAccountUrn, item.data, context);
+      },
+      { classifyFailure: linkedinRowFailureOutcome }
+    );
 
     return {
       results: bulkResults.map((r, i) => ({
         entityUrn: items[i].entityUrn,
         success: r.success,
         error: r.error,
+        outcome: updateRowOutcome(r.entity, r.outcome ?? "unknown"),
       })),
     };
   }
@@ -545,19 +602,35 @@ export class LinkedInService {
     adAccountUrn: string,
     adjustments: Array<{ campaignUrn: string; bidAmount: Record<string, unknown> }>,
     context?: RequestContext
-  ): Promise<{ results: Array<{ campaignUrn: string; success: boolean; error?: string }> }> {
-    const results: Array<{ campaignUrn: string; success: boolean; error?: string }> = [];
+  ): Promise<{
+    results: Array<{
+      campaignUrn: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }>;
+  }> {
+    const results: Array<{
+      campaignUrn: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+    }> = [];
 
     for (const adjustment of adjustments) {
       try {
-        await this.updateEntity(
+        const answer = await this.updateEntity(
           "campaign",
           adjustment.campaignUrn,
           adAccountUrn,
           { unitCost: adjustment.bidAmount } as unknown as LinkedInUpdateEntityInputMap["campaign"],
           context
         );
-        results.push({ campaignUrn: adjustment.campaignUrn, success: true });
+        results.push({
+          campaignUrn: adjustment.campaignUrn,
+          success: true,
+          outcome: updateRowOutcome(answer, "applied"),
+        });
       } catch (error) {
         // Break early on rate limit errors to avoid noisy redundant failures
         if (error instanceof McpError && error.code === JsonRpcErrorCode.RateLimited) {
@@ -565,13 +638,15 @@ export class LinkedInService {
             campaignUrn: adjustment.campaignUrn,
             success: false,
             error: error.message,
+            outcome: linkedinRowFailureOutcome(error),
           });
-          // Mark remaining adjustments as skipped
+          // Mark remaining adjustments as skipped: nothing was sent for them.
           for (const remaining of adjustments.slice(adjustments.indexOf(adjustment) + 1)) {
             results.push({
               campaignUrn: remaining.campaignUrn,
               success: false,
               error: "Skipped due to rate limit",
+              outcome: "refused",
             });
           }
           break;
@@ -580,6 +655,7 @@ export class LinkedInService {
           campaignUrn: adjustment.campaignUrn,
           success: false,
           error: error instanceof Error ? error.message : String(error),
+          outcome: linkedinRowFailureOutcome(error),
         });
       }
     }
@@ -680,7 +756,8 @@ export class LinkedInService {
     entityUrn: string,
     adAccountUrn: string | undefined,
     options?: { newName?: string },
-    context?: RequestContext
+    context?: RequestContext,
+    hooks?: { beforeWrite?: () => void }
   ): Promise<LinkedInEntityMap[T]> {
     assertDuplicable(entityType);
 
@@ -719,6 +796,8 @@ export class LinkedInService {
     // The copy starts as a draft. A creative's status field is intendedStatus.
     copyData[entityType === "creative" ? "intendedStatus" : "status"] = "DRAFT";
 
+    // The read above sent no write; the create below is the first one.
+    hooks?.beforeWrite?.();
     return this.createEntity(
       entityType,
       copyData as LinkedInCreateEntityInputMap[T],

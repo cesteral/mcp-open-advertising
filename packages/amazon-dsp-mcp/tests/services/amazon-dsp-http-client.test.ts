@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AmazonDspHttpClient } from "../../src/services/amazon-dsp/amazon-dsp-http-client.js";
 import type { AmazonDspAuthAdapter } from "../../src/auth/amazon-dsp-auth-adapter.js";
+import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 
 const mockFetch = vi.hoisted(() => vi.fn());
 vi.mock("@cesteral/shared", async (importOriginal) => {
@@ -114,6 +115,24 @@ describe("AmazonDspHttpClient", () => {
     expect(mockFetch.mock.calls[1][3].headers["Amazon-Advertising-API-Scope"]).toBe("profile_123");
   });
 
+  it("sends Amazon-Advertising-API-Scope on the Unified commitment paths", async () => {
+    // basis: live Amazon, 2026-12-11 — the commitment and commitment-spend
+    // operations answer 400 "profile ID required" without the scope header,
+    // which unified-api-dsp.json does not declare.
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({}),
+    });
+    await client.get("/adsApi/v1/commitments/dsp");
+    await client.post("/adsApi/v1/retrieve/commitmentSpends/dsp", { commitmentIds: [] });
+    await client.post("/adsApi/v1/retrieve/campaignForecasts/dsp", {});
+    expect(mockFetch.mock.calls[0][3].headers["Amazon-Advertising-API-Scope"]).toBe("profile_123");
+    expect(mockFetch.mock.calls[1][3].headers["Amazon-Advertising-API-Scope"]).toBe("profile_123");
+    expect(mockFetch.mock.calls[2][3].headers["Amazon-Advertising-API-Scope"]).toBeUndefined();
+  });
+
   it("keeps the legacy Amazon-Advertising-API-ClientId header on /dsp/* and reporting paths", async () => {
     mockFetch.mockResolvedValue({
       ok: true,
@@ -176,22 +195,6 @@ describe("AmazonDspHttpClient", () => {
     await expect(client.get("/dsp/orders")).rejects.toThrow("400");
   });
 
-  it("PUT request sends correct method", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 200,
-      headers: { get: () => null },
-      json: async () => ({ orderId: "o1", state: "PAUSED" }),
-    });
-    await client.put("/dsp/orders/o1", { state: "PAUSED" });
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining("/dsp/orders/o1"),
-      expect.any(Number),
-      undefined,
-      expect.objectContaining({ method: "PUT" })
-    );
-  });
-
   it("sets vendor Accept header for DSP reporting v3 POST requests", async () => {
     mockFetch.mockResolvedValueOnce({
       ok: true,
@@ -229,5 +232,57 @@ describe("AmazonDspHttpClient", () => {
 
     const headers = mockFetch.mock.calls[0][3].headers;
     expect(headers["Accept"]).toBe("application/vnd.dspgetreports.v3+json");
+  });
+
+  describe("a 401 on a live credential is a permission denial, not a dead credential", () => {
+    const unauthorized = () => ({
+      ok: false,
+      status: 401,
+      statusText: "Unauthorized",
+      headers: { get: () => null },
+      text: async () =>
+        '{"code":"UNAUTHORIZED","details":"Not authorized to access this resource"}',
+    });
+
+    it("answers Forbidden when the credential still validates (no session drop)", async () => {
+      mockFetch.mockResolvedValueOnce(unauthorized());
+      vi.mocked(mockAdapter.validate).mockResolvedValueOnce(undefined);
+      const err = (await client
+        .post("/adsApi/v1/query/commitments", {})
+        .catch((e: unknown) => e)) as McpError;
+      expect(err).toBeInstanceOf(McpError);
+      expect(err.code).toBe(JsonRpcErrorCode.Forbidden);
+      expect(err.message).toMatch(/credential is valid/);
+      expect(err.message).toContain("Not authorized to access this resource");
+      expect(err.message).not.toMatch(/re-consent/);
+      expect(mockAdapter.validate).toHaveBeenCalledTimes(1);
+      // A consumer that reads data.httpStatus before the code (governance) must
+      // not see a 401 here, or it treats a live credential as dead.
+      const data = err.data as Record<string, unknown>;
+      expect(data.httpStatus).toBeUndefined();
+      expect(data.amazonHttpStatus).toBe(401);
+    });
+
+    it("keeps Unauthorized when the credential fails validation too", async () => {
+      mockFetch.mockResolvedValueOnce(unauthorized());
+      vi.mocked(mockAdapter.validate).mockRejectedValueOnce(
+        new McpError(JsonRpcErrorCode.Unauthorized, "invalid_grant")
+      );
+      const err = (await client.get("/dsp/orders").catch((e: unknown) => e)) as McpError;
+      expect(err.code).toBe(JsonRpcErrorCode.Unauthorized);
+      expect(err.message).toMatch(/re-consent through Login with Amazon/);
+    });
+
+    it("does not validate on other failures", async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        statusText: "Bad Request",
+        headers: { get: () => null },
+        text: async () => "Bad request body",
+      });
+      await expect(client.get("/dsp/orders")).rejects.toThrow("400");
+      expect(mockAdapter.validate).not.toHaveBeenCalled();
+    });
   });
 });

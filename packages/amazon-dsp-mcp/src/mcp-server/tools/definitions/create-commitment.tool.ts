@@ -12,7 +12,12 @@ import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeApplied,
+  writeOutcomeUnknown,
 } from "@cesteral/shared";
+import { withAmazonDspFailureOutcome } from "../../../services/amazon-dsp/write-outcome.js";
+import { WriteOutcomeField } from "../utils/write-outcome-fields.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
 import {
@@ -38,9 +43,8 @@ McpError(InvalidParams) with the original Amazon ErrorCode + fieldLocation.
 
 Governed write (entity class): the create payload is symbolically validated,
 and the response carries an \`after\` canonical snapshot (a create has no
-\`before\`) plus \`dispatchedCapability\`. When \`dry_run: true\` the call returns
-a \`dryRun\` payload (symbolic validation + symbolic post-state) without creating
-anything.`;
+\`before\`) plus \`dispatchedCapability\`. Preview change returns the symbolic
+validation and the expected commitment without creating anything.`;
 
 export const CreateCommitmentInputSchema = z
   .object({
@@ -73,6 +77,7 @@ export const CreateCommitmentOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The (operation, entityKind) this call resolved to — `create` of a `commitment`. Present on every response."
     ),
+    writeOutcome: WriteOutcomeField,
   })
   .describe("Create commitment result");
 
@@ -108,9 +113,8 @@ export async function createCommitmentLogic(
   // `create`'s dry-run is symbolic today, but it is gated at the same point for
   // consistent semantics: for these tools, a profile mismatch is rejected
   // outright rather than depending on whether a given preview happens to read.
-  assertAccountScope(input.profileId, boundProfileId, "profileId");
-
   if (input.dry_run === true) {
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
     return {
       timestamp: new Date().toISOString(),
       dryRun: runCommitmentCreateDryRun({
@@ -121,17 +125,24 @@ export async function createCommitmentLogic(
     };
   }
 
-  const commitment = (await amazonDspV1Service.createCommitment(
-    input.data as DSPCommitmentCreateT,
-    context
-  )) as DSPCommitmentT;
+  // The write outcome (#444): a mismatched account is a refusal with evidence;
+  // from `markDispatched` on, a failure is classified by what Amazon answered
+  // (never a refusal, see AMAZON_DSP_WRITE_OUTCOME). A commitment moves money:
+  // the create is `applied` only when Amazon's answer names the commitment's id.
+  const commitment = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
+    markDispatched();
+    return (await amazonDspV1Service.createCommitment(
+      input.data as DSPCommitmentCreateT,
+      context
+    )) as DSPCommitmentT;
+  });
 
   // Normalise the created commitment into the canonical `after` snapshot
   // (a create has no `before`). The id comes from Amazon's response.
+  const confirmedId = (commitment as Record<string, unknown> | undefined)?.commitmentId;
   const createdId =
-    typeof (commitment as Record<string, unknown>).commitmentId === "string"
-      ? ((commitment as Record<string, unknown>).commitmentId as string)
-      : "(unknown)";
+    typeof confirmedId === "string" && confirmedId !== "" ? confirmedId : "(unknown)";
   const after = buildCommitmentSnapshot(createdId, input.profileId, commitment, {});
 
   return {
@@ -139,6 +150,12 @@ export async function createCommitmentLogic(
     timestamp: new Date().toISOString(),
     after,
     dispatchedCapability,
+    writeOutcome:
+      createdId !== "(unknown)"
+        ? writeOutcomeApplied()
+        : writeOutcomeUnknown(
+            "Amazon answered 2xx with a commitment that carries no commitmentId, so the create is not confirmed"
+          ),
   };
 }
 
@@ -200,6 +217,8 @@ export const createCommitmentTool = {
       },
       schemaVersion: 1,
       contractId: "amazon_dsp.create_commitment.v1",
+      // States what the write did on every answer of a real write (#444).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       // Amazon's v1 create endpoint exposes no native preview; dry-run is
       // symbolic (validation + symbolic post-state projected from the input).
       // `after` is normalised from the created commitment; a create has no
@@ -230,7 +249,7 @@ export const createCommitmentTool = {
   logic: createCommitmentLogic,
   responseFormatter: createCommitmentResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.commitment", "$.after"],
+    structuredPaths: ["$.commitment", "$.after", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

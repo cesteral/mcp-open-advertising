@@ -349,6 +349,12 @@ export class MetaGraphApiClient {
             return body.substring(0, 500);
           }
         },
+        // A POST is re-sent after a 429 only when Graph's own throttle code is in
+        // the body (the shared default never re-sends a POST after a 429).
+        isPlatformThrottle: (_status: number, body: string) => {
+          const graphCode = graphErrorCode(body);
+          return graphCode !== undefined && isMetaDefinitiveRejectionCode(graphCode);
+        },
         isRetryable: (status: number, body: string) => {
           const code = parseMetaCode(body);
           if (method !== "GET") {

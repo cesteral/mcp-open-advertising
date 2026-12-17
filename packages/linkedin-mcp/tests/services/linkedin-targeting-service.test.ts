@@ -159,7 +159,7 @@ describe("LinkedIn targeting, forecast, audience-count and preview requests", ()
   describe("getAdSupplyForecast()", () => {
     it("GETs /rest/adSupplyForecasts?q=criteriaV2, not the legacy POST /v2/adForecastsV2", async () => {
       await service.getAdSupplyForecast({
-        account: "urn:li:sponsoredAccount:507001111",
+        account: "urn:li:sponsoredAccount:500000002",
         campaignType: "SPONSORED_UPDATES",
         timeRange: { start: 1566284400000, end: 1568962800000 },
         totalBudget: { amount: "100.00", currencyCode: "USD" },
@@ -182,7 +182,7 @@ describe("LinkedIn targeting, forecast, audience-count and preview requests", ()
       expect(path).toBe("/rest/adSupplyForecasts");
       expect(pairs(query)).toEqual(
         pairs(
-          "q=criteriaV2&account=urn%3Ali%3AsponsoredAccount%3A507001111&timeRange=(start:1566284400000,end:1568962800000)&campaignType=SPONSORED_UPDATES&totalBudget=(amount:100.00,currencyCode:USD)&competingBid=(bidType:CPM,bidPrice:(currencyCode:USD,amount:10))&targetingCriteria=(include:(and:List((or:(urn%3Ali%3AadTargetingFacet%3Alocations:List(urn%3Ali%3Ageo%3A101165590))))),exclude:(or:(urn%3Ali%3AadTargetingFacet%3AstaffCountRanges:List(urn%3Ali%3AstaffCountRange%3A%2810001%2C2147483647%29))))"
+          "q=criteriaV2&account=urn%3Ali%3AsponsoredAccount%3A500000002&timeRange=(start:1566284400000,end:1568962800000)&campaignType=SPONSORED_UPDATES&totalBudget=(amount:100.00,currencyCode:USD)&competingBid=(bidType:CPM,bidPrice:(currencyCode:USD,amount:10))&targetingCriteria=(include:(and:List((or:(urn%3Ali%3AadTargetingFacet%3Alocations:List(urn%3Ali%3Ageo%3A101165590))))),exclude:(or:(urn%3Ali%3AadTargetingFacet%3AstaffCountRanges:List(urn%3Ali%3AstaffCountRange%3A%2810001%2C2147483647%29))))"
         )
       );
     });

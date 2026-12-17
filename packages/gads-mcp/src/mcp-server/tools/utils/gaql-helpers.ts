@@ -29,6 +29,12 @@ const DEFAULT_SELECT_FIELDS: Record<GAdsEntityType, string[]> = {
     "campaign.contains_eu_political_advertising",
     "campaign.campaign_budget",
     "campaign.resource_name",
+    // The referenced budget's amount, for the campaign's snapshot budget.
+    // `campaign_budget` is an attributed resource of `campaign` (v26 field
+    // reference); the row nests these under `campaignBudget`.
+    "campaign_budget.amount_micros",
+    "campaign_budget.period",
+    "campaign_budget.total_amount_micros",
   ],
   adGroup: [
     "ad_group.id",
@@ -61,6 +67,8 @@ const DEFAULT_SELECT_FIELDS: Record<GAdsEntityType, string[]> = {
     "campaign_budget.id",
     "campaign_budget.name",
     "campaign_budget.amount_micros",
+    "campaign_budget.period",
+    "campaign_budget.total_amount_micros",
     "campaign_budget.delivery_method",
     "campaign_budget.status",
     "campaign_budget.resource_name",

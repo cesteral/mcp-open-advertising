@@ -316,7 +316,7 @@ describe("msads_delete_entity", () => {
       {
         entityType: "campaign",
         entityIds: ids,
-        additionalParams: { AccountId: 9 },
+        additionalParams: { AccountId: 900 },
         dry_run: false,
       },
       ctx,
@@ -480,7 +480,7 @@ describe("msads_bulk_update_status", () => {
   // to Active or Paused"; campaignstatus.md / adgroupstatus.md / adstatus.md /
   // keywordstatus.md: Deleted "is for internal use only".
   it("accepts only Active and Paused", () => {
-    const base = { entityType: "campaign", entityIds: ["1"], accountId: "9" };
+    const base = { entityType: "campaign", entityIds: ["1"], accountId: "900" };
     for (const status of ["Active", "Paused"]) {
       expect(BulkUpdateStatusInputSchema.safeParse({ ...base, status }).success).toBe(true);
     }

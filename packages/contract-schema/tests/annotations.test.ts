@@ -143,6 +143,18 @@ describe("parseCesteralAnnotation — authoring values parse under the loose sch
     expect(parseCesteralAnnotation(effectWrite).success).toBe(true);
   });
 
+  it("accepts acceptsIdempotencyKey as an optional boolean, absent by default (#448)", () => {
+    expect(parseCesteralAnnotation({ ...entityWrite, acceptsIdempotencyKey: true }).success).toBe(
+      true
+    );
+    expect(parseCesteralAnnotation({ ...effectWrite, acceptsIdempotencyKey: false }).success).toBe(
+      true
+    );
+    expect(parseCesteralAnnotation({ ...effectWrite, acceptsIdempotencyKey: "yes" }).success).toBe(
+      false
+    );
+  });
+
   it("accepts a read annotation", () => {
     expect(parseCesteralAnnotation(read).success).toBe(true);
   });

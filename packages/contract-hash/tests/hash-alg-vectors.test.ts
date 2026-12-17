@@ -12,7 +12,7 @@ import {
 } from "../src/index.js";
 
 /**
- * Published vectors for the `hashAlg` selector. The consumer (cesteral-intelligence,
+ * Published vectors for the `hashAlg` selector. The consumer (the downstream governance layer,
  * and any other implementation) asserts these against its installed package or its
  * own port, so the expected values are literals: canonical bytes written out by hand
  * and their sha256, never derived from the code under test.

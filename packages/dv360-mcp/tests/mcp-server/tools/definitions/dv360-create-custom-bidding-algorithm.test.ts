@@ -110,7 +110,8 @@ describe("dv360_create_custom_bidding_algorithm", () => {
           entityStatus: "ENTITY_STATUS_ACTIVE",
           advertiserId: "adv-1",
         }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Function) // onDispatch
       );
     });
 
@@ -147,7 +148,8 @@ describe("dv360_create_custom_bidding_algorithm", () => {
           partnerId: "partner-1",
           sharedAdvertiserIds: ["adv-1", "adv-2"],
         }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Function) // onDispatch
       );
     });
 
@@ -371,7 +373,8 @@ describe("dv360_create_custom_bidding_algorithm", () => {
         "customBiddingAlgorithm",
         { advertiserId: "adv-1" },
         expect.objectContaining({ displayName: "Elicited Name" }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Function) // onDispatch
       );
     });
 
@@ -401,7 +404,8 @@ describe("dv360_create_custom_bidding_algorithm", () => {
         "customBiddingAlgorithm",
         { advertiserId: "elicited-adv-1" },
         expect.objectContaining({ advertiserId: "elicited-adv-1" }),
-        expect.any(Object)
+        expect.any(Object),
+        expect.any(Function) // onDispatch
       );
     });
   });

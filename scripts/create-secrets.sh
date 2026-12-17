@@ -68,7 +68,6 @@ create_or_update_secret "cesteral-dv360-service-account-json" "DV360 service acc
 create_or_update_secret "cesteral-cm360-service-account-json" "CM360 service account JSON encoded as base64" "Paste base64-encoded CM360 service account JSON" true
 create_or_update_secret "cesteral-meta-app-id" "Meta app ID for token introspection/refresh flows" "Enter Meta app ID"
 create_or_update_secret "cesteral-meta-app-secret" "Meta app secret for token introspection/refresh flows" "Enter Meta app secret"
-create_or_update_secret "cesteral-gads-developer-token" "Google Ads developer token" "Enter Google Ads developer token"
 create_or_update_secret "cesteral-gads-client-id" "Google Ads OAuth client ID" "Enter Google Ads client ID"
 create_or_update_secret "cesteral-gads-client-secret" "Google Ads OAuth client secret" "Enter Google Ads client secret"
 create_or_update_secret "cesteral-gads-refresh-token" "Google Ads refresh token" "Enter Google Ads refresh token"

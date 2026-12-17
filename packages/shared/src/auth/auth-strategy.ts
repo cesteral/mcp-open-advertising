@@ -56,7 +56,7 @@ export interface AuthResult {
   /**
    * The credential was verified but the request named no ad account (#447): a
    * session-bound platform opened without its account header so the client can
-   * list the accounts the grant reaches. Only tools declared `accountFree` run in
+   * list the accounts the grant reaches. Only the tools `isAccountFreeTool` names run in
    * such a session; every other tool is refused before its logic runs.
    */
   accountUnbound?: boolean;

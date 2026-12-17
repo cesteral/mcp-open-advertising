@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   csvToJson,
+  parseBidManagerReport,
   parseNumericValue,
   parseIntValue,
   parseDateValue,
@@ -62,33 +63,18 @@ describe("csvToJson", () => {
     ]);
   });
 
-  it("skips rows with mismatched column count", () => {
+  it("keeps a short row, its missing cells empty", () => {
     const csv = "A,B,C\n1,2,3\n4,5\n6,7,8";
-    const result = csvToJson(csv);
-
-    expect(result).toEqual([
+    expect(csvToJson(csv)).toEqual([
       { A: "1", B: "2", C: "3" },
-      // Row "4,5" has 2 values but 3 headers → skipped
+      { A: "4", B: "5", C: "" },
       { A: "6", B: "7", C: "8" },
     ]);
   });
 
-  it("skips rows with empty non-nullable fields", () => {
+  it("keeps a data row with an empty cell (no per-row heuristic)", () => {
     const csv = "A,B\n1,2\n3,\n5,6";
-    const result = csvToJson(csv);
-
-    expect(result).toEqual([
-      { A: "1", B: "2" },
-      // Row "3," has empty B field, not in nullableFields → skipped
-      { A: "5", B: "6" },
-    ]);
-  });
-
-  it("allows empty values for nullable fields", () => {
-    const csv = "A,B\n1,2\n3,\n5,6";
-    const result = csvToJson(csv, ["B"]);
-
-    expect(result).toEqual([
+    expect(csvToJson(csv)).toEqual([
       { A: "1", B: "2" },
       { A: "3", B: "" },
       { A: "5", B: "6" },
@@ -113,6 +99,100 @@ describe("csvToJson", () => {
     const result = csvToJson(csv);
 
     expect(result).toEqual([{ A: "hello", B: "world" }]);
+  });
+});
+
+// =============================================================================
+// parseBidManagerReport: data ends where Bid Manager's data ends
+// =============================================================================
+
+describe("parseBidManagerReport", () => {
+  // Synthetic reproduction of the live layout documented on parseBidManagerReport.
+  const FOOTER = [
+    "",
+    "Report Time:,2026/09/03 08:00 GMT",
+    "Date Range:,2026/09/01 to 2026/09/02",
+    "Group By:,Date",
+    'MRC Accredited Metrics,"Clicks(Desktop Video, Desktop Display)",Active View metrics are accredited only when Measurement Source = Measured',
+    '"Reporting numbers from the previous month are finalized (for billing purposes) on the first of each month."',
+    "Filter by Partner ID:,Example Partner (123456789),Other Partner (987654321)",
+    "",
+  ];
+
+  it("stops at the blank line and drops the totals row (narrow report, footer fills every column)", () => {
+    const csv = [
+      "Date,Impressions,Clicks",
+      "2026/09/01,1000,10",
+      "2026/09/02,2000,20",
+      ",3000,30",
+      ...FOOTER,
+    ].join("\n");
+    expect(parseBidManagerReport(csv)).toEqual({
+      headers: ["Date", "Impressions", "Clicks"],
+      rows: [
+        { Date: "2026/09/01", Impressions: "1000", Clicks: "10" },
+        { Date: "2026/09/02", Impressions: "2000", Clicks: "20" },
+      ],
+    });
+  });
+
+  it("drops a totals row whose unsummable metric is empty too (several dimensions)", () => {
+    const csv = [
+      "Date,Advertiser Currency,Impressions,Media Cost (Advertiser Currency)",
+      "2026/09/01,XTS,1000,5.5",
+      "2026/09/01,XXX,500,2.5",
+      ",,1500,",
+      ...FOOTER,
+    ].join("\n");
+    expect(parseBidManagerReport(csv).rows).toHaveLength(2);
+  });
+
+  it("handles CRLF line endings and a BOM", () => {
+    const csv = "\uFEFF" + ["Date,Impressions", "2026/09/01,1000", ",1000", ...FOOTER].join("\r\n");
+    expect(parseBidManagerReport(csv)).toEqual({
+      headers: ["Date", "Impressions"],
+      rows: [{ Date: "2026/09/01", Impressions: "1000" }],
+    });
+  });
+
+  it("reads an empty report (header, blank line, no-data notice) as no rows", () => {
+    const csv = [
+      "Date,Impressions",
+      "",
+      "No data returned by the reporting service.",
+      ...FOOTER.slice(1),
+    ].join("\n");
+    expect(parseBidManagerReport(csv)).toEqual({ headers: ["Date", "Impressions"], rows: [] });
+  });
+
+  it("keeps a quoted value that spans a blank line inside a data row", () => {
+    const csv = [
+      "Line Item,Impressions",
+      '"Name\n\nwith blank line",1000',
+      ",1000",
+      ...FOOTER,
+    ].join("\n");
+    expect(parseBidManagerReport(csv).rows).toEqual([
+      { "Line Item": "Name\n\nwith blank line", Impressions: "1000" },
+    ]);
+  });
+
+  it("drops a totals row that ends the file with no footer after it", () => {
+    expect(
+      parseBidManagerReport("Date,Impressions\n2026/09/01,1000\n2026/09/02,500\n,1500")
+    ).toEqual({
+      headers: ["Date", "Impressions"],
+      rows: [
+        { Date: "2026/09/01", Impressions: "1000" },
+        { Date: "2026/09/02", Impressions: "500" },
+      ],
+    });
+  });
+
+  it("keeps a footerless last row whose first column is filled", () => {
+    expect(
+      parseBidManagerReport("Date,Impressions\n2026/09/01,1000\n2026/09/02,5").rows
+    ).toHaveLength(2);
   });
 });
 
@@ -225,6 +305,19 @@ describe("parseDateValue", () => {
   it("converts YYYYMMDD to YYYY-MM-DD", () => {
     expect(parseDateValue("20250115")).toBe("2025-01-15");
     expect(parseDateValue("20241231")).toBe("2024-12-31");
+  });
+
+  // Bid Manager's own formats, as seen live (2026-12-11).
+  it("converts a Bid Manager day (YYYY/MM/DD) to YYYY-MM-DD", () => {
+    expect(parseDateValue("2026/12/04")).toBe("2026-12-04");
+  });
+
+  it("converts a Bid Manager week to its first day", () => {
+    expect(parseDateValue("2026/11/29 - 2026/12/05")).toBe("2026-11-29");
+  });
+
+  it("converts a Bid Manager month (YYYY/MM) to YYYY-MM", () => {
+    expect(parseDateValue("2026/12")).toBe("2026-12");
   });
 
   it("returns undefined for undefined", () => {
@@ -596,10 +689,25 @@ describe("parseCSVToHistoricalData", () => {
 
     expect(result).toHaveLength(2);
     expect(result[0]).toEqual({
-      date: "2025/01/06 - 2025/01/12",
+      date: "2025-01-06",
       metrics: { impressions: 15000, clicks: 75, spend: 37.5, conversions: 7, revenue: 150 },
     });
     expect(result[1].metrics.impressions).toBe(20000);
+  });
+
+  it("sorts weekly buckets chronologically across a year boundary", () => {
+    const csv = [
+      "Week,Impressions",
+      "2026/01/04 - 2026/01/10,30",
+      "2025/12/28 - 2026/01/03,20",
+      "2025/12/21 - 2025/12/27,10",
+    ].join("\n");
+
+    expect(parseCSVToHistoricalData(csv, "FILTER_WEEK").map((p) => p.date)).toEqual([
+      "2025-12-21",
+      "2025-12-28",
+      "2026-01-04",
+    ]);
   });
 
   it("buckets a monthly report by its Month column", () => {
@@ -611,7 +719,7 @@ describe("parseCSVToHistoricalData", () => {
 
     const result = parseCSVToHistoricalData(csv, "FILTER_MONTH");
 
-    expect(result.map((p) => p.date)).toEqual(["2025/01", "2025/02"]);
+    expect(result.map((p) => p.date)).toEqual(["2025-01", "2025-02"]);
     expect(result[1].metrics.spend).toBe(50);
   });
 });

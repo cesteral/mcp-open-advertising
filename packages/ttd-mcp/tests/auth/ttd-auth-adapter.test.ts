@@ -130,8 +130,8 @@ describe("TtdDirectTokenAuthAdapter", () => {
     await expect(adapter.validate()).rejects.toMatchObject({ code: -32006 });
   });
 
-  // basis: vendored TTD GraphQL docs (docs/api/thetradedesk_graphql_api_docs.md,
-  // "Error Codes"): AUTHENTICATION_FAILURE is TTD's code for invalid credentials.
+  // basis: TTD GraphQL API docs, page "Errors and Complexity Limits"
+  // ("Error Codes"): AUTHENTICATION_FAILURE is TTD's code for invalid credentials.
   // Fleet review 2026-09, ttd GraphQL #11: with a message that does not say
   // "auth"/"token", it used to surface as InternalError (HTTP 500).
   it("throws Unauthorized McpError on TTD's AUTHENTICATION_FAILURE code", async () => {

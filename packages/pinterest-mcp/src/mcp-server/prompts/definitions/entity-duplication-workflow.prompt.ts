@@ -95,7 +95,7 @@ Confirm it is the right campaign. Note its \`objective_type\`, spend caps and \`
 
 \`options\` keys are Pinterest campaign field names and go into the create request as they are, so only use real fields (\`name\`, \`daily_spend_cap\`, \`lifetime_spend_cap\`, \`start_time\`, \`end_time\`, …). The response includes the new campaign and its id.
 
-Run it with \`"dry_run": true\` first to see the projected copy without creating anything.
+Preview change first to see the projected copy without creating anything.
 
 ---
 

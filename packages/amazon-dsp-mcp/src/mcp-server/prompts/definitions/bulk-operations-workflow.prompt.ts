@@ -55,7 +55,7 @@ amazon_dsp_bulk_update_status({
 })
 \`\`\`
 
-**Status values:** \`ENABLED\`, \`PAUSED\`. ARCHIVED is not an update state on the Unified API — remove entities with \`amazon_dsp_delete_entity\`. Targets have no update at all.
+**Status values:** \`ENABLED\`, \`PAUSED\`. ARCHIVED is not an update state on the Unified API, and orders / line items / creatives cannot be deleted: pause them. \`amazon_dsp_delete_entity\` removes targets and creative associations. Targets have no update at all.
 
 ---
 
@@ -114,7 +114,7 @@ amazon_dsp_adjust_bids({
 ## Tips for Bulk Operations
 
 1. **List first**: \`amazon_dsp_list_entities\` (cursor pagination via \`nextToken\`) to collect IDs
-2. **Validate first**: \`amazon_dsp_validate_entity\`, or pass \`dry_run: true\` to any bulk tool
+2. **Validate first**: \`amazon_dsp_validate_entity\`, or Preview change on any bulk tool
 3. **Max 50 items** per bulk create/update call
 4. **Partial failures are reported** per item — Amazon's 207 \`error[]\` codes appear in each failed item's error
 

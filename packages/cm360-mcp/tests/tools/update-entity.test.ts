@@ -69,7 +69,8 @@ describe("updateEntityLogic", () => {
       "prof-1",
       "entity-1",
       { name: "Updated Campaign" },
-      mockContext
+      mockContext,
+      expect.any(Function)
     );
     expect(mockState.cm360Service.updateEntity).not.toHaveBeenCalled();
   });

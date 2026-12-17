@@ -81,7 +81,8 @@ describe("deleteEntityLogic", () => {
       "floodlightActivity",
       "prof-1",
       "entity-1",
-      mockContext
+      mockContext,
+      expect.any(Function)
     );
   });
 

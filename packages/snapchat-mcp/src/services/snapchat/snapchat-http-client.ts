@@ -11,6 +11,7 @@ import {
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withSnapchatApiSpan } from "../../utils/platform.js";
+import { UNCONFIRMED_ANSWER, SNAPCHAT_REQUEST_ID, envelopeRequestId } from "./write-outcome.js";
 
 export const SNAPCHAT_RETRY_CONFIG: RetryConfig = {
   maxRetries: 3,
@@ -94,10 +95,15 @@ function validateSnapchatEnvelope(body: unknown): unknown {
   const message = json.display_message ?? json.debug_message;
   const nextAction = buildSnapchatEnvelopeNextAction(message);
 
+  const requestId = envelopeRequestId(json);
   throw new McpError(
     JsonRpcErrorCode.InvalidRequest,
     message ?? `Snapchat API error: request_status=${requestStatus}`,
     {
+      // A 2xx answer that states the request failed: it does not show whether a
+      // write took effect, so a write outcome reads it as unknown.
+      [UNCONFIRMED_ANSWER]: true,
+      ...(requestId ? { [SNAPCHAT_REQUEST_ID]: requestId } : {}),
       errorCode: json.error_code,
       ...(json.debug_message && json.debug_message !== message
         ? { debugMessage: json.debug_message }
@@ -147,14 +153,20 @@ export class SnapchatHttpClient {
   async post(
     path: string,
     data?: Record<string, unknown> | unknown[],
-    context?: RequestContext
+    context?: RequestContext,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const url = this.buildUrl(path);
-    return this.executeRequest(url, context, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
+    return this.executeRequest(
+      url,
+      context,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      },
+      retry
+    );
   }
 
   /** Make an authenticated PUT request with JSON body. Returns raw Snapchat envelope. */
@@ -271,7 +283,8 @@ export class SnapchatHttpClient {
   private async executeRequest(
     url: string,
     context?: RequestContext,
-    options?: RequestInit
+    options?: RequestInit,
+    retry?: { readOnly?: boolean }
   ): Promise<unknown> {
     const method = options?.method || "GET";
 
@@ -280,6 +293,7 @@ export class SnapchatHttpClient {
       span.setAttribute("http.url", url);
       return executeWithRetry(SNAPCHAT_RETRY_CONFIG, {
         url,
+        ...(retry?.readOnly ? { readOnly: true } : {}),
         // The bearer token rides on every request: never follow a redirect.
         fetchOptions: { ...options, redirect: "error" },
         context,

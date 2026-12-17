@@ -10,7 +10,16 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  writeOutcomeUnknown,
+  markUpstreamRecords,
 } from "@cesteral/shared";
+import {
+  attachMsAdsWriteFailureOutcome,
+  singleRequestTrackingId,
+} from "../../../services/msads/write-outcome.js";
+import type { WriteOutcome } from "@cesteral/shared";
 import type {
   RequestContext,
   McpTextContent,
@@ -65,6 +74,11 @@ export const ImportFromGoogleOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `manage` with `canonicalEntityKind: null` (effect class; a Google Ads import is not a canonical entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the write did. `create` only submits an asynchronous import job: whatever Microsoft Ads answers, the import itself is not confirmed by this call, so a submitted job is `unknown` (read getStatus / getResults for the import's result) and a failure before any request is `refused` (with `pre_dispatch` evidence). Present on every answer of a `create`, error answers included; absent on a dry run and on getStatus / getResults, which write nothing. `operationId` is the TrackingId when Microsoft gave one."
+      ),
   })
   .describe("Import operation result");
 
@@ -116,44 +130,67 @@ export async function importFromGoogleLogic(
     };
   }
 
-  const { msadsService } = resolveSessionServices(sdkContext);
-
-  const path = OPERATION_PATHS[input.operation];
-  if (!path) {
-    throw new McpError(
-      JsonRpcErrorCode.InvalidParams,
-      `Unknown import operation: ${input.operation}`
-    );
-  }
-
-  // `create` goes through the PartialErrors mapping: a rejected job (null id
-  // and/or PartialErrors on an HTTP 200) throws instead of reporting success.
+  // The write outcome (#422, #444): a failure before the request is a refusal
+  // with evidence; a failure of the request is classified by what Microsoft Ads
+  // answered (docs/write-outcome.md). `create` only SUBMITS an asynchronous
+  // import job, so even an accepted submission is `unknown`: only getStatus /
+  // getResults can confirm what the import did. getStatus and getResults write
+  // nothing and state no outcome. The try ends at the request.
+  let dispatched = false;
+  let since = 0;
   let result: Record<string, unknown>;
   let counts: Record<string, number | boolean> = {};
-  if (input.operation === "create") {
-    const batch = await msadsService.executeOperation(path, input.data, context, "POST", {
-      operation: "create import job",
-      entityLabel: "Google import jobs",
-      itemsField: "ImportJobs",
-      idsField: "ImportJobIds",
-    });
-    result = {
-      ...(batch.response && typeof batch.response === "object"
-        ? (batch.response as Record<string, unknown>)
-        : {}),
-      itemFailures: batch.failures,
-    };
-    counts = {
-      requested: batch.requested,
-      succeeded: batch.succeeded,
-      failed: batch.failed,
-      partial_success: batch.failed > 0,
-    };
-  } else {
-    result = (await msadsService.executeOperation(path, input.data, context)) as Record<
-      string,
-      unknown
-    >;
+  let writeOutcome: WriteOutcome | undefined;
+  try {
+    const { msadsService } = resolveSessionServices(sdkContext);
+
+    const path = OPERATION_PATHS[input.operation];
+    if (!path) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Unknown import operation: ${input.operation}`
+      );
+    }
+
+    // `create` goes through the PartialErrors mapping: a rejected job (null id
+    // and/or PartialErrors on an HTTP 200) throws instead of reporting success.
+    if (input.operation === "create") {
+      dispatched = true;
+      since = markUpstreamRecords();
+      const batch = await msadsService.executeOperation(path, input.data, context, "POST", {
+        operation: "create import job",
+        entityLabel: "Google import jobs",
+        itemsField: "ImportJobs",
+        idsField: "ImportJobIds",
+      });
+      result = {
+        ...(batch.response && typeof batch.response === "object"
+          ? (batch.response as Record<string, unknown>)
+          : {}),
+        itemFailures: batch.failures,
+      };
+      counts = {
+        requested: batch.requested,
+        succeeded: batch.succeeded,
+        failed: batch.failed,
+        partial_success: batch.failed > 0,
+      };
+      writeOutcome = writeOutcomeUnknown(
+        batch.failed > 0
+          ? `${batch.failed} of ${batch.requested} import job(s) were listed in PartialErrors; the rest were submitted, and an import job runs asynchronously, so none is confirmed until getStatus / getResults say so`
+          : "The import job was submitted. It runs asynchronously: this answer does not confirm what the import did, so read getStatus / getResults",
+        singleRequestTrackingId(since)
+      );
+    } else {
+      dispatched = true;
+      since = markUpstreamRecords();
+      result = (await msadsService.executeOperation(path, input.data, context)) as Record<
+        string,
+        unknown
+      >;
+    }
+  } catch (error) {
+    throw attachMsAdsWriteFailureOutcome(error, { dispatched, sinceRecord: since });
   }
 
   // Effect summary carries audit identity only — never the raw import config.
@@ -168,6 +205,7 @@ export async function importFromGoogleLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    ...(writeOutcome ? { writeOutcome } : {}),
   };
 }
 
@@ -214,6 +252,8 @@ export const importFromGoogleTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "msads.import_from_google.v1",
+      // States what the write did on every answer of a `create` (#422); getStatus / getResults state none.
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -242,7 +282,7 @@ export const importFromGoogleTool = {
   responseFormatter: importFromGoogleResponseFormatter,
   // result is the raw ImportJobs/ImportResults response (job status, imported entity names, per-item error text), printed in block 0. dryRun is symbolic over caller input.
   untrustedContent: {
-    structuredPaths: ["$.result"],
+    structuredPaths: ["$.result", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

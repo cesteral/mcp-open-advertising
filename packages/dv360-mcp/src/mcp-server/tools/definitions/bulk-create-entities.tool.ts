@@ -3,6 +3,11 @@
 
 import { z } from "zod";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import {
+  advertiserSuppliesEuPoliticalAds,
+  declaresEuPoliticalAds,
+  euPoliticalAdsRequiredError,
+} from "../utils/eu-political-ads.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import {
@@ -12,13 +17,18 @@ import {
 import { extractParentIds } from "../utils/entity-id-extraction.js";
 import { mergeIdsIntoData } from "../utils/parent-id-validation.js";
 import {
-  BulkOperationResultSchema,
+  BulkOperationResultWithOutcomeSchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkWriteOutcome,
+  withWriteFailureOutcome,
   buildNextAction,
   assertGovernedEffectDryRun,
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
 } from "@cesteral/shared";
+import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -85,7 +95,7 @@ export const BulkCreateEntitiesOutputSchema = z
     failureCount: z.number().describe("Total items that failed"),
     results: z
       .array(
-        BulkOperationResultSchema.extend({
+        BulkOperationResultWithOutcomeSchema.extend({
           index: z.number().describe("Index of the item in the input array"),
           nextAction: z.string().optional().describe("Suggested recovery action for failed item"),
         })
@@ -101,6 +111,11 @@ export const BulkCreateEntitiesOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class; the governed result is the batch effect, not one entity). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any DV360 write request stopped it (validation, capacity, a declined confirmation), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Bulk create entities result");
 
@@ -114,6 +129,21 @@ export async function bulkCreateEntitiesLogic(
   input: BulkCreateEntitiesInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<BulkCreateEntitiesOutput> {
+  // The write outcome (#422): a failure before the first DV360 write request
+  // (validation, capacity, a declined or unanswerable confirmation) is a
+  // refusal with evidence; the batch's own outcome follows from its rows
+  // (`bulkWriteOutcome`); a dry run states none.
+  if (input.dry_run === true) return runBulkCreateEntities(input, context, sdkContext);
+  return withWriteFailureOutcome(dv360WriteOutcomeOptions, () =>
+    runBulkCreateEntities(input, context, sdkContext)
+  );
+}
+
+async function runBulkCreateEntities(
+  input: BulkCreateEntitiesInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined
 ): Promise<BulkCreateEntitiesOutput> {
   // Effect-class write: a bulk batch of N mutations is governed as a single
   // batch effect, not one canonical entity. Snapshot-level bulk governance is
@@ -134,10 +164,14 @@ export async function bulkCreateEntitiesLogic(
 
   // Symbolic dry-run: validate the batch and project the would-be effect. No API call.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input, bulkCapacityDryRunErrors(capacityChecks));
+    const dryRun = buildBulkEffectDryRun(
+      input,
+      bulkCapacityDryRunErrors(capacityChecks),
+      await euPoliticalAdsErrors(input, dv360Service, context)
+    );
     return {
       entityType: input.entityType,
-      totalRequested: 0,
+      totalRequested: input.items.length,
       successCount: 0,
       failureCount: 0,
       results: [],
@@ -187,6 +221,7 @@ export async function bulkCreateEntitiesLogic(
   const results: BulkCreateEntitiesOutput["results"] = bulkResults.map((r, i) => ({
     index: i,
     success: r.success,
+    outcome: r.outcome,
     ...(r.success ? { entity: r.entity as Record<string, any> } : {}),
     ...(r.error !== undefined ? { error: r.error } : {}),
     ...(!r.success
@@ -226,6 +261,7 @@ export async function bulkCreateEntitiesLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -307,6 +343,31 @@ function validateBulkItem(
 }
 
 /**
+ * Line items that omit `containsEuPoliticalAds`, when the advertiser does not
+ * supply it (utils/eu-political-ads.ts). The advertiser is read once per call,
+ * and only when some item omits the field.
+ */
+async function euPoliticalAdsErrors(
+  input: BulkCreateEntitiesInput,
+  dv360Service: Parameters<typeof advertiserSuppliesEuPoliticalAds>[0],
+  context: RequestContext
+): Promise<DryRunValidationError[]> {
+  if (input.entityType !== "lineItem") return [];
+  const omitting = input.items
+    .map((item, index) => ({ item: item as Record<string, unknown>, index }))
+    .filter(
+      ({ item }) =>
+        item &&
+        typeof item === "object" &&
+        Object.keys(item).length > 0 &&
+        !declaresEuPoliticalAds(item)
+    );
+  if (omitting.length === 0) return [];
+  if (await advertiserSuppliesEuPoliticalAds(dv360Service, input.advertiserId, context)) return [];
+  return omitting.map(({ index }) => euPoliticalAdsRequiredError(input.advertiserId, { index }));
+}
+
+/**
  * Symbolic effect dry-run for `bulk_create_entities`. Validates each item
  * against the per-entity create schema (finding M5 — previously only the
  * empty-object case was checked, so the "would succeed" verdict did not reflect
@@ -317,12 +378,14 @@ function validateBulkItem(
  */
 function buildBulkEffectDryRun(
   input: BulkCreateEntitiesInput,
-  capacityErrors: DryRunValidationError[] = []
+  capacityErrors: DryRunValidationError[] = [],
+  euDeclarationErrors: DryRunValidationError[] = []
 ): EffectDryRunResult {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
   input.items.forEach((item, i) => {
     validationErrors.push(...validateBulkItem(input, item as Record<string, unknown>, i));
   });
+  validationErrors.push(...euDeclarationErrors);
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -502,6 +565,8 @@ export const bulkCreateEntitiesTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "dv360.bulk_create_entities.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -510,5 +575,8 @@ export const bulkCreateEntitiesTool = {
   },
   logic: bulkCreateEntitiesLogic,
   responseFormatter: bulkCreateEntitiesResponseFormatter,
-  untrustedContent: { structuredPaths: ["$.results"], contentBlocks: [0] },
+  untrustedContent: {
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    contentBlocks: [0],
+  },
 };

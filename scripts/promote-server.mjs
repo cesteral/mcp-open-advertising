@@ -65,6 +65,7 @@ async function main() {
     "generate-server-json.mjs",
     "sync-registry-data.mjs",
     "generate-client-configs.mjs",
+    "sync-token-mode-evidence.mjs",
   ]) {
     execFileSync("node", [join(ROOT, "scripts/generate", script)], { stdio: "inherit" });
   }

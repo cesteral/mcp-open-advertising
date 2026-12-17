@@ -21,6 +21,7 @@ const campaign = { Id: 55, Name: "Spring", Status: "Active", DailyBudget: 1500 }
 
 const read = (entityType: string, entities: unknown[], currency: ReturnType<typeof vi.fn>) => {
   mockResolveSessionServices.mockReturnValue({
+    boundAccountId: "9",
     msadsService: {
       getEntity: vi.fn().mockResolvedValue({ entities }),
       getAccountCurrency: currency,

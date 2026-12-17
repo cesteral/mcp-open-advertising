@@ -46,7 +46,8 @@ export interface WireRoute {
   host?: string;
   /** Exact pathname, or a pattern tested against the pathname. */
   path: string | RegExp;
-  status?: number;
+  /** A fixed status, or one chosen per request (a throttle first, then success). */
+  status?: number | ((req: WireRequest) => number);
   /** JSON response payload (serialized), or a function of the request. */
   response?: unknown | ((req: WireRequest) => unknown);
   /** Raw (non-JSON) response body, e.g. image bytes. Takes precedence over `response`. */
@@ -138,9 +139,10 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
         if (r.host && r.host !== req.host) return false;
         return typeof r.path === "string" ? r.path === req.path : r.path.test(req.path);
       });
+      const status = typeof match?.status === "function" ? match.status(req) : match?.status;
       if (match?.rawBody !== undefined) {
         return new Response(match.rawBody, {
-          status: match.status ?? 200,
+          status: status ?? 200,
           headers: {
             "content-type": match.contentType ?? "application/octet-stream",
             ...match.headers,
@@ -152,7 +154,7 @@ export function installFetchStub(routes: WireRoute[] = []): FetchStub {
           ? (match.response as (r: WireRequest) => unknown)(req)
           : (match?.response ?? {});
       return new Response(JSON.stringify(payload), {
-        status: match?.status ?? 200,
+        status: status ?? 200,
         headers: { "content-type": "application/json", ...match?.headers },
       });
     });

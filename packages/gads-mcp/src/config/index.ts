@@ -30,7 +30,6 @@ const ConfigSchema = BaseConfigSchema.extend({
   gadsRateLimitPerMinute: z.number().default(10),
 
   // Stdio fallback: Google Ads credentials from env vars
-  gadsDeveloperToken: z.string().optional(),
   gadsClientId: z.string().optional(),
   gadsClientSecret: z.string().optional(),
   gadsRefreshToken: z.string().optional(),
@@ -57,7 +56,6 @@ export function parseConfig(): AppConfig {
       : undefined,
 
     // Stdio fallback credentials
-    gadsDeveloperToken: process.env.GADS_DEVELOPER_TOKEN,
     gadsClientId: process.env.GADS_CLIENT_ID,
     gadsClientSecret: process.env.GADS_CLIENT_SECRET,
     gadsRefreshToken: process.env.GADS_REFRESH_TOKEN,

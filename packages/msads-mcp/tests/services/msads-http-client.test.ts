@@ -112,6 +112,43 @@ describe("MsAdsHttpClient", () => {
         json: async () => ({ result: "ok" }),
       } as Response);
 
+    // A read (a POST to a .../Query... path) keeps the default: 429 and 5xx are re-sent.
+    const result = await client.post("/Campaigns/QueryByAccountId", {});
+    expect(result).toEqual({ result: "ok" });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  // #444: a write is re-sent after a 429 only when the 429 is the platform's own
+  // throttle (basis: MSADS_THROTTLE_WAITS, services-protocol.md "Handle
+  // Throttling"); a proxy's plain-text 429 is not shown to be unprocessed.
+  it("does not re-send a write after a 429 that is not the platform's throttle", async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      text: async () => "rate limited",
+      headers: new Headers(),
+    } as unknown as Response);
+
+    await expect(client.post("/Campaigns", {})).rejects.toThrow("429");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-sends a write POST after a 429 whose body carries the platform's throttle code (shared isPlatformThrottle hook)", async () => {
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        statusText: "Too Many Requests",
+        text: async () =>
+          JSON.stringify({
+            TrackingId: "t-1",
+            OperationErrors: [{ Code: 117, ErrorCode: "CallRateExceeded" }],
+          }),
+        headers: new Headers({ "Retry-After": "0" }),
+      } as unknown as Response)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ result: "ok" }) } as Response);
+
     const result = await client.post("/Campaigns", {});
     expect(result).toEqual({ result: "ok" });
     expect(mockFetch).toHaveBeenCalledTimes(2);

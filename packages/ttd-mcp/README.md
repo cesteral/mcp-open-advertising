@@ -28,7 +28,7 @@ Management and reporting server for The Trade Desk. Provides CRUD operations on 
 | `ttd_create_entity`     | Create a new TTD entity                                                     |
 | `ttd_update_entity`     | Update an existing TTD entity (PUT)                                         |
 | `ttd_delete_entity`     | Retire a TTD entity by ID (sets `Availability=Archived`; no hard delete)    |
-| `ttd_validate_entity`   | Dry-run validate entity payload without persisting                          |
+| `ttd_validate_entity`   | Validate an entity payload client-side (no API call)                        |
 | `ttd_duplicate_entity`  | Copy a campaign's core settings into a new campaign (not live)              |
 | `ttd_get_pacing_status` | Compute campaign pacing from caller-supplied spend and flight (no API call) |
 

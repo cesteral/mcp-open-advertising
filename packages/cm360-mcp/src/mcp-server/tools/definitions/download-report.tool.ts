@@ -12,6 +12,7 @@ import {
   parseCSV,
   ReportViewInputSchema,
   ReportViewOutputSchema,
+  readErrorBody,
 } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
@@ -58,7 +59,7 @@ export async function downloadReportLogic(
   );
 
   if (!response.ok) {
-    const errorBody = await response.text().catch(() => "");
+    const errorBody = await readErrorBody(response);
     const detail = errorBody ? ` — ${errorBody.substring(0, 500)}` : "";
     throw new McpError(
       mapHttpStatusToJsonRpc(response.status),

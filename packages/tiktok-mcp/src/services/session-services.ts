@@ -20,6 +20,11 @@ export interface SessionServices {
    * `advertiserId` names a different advertiser than the session is bound to.
    */
   boundAdvertiserId: string;
+  /**
+   * The session carries the app's id and secret, so `tiktok_list_advertisers`
+   * can list every advertiser the token is authorized for.
+   */
+  canListAuthorizedAdvertisers: boolean;
 }
 
 export interface TikTokSessionConfig {
@@ -59,6 +64,7 @@ export function createSessionServices(
     tiktokService,
     tiktokReportingService,
     boundAdvertiserId: authAdapter.advertiserId,
+    canListAuthorizedAdvertisers: authAdapter.appCredentials !== undefined,
   };
 }
 

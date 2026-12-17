@@ -21,6 +21,8 @@
 
 import { z } from "zod";
 import { calculatePacingStatus } from "../reporting/pacing.js";
+import { McpError, JsonRpcErrorCode } from "../mcp-errors.js";
+import { UNKNOWN_CURRENCY } from "../money/minor-units.js";
 import { NO_UNTRUSTED_CONTENT } from "./untrusted-content.js";
 import type { SdkContext, ToolDefinition } from "../../types/tool-types.js";
 import type { McpTextContent } from "./tool-handler-factory.js";
@@ -31,6 +33,7 @@ const TOOL_TITLE = "Calculate Campaign Pacing (Client-Side)";
 const DATE_FORMAT_MESSAGE = "Date must be in YYYY-MM-DD format";
 
 const PACING_STATUSES = ["ON_PACE", "AHEAD", "BEHIND", "SEVERELY_BEHIND"] as const;
+const STRICT_PACING_STATUSES = [...PACING_STATUSES, "NOT_STARTED"] as const;
 
 /** The fields every pacing tool takes, besides its platform's account-id field. */
 interface PacingInputFields {
@@ -57,7 +60,7 @@ interface PacingOutputFields {
     expectedSpendPercent: number;
     actualSpendPercent: number;
     pacingRatio: number;
-    status: (typeof PACING_STATUSES)[number];
+    status: (typeof STRICT_PACING_STATUSES)[number];
     projectedEndSpend: number;
   };
   timestamp: string;
@@ -100,6 +103,21 @@ export interface PacingToolOptions<K extends string> {
   populateGuidance: string;
   /** Overrides for the default `spendToDate` / `budgetTotal` descriptions. */
   descriptions?: { spendToDate?: string; budgetTotal?: string };
+  /**
+   * Set where the repo rule "never default to USD" applies. `currency` then has
+   * no default: it is an optional label for the caller's amounts, and the result
+   * carries the ISO "unknown" code (`XXX`) when it is omitted. Unset keeps the
+   * legacy `USD` default.
+   */
+  currencyOptional?: boolean;
+  /**
+   * Strict flight handling. Off (the default) keeps the legacy behaviour: a flight that has not
+   * started reports `BEHIND` with ratio 0, and a flight ending before it starts is computed
+   * with negative day counts. On: a flight ending before it starts is rejected as invalid
+   * params, and a flight that has not started reports the extra status `NOT_STARTED` (which
+   * widens the published `status` enum, so it moves the tool's definition hash).
+   */
+  strictFlight?: boolean;
   /** Account and campaign ids for the two published input examples. */
   exampleIds: readonly [
     { accountId: string; campaignId: string },
@@ -145,7 +163,14 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         .describe(opts.descriptions?.budgetTotal ?? "Total campaign budget in account currency"),
       flightStartDate: flightDate("Flight start date (YYYY-MM-DD)"),
       flightEndDate: flightDate("Flight end date (YYYY-MM-DD)"),
-      currency: z.string().default("USD").describe("Currency code (default: USD)"),
+      currency: opts.currencyOptional
+        ? z
+            .string()
+            .optional()
+            .describe(
+              `ISO 4217 currency code of the spend and budget amounts. Optional: when omitted the result's currency is ${UNKNOWN_CURRENCY} (unknown) and amounts print without a code`
+            )
+        : z.string().default("USD").describe("Currency code (default: USD)"),
     })
     .describe("Parameters for checking campaign pacing status") as unknown as z.ZodType<
     PacingToolInput<K>,
@@ -173,7 +198,7 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         expectedSpendPercent: z.number(),
         actualSpendPercent: z.number(),
         pacingRatio: z.number().describe("actual / expected (1.0 = on pace)"),
-        status: z.enum(PACING_STATUSES),
+        status: z.enum(opts.strictFlight ? STRICT_PACING_STATUSES : PACING_STATUSES),
         projectedEndSpend: z.number(),
       }),
       timestamp: z.string().datetime(),
@@ -185,6 +210,14 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
     _context: RequestContext,
     _sdkContext?: SdkContext
   ): Promise<PacingToolOutput<K>> {
+    if (opts.strictFlight && input.flightEndDate < input.flightStartDate) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `flightEndDate (${input.flightEndDate}) is before flightStartDate (${input.flightStartDate}).`,
+        { flightStartDate: input.flightStartDate, flightEndDate: input.flightEndDate }
+      );
+    }
+
     const pacingStatus = calculatePacingStatus({
       spendToDate: input.spendToDate,
       budgetTotal: input.budgetTotal,
@@ -199,7 +232,7 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         total: input.budgetTotal,
         spent: input.spendToDate,
         remaining: Math.max(0, input.budgetTotal - input.spendToDate),
-        currency: input.currency,
+        currency: input.currency ?? UNKNOWN_CURRENCY,
       },
       flight: {
         startDate: input.flightStartDate,
@@ -212,7 +245,9 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
         expectedSpendPercent: pacingStatus.expectedSpendPercent,
         actualSpendPercent: pacingStatus.actualSpendPercent,
         pacingRatio: pacingStatus.pacingRatio,
-        status: pacingStatus.status,
+        // Only a flight that has not started has zero elapsed days.
+        status:
+          opts.strictFlight && pacingStatus.daysElapsed === 0 ? "NOT_STARTED" : pacingStatus.status,
         projectedEndSpend: pacingStatus.projectedEndSpend,
       },
       timestamp: new Date().toISOString(),
@@ -244,7 +279,7 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
           budgetTotal: 50000,
           flightStartDate: "2026-03-01",
           flightEndDate: "2026-03-31",
-          currency: "USD",
+          ...(opts.currencyOptional ? {} : { currency: "USD" }),
         },
       },
       {
@@ -272,7 +307,10 @@ export function createPacingTool<K extends string>(opts: PacingToolOptions<K>): 
 function formatPacingStatus(result: PacingToolOutput<string>): McpTextContent[] {
   // Amounts are in the caller's `currency`, not always dollars: print the ISO
   // code rather than a hard-coded "$".
-  const money = (amount: number) => `${amount.toLocaleString()} ${result.budget.currency}`;
+  const money = (amount: number) =>
+    result.budget.currency === UNKNOWN_CURRENCY
+      ? amount.toLocaleString()
+      : `${amount.toLocaleString()} ${result.budget.currency}`;
   const statusEmoji =
     result.pacing.status === "ON_PACE"
       ? "[OK]"
@@ -280,7 +318,9 @@ function formatPacingStatus(result: PacingToolOutput<string>): McpTextContent[] 
         ? "[AHEAD]"
         : result.pacing.status === "BEHIND"
           ? "[BEHIND]"
-          : "[CRITICAL]";
+          : result.pacing.status === "NOT_STARTED"
+            ? "[NOT STARTED]"
+            : "[CRITICAL]";
 
   return [
     {

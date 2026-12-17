@@ -80,6 +80,7 @@ export const updateBudgetLineItem: AmazonDspWriteFixture = {
       lifetime: null,
     },
     schedule: { startAt: "2026-01-01T00:00:00Z", endAt: "2026-06-30T00:00:00Z" },
+    parents: [{ kind: "campaign", id: "cmp-REDACTED-1" }],
   },
   description: "update_budget: line-item daily budget increase $5 → $10",
 };
@@ -140,6 +141,7 @@ export const pauseLineItem: AmazonDspWriteFixture = {
       lifetime: null,
     },
     schedule: { startAt: "2026-01-01T00:00:00Z", endAt: "2026-06-30T00:00:00Z" },
+    parents: [{ kind: "campaign", id: "cmp-REDACTED-1" }],
   },
   description: "pause: line-item transition ENABLED → PAUSED (budget preserved)",
 };
@@ -200,6 +202,7 @@ export const resumeLineItem: AmazonDspWriteFixture = {
       lifetime: null,
     },
     schedule: { startAt: "2026-01-01T00:00:00Z", endAt: "2026-06-30T00:00:00Z" },
+    parents: [{ kind: "campaign", id: "cmp-REDACTED-1" }],
   },
   description: "resume: line-item transition PAUSED → ENABLED (budget preserved)",
 };

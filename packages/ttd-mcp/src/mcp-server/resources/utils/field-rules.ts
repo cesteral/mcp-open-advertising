@@ -71,6 +71,11 @@ export const REQUIRED_FIELDS_CREATE: Record<TtdEntityType, FieldRule[]> = {
       hint: "Budget pacing strategy",
       suggestedValues: PACING_MODES,
     },
+    {
+      field: "CampaignConversionReportingColumns",
+      expectedType: "array",
+      hint: "may be empty",
+    },
   ],
   adGroup: [
     { field: "AdvertiserId", expectedType: "string" },
@@ -91,6 +96,48 @@ export const REQUIRED_FIELDS_CREATE: Record<TtdEntityType, FieldRule[]> = {
     { field: "TrackingTagName", expectedType: "string" },
   ],
 };
+
+/**
+ * Create requirements TTD enforces (observed in its 400 responses, 2026-12-07)
+ * checked by the create dry run and `ttd_validate_entity`.
+ */
+export function findTtdCreateRuleViolations(
+  entityType: string,
+  data: Record<string, unknown>
+): { field: string; message: string }[] {
+  const violations: { field: string; message: string }[] = [];
+
+  if (entityType === "campaign") {
+    if (!Array.isArray(data.CampaignConversionReportingColumns)) {
+      violations.push({
+        field: "CampaignConversionReportingColumns",
+        message: "CampaignConversionReportingColumns is required when creating (may be [])",
+      });
+    }
+    const goalFields = ["Objective", "PrimaryChannel", "PrimaryGoal"];
+    const missing = goalFields.filter((field) => data[field] == null);
+    if (missing.length > 0 && missing.length < goalFields.length) {
+      for (const field of missing) {
+        violations.push({
+          field,
+          message: `${field} is required: set all of ${goalFields.join(", ")}, or none`,
+        });
+      }
+    }
+  }
+
+  if (entityType === "adGroup" && data.RTBAttributes && typeof data.RTBAttributes === "object") {
+    const budget = (data.RTBAttributes as Record<string, any>).BudgetSettings;
+    if (!budget?.PacingMode) {
+      violations.push({
+        field: "RTBAttributes.BudgetSettings.PacingMode",
+        message: "RTBAttributes.BudgetSettings.PacingMode is required when creating an ad group",
+      });
+    }
+  }
+
+  return violations;
+}
 
 /** Optional enum-typed fields validated when present (not required). */
 export const OPTIONAL_ENUM_FIELDS: Record<TtdEntityType, FieldRule[]> = {

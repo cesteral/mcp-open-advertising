@@ -11,7 +11,18 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  WRITE_OUTCOME_VERSION,
+  writeOutcomeSchema,
+  bulkRowOutcomeSchema,
+  bulkWriteOutcome,
+  refusedBeforeDispatch,
+  withWriteFailureOutcome,
 } from "@cesteral/shared";
+import type { BulkRowOutcome } from "@cesteral/shared";
+import {
+  tiktokRowFailureOutcome,
+  tiktokWriteOutcomeOptions,
+} from "../../../services/tiktok/write-outcome.js";
 import type {
   RequestContext,
   McpTextContent,
@@ -78,6 +89,9 @@ export const UpdateSmartPlusStatusOutputSchema = z
         entityId: z.string(),
         success: z.boolean(),
         error: z.string().optional(),
+        outcome: bulkRowOutcomeSchema.describe(
+          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (TikTok definitively rejected the request) or `unknown` (the change may have been applied). One request carries the batch, so every row shares its outcome."
+        ),
       })
     ),
     timestamp: z.string().datetime(),
@@ -90,16 +104,39 @@ export const UpdateSmartPlusStatusOutputSchema = z
     dispatchedCapability: DispatchedCapabilitySchema.describe(
       "The concrete (operation, entityKind) this call resolved to — `bulk_job` with `canonicalEntityKind: null` (effect class). Present on every response."
     ),
+    writeOutcome: writeOutcomeSchema
+      .optional()
+      .describe(
+        "What the batch did: `applied` when every row applied, `refused` (with evidence) when a check before any TikTok request stopped it (a declined confirmation, a mismatched account), otherwise `unknown`: read each row's `outcome`. Present on every answer of a real write, error answers included; absent on a dry run, which writes nothing."
+      ),
   })
   .describe("Upgraded Smart+ status update result");
 
 type UpdateSmartPlusStatusInput = z.infer<typeof UpdateSmartPlusStatusInputSchema>;
 type UpdateSmartPlusStatusOutput = z.infer<typeof UpdateSmartPlusStatusOutputSchema>;
 
+/**
+ * The write outcome (#422): a failure before the TikTok request (a declined or
+ * unanswerable confirmation, a mismatched account) is a refusal with evidence;
+ * the batch's own outcome follows from its rows (`bulkWriteOutcome`); a dry run
+ * states none.
+ */
 export async function updateSmartPlusStatusLogic(
   input: UpdateSmartPlusStatusInput,
   context: RequestContext,
   sdkContext?: SdkContext
+): Promise<UpdateSmartPlusStatusOutput> {
+  if (input.dry_run === true) return runUpdateSmartPlusStatus(input, context, sdkContext, () => 0);
+  return withWriteFailureOutcome(tiktokWriteOutcomeOptions, (markDispatched) =>
+    runUpdateSmartPlusStatus(input, context, sdkContext, markDispatched)
+  );
+}
+
+async function runUpdateSmartPlusStatus(
+  input: UpdateSmartPlusStatusInput,
+  context: RequestContext,
+  sdkContext: SdkContext | undefined,
+  markDispatched: () => number
 ): Promise<UpdateSmartPlusStatusOutput> {
   // Effect-class write: the batch is governed as one effect, not one canonical entity.
   const dispatchedCapability: DispatchedCapability = {
@@ -147,6 +184,7 @@ export async function updateSmartPlusStatusLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dispatchedCapability,
+      writeOutcome: refusedBeforeDispatch("The batch was declined at the confirmation prompt"),
     };
   }
 
@@ -155,19 +193,31 @@ export async function updateSmartPlusStatusLogic(
 
   // The status endpoint takes the whole batch in one request: it either
   // accepts it or fails it, so a failure is reported for every id.
+  // One request carries the whole batch, so every row shares its answer.
   let error: string | undefined;
+  let rowOutcome: BulkRowOutcome = "applied";
+  markDispatched();
   try {
-    await tiktokService.updateSmartPlusStatus(
+    const answer = await tiktokService.updateSmartPlusStatus(
       input.entityType as SmartPlusEntityType,
       input.entityIds,
       input.operationStatus,
       context
     );
+    // `code: 0` with a data object is TikTok's confirmation of the whole batch.
+    if (typeof answer !== "object" || answer === null) {
+      error =
+        "TikTok answered code 0 without confirming the batch (see its outcome); it may have been applied";
+      rowOutcome = "unknown";
+    }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
+    rowOutcome = tiktokRowFailureOutcome(e);
   }
   const results = input.entityIds.map((entityId) =>
-    error === undefined ? { entityId, success: true } : { entityId, success: false, error }
+    error === undefined
+      ? { entityId, success: true, outcome: rowOutcome }
+      : { entityId, success: false, error, outcome: rowOutcome }
   );
   const successCount = error === undefined ? input.entityIds.length : 0;
   const failureCount = input.entityIds.length - successCount;
@@ -193,6 +243,7 @@ export async function updateSmartPlusStatusLogic(
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
+    writeOutcome: bulkWriteOutcome(results),
   };
 }
 
@@ -291,6 +342,8 @@ export const updateSmartPlusStatusTool = {
       entityIdArgs: [],
       schemaVersion: 1,
       contractId: "tiktok.update_smart_plus_status.v1",
+      // States what the write did on every answer of a real write (#422).
+      writeOutcomeVersion: WRITE_OUTCOME_VERSION,
       supportsDryRun: true,
       supportsBeforeAfterSnapshot: false,
       requiresValidation: true,
@@ -320,7 +373,7 @@ export const updateSmartPlusStatusTool = {
   logic: updateSmartPlusStatusLogic,
   responseFormatter: updateSmartPlusStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results"],
+    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

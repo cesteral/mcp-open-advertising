@@ -44,7 +44,7 @@ describe("MCP Prompt Registration", () => {
 
 /**
  * Fleet review ttd REST #6/#7 (prompt half): TTD's v3 PUT is partial
- * (vendored TTD Foundations §8, "Partial Object Updates"), and echoing a GET
+ * (TTD Foundations §8, "Partial Object Updates"), and echoing a GET
  * payload back re-sends deprecated properties (410 Gone). Two prompts still
  * told agents PUT was a full replacement and to send the whole entity.
  */

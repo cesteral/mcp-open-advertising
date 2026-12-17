@@ -34,6 +34,30 @@ const baseInput = {
   ],
 };
 
+// basis: DV360 API v4 LineItem as `lineItems.get` returns it (required fields present).
+const currentLineItem = (id: string) => ({
+  advertiserId: "1234567",
+  campaignId: "444",
+  insertionOrderId: "333",
+  lineItemId: id,
+  displayName: `LI ${id}`,
+  lineItemType: "LINE_ITEM_TYPE_DISPLAY_DEFAULT",
+  entityStatus: "ENTITY_STATUS_ACTIVE",
+  flight: { flightDateType: "LINE_ITEM_FLIGHT_DATE_TYPE_INHERITED" },
+  budget: {
+    budgetAllocationType: "LINE_ITEM_BUDGET_ALLOCATION_TYPE_UNLIMITED",
+    budgetUnit: "BUDGET_UNIT_CURRENCY",
+  },
+  pacing: { pacingPeriod: "PACING_PERIOD_FLIGHT", pacingType: "PACING_TYPE_ASAP" },
+  frequencyCap: { unlimited: true },
+  partnerRevenueModel: {
+    markupType: "PARTNER_REVENUE_MODEL_MARKUP_TYPE_TOTAL_MEDIA_COST_MARKUP",
+    markupAmount: "0",
+  },
+  bidStrategy: { fixedBid: { bidAmountMicros: "1500000" } },
+  containsEuPoliticalAds: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
+});
+
 // An unconfigured limiter never constrains a batch: these tests are not about
 // bulk capacity (see dv360-bulk-capacity.test.ts), so the pre-check always passes.
 const unlimitedBulkCapacityChecks = (
@@ -51,6 +75,8 @@ const unlimitedBulkCapacityChecks = (
 
 describe("dv360_bulk_update_entities governance contract (effect class)", () => {
   let svc: {
+    getEntity: ReturnType<typeof vi.fn>;
+    getAdvertiserCurrency: ReturnType<typeof vi.fn>;
     updateEntity: ReturnType<typeof vi.fn>;
     bulkCapacityChecks: typeof unlimitedBulkCapacityChecks;
   };
@@ -58,6 +84,10 @@ describe("dv360_bulk_update_entities governance contract (effect class)", () => 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
+      getEntity: vi.fn(async (_type: string, ids: Record<string, string>) =>
+        currentLineItem(ids.lineItemId)
+      ),
+      getAdvertiserCurrency: vi.fn().mockResolvedValue("USD"),
       updateEntity: vi.fn().mockResolvedValue({}),
       bulkCapacityChecks: unlimitedBulkCapacityChecks,
     };
@@ -80,6 +110,22 @@ describe("dv360_bulk_update_entities governance contract (effect class)", () => 
     });
     expect(() => BulkUpdateEntitiesOutputSchema.parse(result)).not.toThrow();
     expect(() => EffectDryRunResultSchema.parse(result.dryRun)).not.toThrow();
+  });
+
+  it("dry_run validates partial update items as updates against the current entity, and counts them", async () => {
+    const result = await bulkUpdateEntitiesLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
+    expect(result.dryRun?.validationErrors).toEqual([]);
+    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.totalRequested).toBe(2);
+    expect(svc.getEntity).toHaveBeenCalledTimes(2);
+    expect(svc.updateEntity).not.toHaveBeenCalled();
+  });
+
+  it("dry_run reports an item whose entity cannot be read, against that item", async () => {
+    svc.getEntity.mockRejectedValueOnce(new Error("not found"));
+    const result = await bulkUpdateEntitiesLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
+    expect(result.dryRun?.wouldSucceed).toBe(false);
+    expect(result.dryRun?.validationErrors[0]?.field).toBe("items.0.entityId");
   });
 
   it("dry_run flags an empty updateMask", async () => {
