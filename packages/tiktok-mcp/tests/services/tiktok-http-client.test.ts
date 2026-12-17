@@ -192,6 +192,18 @@ describe("TikTokHttpClient", () => {
       expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
     });
 
+    it.each([40016, 40132, 40133])(
+      "retries on documented throttle code %i (#506)",
+      async (code) => {
+        mockTikTokErrorResponse(code, "Requests made too frequently");
+        mockTikTokSuccessResponse({ list: [] });
+
+        const result = await client.get("/open_api/v1.3/campaign/get/");
+        expect(result).toEqual({ list: [] });
+        expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
+      }
+    );
+
     it("retries on HTTP 500 errors", async () => {
       mockHttpErrorResponse(500);
       mockTikTokSuccessResponse({ list: [] });
