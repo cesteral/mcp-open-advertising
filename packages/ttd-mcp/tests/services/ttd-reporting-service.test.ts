@@ -132,6 +132,43 @@ describe("TtdReportingService", () => {
       expect(body.PageSize).toBe(1);
     });
 
+    it("deletes the one-shot schedule after a completed run, and a failed delete does not mask the result", async () => {
+      const execution = { ReportExecutionState: "Complete" };
+      httpClient.fetch.mockResolvedValueOnce({ ReportScheduleId: "sched-1" });
+      httpClient.fetch.mockResolvedValueOnce({ Result: [execution] });
+      httpClient.fetch.mockRejectedValueOnce(new Error("delete refused"));
+
+      const resultPromise = service.runReport(sampleReportConfig());
+      await vi.runAllTimersAsync();
+      const result = await resultPromise;
+
+      expect(result).toEqual({ reportScheduleId: "sched-1", execution });
+      const [path, , options] = httpClient.fetch.mock.calls[2];
+      expect(path).toBe("/myreports/reportschedule/sched-1");
+      expect(options.method).toBe("DELETE");
+      expect(logger.warn).toHaveBeenCalled();
+    });
+
+    it("on a Failed run, deletes only the schedule it created and a failed delete keeps the original error", async () => {
+      httpClient.fetch.mockResolvedValueOnce({ ReportScheduleId: "sched-7" });
+      httpClient.fetch.mockResolvedValueOnce({
+        Result: [{ ReportExecutionState: "Failed", ErrorMessage: "bad query" }],
+      });
+      httpClient.fetch.mockRejectedValueOnce(new Error("delete refused"));
+
+      const errorPromise = service.runReport(sampleReportConfig()).catch((e: unknown) => e);
+      await vi.runAllTimersAsync();
+      const error = await errorPromise;
+
+      expect((error as Error).message).toContain("Report execution failed");
+      const deletes = httpClient.fetch.mock.calls.filter(([, , o]) => o?.method === "DELETE");
+      expect(deletes.map(([path]) => path)).toEqual(["/myreports/reportschedule/sched-7"]);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ reportScheduleId: "sched-7" }),
+        expect.stringContaining("left in account")
+      );
+    });
+
     it("returns result when execution state is Complete", async () => {
       const execution = { ReportExecutionState: "Complete", SomeData: "value" };
       httpClient.fetch.mockResolvedValueOnce({ ReportScheduleId: "sched-1" });
@@ -194,8 +231,10 @@ describe("TtdReportingService", () => {
       expect(error).toBeInstanceOf(Error);
       expect((error as Error).message).toContain("Report execution failed");
       expect((error as Error).message).toContain("Cancelled");
-      // 1 schedule create + 1 status poll: no further polls after Cancelled.
-      expect(httpClient.fetch).toHaveBeenCalledTimes(2);
+      // 1 schedule create + 1 status poll + 1 cleanup DELETE: no further polls after Cancelled.
+      expect(httpClient.fetch).toHaveBeenCalledTimes(3);
+      expect(httpClient.fetch.mock.calls[2][0]).toBe("/myreports/reportschedule/sched-1");
+      expect(httpClient.fetch.mock.calls[2][2].method).toBe("DELETE");
     });
 
     it("throws when polling times out (MAX_POLL_ATTEMPTS = 60)", async () => {
@@ -253,8 +292,8 @@ describe("TtdReportingService", () => {
       await vi.runAllTimersAsync();
       await resultPromise;
 
-      // 1 schedule creation + 3 polls = 4 fetch calls
-      expect(httpClient.fetch).toHaveBeenCalledTimes(4);
+      // 1 schedule creation + 3 polls + 1 cleanup DELETE = 5 fetch calls
+      expect(httpClient.fetch).toHaveBeenCalledTimes(5);
     });
   });
 

@@ -155,17 +155,47 @@ export class TtdReportingService {
       "Report schedule created — polling for results"
     );
 
-    // Poll for completion — reuse advertiser filters from the submitted
-    // config so we do not need a second HTTP call to discover them.
-    const advertiserIds = config.AdvertiserFilters as string[];
-    const execution = await this.pollReportExecution(reportScheduleId, advertiserIds, context);
+    // The schedule is a one-shot job made only to produce this report, so it is
+    // removed whatever the outcome (completed, failed or cancelled). The
+    // delivery URL is read from the execution first.
+    try {
+      // Poll for completion — reuse advertiser filters from the submitted
+      // config so we do not need a second HTTP call to discover them.
+      const advertiserIds = config.AdvertiserFilters as string[];
+      const execution = await this.pollReportExecution(reportScheduleId, advertiserIds, context);
 
-    const downloadUrl = execution.ReportDeliveries?.[0]?.DownloadURL;
-    if (downloadUrl) {
-      return { reportScheduleId, execution, downloadUrl };
+      const downloadUrl = execution.ReportDeliveries?.[0]?.DownloadURL;
+      if (downloadUrl) {
+        return { reportScheduleId, execution, downloadUrl };
+      }
+
+      return { reportScheduleId, execution };
+    } finally {
+      await this.deleteReportScheduleBestEffort(reportScheduleId, context);
     }
+  }
 
-    return { reportScheduleId, execution };
+  /**
+   * Best-effort cleanup of a schedule `runReport` created. A failure is logged
+   * and swallowed so it can never mask the report result or the original
+   * error. Deliberately not routed through the local rate limiter: a cleanup
+   * the limiter could veto would leak exactly the schedule it exists to remove.
+   */
+  private async deleteReportScheduleBestEffort(
+    reportScheduleId: string,
+    context?: RequestContext
+  ): Promise<void> {
+    try {
+      await this.httpClient.fetch(`/myreports/reportschedule/${reportScheduleId}`, context, {
+        method: "DELETE",
+      });
+      this.logger.info({ reportScheduleId }, "Deleted one-shot report schedule");
+    } catch (error) {
+      this.logger.warn(
+        { reportScheduleId, error: error instanceof Error ? error.message : String(error) },
+        "Failed to delete report schedule after report run (left in account)"
+      );
+    }
   }
 
   /**
