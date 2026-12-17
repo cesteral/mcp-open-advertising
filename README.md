@@ -149,8 +149,8 @@ Beyond raw tool calls, every server ships:
   Present on all 13 servers.
 - **Server discovery cards** — a discovery card at
   `/.well-known/mcp/server-card.json` (name, version, transports, auth modes,
-  capabilities) on every server, in every auth mode. It follows the draft of
-  SEP-2127, not the final Server Card format.
+  capabilities, operational envelope) on every server, in every auth mode,
+  plus the final SEP-2127 Server Card (v1) at `/mcp/server-card`.
 - **OAuth resource discovery** — in `jwt` auth mode, the RFC 9728 endpoint at
   `/.well-known/oauth-protected-resource`.
 - **Report CSV spill** — large report bodies spill to GCS behind a signed URL

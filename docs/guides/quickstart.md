@@ -221,7 +221,8 @@ curl -X POST http://localhost:3005/mcp \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc": "2.0", "method": "tools/list", "id": 1}'
 
-# Discovery metadata (server card, pre-final SEP-2127 shape)
+# Discovery metadata: the SEP-2127 Server Card, and the fuller Cesteral card
+curl http://localhost:3005/mcp/server-card
 curl http://localhost:3005/.well-known/mcp/server-card.json
 ```
 
