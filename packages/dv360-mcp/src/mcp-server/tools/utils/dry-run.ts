@@ -408,6 +408,8 @@ export async function runDv360UpdateDryRunDetailed(
   previousValues: Record<string, any>;
   /** The entity with the update's masked fields overlaid (the symbolic apply). */
   applied: Record<string, any>;
+  /** The entity as read before the apply (undefined when no reader is wired). */
+  current: Record<string, any> | undefined;
 }> {
   let validationErrors: DryRunValidationError[] = [];
   let current: Record<string, any> | undefined;
@@ -484,6 +486,7 @@ export async function runDv360UpdateDryRunDetailed(
     result: inScope ? assertGovernedDryRunResult(result, "dv360_update_entity") : result,
     previousValues: previousValuesForMask(current, input.updateMask),
     applied,
+    current,
   };
 }
 

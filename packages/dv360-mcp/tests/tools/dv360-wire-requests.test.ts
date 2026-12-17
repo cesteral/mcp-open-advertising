@@ -285,6 +285,10 @@ async function tokensSpentDuring(run: () => Promise<unknown>): Promise<number> {
 }
 
 /** Echo a POST/PATCH body back as the created/updated resource, as DV360 does. */
+const NOT_FOUND_BODY = {
+  error: { code: 404, message: "Requested entity was not found.", status: "NOT_FOUND" },
+};
+
 function echo(extra: Record<string, unknown> = {}) {
   return (req: WireRequest) => ({ ...(req.body as Record<string, unknown>), ...extra });
 }
@@ -751,6 +755,10 @@ describe("dv360_adjust_line_item_bids → lineItems.get then lineItems.patch", (
         newBidMicros: 2_000_000,
       }),
     ]);
+    // #514: the row reports the field it changed, read before and answered after.
+    expect(out.results[0]!.changed).toEqual([
+      { field: "bidStrategy.fixedBid.bidAmountMicros", previous: "1500000", new: "2000000" },
+    ]);
     expect(apiRequests().map((r) => r.method)).toEqual(["GET", "PATCH"]);
     expectOneTokenPerApiCall();
   });
@@ -787,7 +795,40 @@ describe("dv360_adjust_line_item_bids → lineItems.get then lineItems.patch", (
       lineItemId: "222",
       previousBidMicros: 1_500_000,
       newBidMicros: 2_000_000,
+      projected: true,
     });
+    expect(out.results).toEqual([]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "222",
+        projected: true,
+        changed: [
+          { field: "bidStrategy.fixedBid.bidAmountMicros", previous: "1500000", new: "2000000" },
+        ],
+      },
+    ]);
+  });
+
+  it("a row whose line item cannot be read reports no changed values (#514)", async () => {
+    // basis: `advertisers.lineItems.get` answers 404 in Google's error format.
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/lineItems/224`,
+      status: 404,
+      response: NOT_FOUND_BODY,
+    });
+    const out = await adjustLineItemBidsLogic(
+      AdjustLineItemBidsInputSchema.parse({
+        adjustments: [{ advertiserId: ADV, lineItemId: "224", newBidMicros: 2_000_000 }],
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.results).toHaveLength(1);
+    expect(out.results[0]!.success).toBe(false);
+    expect(out.results[0]).not.toHaveProperty("changed");
+    expect(writes()).toHaveLength(0);
   });
 });
 
@@ -824,6 +865,12 @@ describe("dv360_bulk_update_status → <collection>.get then <collection>.patch 
     expectJsonAuth(req);
     expect(req.body).toEqual(lineItem("222", { entityStatus: "ENTITY_STATUS_PAUSED" }));
     expect(out.successCount).toBe(2);
+    // #514: the changed row lists entityStatus; the one already at the target lists none.
+    const byId = Object.fromEntries(out.results.map((r) => [r.entityId, r]));
+    expect(byId["222"]!.changed).toEqual([
+      { field: "entityStatus", previous: "ENTITY_STATUS_ACTIVE", new: "ENTITY_STATUS_PAUSED" },
+    ]);
+    expect(byId["223"]!.changed).toEqual([]);
     expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `GET /v4/advertisers/${ADV}/lineItems/222`,
       `PATCH /v4/advertisers/${ADV}/lineItems/222`,
@@ -847,19 +894,47 @@ describe("dv360_bulk_update_status → <collection>.get then <collection>.patch 
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run only reads each entity and projects its status change (#514)", async () => {
+    // basis: `advertisers.campaigns.get`; no PATCH is sent.
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/campaigns/444`,
+      response: { ...CAMPAIGN, entityStatus: "ENTITY_STATUS_PAUSED" },
+    });
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/campaigns/445`,
+      status: 404,
+      response: NOT_FOUND_BODY,
+    });
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         entityType: "campaign",
         advertiserId: ADV,
-        entityIds: ["444"],
+        entityIds: ["444", "445"],
         status: "ENTITY_STATUS_ARCHIVED",
         dry_run: true,
       }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    expect(writes()).toHaveLength(0);
+    expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
+      `GET /v4/advertisers/${ADV}/campaigns/444`,
+      `GET /v4/advertisers/${ADV}/campaigns/445`,
+    ]);
+    expect(out.results).toEqual([]);
+    expect(out.projectedRows![0]).toEqual({
+      index: 0,
+      entityId: "444",
+      projected: true,
+      changed: [
+        { field: "entityStatus", previous: "ENTITY_STATUS_PAUSED", new: "ENTITY_STATUS_ARCHIVED" },
+      ],
+    });
+    expect(out.projectedRows![1]).not.toHaveProperty("changed");
+    expect(out.projectedRows![1]!.error).toMatch(/Could not read campaign 445/);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
   });
 });
 
@@ -982,8 +1057,46 @@ describe("dv360_bulk_update_entities → <collection>.get then <collection>.patc
       },
     });
     expect(out.successCount).toBe(2);
+    // #514: each row reports its masked fields `previous -> new`, not the entity.
+    expect(out.results[0]).not.toHaveProperty("entity");
+    expect(out.results[0]!.changed).toEqual([
+      { field: "displayName", previous: "LI 222", new: "Renamed" },
+    ]);
+    expect(out.results[1]!.changed).toEqual([
+      {
+        field: "pacing",
+        previous: { pacingPeriod: "PACING_PERIOD_FLIGHT", pacingType: "PACING_TYPE_ASAP" },
+        new: {
+          pacingPeriod: "PACING_PERIOD_DAILY",
+          pacingType: "PACING_TYPE_EVEN",
+          dailyMaxMicros: "5000000",
+        },
+      },
+    ]);
     expect(sdk.elicitInput).toHaveBeenCalledTimes(1);
     expectOneTokenPerApiCall();
+  });
+
+  it("a row that fails reports no changed values (#514)", async () => {
+    // basis: `advertisers.lineItems.get` answers 404 in Google's error format.
+    stub.route({
+      method: "GET",
+      path: `/v4/advertisers/${ADV}/lineItems/224`,
+      status: 404,
+      response: NOT_FOUND_BODY,
+    });
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "lineItem",
+        advertiserId: ADV,
+        items: [{ entityId: "224", data: { displayName: "x" }, updateMask: "displayName" }],
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.failureCount).toBe(1);
+    expect(out.results[0]).not.toHaveProperty("changed");
+    expect(writes()).toHaveLength(0);
   });
 
   it("sends nothing when the confirmation is declined", async () => {
@@ -1031,6 +1144,14 @@ describe("dv360_bulk_update_entities → <collection>.get then <collection>.patc
     expect(apiRequests().every((r) => r.method === "GET")).toBe(true);
     expect(out.dryRun?.validationErrors).toEqual([]);
     expect(out.dryRun?.wouldSucceed).toBe(true);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "222",
+        projected: true,
+        changed: [{ field: "displayName", previous: "LI 222", new: "x" }],
+      },
+    ]);
   });
 });
 
