@@ -279,8 +279,11 @@ describe("ttd bulk capacity pre-check", () => {
     expectNothingSent();
   });
 
-  it("adjust_bids dry run: the same batch fits when currencyCode skips the read", async () => {
+  // The capacity check counts the execute path's calls. (A dry run reads each
+  // ad group, so it is not used here: its reads would queue behind the preload.)
+  it("adjust_bids: the same batch passes the capacity check when currencyCode skips the read", async () => {
     preload(100);
+    elicit.bidChange.mockResolvedValue(false);
     const withCurrency = await adjustBidsLogic(
       {
         adjustments: ids(50).map((adGroupId) => ({
@@ -288,13 +291,14 @@ describe("ttd bulk capacity pre-check", () => {
           baseBidCpm: 2,
           currencyCode: "EUR",
         })),
-        dry_run: true,
       } as any,
       ctx,
       sdk
     );
-    expect(withCurrency.dryRun?.wouldSucceed).toBe(true);
-    expect(withCurrency.dryRun?.validationErrors).toEqual([]);
+    // Not refused for capacity: it reached the prompt, which declined.
+    expect(withCurrency.confirmed).toBe(false);
+    expect(elicit.bidChange).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("a batch that fits proceeds: one prompt, one PUT per entity", async () => {
@@ -308,9 +312,10 @@ describe("ttd bulk capacity pre-check", () => {
     expect(result.successCount).toBe(20);
   });
 
+  // A dry run reads each id (one token each); 50 fit in the first window.
   it("a fitting dry run reports no capacity error", async () => {
     const result = await bulkUpdateStatusLogic(
-      { entityType: "adGroup", entityIds: ids(100), status: "Paused", dry_run: true } as any,
+      { entityType: "adGroup", entityIds: ids(50), status: "Paused", dry_run: true } as any,
       ctx,
       sdk
     );
