@@ -504,7 +504,10 @@ export const manageSeedTool = {
       input: {
         operation: "create",
         advertiserId: "adv123abc",
-        data: { name: "High-Value Users", targetingData: { firstPartyInclusionIds: ["123456789"] } },
+        data: {
+          name: "High-Value Users",
+          targetingData: { firstPartyInclusionIds: ["123456789"] },
+        },
       },
     },
     {
