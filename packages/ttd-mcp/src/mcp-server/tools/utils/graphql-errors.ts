@@ -29,6 +29,21 @@ export const MYREPORTS_TEMPLATE_ACCESS_ERROR =
   "Contact your TTD account manager or Technical Account Manager (TAM), " +
   "or use ttd_graphql_query to verify account capabilities.";
 
+/**
+ * `McpError.data` of a failure TTD answered over GraphQL. TTD answers every
+ * GraphQL error, top-level or a mutation's own `errors` / `userErrors`, with HTTP
+ * 200 (TTD "GraphQL API errors and complexity limits": "All errors are returned
+ * with an HTTP 200 status code"). Recording that status lets the write-outcome
+ * classifier say TTD answered without confirming the write, instead of "no
+ * upstream answer". It stays `unknown`: TTD's "GraphQL mutations" page ("Mutation
+ * errors") does not say a mutation that answers with errors applied nothing.
+ */
+export function graphqlAnswerErrorData(
+  extra: Record<string, unknown> = {}
+): Record<string, unknown> & { httpStatus: 200 } {
+  return { ...extra, httpStatus: 200 };
+}
+
 export function extractGraphqlErrors(raw: Record<string, unknown>): TtdGraphqlError[] {
   const gqlErrors = raw.errors;
   return Array.isArray(gqlErrors) ? (gqlErrors as TtdGraphqlError[]) : [];
@@ -69,21 +84,31 @@ export function throwIfGraphqlErrors(
     if (category === "auth" || (code !== undefined && extraAuthCodes.has(code))) {
       throw new McpError(
         JsonRpcErrorCode.Forbidden,
-        options?.unauthorizedMessage ?? `${defaultMessage}: ${messages}`
+        options?.unauthorizedMessage ?? `${defaultMessage}: ${messages}`,
+        graphqlAnswerErrorData()
       );
     }
 
     if (category === "rate_limit") {
       throw new McpError(
         JsonRpcErrorCode.InternalError,
-        `TTD rate/complexity limit exceeded: ${messages}. Reduce query complexity or retry later.`
+        `TTD rate/complexity limit exceeded: ${messages}. Reduce query complexity or retry later.`,
+        graphqlAnswerErrorData()
       );
     }
 
     if (category === "validation") {
-      throw new McpError(JsonRpcErrorCode.InvalidParams, `${defaultMessage}: ${messages}`);
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `${defaultMessage}: ${messages}`,
+        graphqlAnswerErrorData()
+      );
     }
   }
 
-  throw new McpError(JsonRpcErrorCode.InternalError, `${defaultMessage}: ${messages}`);
+  throw new McpError(
+    JsonRpcErrorCode.InternalError,
+    `${defaultMessage}: ${messages}`,
+    graphqlAnswerErrorData()
+  );
 }

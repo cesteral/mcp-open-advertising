@@ -84,14 +84,22 @@ export const CreateReportTemplateInputSchema = z
 
 export const CreateReportTemplateOutputSchema = z
   .object({
-    templateData: z.unknown().optional().describe("Raw data scalar returned by TTD"),
+    templateData: z
+      .unknown()
+      .optional()
+      .describe("The mutation's `data` object as TTD returned it (`{ id }`)"),
     templateId: z
       .string()
       .optional()
-      .describe("ID of the newly created template (retrieved via follow-up query)"),
+      .describe("ID of the newly created template, from the mutation's `data { id }`"),
     templateName: z.string().optional().describe("Name of the newly created template"),
     errors: z
-      .array(z.object({ field: z.string().optional(), message: z.string() }))
+      .array(
+        z.object({
+          field: z.union([z.string(), z.array(z.string())]).optional(),
+          message: z.string(),
+        })
+      )
       .optional()
       .describe("Mutation errors from TTD"),
     rawResponse: z.record(z.string(), z.unknown()).optional(),
@@ -108,7 +116,7 @@ export const CreateReportTemplateOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the create did: `applied` (TTD answered 200 with the template data and no errors), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or mutation errors, a 200 without template data). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
+        "What the create did: `applied` (TTD answered 200 with the template's id and no errors), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or mutation errors, a 200 without the template's id). Present on every answer of a real create, error answers included; absent on a dry run, which creates nothing."
       ),
   })
   .describe("Result of report template creation");
@@ -116,9 +124,18 @@ export const CreateReportTemplateOutputSchema = z
 type CreateReportTemplateInput = z.infer<typeof CreateReportTemplateInputSchema>;
 type CreateReportTemplateOutput = z.infer<typeof CreateReportTemplateOutputSchema>;
 
+// basis: TTD "User-defined report templates" guide (OpenTTD,
+// GuidesAdvertiser/reds/doc/ReportTemplates, read 2026-12-17): its
+// `myReportsTemplateCreate` and `myReportsTemplateUpdate` examples select
+// `data { id }` and `errors { __typename ... on MutationError { field message } }`.
+// `data` is an object, so a bare `data` selection is invalid GraphQL and TTD
+// rejected every call (live run 2026-12-17). `MutationError.field` is
+// `[String!]!` in TTD's published schema.
 const CREATE_REPORT_TEMPLATE_MUTATION = `mutation CreateReportTemplate($input: MyReportsTemplateCreateInput!) {
   myReportsTemplateCreate(input: $input) {
-    data
+    data {
+      id
+    }
     errors {
       __typename
       ... on MutationError {
@@ -126,12 +143,6 @@ const CREATE_REPORT_TEMPLATE_MUTATION = `mutation CreateReportTemplate($input: M
         message
       }
     }
-  }
-}`;
-
-const GET_NEWEST_TEMPLATE_QUERY = `query GetNewestTemplate {
-  myReportsReportTemplates(last: 1) {
-    nodes { id name format }
   }
 }`;
 
@@ -199,49 +210,30 @@ async function runCreateReportTemplate(
   const gqlData = (raw.data as Record<string, unknown> | undefined) ?? {};
   const mutationResult =
     (gqlData.myReportsTemplateCreate as Record<string, unknown> | undefined) ?? {};
-  const errors = mutationResult.errors as Array<{ field?: string; message: string }> | undefined;
+  const errors = mutationResult.errors as
+    | Array<{ field?: string | string[]; message: string }>
+    | undefined;
 
-  let templateId: string | undefined;
-  let templateName: string | undefined;
+  // TTD answers the new template's id in `data { id }` (see the mutation's basis
+  // comment), so no follow-up read is needed to find it.
+  const created = mutationResult.data as Record<string, unknown> | null | undefined;
+  const rawId = created && typeof created === "object" ? created.id : undefined;
+  const templateId =
+    (typeof rawId === "string" && rawId.trim() !== "") || typeof rawId === "number"
+      ? String(rawId)
+      : undefined;
+  const mutationExecuted = templateId !== undefined && !errors?.length;
+  const templateName = mutationExecuted ? input.name : undefined;
 
-  const mutationExecuted = Boolean(mutationResult.data) && !errors?.length;
-
-  if (mutationExecuted) {
-    try {
-      const listRaw = (await ttdService.graphqlQuery(
-        GET_NEWEST_TEMPLATE_QUERY,
-        {},
-        context
-      )) as Record<string, unknown>;
-      const listData = (listRaw.data as Record<string, unknown> | undefined) ?? {};
-      const connection =
-        (listData.myReportsReportTemplates as Record<string, unknown> | undefined) ?? {};
-      const nodes = (connection.nodes as Array<Record<string, unknown>> | undefined) ?? [];
-      // `myReportsTemplateCreate` returns no id, so the new template is looked
-      // up as the newest one visible to this user. Another user or session may
-      // have created one since; only accept it if it carries the name just
-      // created, otherwise report no id rather than a wrong one — the id goes
-      // into the governed effect summary.
-      if (nodes.length > 0 && nodes[0].name === input.name) {
-        templateId = nodes[0].id as string | undefined;
-        templateName = nodes[0].name as string | undefined;
-      }
-    } catch {
-      // Follow-up query failed — mutation still succeeded, just can't retrieve the ID
-    }
-  }
-
-  // Effect emitted only when the mutation actually executed (data scalar present,
-  // no mutation errors). The summary uses stable scalar identities only.
-  const effect: EffectResult | undefined = mutationExecuted
-    ? {
-        effectKind: EFFECT_KIND,
-        summary: {
-          template_name: templateName ?? input.name,
-          ...(templateId !== undefined && { template_id: templateId }),
-        },
-      }
-    : undefined;
+  // Effect emitted only when the mutation actually executed (the template's id in
+  // `data`, no mutation errors). The summary uses stable scalar identities only.
+  const effect: EffectResult | undefined =
+    mutationExecuted && templateId !== undefined
+      ? {
+          effectKind: EFFECT_KIND,
+          summary: { template_name: input.name, template_id: templateId },
+        }
+      : undefined;
 
   return {
     templateData: mutationResult.data,
@@ -255,7 +247,7 @@ async function runCreateReportTemplate(
     writeOutcome: mutationExecuted
       ? writeOutcomeApplied()
       : writeOutcomeUnknown(
-          "TTD answered 200 without confirming the template (mutation errors, or no template data)"
+          "TTD answered 200 without confirming the template (mutation errors, or no template id)"
         ),
   };
 }
@@ -303,6 +295,12 @@ function buildEffectDryRun(input: CreateReportTemplateInput): EffectDryRunResult
   );
 }
 
+/** `MutationError.field` is a path (`[String!]!`); older answers may carry a string. */
+function formatErrorField(field: string | string[] | undefined): string {
+  const path = Array.isArray(field) ? field.join(".") : field;
+  return path ? `${path}: ` : "";
+}
+
 export function createReportTemplateResponseFormatter(
   result: CreateReportTemplateOutput
 ): McpTextContent[] {
@@ -329,7 +327,7 @@ export function createReportTemplateResponseFormatter(
         type: "text" as const,
         text:
           `Report template creation failed:\n\n` +
-          result.errors.map((e) => `- ${e.field ? `${e.field}: ` : ""}${e.message}`).join("\n") +
+          result.errors.map((e) => `- ${formatErrorField(e.field)}${e.message}`).join("\n") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];

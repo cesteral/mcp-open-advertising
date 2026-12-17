@@ -1,7 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
-import { RateLimiter } from "@cesteral/shared";
+import { RateLimiter, writeOutcomeOf } from "@cesteral/shared";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const { mockResolveSessionServices } = vi.hoisted(() => ({
@@ -377,6 +377,48 @@ describe("ttd bid list tools", () => {
         )
       ).rejects.toThrow(/bidListCreate failed: input\.owner: Owner not found/);
       expect(sentQuery()).toContain("userErrors { field message }");
+    });
+
+    // Live run 2026-12-17: a bid list TTD refused with a userError came back as
+    // "No upstream answer". TTD did answer (HTTP 200), so the reason must say so.
+    // The state stays `unknown`, not `refused`: TTD's "GraphQL mutations" page
+    // ("Mutation errors") does not say a mutation answering with userErrors
+    // applied nothing (#493's bar for a refusal is a cited vendor statement).
+    it("create: a userError is unknown, and its reason says TTD answered 200", async () => {
+      fetchDirect.mockResolvedValueOnce({
+        data: {
+          bidListCreate: {
+            data: null,
+            userErrors: [{ field: ["input", "owner"], message: "Owner not found" }],
+          },
+        },
+      });
+
+      const error = await bidListLogic(
+        { operation: "create", data: { name: "T" } } as any,
+        createMockContext(),
+        createMockSdkContext()
+      ).catch((e: unknown) => e);
+      const outcome = writeOutcomeOf(error);
+      expect(outcome?.state).toBe("unknown");
+      expect(outcome?.state === "unknown" && outcome.reason).toMatch(/^Upstream answered 200/);
+      expect(outcome?.state === "unknown" && outcome.reason).not.toMatch(/No upstream answer/);
+    });
+
+    it("update: a top-level GraphQL error is unknown, and its reason says TTD answered 200", async () => {
+      fetchDirect.mockResolvedValueOnce({
+        data: null,
+        errors: [{ message: "Bid list not found", extensions: { code: "NOT_FOUND" } }],
+      });
+
+      const error = await bidListLogic(
+        { operation: "update", bidListId: "bl-1", data: { id: "bl-1" } } as any,
+        createMockContext(),
+        createMockSdkContext()
+      ).catch((e: unknown) => e);
+      const outcome = writeOutcomeOf(error);
+      expect(outcome?.state).toBe("unknown");
+      expect(outcome?.state === "unknown" && outcome.reason).toMatch(/^Upstream answered 200/);
     });
 
     it("update: top-level GraphQL errors fail the call", async () => {
