@@ -20,6 +20,9 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
 } from "@cesteral/shared";
 import {
   dv360WriteOutcomeOptions,
@@ -34,6 +37,8 @@ import type {
   DispatchedCapability,
   DryRunValidationError,
   CesteralWriteToolAnnotations,
+  BulkProjectedRow,
+  ChangedValue,
 } from "@cesteral/shared";
 
 const TOOL_NAME = "dv360_bulk_update_status";
@@ -117,9 +122,18 @@ export const BulkUpdateStatusOutputSchema = z
           previousStatus: z.string().optional(),
           newStatus: z.string().optional(),
           statusChanged: z.boolean().optional(),
+          ...rowChangedValuesShape,
         })
       )
-      .describe("Canonical per-item result array"),
+      .describe(
+        "Canonical per-item result array. An applied row lists `entityStatus` under `changed` (previous from the read, new from DV360's answer), `[]` when the entity already had the target status; a failed row has none."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, the `entityStatus` change it would make (`[]` when it already has the target status), or `error` when it could not be read or its id is invalid."
+      ),
     successful: z
       .array(
         z.object({
@@ -212,10 +226,16 @@ async function runBulkUpdateStatus(
   );
 
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input, bulkCapacityDryRunErrors(capacityChecks));
+    const { dryRun, projectedRows } = await buildBulkEffectDryRun(
+      input,
+      bulkCapacityDryRunErrors(capacityChecks),
+      dv360Service,
+      context
+    );
     return {
       confirmed: true,
       results: [],
+      projectedRows,
       successful: [],
       failed: [],
       totalRequested: input.entityIds.length,
@@ -266,6 +286,7 @@ async function runBulkUpdateStatus(
     previousStatus: string;
     newStatus: string;
     statusChanged: boolean;
+    changed: ChangedValue[];
   }> = [];
   const failed: Array<{
     advertiserId: string;
@@ -312,13 +333,14 @@ async function runBulkUpdateStatus(
           previousStatus,
           newStatus: input.status,
           statusChanged: false,
+          changed: [],
         });
         continue;
       }
 
       // Update status — pass currentEntity to avoid redundant GET inside updateEntity
       dispatched = true;
-      await dv360Service.updateEntity(
+      const updated = await dv360Service.updateEntity(
         input.entityType,
         entityIds,
         {
@@ -337,6 +359,7 @@ async function runBulkUpdateStatus(
         previousStatus,
         newStatus: input.status,
         statusChanged: true,
+        ...buildChangedValues(currentEntity, updated, ["entityStatus"]),
       });
     } catch (error: any) {
       failed.push({
@@ -365,6 +388,7 @@ async function runBulkUpdateStatus(
     },
   };
 
+  const successfulOut = successful.map(({ changed: _changed, ...rest }) => rest);
   const results = [
     // A row already in the target status sent no write: its read shows the
     // requested state, so it is applied (`applied` exactly when `success`).
@@ -378,6 +402,7 @@ async function runBulkUpdateStatus(
       previousStatus: item.previousStatus,
       newStatus: item.newStatus,
       statusChanged: item.statusChanged,
+      changed: item.changed,
     })),
     ...failed.map((item, i) => ({
       entityId: item.entityId,
@@ -393,7 +418,7 @@ async function runBulkUpdateStatus(
   return {
     confirmed: true,
     results,
-    successful,
+    successful: successfulOut,
     failed,
     totalRequested: input.entityIds.length,
     successCount: successful.length,
@@ -407,24 +432,28 @@ async function runBulkUpdateStatus(
 
 /**
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
- * entity ID must be non-empty) and projects the would-be effect (an N-entity
- * status change to one target status). DV360 has no native bulk validate, so
- * both axes are symbolic. Pure (no I/O).
+ * entity ID must be non-empty and numeric), reads each valid entity the way
+ * the execute path does, and projects its `entityStatus` change
+ * (`projectedRows`) and the would-be effect (an N-entity status change to one
+ * target status). DV360 has no native bulk validate, so both axes are
+ * symbolic. The only I/O is one read per valid entity, which the capacity
+ * check already counts; a batch the limiter refuses is not read.
  */
-function buildBulkEffectDryRun(
+async function buildBulkEffectDryRun(
   input: BulkUpdateStatusInput,
-  capacityErrors: DryRunValidationError[] = []
-): EffectDryRunResult {
+  capacityErrors: DryRunValidationError[],
+  dv360Service: ReturnType<typeof resolveSessionServices>["dv360Service"],
+  context: RequestContext
+): Promise<{ dryRun: EffectDryRunResult; projectedRows: BulkProjectedRow[] }> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  input.entityIds.forEach((id, i) => {
+  const projectedRows: BulkProjectedRow[] = [];
+  for (const [i, id] of input.entityIds.entries()) {
     const trimmed = (id ?? "").trim();
     if (trimmed.length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] must be a non-empty entity ID`,
-        field: `entityIds.${i}`,
-      });
-      return;
+      const message = `entityIds[${i}] must be a non-empty entity ID`;
+      validationErrors.push({ code: "INVALID_ENTITY_ID", message, field: `entityIds.${i}` });
+      projectedRows.push({ index: i, projected: true, error: message });
+      continue;
     }
     // DV360 resource IDs are numeric strings (P4). A non-numeric id passes the
     // non-empty check but 400/404s at execute — surface it in the preview so the
@@ -432,13 +461,45 @@ function buildBulkEffectDryRun(
     // `status` is already constrained to the valid entityStatus enum by the
     // input schema, so no re-check is needed for it.
     if (!/^\d+$/.test(trimmed)) {
+      const message = `entityIds[${i}] "${id}" must be a numeric DV360 resource id`;
+      validationErrors.push({ code: "INVALID_ENTITY_ID", message, field: `entityIds.${i}` });
+      projectedRows.push({ index: i, entityId: id, projected: true, error: message });
+      continue;
+    }
+    if (capacityErrors.length > 0) {
+      projectedRows.push({
+        index: i,
+        entityId: id,
+        projected: true,
+        error: "not read: the batch exceeds the rate limiter's capacity",
+      });
+      continue;
+    }
+    try {
+      const current = (await dv360Service.getEntity(
+        input.entityType,
+        { advertiserId: input.advertiserId, [`${input.entityType}Id`]: id },
+        context
+      )) as Record<string, unknown>;
+      const previous = current.entityStatus ?? "ENTITY_STATUS_UNSPECIFIED";
+      projectedRows.push({
+        index: i,
+        entityId: id,
+        projected: true,
+        ...buildChangedValues({ entityStatus: previous }, { entityStatus: input.status }, [
+          "entityStatus",
+        ]),
+      });
+    } catch (err: any) {
+      const message = `Could not read ${input.entityType} ${id}: ${err?.message ?? String(err)}`;
       validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] "${id}" must be a numeric DV360 resource id`,
+        code: "ENTITY_READ_FAILED",
+        message,
         field: `entityIds.${i}`,
       });
+      projectedRows.push({ index: i, entityId: id, projected: true, error: message });
     }
-  });
+  }
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -449,7 +510,7 @@ function buildBulkEffectDryRun(
     },
   };
 
-  return assertGovernedEffectDryRun(
+  const dryRun = assertGovernedEffectDryRun(
     {
       wouldSucceed: validationErrors.length === 0,
       validationErrors,
@@ -460,6 +521,7 @@ function buildBulkEffectDryRun(
     TOOL_NAME,
     { requiresValidation: true, requiresSimulation: true }
   );
+  return { dryRun, projectedRows };
 }
 
 /**
@@ -482,6 +544,9 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          ((result.projectedRows ?? []).length > 0
+            ? `\n\nProjected changes (NOT applied; a preview only):\n${JSON.stringify(result.projectedRows, null, 2)}`
+            : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -591,7 +656,13 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.successful", "$.failed", "$.writeOutcome.evidence"],
+    structuredPaths: [
+      "$.results",
+      "$.successful",
+      "$.failed",
+      "$.projectedRows",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

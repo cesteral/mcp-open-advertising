@@ -148,6 +148,47 @@ export function describeServerCard(options: ServerCardOptions): void {
       expect(body.transports).toEqual([{ type: "streamable_http", endpoint: "/mcp" }]);
     });
 
+    it("serves a v1 Server Card at /mcp/server-card that matches the registry entry", async () => {
+      // SEP-2127 Final (ext-server-card v1). The description must fit the v1
+      // limit of 100 characters as written in registry.json, not by truncation.
+      const registry = loadRegistry();
+      const entry = registryEntry(registry, options.packageName);
+      expect(entry.runtime_description.length).toBeLessThanOrEqual(100);
+      const { app, shutdown } = options.createServer(
+        {
+          serviceName: options.packageName,
+          host: "127.0.0.1",
+          nodeEnv: "test",
+          mcpStatefulSessionTimeoutMs: 60_000,
+          mcpAuthMode: entry.auth.modes[0],
+          mcpAllowedOrigins: "*",
+          ...options.platformConfig,
+        },
+        createLogger()
+      );
+      try {
+        const res = await app.request("http://127.0.0.1/mcp/server-card");
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toBe("application/mcp-server-card+json");
+        const card = (await res.json()) as ServerCard;
+        expect(card.$schema).toBe(
+          "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json"
+        );
+        expect(card.name).toBe(`io.github.cesteral/${entry.package}`);
+        expect(card.title).toBe(entry.title);
+        expect(card.description).toBe(entry.runtime_description);
+        expect(card.remotes).toHaveLength(1);
+        expect(card.remotes[0].type).toBe("streamable-http");
+        expect(card.remotes[0].url).toBe("http://127.0.0.1/mcp");
+        expect(card.remotes[0].supportedProtocolVersions).toContain(registry.protocol_version);
+        expect(card._meta["io.github.cesteral/server-card"].auth.supportedModes).toEqual(
+          entry.auth.modes
+        );
+      } finally {
+        await shutdown();
+      }
+    });
+
     it("publishes a write duration that covers the server's retry config", async () => {
       const { retryConfig, noWriteTools } = options;
       const body = await readServerCard(options);
