@@ -99,7 +99,7 @@ export interface NormalizedEntitySnapshot {
   status: StatusSnapshot;
   budget: BudgetSnapshot;
   schedule: ScheduleSnapshot;
-  /** See {@link BidSnapshot}. Optional and additive (contract 2.4.0). */
+  /** See {@link BidSnapshot}. Optional and additive (contract 2.10.0). */
   bid?: BidSnapshot;
   /**
    * Ancestors the platform's read-back names, at most one per kind and at most
