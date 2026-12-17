@@ -72,9 +72,9 @@ This script interactively prompts for each secret. It checks if each secret alre
 
 **Behind a governance layer:** Only `cesteral-jwt-secret-key` is required from this script. Skip all platform-specific secrets.
 
-**Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (48 in all) and where each value comes from.
+**Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (46 in all) and where each value comes from.
 
-> **TTD:** the script and Terraform's `mcp_secret_env_vars` still create and map `cesteral-ttd-partner-id` / `cesteral-ttd-api-secret` (`TTD_PARTNER_ID`, `TTD_API_SECRET`), which ttd-mcp does not read. ttd-mcp authenticates with a pre-generated TTD API token: the `TTD-Auth` header in HTTP mode, or `TTD_API_TOKEN` when it falls back to environment credentials.
+> **Upgrading an existing environment (TTD):** `cesteral-ttd-partner-id` and `cesteral-ttd-api-secret` are no longer created or mapped, because ttd-mcp never read them. In an environment that already has them in Terraform state, run `terraform state rm` on the two `google_secret_manager_secret.secrets[...]` entries of `module.mcp_service["ttd-mcp"]` before the next plan (see [terraform/README.md](../../terraform/README.md#removing-a-secret-from-the-mapping)); the secrets are `prevent_destroy`, so the plan fails otherwise. The secrets stay in Secret Manager until you delete them.
 
 The decision-token and `requestState` secrets are not created by this script; see the [first-deploy checklist](./first-deploy-checklist.md).
 
