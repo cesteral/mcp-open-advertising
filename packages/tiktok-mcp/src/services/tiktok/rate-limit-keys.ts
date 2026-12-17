@@ -36,7 +36,7 @@ import type { BulkCapacityBucket, RateLimiter } from "@cesteral/shared";
  * where they used to share it. The server cannot see which app issued a token
  * (no SDK endpoint maps a token to its app without the app secret). The
  * per-token key isolates tenants from each other's queues; it does not claim
- * the platform counts per token. A 40100/40132 still surfaces as RateLimited
+ * the platform counts per token. A TikTok throttle code still surfaces as RateLimited
  * (`tiktok-http-client.ts`).
  *
  * The advertiser id is deliberately NOT part of the key: it is a
