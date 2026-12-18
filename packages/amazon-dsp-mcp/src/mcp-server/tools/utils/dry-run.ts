@@ -83,9 +83,18 @@ export function applyAmazonDspPatch(
   entityId: string,
   preState: Record<string, unknown>,
   data: Record<string, unknown>,
-  accountId: string | null = null
+  accountId: string | null = null,
+  profileId?: string
 ): NormalizedEntitySnapshot | undefined {
-  const snapshot = buildAmazonDspSnapshot(entityType, entityId, preState, data, accountId);
+  const snapshot = buildAmazonDspSnapshot(
+    entityType,
+    entityId,
+    preState,
+    data,
+    accountId,
+    undefined,
+    profileId
+  );
   return snapshot ?? undefined;
 }
 
@@ -136,6 +145,7 @@ export function resolveAmazonDspCreateCapability(entityType: string): Dispatched
 
 export interface AmazonDspCreateDryRunArgs {
   entityType: string;
+  profileId?: string;
   accountId: string;
   data: Record<string, unknown>;
 }
@@ -169,7 +179,8 @@ export async function runAmazonDspCreateDryRun(
       {},
       item,
       input.accountId,
-      currency
+      currency,
+      input.profileId
     );
     if (snapshot) {
       expectedPostState = snapshot;
@@ -217,6 +228,7 @@ async function parentCampaignCurrency(
 
 export interface AmazonDspDryRunArgs {
   entityType: string;
+  profileId?: string;
   accountId: string;
   entityId: string;
   data: Record<string, unknown>;
@@ -253,7 +265,9 @@ export async function runAmazonDspUpdateDryRun(
         input.entityId,
         current,
         patch,
-        input.accountId
+        input.accountId,
+        undefined,
+        input.profileId
       );
       if (snapshot) {
         expectedPostState = snapshot;
@@ -288,6 +302,7 @@ export function resolveAmazonDspDuplicateCapability(entityType: string): Dispatc
 
 export interface AmazonDspDuplicateDryRunArgs {
   entityType: string;
+  profileId?: string;
   accountId: string;
   /** ID of the SOURCE entity being duplicated. */
   entityId: string;
@@ -334,7 +349,8 @@ export async function runAmazonDspDuplicateDryRun(
         {},
         item,
         args.accountId,
-        entityCurrency(source)
+        entityCurrency(source),
+        args.profileId
       );
       if (snapshot) {
         expectedPostState = snapshot;

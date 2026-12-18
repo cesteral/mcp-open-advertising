@@ -98,6 +98,7 @@ export async function duplicateEntityLogic(
     const dryRun = await runAmazonDspDuplicateDryRun(
       {
         entityType: input.entityType,
+        profileId: input.profileId,
         accountId: input.accountId,
         entityId: input.entityId,
         options: input.options,
@@ -145,7 +146,8 @@ export async function duplicateEntityLogic(
     input.entityType,
     newId,
     newEntity,
-    input.accountId
+    input.accountId,
+    input.profileId
   );
 
   return {

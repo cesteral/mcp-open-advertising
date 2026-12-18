@@ -192,7 +192,8 @@ async function runUpdateEntity(
   let after = snapshotFromCm360Entity(
     input.entityType,
     input.entityId,
-    (entity as unknown as Record<string, unknown>) ?? {}
+    (entity as unknown as Record<string, unknown>) ?? {},
+    input.profileId
   );
   if (!after) {
     after = await captureCm360Snapshot(

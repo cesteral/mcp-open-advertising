@@ -26,7 +26,7 @@ package owns _the shape of what gets governed_:
 - **`contractId` derivation** — `deriveContractId`, `safeDeriveContractId`,
   `slugSchema`.
 - **Governed response shapes** — `dryRunResultSchema`,
-  `normalizedEntitySnapshotSchema` (2.10.0 adds the optional `bid`),
+  `normalizedEntitySnapshotSchema` (2.10.0 adds the optional `bid`, 2.11.0 the optional `profileId`),
   `dispatchedCapabilitySchema`, `effectDryRunResultSchema`, and their TS mirrors.
   `nativeEffectDryRunResultSchema` / `NativeEffectDryRunResult` (2.9.0) is an
   opt-in superset of `effectDryRunResultSchema` for an effect write whose dry

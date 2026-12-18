@@ -74,9 +74,10 @@ export function applyCm360Patch(
   entityType: string,
   entityId: string,
   preState: Record<string, unknown>,
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  profileId?: string
 ): NormalizedEntitySnapshot | undefined {
-  const snapshot = buildCm360Snapshot(entityType, entityId, preState, data);
+  const snapshot = buildCm360Snapshot(entityType, entityId, preState, data, profileId);
   return snapshot ?? undefined;
 }
 
@@ -132,6 +133,7 @@ export function resolveCm360CreateCapability(entityType: string): DispatchedCapa
 
 export interface Cm360CreateDryRunArgs {
   entityType: string;
+  profileId?: string;
   data: Record<string, unknown>;
 }
 
@@ -160,7 +162,7 @@ export async function runCm360CreateDryRun(
   let expectedPostState: NormalizedEntitySnapshot | undefined;
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[input.entityType]) {
-    const snapshot = buildCm360Snapshot(input.entityType, "", {}, input.data);
+    const snapshot = buildCm360Snapshot(input.entityType, "", {}, input.data, input.profileId);
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -220,7 +222,13 @@ export async function runCm360UpdateDryRun(
       context
     )) as Record<string, unknown> | undefined;
     if (current && typeof current === "object") {
-      const snapshot = buildCm360Snapshot(input.entityType, input.entityId, current, input.data);
+      const snapshot = buildCm360Snapshot(
+        input.entityType,
+        input.entityId,
+        current,
+        input.data,
+        input.profileId
+      );
       if (snapshot) {
         expectedPostState = snapshot;
         expectedStateSource = "server_symbolic_apply";

@@ -127,7 +127,8 @@ export function buildCm360Snapshot(
   entityType: string,
   entityId: string,
   current: Record<string, unknown>,
-  patch: Record<string, unknown>
+  patch: Record<string, unknown>,
+  profileId?: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -164,6 +165,9 @@ export function buildCm360Snapshot(
     // CM360 campaigns and ads carry no budget on the resource itself.
     budget: { daily: null, lifetime: null },
     schedule: { startAt, endAt },
+    // The user profile the call ran under: the entity carries no such field, and a consumer binds
+    // a send's `profileId` to it.
+    ...(profileId ? { profileId } : {}),
   };
 }
 
@@ -186,7 +190,7 @@ export async function captureCm360Snapshot(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildCm360Snapshot(entityType, entityId, current, {});
+    const snapshot = buildCm360Snapshot(entityType, entityId, current, {}, profileId);
     return snapshot ?? undefined;
   } catch {
     return undefined;
@@ -204,12 +208,13 @@ export async function captureCm360Snapshot(
 export function snapshotFromCm360Entity(
   entityType: string,
   entityId: string,
-  entity: Record<string, unknown>
+  entity: Record<string, unknown>,
+  profileId?: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (!entity || (entity.name == null && entity.archived == null && entity.active == null)) {
     return undefined;
   }
-  const snapshot = buildCm360Snapshot(entityType, entityId, entity, {});
+  const snapshot = buildCm360Snapshot(entityType, entityId, entity, {}, profileId);
   return snapshot ?? undefined;
 }

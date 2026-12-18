@@ -108,6 +108,14 @@ export interface NormalizedEntitySnapshot {
    * count (a campaign snapshot has no parents).
    */
   parents?: SnapshotParent[];
+  /**
+   * The connection-level profile the read ran under, for the platforms whose calls are scoped by
+   * one beside the ad account: the CM360 user profile ID, the Amazon Ads profile ID. Optional and
+   * additive (contract 2.11.0). ABSENT means the read-back names none (a platform with no such
+   * scope, or an older connector), never "none applies"; a consumer binds a send's profile to it
+   * only when it is present.
+   */
+  profileId?: string;
 }
 
 // =============================================================================
@@ -168,4 +176,5 @@ export const normalizedEntitySnapshotSchema: z.ZodType<NormalizedEntitySnapshot>
   schedule: scheduleSnapshotSchema,
   bid: bidSnapshotSchema.optional(),
   parents: z.array(snapshotParentSchema).max(4).optional(),
+  profileId: z.string().min(1).optional(),
 });
