@@ -157,7 +157,8 @@ export function buildAmazonDspSnapshot(
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
   accountId: string | null = null,
-  currencyHint?: string
+  currencyHint?: string,
+  profileId?: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -211,6 +212,9 @@ export function buildAmazonDspSnapshot(
     budget: { daily, lifetime },
     schedule: { startAt, endAt },
     ...(parents ? { parents } : {}),
+    // The Amazon Ads profile the call ran under (the scope beside `accountId`), which a consumer
+    // binds a send's `profileId` to. Unified entities carry no such field.
+    ...(profileId ? { profileId } : {}),
   };
 }
 
@@ -225,7 +229,8 @@ export async function captureAmazonDspSnapshot(
   entityType: string,
   accountId: string,
   entityId: string,
-  context: RequestContext
+  context: RequestContext,
+  profileId?: string
 ): Promise<NormalizedEntitySnapshot | undefined> {
   if (!ENTITY_KIND_MAP[entityType] || !service.getEntity) return undefined;
   try {
@@ -233,7 +238,15 @@ export async function captureAmazonDspSnapshot(
       | Record<string, unknown>
       | undefined;
     if (!current || typeof current !== "object") return undefined;
-    const snapshot = buildAmazonDspSnapshot(entityType, entityId, current, {}, accountId);
+    const snapshot = buildAmazonDspSnapshot(
+      entityType,
+      entityId,
+      current,
+      {},
+      accountId,
+      undefined,
+      profileId
+    );
     return snapshot ?? undefined;
   } catch {
     return undefined;
@@ -252,12 +265,21 @@ export function snapshotFromAmazonDspEntity(
   entityType: string,
   entityId: string,
   entity: Record<string, unknown>,
-  accountId: string | null = null
+  accountId: string | null = null,
+  profileId?: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (!entity || (entity.state == null && entity.name == null && entity.budgets == null)) {
     return undefined;
   }
-  const snapshot = buildAmazonDspSnapshot(entityType, entityId, entity, {}, accountId);
+  const snapshot = buildAmazonDspSnapshot(
+    entityType,
+    entityId,
+    entity,
+    {},
+    accountId,
+    undefined,
+    profileId
+  );
   return snapshot ?? undefined;
 }

@@ -59,4 +59,10 @@ export const readPartnerSnapshotShape = {
     .max(4)
     .optional()
     .describe("Ancestors the read-back names; absent means unknown, not none"),
+  profileId: z
+    .string()
+    .optional()
+    .describe(
+      "The connection-level profile the read ran under (CM360 user profile, Amazon Ads profile); absent means the read-back names none"
+    ),
 };
