@@ -295,7 +295,7 @@ describe("TikTokHttpClient access errors (#502)", () => {
       for (const body of [
         "",
         "Bad Gateway",
-        JSON.stringify({ code: 40100, message: "throttled" }),
+        JSON.stringify({ code: 40132, message: "throttled" }),
       ]) {
         expect(isTikTokRetryable(429, body)).toBe(true);
         expect(isTikTokRetryable(502, body)).toBe(true);
@@ -305,6 +305,10 @@ describe("TikTokHttpClient access errors (#502)", () => {
       expect(
         isTikTokRetryable(429, JSON.stringify({ code: 40130, message: "Scope not authorized" }))
       ).toBe(false);
+      // An app-level throttle suspends the endpoint for minutes: never re-sent (#503).
+      for (const code of [40100, 40016]) {
+        expect(isTikTokRetryable(429, JSON.stringify({ code, message: "throttled" }))).toBe(false);
+      }
     });
   });
 

@@ -160,13 +160,25 @@ export class FirestoreJtiStore implements JtiStore {
   }
 }
 
-async function defaultFirestoreFactory(): Promise<FirestoreLike> {
+/**
+ * A Firestore client from `@google-cloud/firestore`, loaded on first use. Shared
+ * so a connector that keeps its own Firestore state (TikTok's app-wide quota
+ * store, #503) needs no direct dependency on the SDK. `T` is the structural
+ * subset the caller uses; `settings` go to the constructor (`databaseId`).
+ */
+export async function loadFirestoreClient<T>(settings?: { databaseId?: string }): Promise<T> {
   // Dynamic import so `@google-cloud/firestore` stays an optional peer dep —
   // stdio / in-memory deployments never load the SDK. Same pattern as
   // report-spill.ts (@google-cloud/storage).
   const moduleName = "@google-cloud/firestore";
-  const mod = (await import(moduleName)) as { Firestore: new () => FirestoreLike };
-  return new mod.Firestore();
+  const mod = (await import(moduleName)) as {
+    Firestore: new (settings?: { databaseId?: string }) => T;
+  };
+  return settings ? new mod.Firestore(settings) : new mod.Firestore();
+}
+
+async function defaultFirestoreFactory(): Promise<FirestoreLike> {
+  return loadFirestoreClient<FirestoreLike>();
 }
 
 /**
