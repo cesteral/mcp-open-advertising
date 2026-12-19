@@ -128,8 +128,8 @@ describe("runCustomQueryLogic", () => {
         metrics: ["METRIC_IMPRESSIONS", "METRIC_CLICKS"],
         dateRange: { preset: "LAST_7_DAYS" },
       }),
-      // No run options: the synchronous tool is capped at reportSyncMaxWallTimeMs.
-      undefined
+      // No wall-time override: the synchronous tool is capped at reportSyncMaxWallTimeMs.
+      { onCleanup: expect.any(Function) }
     );
   });
 

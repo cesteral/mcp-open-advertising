@@ -3,13 +3,10 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { stripCm360ReportPreamble } from "../utils/report-csv.js";
+import { buildCm360ReportView } from "../utils/report-view.js";
 import {
-  appendComputedMetricsToRows,
   ComputedMetricsFlagSchema,
-  createReportView,
   formatReportViewResponse,
-  parseCSV,
   ReportViewInputSchema,
   ReportViewOutputSchema,
   readErrorBody,
@@ -76,53 +73,12 @@ export async function downloadReportLogic(
   }
 
   const csvText = await response.text();
-  const { headers, rows } = parseCSV(stripCm360ReportPreamble(csvText));
-
-  if (headers.length === 0 && rows.length === 0) {
-    return {
-      headers: [],
-      selectedColumns: [],
-      totalRows: 0,
-      returnedRows: 0,
-      truncated: false,
-      nextOffset: null,
-      mode: input.mode ?? "summary",
-      previewRows: input.mode === "rows" ? undefined : [],
-      rows: input.mode === "rows" ? [] : undefined,
-      warnings: [],
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  const augmented = input.includeComputedMetrics
-    ? appendComputedMetricsToRows(rows, CM360_COMPUTED_METRIC_ALIASES)
-    : rows;
-  const computedWarning = input.includeComputedMetrics
-    ? augmented[0]?._computedMetricsWarnings
-    : undefined;
-  const augmentedHeaders = input.includeComputedMetrics
-    ? [...headers, "cpa", "roas", "cpm", "ctr", "cpc"]
-    : headers;
 
   return {
-    ...createReportView({
-      headers: augmentedHeaders,
-      rows: augmented,
-      totalRows: rows.length,
-      input,
-      warnings: computedWarning ? [`computed metrics: ${computedWarning}`] : undefined,
-    }),
+    ...buildCm360ReportView(csvText, input),
     timestamp: new Date().toISOString(),
   };
 }
-
-const CM360_COMPUTED_METRIC_ALIASES = {
-  cost: ["mediaCost", "cost", "dfa:mediaCost", "Media Cost", "MediaCost"],
-  impressions: ["impressions", "dfa:impressions", "Impressions"],
-  clicks: ["clicks", "dfa:clicks", "Clicks"],
-  conversions: ["totalConversions", "conversions", "dfa:totalConversions", "Total Conversions"],
-  conversionValue: ["floodlightRevenue", "revenue", "totalRevenue", "dfa:floodlightRevenue"],
-};
 
 function inferReportFormat(downloadUrl: string, response: Response): "CSV" | "EXCEL" | "UNKNOWN" {
   const contentType = response.headers?.get?.("content-type")?.toLowerCase() ?? "";

@@ -2,6 +2,11 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import {
+  captureQueryCleanup,
+  QueryCleanupSchema,
+  withQueryCleanupNotice,
+} from "../utils/query-cleanup.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   createReportView,
@@ -146,6 +151,7 @@ export const RunCustomQueryOutputSchema = z
     status: z.string().describe("Query execution status"),
     rowCount: z.number().describe("Total number of rows in the report"),
     ...ReportViewOutputSchema.shape,
+    cleanup: QueryCleanupSchema.optional(),
     timestamp: z.string().datetime().describe("Execution timestamp"),
   })
   .describe("Custom query execution result");
@@ -186,6 +192,7 @@ export async function runCustomQueryLogic(
 
   // Resolve services for this session
   const { bidManagerService } = resolveSessionServices(sdkContext);
+  const queryCleanup = captureQueryCleanup();
 
   // Execute custom query via BidManagerService
   const result = await bidManagerService.executeCustomQuery(
@@ -198,7 +205,8 @@ export async function runCustomQueryLogic(
     },
     // Omitted for the synchronous tool, so the run is capped at
     // reportSyncMaxWallTimeMs; the async task tool passes { maxWallTimeMs: null }.
-    runOptions
+    // The delete of the saved query is captured here, whichever caller set the cap.
+    { ...runOptions, onCleanup: queryCleanup.options.onCleanup }
   );
 
   const warningsOut = warnings.length > 0 ? [...warnings] : [];
@@ -217,6 +225,7 @@ export async function runCustomQueryLogic(
       input: { ...input, aggregateBy: plan.aggregateBy },
       warnings: warningsOut,
     }),
+    cleanup: queryCleanup.get(),
     timestamp: new Date().toISOString(),
   };
 }
@@ -367,5 +376,5 @@ export const runCustomQueryTool: ToolDefinition<
     },
   ],
   logic: runCustomQueryLogic,
-  responseFormatter: runCustomQueryResponseFormatter,
+  responseFormatter: withQueryCleanupNotice(runCustomQueryResponseFormatter),
 };

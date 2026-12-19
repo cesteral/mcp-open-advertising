@@ -2,6 +2,11 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import {
+  captureQueryCleanup,
+  QueryCleanupSchema,
+  withQueryCleanupNotice,
+} from "../utils/query-cleanup.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, ToolDefinition } from "@cesteral/shared";
@@ -69,6 +74,7 @@ export const GetPacingStatusOutputSchema = z
       status: z.enum(["ON_PACE", "AHEAD", "BEHIND", "SEVERELY_BEHIND"]),
       projectedEndSpend: z.number(),
     }),
+    cleanup: QueryCleanupSchema.optional(),
     timestamp: z.string().datetime(),
   })
   .describe("Campaign pacing status result");
@@ -86,15 +92,20 @@ export async function getPacingStatusLogic(
 ): Promise<GetPacingStatusOutput> {
   // Resolve services for this session
   const { bidManagerService } = resolveSessionServices(sdkContext);
+  // The saved query this call creates is deleted after the report is read; a failed delete is returned.
+  const queryCleanup = captureQueryCleanup();
 
   // Get pacing status from Bid Manager API
-  const pacingStatus = await bidManagerService.getPacingStatus({
-    advertiserId: input.advertiserId,
-    campaignId: input.campaignId,
-    budgetTotal: input.budgetTotal,
-    flightStartDate: input.flightStartDate,
-    flightEndDate: input.flightEndDate,
-  });
+  const pacingStatus = await bidManagerService.getPacingStatus(
+    {
+      advertiserId: input.advertiserId,
+      campaignId: input.campaignId,
+      budgetTotal: input.budgetTotal,
+      flightStartDate: input.flightStartDate,
+      flightEndDate: input.flightEndDate,
+    },
+    queryCleanup.options
+  );
 
   // Calculate flight details
   const totalDays = daysBetween(input.flightStartDate, input.flightEndDate) + 1;
@@ -125,6 +136,7 @@ export async function getPacingStatusLogic(
       status: pacingStatus.status,
       projectedEndSpend: pacingStatus.projectedEndSpend,
     },
+    cleanup: queryCleanup.get(),
     timestamp: new Date().toISOString(),
   };
 }
@@ -232,5 +244,5 @@ export const getPacingStatusTool: ToolDefinition<
     },
   ],
   logic: getPacingStatusLogic,
-  responseFormatter: getPacingStatusResponseFormatter,
+  responseFormatter: withQueryCleanupNotice(getPacingStatusResponseFormatter),
 };

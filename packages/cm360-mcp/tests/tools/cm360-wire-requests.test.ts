@@ -620,7 +620,7 @@ const CRITERIA = {
   metricNames: ["impressions", "clicks"],
 };
 
-function routeReportRun(reportId: string, fileId: string) {
+function routeReportRun(reportId: string, fileId: string, opts: { blocking?: boolean } = {}) {
   stub.route({
     method: "POST",
     path: `/dfareporting/v5/userprofiles/${PID}/reports`,
@@ -641,6 +641,20 @@ function routeReportRun(reportId: string, fileId: string) {
       urls: { apiUrl: `${API}/reports/${reportId}/files/${fileId}?alt=media` },
     },
   });
+  if (opts.blocking) {
+    stub.route({
+      method: "GET",
+      path: `/dfareporting/v5/reports/${reportId}/files/${fileId}`,
+      rawBody: "Report Fields\ncampaign,impressions\nSpring,10\n",
+      contentType: "text/csv",
+    });
+    // basis: `reports.delete` — DELETE `userprofiles/{profileId}/reports/{reportId}`, no body.
+    stub.route({
+      method: "DELETE",
+      path: `/dfareporting/v5/userprofiles/${PID}/reports/${reportId}`,
+      response: {},
+    });
+  }
 }
 
 /**
@@ -649,7 +663,7 @@ function routeReportRun(reportId: string, fileId: string) {
  * `userprofiles/{profileId}/reports/{reportId}/run`, no request body, optional
  * `synchronous` query (not sent: the run is asynchronous).
  */
-function expectInsertThenRun(reportId: string, expectedReport: unknown) {
+function expectInsertThenRun(reportId: string, expectedReport: unknown, extraWrites = 0) {
   const [insert, run] = writes();
   expect(insert?.method).toBe("POST");
   expect(insert?.url).toBe(`${API}/userprofiles/${PID}/reports`);
@@ -658,7 +672,7 @@ function expectInsertThenRun(reportId: string, expectedReport: unknown) {
   expect(run?.method).toBe("POST");
   expect(run?.url).toBe(`${API}/userprofiles/${PID}/reports/${reportId}/run`);
   expect(run?.body).toBeUndefined();
-  expect(writes()).toHaveLength(2);
+  expect(writes()).toHaveLength(2 + extraWrites);
 }
 
 describe("cm360_submit_report → reports.insert then reports.run", () => {
@@ -730,7 +744,7 @@ describe("cm360_submit_report → reports.insert then reports.run", () => {
 
 describe("cm360_get_report → reports.insert, reports.run, then reports.files.get", () => {
   it("POSTs the Report, runs it, and polls the file", async () => {
-    routeReportRun("73", "83");
+    routeReportRun("73", "83", { blocking: true });
     const out = await getReportLogic(
       GetReportInputSchema.parse({
         profileId: PID,
@@ -741,20 +755,33 @@ describe("cm360_get_report → reports.insert, reports.run, then reports.files.g
       ctx,
       sdk
     );
-    expectInsertThenRun("73", { name: "Delivery now", type: "STANDARD", criteria: CRITERIA });
+    expectInsertThenRun("73", { name: "Delivery now", type: "STANDARD", criteria: CRITERIA }, 1);
     // basis: `reports.files.get` — GET
     // `userprofiles/{profileId}/reports/{reportId}/files/{fileId}`; `schemas.File.status`
     // enum REPORT_AVAILABLE, `File.urls.apiUrl`.
     const poll = apiRequests().filter((r) => r.method === "GET");
     expect(poll[0]?.url).toBe(`${API}/userprofiles/${PID}/reports/73/files/83`);
-    expect(out.downloadUrl).toBe(`${API}/reports/73/files/83?alt=media`);
-    expectOneTokenPerApiCall();
+    // The file is read inside the call, then the report this call created is deleted
+    // (owner ruling, 19 Dec 2026): a download, then DELETE, never before the download.
+    const all = apiRequests();
+    const download = all.findIndex((r) => r.url === `${API}/reports/73/files/83?alt=media`);
+    const del = all.findIndex((r) => r.method === "DELETE");
+    expect(download).toBeGreaterThan(-1);
+    expect(del).toBeGreaterThan(download);
+    expect(all[del]?.url).toBe(`${API}/userprofiles/${PID}/reports/73`);
+    expect(out.previewRows).toEqual([{ campaign: "Spring", impressions: "10" }]);
+    expect(out.cleanup).toEqual({ reportId: "73", deleted: true });
+    expect(out).not.toHaveProperty("downloadUrl");
+    // Every call but the file download draws one token (downloads never did).
+    expect(rateLimiter.getRemainingTokens(session.rateLimitKey)).toBe(
+      mcpConfig.cm360RateLimitPerMinute - (apiRequests().length - 1)
+    );
   }, 15_000);
 });
 
 describe("cm360_get_report_breakdowns → reports.insert with merged dimensions", () => {
   it("appends breakdown dimensions not already in criteria.dimensions", async () => {
-    routeReportRun("74", "84");
+    routeReportRun("74", "84", { blocking: true });
     await getReportBreakdownsLogic(
       GetReportBreakdownsInputSchema.parse({
         profileId: PID,
@@ -767,11 +794,17 @@ describe("cm360_get_report_breakdowns → reports.insert with merged dimensions"
       sdk
     );
     // basis: `schemas.Report.criteria.dimensions` — SortedDimension[] ({ name }).
-    expectInsertThenRun("74", {
-      name: "By date and campaign",
-      type: "STANDARD",
-      criteria: { ...CRITERIA, dimensions: [{ name: "campaign" }, { name: "date" }] },
-    });
+    expectInsertThenRun(
+      "74",
+      {
+        name: "By date and campaign",
+        type: "STANDARD",
+        criteria: { ...CRITERIA, dimensions: [{ name: "campaign" }, { name: "date" }] },
+      },
+      1
+    );
+    expect(writes()[2]?.method).toBe("DELETE");
+    expect(writes()[2]?.url).toBe(`${API}/userprofiles/${PID}/reports/74`);
   }, 15_000);
 });
 

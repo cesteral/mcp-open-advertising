@@ -2,6 +2,11 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import {
+  captureQueryCleanup,
+  QueryCleanupSchema,
+  withQueryCleanupNotice,
+} from "../utils/query-cleanup.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, ToolDefinition } from "@cesteral/shared";
@@ -57,6 +62,7 @@ export const GetPerformanceMetricsOutputSchema = z
       cpa: z.number().describe("Cost per acquisition (spend / conversions)"),
       roas: z.number().describe("Return on ad spend (revenue / spend)"),
     }),
+    cleanup: QueryCleanupSchema.optional(),
     timestamp: z.string().datetime(),
   })
   .describe("Performance metrics result");
@@ -74,14 +80,19 @@ export async function getPerformanceMetricsLogic(
 ): Promise<GetPerformanceMetricsOutput> {
   // Resolve services for this session
   const { bidManagerService } = resolveSessionServices(sdkContext);
+  // The saved query this call creates is deleted after the report is read; a failed delete is returned.
+  const queryCleanup = captureQueryCleanup();
 
   // Fetch performance metrics (includes calculated KPIs)
-  const metrics = await bidManagerService.getPerformanceMetrics({
-    advertiserId: input.advertiserId,
-    campaignId: input.campaignId,
-    startDate: input.startDate,
-    endDate: input.endDate,
-  });
+  const metrics = await bidManagerService.getPerformanceMetrics(
+    {
+      advertiserId: input.advertiserId,
+      campaignId: input.campaignId,
+      startDate: input.startDate,
+      endDate: input.endDate,
+    },
+    queryCleanup.options
+  );
 
   return {
     advertiserId: input.advertiserId,
@@ -104,6 +115,7 @@ export async function getPerformanceMetricsLogic(
       cpa: metrics.cpa,
       roas: metrics.roas,
     },
+    cleanup: queryCleanup.get(),
     timestamp: new Date().toISOString(),
   };
 }
@@ -188,5 +200,5 @@ export const getPerformanceMetricsTool: ToolDefinition<
     },
   ],
   logic: getPerformanceMetricsLogic,
-  responseFormatter: getPerformanceMetricsResponseFormatter,
+  responseFormatter: withQueryCleanupNotice(getPerformanceMetricsResponseFormatter),
 };

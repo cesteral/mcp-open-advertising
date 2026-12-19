@@ -201,11 +201,25 @@
       "contentBlocks": []
     },
     "cm360_get_report": {
-      "structuredPaths": ["$.file"],
+      "structuredPaths": [
+        "$.file",
+        "$.headers",
+        "$.selectedColumns",
+        "$.rows",
+        "$.previewRows",
+        "$.warnings"
+      ],
       "contentBlocks": [0]
     },
     "cm360_get_report_breakdowns": {
-      "structuredPaths": ["$.file"],
+      "structuredPaths": [
+        "$.file",
+        "$.headers",
+        "$.selectedColumns",
+        "$.rows",
+        "$.previewRows",
+        "$.warnings"
+      ],
       "contentBlocks": [0]
     },
     "cm360_list_entities": {

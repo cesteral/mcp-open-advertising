@@ -44,8 +44,8 @@
     "cm360_get_ad_preview": "db8807e52e77e3990c87b2e29bea462426a84b7063dc683cfbe03e35890f96d7",
     "cm360_get_entity": "b921f2e607207a2160bc481f2b2c4f798f619f5e0950681c9b21ed3ed3b9acc6",
     "cm360_get_pacing_status": "1a49a13027486e1e701b552ca418e3c02f8359f5204e2e5753a34148a0bbd9dc",
-    "cm360_get_report": "0206944135dc69a1a986c172c9e0ec5fe29ad005ffead91419085c7012362b85",
-    "cm360_get_report_breakdowns": "6e209d11a9f0048093f7cc7f9f021ef0b191ca53a14c6f12a41cce62f0e26e8b",
+    "cm360_get_report": "eaa85f0afec4980da17b6be06a19490917fddd4fba126e864b957a8b5d72d47a",
+    "cm360_get_report_breakdowns": "bb6092525329d5f76cffddab1e58c2333c5ccd9984e07fd79d357884b8c0968e",
     "cm360_list_entities": "1d69fe2b4cd61ad7fc2b18b90c460122c7d8d95843d47ccd72d46f79c009c434",
     "cm360_list_report_schedules": "14b72a1315828c3c0aa538c3f6e5f9aed11db136636ae7d9b1816b58aefa57d3",
     "cm360_list_targeting_options": "5022a5217e849ef86be8c7a711a9a5c0a22ef2f300251c1a7bf5873840617a94",
@@ -56,13 +56,13 @@
     "cm360_validate_entity": "6f227df6f2f639197aabd0d2a444dd802514005ce862f0719bcbc2f88d81f46b"
   },
   "dbm-mcp": {
-    "dbm_get_campaign_delivery": "9e248c6d8ad1b36208f7a69edecee070c9a98138bb14748bd9d6382adfc441be",
-    "dbm_get_historical_metrics": "1e6e05833fc6a2e4ae8ba534d75b4fd3f9e3a2e7835414721dac2b15346d3781",
-    "dbm_get_pacing_status": "4e8faa1bac35fcd9aa40ea61d04c59e80e0686bcf16bfeea7c820701cdf6f120",
-    "dbm_get_performance_metrics": "2744c6bd146954720403a17bd9e0d3346c2aff01bdcfe4e4f5bdbeb1540185b9",
+    "dbm_get_campaign_delivery": "7cbd316f87d42497bd52e61a24e11a8b91ec670840c03a6330238cf7e5fb2eae",
+    "dbm_get_historical_metrics": "130794a7685b33aad523d101b9964a4acbab98674b860019beaa77f5466898ef",
+    "dbm_get_pacing_status": "ed8b012f2288ad9e95085decb72f4cc360d56feb17f7c40ad26b3f96dee90a19",
+    "dbm_get_performance_metrics": "671c88163624f88ad04684c14f151a6fa9e3be55c06143393a1f44a31bf76249",
     "dbm_list_advertisers": "bda259ce5eefc88d31c24d79d2b00e0174e3f80dba8ba8c091e930352cd12d40",
     "dbm_list_partners": "6e0cc1eda8c90fde974cf332981a9a943f634bd0cfe32d0fad63d3c8814de46d",
-    "dbm_run_custom_query": "c314037025ef64b15dd9f10332da85c25bdfe5d5ad1590ad7ec5295a65298275",
+    "dbm_run_custom_query": "034bde658edb8d6f4c08cdde9a3b11f7b7bb11cddb4c3d028b4ca74bb997869a",
     "dbm_search_tools": "1d0db734156a876f611ff68b8f2cf3e06874229ed88c246a3b925fe36836a2f1"
   },
   "dv360-mcp": {

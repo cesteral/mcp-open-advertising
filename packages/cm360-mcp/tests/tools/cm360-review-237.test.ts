@@ -60,6 +60,8 @@ describe("cm360 review #4: the read-only report tools do not create scheduled or
       reportId: "r1",
       fileId: "f1",
       file: {},
+      csvText: "Report Fields\nimpressions\n1\n",
+      cleanup: { reportId: "r1", deleted: true },
     });
   });
 
