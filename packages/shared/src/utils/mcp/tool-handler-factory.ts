@@ -68,6 +68,8 @@ import type { ManifestEntryRef } from "../../governance/manifest-resolver.js";
 import {
   ACCOUNT_LISTING_TOOLS,
   assertAccountAllowed,
+  parseAllowedAccountsMeta,
+  resolveAllowedAccounts,
   isAccountFreeTool,
 } from "./assert-account-scope.js";
 import { logDecisionTokenVerdict } from "../../governance/audit.js";
@@ -1002,6 +1004,16 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
           // Set below, once the call's token verdict and round are known.
           confirmationAudit: undefined,
           timeBudget,
+          // The call's effective allowlist (#505): the request's header
+          // intersected with this call's `params._meta` list, so either can
+          // only narrow. Held in this call's context only, never on the
+          // session or its services, so one call's selection never reaches
+          // another call.
+          allowedAccounts: resolveAllowedAccounts({
+            header: parent?.allowedAccounts,
+            headerDefersToMeta: parent?.allowedAccountsDeferToMeta === true,
+            meta: parseAllowedAccountsMeta(ctx?.mcpReq?._meta),
+          }),
         };
 
         return runWithRequestContext(toolAlsContext, async () => {
@@ -1090,7 +1102,8 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
               }
             }
 
-            // ── Per-call account allowlist (X-Cesteral-Allowed-Accounts) ──
+            // ── Per-call account allowlist (X-Cesteral-Allowed-Accounts, and
+            // `cesteral/allowedAccounts` in `_meta`, intersected above) ──
             // Absent header: no restriction. Present but empty or malformed:
             // refuse every call. Otherwise every account the input names must be
             // on the list. Raised before the logic starts, so a declared write

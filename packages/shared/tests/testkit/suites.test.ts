@@ -23,6 +23,7 @@ import {
 } from "../../src/testkit/index.js";
 
 import { describeWriteDuration } from "../../src/utils/transport/write-duration.js";
+import { ACCOUNT_SELECTION_DECLARATION } from "../../src/utils/mcp/assert-account-scope.js";
 
 function tool(
   name: string,
@@ -127,6 +128,7 @@ function fakeServerFactory(received: unknown[]) {
                   documentation_url: entry.documentation_url,
                   mcp_protocol_versions: [registry.protocol_version],
                   transports: [{ type: "streamable_http", endpoint: "/mcp" }],
+                  account_selection: ACCOUNT_SELECTION_DECLARATION,
                   operational: {
                     rollback: { terminalOperations: [{ tool: "dv360_update_entity" }] },
                     writeDuration: describeWriteDuration({
