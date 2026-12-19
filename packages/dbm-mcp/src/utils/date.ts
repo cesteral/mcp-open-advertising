@@ -4,16 +4,6 @@
 import { z } from "zod";
 
 /**
- * Calculate the number of days between two ISO date strings (YYYY-MM-DD).
- */
-export function daysBetween(startDate: string, endDate: string): number {
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  const diffTime = Math.abs(end.getTime() - start.getTime());
-  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-}
-
-/**
  * Zod refinement: `startKey` must not be after `endKey` (both YYYY-MM-DD, so a
  * string comparison orders them). A reversed range is rejected before any Bid
  * Manager query is created, instead of surfacing as an API 400.
