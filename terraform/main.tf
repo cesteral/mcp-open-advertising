@@ -42,10 +42,10 @@ locals {
     "iam.googleapis.com",
   ]
 
-  # Firestore backs the governance jti store and is enabled only when that store
-  # is provisioned — it is not needed by the fleet otherwise. Conditional rather
-  # than unconditional so a deployment that never runs `enforce` does not carry
-  # an API (and its default database) it has no use for.
+  # Firestore backs the governance jti store and the TikTok app-wide quota store,
+  # and is enabled only when one of them is provisioned — it is not needed by the
+  # fleet otherwise. Conditional rather than unconditional so a deployment that
+  # uses neither does not carry an API (and its default database) it has no use for.
   # Workload Identity Federation for the scheduled drift check needs the STS
   # token-exchange endpoint and the SA-impersonation API. Conditional for the
   # same reason as firestore: a deployment that never federates should not carry
@@ -54,7 +54,7 @@ locals {
   # complete but is not.
   required_apis = concat(
     local.base_required_apis,
-    var.enable_governance_jti_store ? ["firestore.googleapis.com"] : [],
+    var.enable_governance_jti_store || var.enable_tiktok_app_quota_store ? ["firestore.googleapis.com"] : [],
     var.enable_drift_check_reader ? ["sts.googleapis.com", "iamcredentials.googleapis.com"] : []
   )
 }
@@ -182,8 +182,12 @@ resource "google_storage_bucket" "report_spill" {
 # Enable together with GOVERNANCE_JTI_STORE=firestore on the service revisions; the
 # server refuses to boot under `enforce` if the env declares firestore and the
 # distributed store is not actually reachable.
+#
+# This resource is the database named governance_jti_database_name ("(default)"),
+# so it is also created when only the TikTok quota store asks for that database:
+# two resources for one database would conflict the day both features are on.
 resource "google_firestore_database" "governance" {
-  count = var.enable_governance_jti_store ? 1 : 0
+  count = var.enable_governance_jti_store || local.tiktok_app_quota_shares_governance_db ? 1 : 0
 
   project     = var.project_id
   name        = var.governance_jti_database_name
@@ -226,6 +230,82 @@ resource "google_firestore_field" "governance_jti_ttl" {
   # Leave indexing untouched: this field is only read by the TTL sweeper, never
   # queried, so the default single-field indexes are unnecessary write cost.
   index_config {}
+}
+
+# ---------------------------------------------------------------------------
+# TikTok app-wide quota store (#503)
+# ---------------------------------------------------------------------------
+# Backing store for `FirestoreTikTokAppQuotaStore`
+# (packages/tiktok-mcp/src/services/tiktok/app-quota/quota-store.ts).
+#
+# TikTok counts its rate limits per developer app and per endpoint, shared by
+# every tenant. The in-process store (`memory`, the code default) is exact only
+# while one process serves the app; Cloud Run overlaps old and new revisions
+# during a rollout, and the fleet's one-instance cap goes away with stateless
+# MCP (#243). With `firestore`, every instance and revision reads, decides and
+# writes one document per (app, endpoint) bucket in a transaction.
+#
+# Enabling this sets TIKTOK_APP_QUOTA_STORE=firestore on tiktok-mcp only and
+# grants its runtime service account roles/datastore.user. A Firestore error
+# refuses the TikTok request rather than send it uncounted, so this adds a
+# dependency to every TikTok call. Environments that share one TikTok app also
+# share its quota: give each environment its own app.
+locals {
+  tiktok_app_quota_shares_governance_db = var.enable_tiktok_app_quota_store && var.tiktok_app_quota_database_name == var.governance_jti_database_name
+
+  # The env the code reads (packages/tiktok-mcp/src/config/index.ts). The
+  # database id is set only for a named database: unset means the default one.
+  tiktok_app_quota_env = var.enable_tiktok_app_quota_store ? merge(
+    {
+      TIKTOK_APP_QUOTA_STORE                = "firestore"
+      TIKTOK_APP_QUOTA_FIRESTORE_COLLECTION = var.tiktok_app_quota_collection
+    },
+    var.tiktok_app_quota_database_name == "(default)" ? {} : {
+      TIKTOK_APP_QUOTA_FIRESTORE_DATABASE = var.tiktok_app_quota_database_name
+    }
+  ) : {}
+}
+
+# Only when the quota store asks for a database other than the governance one.
+resource "google_firestore_database" "tiktok_app_quota" {
+  count = var.enable_tiktok_app_quota_store && !local.tiktok_app_quota_shares_governance_db ? 1 : 0
+
+  project     = var.project_id
+  name        = var.tiktok_app_quota_database_name
+  location_id = coalesce(var.tiktok_app_quota_location, var.governance_jti_location)
+  type        = "FIRESTORE_NATIVE"
+
+  # Counters for the current second, minute and day: nothing worth restoring.
+  point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_DISABLED"
+  delete_protection_state           = var.environment == "prod" ? "DELETE_PROTECTION_ENABLED" : "DELETE_PROTECTION_DISABLED"
+
+  # Same reason as the governance database: API enablement is not in the graph.
+  depends_on = [google_project_service.required]
+}
+
+# TTL policy on the bucket documents' `expiresAt`, which the store writes as a
+# `Date` (a Timestamp) two days after a bucket's last write. Storage-cost control
+# only: the store's correctness does not depend on it.
+resource "google_firestore_field" "tiktok_app_quota_ttl" {
+  count = var.enable_tiktok_app_quota_store ? 1 : 0
+
+  project    = var.project_id
+  database   = local.tiktok_app_quota_shares_governance_db ? google_firestore_database.governance[0].name : google_firestore_database.tiktok_app_quota[0].name
+  collection = var.tiktok_app_quota_collection
+  field      = "expiresAt"
+
+  ttl_config {}
+
+  # Documents are read by id, never queried, so no single-field indexes.
+  index_config {}
+
+  lifecycle {
+    # Two stores in one collection would read each other's documents.
+    precondition {
+      condition     = !(local.tiktok_app_quota_shares_governance_db && var.enable_governance_jti_store && var.tiktok_app_quota_collection == var.governance_jti_collection)
+      error_message = "tiktok_app_quota_collection must differ from governance_jti_collection when both stores use the same Firestore database."
+    }
+  }
 }
 
 module "networking" {
@@ -342,6 +422,8 @@ module "mcp_service" {
   governance_token_enforce_contracts    = var.governance_token_enforce_contracts
   governance_jti_store_enabled          = var.enable_governance_jti_store
   governance_jti_collection             = var.governance_jti_collection
+  firestore_access_enabled              = each.key == "tiktok-mcp" && var.enable_tiktok_app_quota_store
+  plain_env_vars                        = each.key == "tiktok-mcp" ? local.tiktok_app_quota_env : {}
   request_state_secret_name             = var.request_state_secret_name
   enable_gcs_persistence                = var.enable_gcs_persistence
   gcs_bucket_name                       = var.gcs_bucket_name

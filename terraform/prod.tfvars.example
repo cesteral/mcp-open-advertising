@@ -55,6 +55,7 @@ allow_unauthenticated = false
 log_level             = "info" # Production logging level
 governance_token_mode = "enforce" # fleet default; hold one connector back (recorded owner exception only) with governance_token_mode_overrides = { "meta-mcp" = "warn" }
 enable_governance_jti_store = true # required by enforce: replay protection across Cloud Run instances (plan refuses enforce without it)
+enable_tiktok_app_quota_store = true # TikTok app-wide quota counted in Firestore, shared by every instance and revision (#503)
 # Shared decision-token signing secret (verify side). REQUIRED under enforce: the
 # plan refuses an enforcing fleet without it. The secret container is provisioned
 # out-of-band and must already hold a version before apply, or Cloud Run revision

@@ -228,3 +228,15 @@ variable "governance_jti_collection" {
   type        = string
   default     = "governance_jti"
 }
+
+variable "firestore_access_enabled" {
+  description = "Grant the runtime service account Firestore access (roles/datastore.user) for a store of the service's own, independent of the governance jti store."
+  type        = bool
+  default     = false
+}
+
+variable "plain_env_vars" {
+  description = "Extra non-secret environment variables for this service only. Secrets go in secret_env_vars."
+  type        = map(string)
+  default     = {}
+}
