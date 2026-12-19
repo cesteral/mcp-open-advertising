@@ -162,7 +162,7 @@ query GetReportTemplate($id: ID!) {
 \`\`\`graphql
 mutation CreateReportTemplate($input: MyReportsTemplateCreateInput!) {
   myReportsTemplateCreate(input: $input) {
-    data
+    data { id }
     errors {
       __typename
       ... on MutationError { field message }
@@ -171,13 +171,13 @@ mutation CreateReportTemplate($input: MyReportsTemplateCreateInput!) {
 }
 \`\`\`
 
-**Important:** \`data\` is a **scalar** — do NOT select sub-fields like \`data { id }\`. The mutation does not return the new template's ID directly. Query \`myReportsReportTemplates(last: 1)\` after a successful create to retrieve it (the deprecated pre-2026-05-22 name; TTD's docs do not state the default sort of its replacement \`reportingTemplates\`, so the create tool has not moved to it).
+**Important:** \`data\` is an object: select \`data { id }\` (a bare \`data\` is invalid GraphQL). It carries the new template's ID, so no follow-up query is needed. \`MutationError.field\` is a list of strings (the path of the field at fault).
 
 ### Update template
 \`\`\`graphql
 mutation UpdateReportTemplate($input: MyReportsTemplateUpdateInput!) {
   myReportsTemplateUpdate(input: $input) {
-    data
+    data { id }
     errors {
       __typename
       ... on MutationError { field message }
@@ -186,7 +186,7 @@ mutation UpdateReportTemplate($input: MyReportsTemplateUpdateInput!) {
 }
 \`\`\`
 
-**Important:** \`data\` is a **scalar** here too. The update completely replaces the template structure — re-include all columns you want to keep.
+**Important:** select \`data { id }\` here too. The update completely replaces the template structure — re-include all columns you want to keep.
 
 ---
 
@@ -484,8 +484,10 @@ TTD documents \`cancelBulkJob(input: { jobId: 123 }) { data { id } }\` (an inlin
 | \`MyReportsGetDerivedTemplateResponse\` | \`isDerived\` | ❌ Does not exist (TTD renamed it \`partialAccess\` on 2026-05-22; \`ttd_get_report_template\` selects neither) |
 | \`MyReportsTemplateResultSet\` | \`reportType { name }\`, \`fields\`, \`metrics\`, \`conversionMetrics\` | ✅ Works |
 | \`MyReportsTemplateResultSet\` | \`filters\`, \`name\` | ❌ Do not exist |
-| \`MyReportsTemplateCreatePayload\` | \`data\` (scalar) | ✅ Works |
-| \`MyReportsTemplateUpdatePayload\` | \`data\` (scalar) | ✅ Works |
+| \`MyReportsTemplateCreatePayload\` | \`data { id }\` | ✅ Per TTD's report templates guide. The bare \`data\` that worked in April was rejected live on 2026-12-17 |
+| \`MyReportsTemplateUpdatePayload\` | \`data { id }\` | ✅ Same as create |
+| \`SeedCreateReturn\` (\`seedCreate\` data) | \`id\` only | ✅ Per TTD's published schema; \`name\`, \`status\`, \`quality\` do not exist here |
+| \`Seed\` | \`activeIds\`, \`statusEnum\`, \`isDefault\`, \`lowCount\` | ✅ Per TTD's published schema; \`activeSeedIdCount\` does not exist, \`status\` is deprecated, \`quality\` is served only via \`advertiser.seeds\` |
 | \`MyReportsTemplateScheduleCreatePayload\` | \`data { scheduleId }\` | ✅ Works |
 | \`derivedReportTemplate\` query | Variable type must be \`ID!\` not \`String!\` | ⚠️ Type matters |
 | \`dateFormat\` enum | Must be UPPERCASE (\`INTERNATIONAL\`) | ⚠️ Casing matters |

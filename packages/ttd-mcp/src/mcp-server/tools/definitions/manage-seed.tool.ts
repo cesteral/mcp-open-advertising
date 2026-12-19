@@ -26,7 +26,7 @@ import type {
   DispatchedCapability,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
-import { throwIfGraphqlErrors } from "../utils/graphql-errors.js";
+import { graphqlAnswerErrorData, throwIfGraphqlErrors } from "../utils/graphql-errors.js";
 
 const TOOL_NAME = "ttd_manage_seed";
 const TOOL_TITLE = "TTD Manage Seed";
@@ -37,21 +37,26 @@ Supports creating, updating, and retrieving seed definitions, setting a default 
 ### Operations
 - **create** — Create a new audience seed for an advertiser (requires \`advertiserId\` + \`data\`)
 - **update** — Update an existing seed's properties (requires \`seedId\` + \`data\`)
-- **get** — Retrieve seed details including quality and active ID count (requires \`seedId\`)
+- **get** — Retrieve seed details including status and active ID count (requires \`seedId\`)
 - **set_default_advertiser** — Set a seed as the default for an advertiser (requires \`advertiserId\` + \`seedId\`)
 - **attach_to_campaign** — Attach or detach a seed from a campaign (requires \`campaignId\` + \`seedId\`; set \`seedId\` to null in \`data\` to detach)
 
 ### Notes
-- Seed quality and activeSeedIdCount are available on the \`get\` operation
-- Use \`ttd_graphql_query\` for advanced seed queries not covered by this tool`;
+- \`get\` returns \`statusEnum\`, \`activeIds\`, \`isDefault\` and \`lowCount\`. TTD serves a seed's \`quality\` only through \`advertiser.seeds\`; use \`ttd_graphql_query\` for it and for other seed fields
+- \`create\` answers only the new seed's id
+- \`data\` for create needs \`name\`; seed audiences go in \`targetingData\` (e.g. \`{ firstPartyInclusionIds: [...] }\`)`;
 
+// The selections below follow TTD's published GraphQL schema (OpenTTD Platform
+// reference, "Seed" area; read 2026-12-17): `seedCreate` answers
+// `PayloadWithErrorsOfSeedCreateReturn { data: SeedCreateReturn, userErrors }`,
+// and `SeedCreateReturn` has only `id`. `seedUpdate` answers
+// `PayloadWithErrorsOfSeed { data: Seed, userErrors }`. On `Seed`, `status` is
+// deprecated for `statusEnum`, the active id count is `activeIds` (there is no
+// `activeSeedIdCount`), and `quality` is "available only via advertiser.seeds".
 const SEED_CREATE_MUTATION = `mutation SeedCreate($input: SeedCreateInput!) {
   seedCreate(input: $input) {
     data {
       id
-      name
-      status
-      quality
     }
     userErrors {
       field
@@ -65,7 +70,7 @@ const SEED_UPDATE_MUTATION = `mutation SeedUpdate($input: SeedUpdateInput!) {
     data {
       id
       name
-      status
+      statusEnum
     }
     userErrors {
       field
@@ -102,9 +107,10 @@ const GET_SEED_QUERY = `query GetSeed($id: ID!) {
   seed(id: $id) {
     id
     name
-    status
-    quality
-    activeSeedIdCount
+    statusEnum
+    activeIds
+    isDefault
+    lowCount
   }
 }`;
 
@@ -122,7 +128,9 @@ export const ManageSeedInputSchema = z
     data: z
       .record(z.string(), z.any())
       .optional()
-      .describe("Seed payload for create/update (name, description, etc.)"),
+      .describe(
+        "Seed payload for create/update: `name` (required for create) and `targetingData`, e.g. `{ firstPartyInclusionIds: [...] }`"
+      ),
     dry_run: z
       .boolean()
       .optional()
@@ -202,9 +210,11 @@ type ManageSeedOutput = z.infer<typeof ManageSeedOutputSchema>;
 function throwIfUserErrors(userErrors: unknown[], defaultMessage: string): void {
   if (userErrors.length === 0) return;
   const messages = userErrors.map((e: any) => e.message ?? JSON.stringify(e)).join("; ");
-  throw new McpError(JsonRpcErrorCode.InvalidParams, `${defaultMessage}: ${messages}`, {
-    userErrors,
-  });
+  throw new McpError(
+    JsonRpcErrorCode.InvalidParams,
+    `${defaultMessage}: ${messages}`,
+    graphqlAnswerErrorData({ userErrors })
+  );
 }
 
 /**
@@ -428,10 +438,11 @@ export function manageSeedResponseFormatter(result: ManageSeedOutput): McpTextCo
       if (result.seedId) lines.push(`Seed ID: ${result.seedId}`);
       const r = result.result ?? {};
       if (r.name) lines.push(`Name: ${r.name}`);
-      if (r.status) lines.push(`Status: ${r.status}`);
-      if (r.quality) lines.push(`Quality: ${r.quality}`);
-      if (r.activeSeedIdCount !== undefined)
-        lines.push(`Active Seed ID Count: ${r.activeSeedIdCount}`);
+      if (r.statusEnum) lines.push(`Status: ${r.statusEnum}`);
+      if (r.activeIds !== undefined && r.activeIds !== null)
+        lines.push(`Active IDs: ${r.activeIds}`);
+      if (r.isDefault !== undefined) lines.push(`Default for advertiser: ${r.isDefault}`);
+      if (r.lowCount === true) lines.push(`Low active ID count: true`);
       break;
     }
     case "set_default_advertiser":
@@ -493,7 +504,10 @@ export const manageSeedTool = {
       input: {
         operation: "create",
         advertiserId: "adv123abc",
-        data: { name: "High-Value Users", description: "Retargeting seed for high-value visitors" },
+        data: {
+          name: "High-Value Users",
+          targetingData: { firstPartyInclusionIds: ["123456789"] },
+        },
       },
     },
     {

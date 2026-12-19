@@ -47,7 +47,7 @@ describe("ttd_manage_seed tool", () => {
       mockTtdService.graphqlQuery.mockResolvedValueOnce({
         data: {
           seedCreate: {
-            data: { id: "seed123", name: "My Seed", status: "Active", quality: "High" },
+            data: { id: "seed123" },
             userErrors: [],
           },
         },
@@ -57,7 +57,7 @@ describe("ttd_manage_seed tool", () => {
         {
           operation: "create",
           advertiserId: "adv456",
-          data: { name: "My Seed", description: "Test seed" },
+          data: { name: "My Seed", targetingData: { firstPartyInclusionIds: ["123456789"] } },
         },
         createMockContext(),
         createMockSdkContext()
@@ -65,7 +65,7 @@ describe("ttd_manage_seed tool", () => {
 
       expect(result.operation).toBe("create");
       expect(result.seedId).toBe("seed123");
-      expect(result.result).toMatchObject({ id: "seed123", name: "My Seed" });
+      expect(result.result).toEqual({ id: "seed123" });
       expect(result.timestamp).toBeDefined();
 
       expect(mockTtdService.graphqlQuery).toHaveBeenCalledWith(
@@ -74,7 +74,7 @@ describe("ttd_manage_seed tool", () => {
           input: {
             advertiserId: "adv456",
             name: "My Seed",
-            description: "Test seed",
+            targetingData: { firstPartyInclusionIds: ["123456789"] },
           },
         },
         expect.any(Object)
@@ -89,7 +89,7 @@ describe("ttd_manage_seed tool", () => {
       mockTtdService.graphqlQuery.mockResolvedValueOnce({
         data: {
           seedUpdate: {
-            data: { id: "seed123", name: "Updated Seed", status: "Active" },
+            data: { id: "seed123", name: "Updated Seed", statusEnum: "READY" },
             userErrors: [],
           },
         },
@@ -131,9 +131,10 @@ describe("ttd_manage_seed tool", () => {
           seed: {
             id: "seed123",
             name: "My Seed",
-            status: "Active",
-            quality: "High",
-            activeSeedIdCount: 50000,
+            statusEnum: "READY",
+            activeIds: 50000,
+            isDefault: false,
+            lowCount: false,
           },
         },
       });
@@ -149,7 +150,7 @@ describe("ttd_manage_seed tool", () => {
 
       expect(result.operation).toBe("get");
       expect(result.seedId).toBe("seed123");
-      expect(result.result).toMatchObject({ id: "seed123", activeSeedIdCount: 50000 });
+      expect(result.result).toMatchObject({ id: "seed123", activeIds: 50000 });
 
       expect(mockTtdService.graphqlQuery).toHaveBeenCalledWith(
         expect.stringContaining("GetSeed"),
@@ -306,7 +307,7 @@ describe("ttd_manage_seed tool", () => {
         data: {
           seedCreate: {
             data: null,
-            userErrors: [{ field: "name", message: "Name is required" }],
+            userErrors: [{ field: ["input", "name"], message: "Name is required" }],
           },
         },
       });
