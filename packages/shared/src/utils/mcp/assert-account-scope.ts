@@ -76,6 +76,86 @@ export function normalizeAccountId(id: string): string {
   return out;
 }
 
+/**
+ * Key of the per-call allowlist in a `tools/call` request's `params._meta`
+ * (#505): an array of account ids, the same ids the header carries. It lifts
+ * the header's 16 KiB ceiling (the body may be 10 MB). Absent: no restriction
+ * from this source. Present but not a non-empty array of account ids: every
+ * call is refused (fail closed). See CROSS_SERVER_CONTRACT.md.
+ */
+export const ALLOWED_ACCOUNTS_META_KEY = "cesteral/allowedAccounts" as const;
+
+/**
+ * Header value that says "the list is in `params._meta`". It is not an account
+ * id (it starts with `@`), so a connector that predates `_meta` support reads
+ * it as malformed and refuses every call: moving the list into the body can
+ * never widen access on an old connector. A connector that supports it takes
+ * the `_meta` list alone, and refuses everything when that list is absent.
+ */
+export const ALLOWED_ACCOUNTS_IN_META = "@meta" as const;
+
+/**
+ * What a connector that supports the `_meta` list advertises on its discovery
+ * card (`account_selection`), so a caller moves the list out of the header only
+ * after the connector has said it reads it.
+ */
+export const ACCOUNT_SELECTION_DECLARATION = {
+  version: 1,
+  header: "X-Cesteral-Allowed-Accounts",
+  metaKey: ALLOWED_ACCOUNTS_META_KEY,
+  headerValueForMetaOnly: ALLOWED_ACCOUNTS_IN_META,
+  combine: "intersection",
+} as const;
+
+/** True when the header defers to the `_meta` list (its value is exactly {@link ALLOWED_ACCOUNTS_IN_META}). */
+export function headerDefersToMeta(raw: string | null | undefined): boolean {
+  return typeof raw === "string" && raw.trim() === ALLOWED_ACCOUNTS_IN_META;
+}
+
+/**
+ * Parse the `_meta` allowlist of one `tools/call` request. `undefined`: the key
+ * is absent (no restriction from this source). `[]`: refuse everything (the
+ * value is not an array, is empty, or holds an entry that is not an account id).
+ * Never cut: a list is taken whole or refused whole.
+ */
+export function parseAllowedAccountsMeta(meta: unknown): string[] | undefined {
+  if (meta === null || typeof meta !== "object") return undefined;
+  if (!Object.prototype.hasOwnProperty.call(meta, ALLOWED_ACCOUNTS_META_KEY)) return undefined;
+  const value = (meta as Record<string, unknown>)[ALLOWED_ACCOUNTS_META_KEY];
+  if (!Array.isArray(value) || value.length === 0) return [];
+  const entries: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") return [];
+    const trimmed = entry.trim();
+    if (trimmed === "" || !ACCOUNT_ID_PATTERN.test(trimmed)) return [];
+    entries.push(trimmed);
+  }
+  return entries;
+}
+
+/**
+ * The allowlist one tool call runs under, from the request's header and its
+ * `params._meta`. Either source can only narrow the other:
+ *
+ * - header says {@link ALLOWED_ACCOUNTS_IN_META}: the `_meta` list alone; refuse
+ *   everything when it is absent.
+ * - both present: their intersection (compared after {@link normalizeAccountId});
+ *   an empty intersection refuses everything.
+ * - one present: that one. Neither: `undefined` (no restriction).
+ */
+export function resolveAllowedAccounts(input: {
+  header: string[] | undefined;
+  headerDefersToMeta: boolean;
+  meta: string[] | undefined;
+}): string[] | undefined {
+  const { header, meta } = input;
+  if (input.headerDefersToMeta) return meta ?? [];
+  if (header === undefined) return meta;
+  if (meta === undefined) return header;
+  const permitted = new Set(meta.map(normalizeAccountId));
+  return header.filter((id) => permitted.has(normalizeAccountId(id)));
+}
+
 /** The allowlist of the request in flight, or `undefined` when the request set none. */
 export function currentAllowedAccounts(): string[] | undefined {
   const value = getRequestContext()?.allowedAccounts;
@@ -101,7 +181,7 @@ export function assertAccountAllowed(account: string | undefined, paramName: str
   if (allowed === undefined) return;
   if (allowed.length === 0) {
     refuse(
-      `The ${ALLOWED_ACCOUNTS_HEADER} header is empty or malformed, so this connection permits no account. Nothing was sent.`
+      `The account allowlist (${ALLOWED_ACCOUNTS_HEADER} header, ${ALLOWED_ACCOUNTS_META_KEY} in _meta) is empty or malformed, or the two share no account, so this connection permits no account. Nothing was sent.`
     );
   }
   if (account === undefined) return;
@@ -128,7 +208,7 @@ export function assertMultiAccountReadAllowed(what: string): void {
   if (currentAllowedAccounts() === undefined) return;
   throw new McpError(
     JsonRpcErrorCode.InvalidParams,
-    `${what} spans every account under the partner, but this connection is restricted to specific accounts (${ALLOWED_ACCOUNTS_HEADER}). ` +
+    `${what} spans every account under the partner, but this connection is restricted to specific accounts (${ALLOWED_ACCOUNTS_HEADER} / ${ALLOWED_ACCOUNTS_META_KEY}). ` +
       "List one permitted account instead (pass its advertiserId). Nothing was sent."
   );
 }
