@@ -86,9 +86,10 @@ resource "google_secret_manager_secret_iam_member" "governance_token_secret_prev
 }
 
 # Grant runtime service account logging permissions
-# The jti store writes one document per consumed decision token.
+# The jti store writes one document per consumed decision token; a service with
+# its own Firestore store (tiktok-mcp's app-wide quota) needs the same role.
 resource "google_project_iam_member" "runtime_datastore_user" {
-  count   = var.governance_jti_store_enabled ? 1 : 0
+  count   = var.governance_jti_store_enabled || var.firestore_access_enabled ? 1 : 0
   project = var.project_id
   role    = "roles/datastore.user"
   member  = "serviceAccount:${google_service_account.runtime.email}"
@@ -334,6 +335,15 @@ resource "google_cloud_run_v2_service" "mcp_server" {
         content {
           name  = "GOVERNANCE_JTI_COLLECTION"
           value = var.governance_jti_collection
+        }
+      }
+
+      # Plain per-service settings (e.g. tiktok-mcp's TIKTOK_APP_QUOTA_STORE).
+      dynamic "env" {
+        for_each = var.plain_env_vars
+        content {
+          name  = env.key
+          value = env.value
         }
       }
 

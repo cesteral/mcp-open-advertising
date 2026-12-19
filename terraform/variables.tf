@@ -580,6 +580,50 @@ variable "governance_jti_collection" {
   default     = "governance_jti"
 }
 
+variable "enable_tiktok_app_quota_store" {
+  description = <<-EOT
+    Count TikTok's app-wide quota (#503) in Firestore instead of in each
+    process: sets TIKTOK_APP_QUOTA_STORE=firestore on tiktok-mcp, grants its
+    runtime service account Firestore access, and puts a TTL policy on the
+    bucket documents. Off by default, matching the code default `memory`, which
+    is exact while one process serves the app. A Firestore error refuses the
+    TikTok request, so this adds a dependency to every TikTok call.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "tiktok_app_quota_database_name" {
+  description = <<-EOT
+    Firestore database ID for the TikTok quota store. "(default)" shares the
+    project's default database with the governance jti store (one database
+    resource serves both); any other name creates its own database and is
+    passed to the service as TIKTOK_APP_QUOTA_FIRESTORE_DATABASE.
+  EOT
+  type        = string
+  default     = "(default)"
+}
+
+variable "tiktok_app_quota_location" {
+  description = "Firestore location for a separate TikTok quota database. Empty uses governance_jti_location. Ignored when the store shares the governance database. Immutable after creation."
+  type        = string
+  default     = ""
+}
+
+variable "tiktok_app_quota_collection" {
+  description = <<-EOT
+    Firestore collection holding the TikTok quota buckets. Passed to the service
+    as TIKTOK_APP_QUOTA_FIRESTORE_COLLECTION and used for the TTL policy, so the
+    two always agree (the code default is "tiktok_app_quota").
+  EOT
+  type        = string
+  default     = "tiktok_app_quota"
+  validation {
+    condition     = length(trimspace(var.tiktok_app_quota_collection)) > 0 && !strcontains(var.tiktok_app_quota_collection, "/")
+    error_message = "tiktok_app_quota_collection must be a non-empty top-level collection id (no \"/\")."
+  }
+}
+
 variable "monitoring_notification_channels" {
   description = "Notification channel IDs for monitoring alerts"
   type        = list(string)

@@ -320,6 +320,7 @@ pnpm run test
   - `TIKTOK_APP_QUOTA_MAX_WAIT_MS`: the longest a request waits for room before it is refused (default 1000)
   - `TIKTOK_APP_THROTTLE_HOLD_MS`: how long an endpoint is held after TikTok answers 40100 or 40016 (default 300000, TikTok's documented 5 minutes)
   - `TIKTOK_APP_QUOTA_FIRESTORE_COLLECTION` / `TIKTOK_APP_QUOTA_FIRESTORE_DATABASE`: where the `firestore` store keeps its counters (defaults `tiktok_app_quota` / the default database)
+  - On the hosted deployment, Terraform's `enable_tiktok_app_quota_store = true` sets these, grants the service Firestore access and adds the TTL policy on `expiresAt`
 - `TIKTOK_ACCESS_TOKEN`: Access token for stdio mode
 - `TIKTOK_ADVERTISER_ID`: Advertiser ID for stdio mode
 - `TIKTOK_REPORT_POLL_INTERVAL_MS` / `TIKTOK_REPORT_MAX_POLL_ATTEMPTS`: Async report polling (defaults: 2000 / 30)
