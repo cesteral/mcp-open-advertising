@@ -316,9 +316,9 @@ describe("tiktok_update_entity write outcome (#422)", () => {
   });
 
   it("is refused when every attempt of a re-sent write is throttled (#493)", async () => {
-    // The client re-sends a write only after a throttle (40100), which TikTok
-    // documents as a throttled call, so no attempt ran.
-    updateRoute(envelopeError(40100, "Too frequent"));
+    // The client re-sends a write only after a throttle that is not app-wide
+    // (40132, 40133), which TikTok documents as a throttled call, so no attempt ran.
+    updateRoute(envelopeError(40132, "Too frequent"));
 
     const result = await update({ budget: 200 });
 
@@ -329,16 +329,34 @@ describe("tiktok_update_entity write outcome (#422)", () => {
     expect(outcome.evidence).toMatchObject({
       kind: "upstream_envelope_rejection",
       httpStatus: 200,
-      platformCode: 40100,
+      platformCode: 40132,
     });
   });
+
+  it.each([40100, 40016])(
+    "sends once and is refused on app-level throttle %i: TikTok suspends the endpoint (#503)",
+    async (code) => {
+      updateRoute(envelopeError(code, "Too frequent"));
+
+      const result = await update({ budget: 200 });
+
+      expect(h.writes()).toHaveLength(1);
+      const outcome = outcomeOf(result);
+      expect(outcome.state).toBe("refused");
+      expect(outcome.evidence).toMatchObject({
+        kind: "upstream_envelope_rejection",
+        httpStatus: 200,
+        platformCode: code,
+      });
+    }
+  );
 
   it("is refused when every attempt is throttled at the advertiser level, 40133 (#506)", async () => {
     updateRoute(envelopeError(40133, "request is temporarily restricted"));
 
     const result = await update({ budget: 200 });
 
-    // Re-sent like 40100, and the re-send is not marked as possibly applied.
+    // Re-sent, and the re-send is not marked as possibly applied.
     expect(h.writes().length).toBeGreaterThan(1);
     expect(h.writes().length).toBeLessThanOrEqual(4);
     const outcome = outcomeOf(result);
@@ -363,7 +381,7 @@ describe("tiktok_update_entity write outcome (#422)", () => {
   it("is unknown when a write re-sent after a throttle ends in a code with no basis", async () => {
     let n = 0;
     updateRoute(() =>
-      n++ === 0 ? envelopeError(40100, "Too frequent")() : envelopeError(40002)()
+      n++ === 0 ? envelopeError(40132, "Too frequent")() : envelopeError(40002)()
     );
 
     const result = await update({ budget: 200 });
@@ -374,7 +392,7 @@ describe("tiktok_update_entity write outcome (#422)", () => {
 
   it("is unknown when a write re-sent after a throttle times out", async () => {
     let n = 0;
-    updateRoute(() => (n++ === 0 ? envelopeError(40100, "Too frequent")() : timeout()));
+    updateRoute(() => (n++ === 0 ? envelopeError(40132, "Too frequent")() : timeout()));
 
     const result = await update({ budget: 200 });
 

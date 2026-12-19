@@ -154,6 +154,12 @@ export { redactUrl };
 // Recording API
 // ---------------------------------------------------------------------------
 
+/**
+ * The most attempts kept per tool invocation; older ones are dropped, so a
+ * position from `markUpstreamRecords` is only reliable below this count.
+ */
+export const MAX_RECORDED_UPSTREAM_REQUESTS = 20;
+
 interface MutableContext {
   upstreamRequests?: UpstreamHttpRecord[];
 }
@@ -172,9 +178,9 @@ export function recordUpstreamRequest(entry: UpstreamHttpRecord): void {
   if (!ctx.upstreamRequests) ctx.upstreamRequests = [];
   const safe = entry.url ? { ...entry, url: redactUrl(entry.url) } : entry;
   ctx.upstreamRequests.push(safe);
-  // Bound memory: keep only the most recent 20 attempts per tool invocation
-  if (ctx.upstreamRequests.length > 20) {
-    ctx.upstreamRequests.splice(0, ctx.upstreamRequests.length - 20);
+  // Bound memory: keep only the most recent attempts per tool invocation
+  if (ctx.upstreamRequests.length > MAX_RECORDED_UPSTREAM_REQUESTS) {
+    ctx.upstreamRequests.splice(0, ctx.upstreamRequests.length - MAX_RECORDED_UPSTREAM_REQUESTS);
   }
 }
 

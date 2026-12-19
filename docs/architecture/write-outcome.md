@@ -64,6 +64,7 @@ When the caller sent `cesteral/timeBudgetMs` (see [CROSS_SERVER_CONTRACT.md](../
 - `operationId` is the error's `fbtrace_id`, or the `x-fb-trace-id` header of the answer.
 - A POST is retried only on a 429 whose Graph code is in the definitive set, so a timeout or 5xx is never re-sent (`retryable-fetch.ts`).
 - A failure raised locally after the tool started but before a request left (the token fetch, the local rate limiter) is `unknown`. That is conservative: the app keeps the hold, and the write was not sent.
+- **The `notDispatched` marker (#503).** A local check that stops the request it guards before it leaves (a connector's own rate limiter or quota hold) may set `data.notDispatched` (`NOT_DISPATCHED`). `classifyUpstreamWriteError` then states the write `refused` (`pre_dispatch`), but only when the upstream recorder shows no request with a method other than GET or HEAD since `sinceRecord` (and the recorder is not full): a refusal on a read made after the write says nothing about it. `trustNotDispatched` skips the recorder check for a caller whose failing request is the write or a read before it (a bulk row). `executeWithRetry`'s `beforeAttempt` hook is where such a check runs for every attempt. TikTok uses both; other connectors are unchanged until they opt in.
 
 ### Other platforms
 

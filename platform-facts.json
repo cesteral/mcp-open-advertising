@@ -317,7 +317,7 @@
       "verifyBy": "2027-05-17",
       "refreshDue": null,
       "loadBearing": false,
-      "codeRefs": ["packages/tiktok-mcp/src/config/index.ts:26"],
+      "codeRefs": ["packages/tiktok-mcp/src/config/index.ts:27"],
       "note": "Read 2026-11-18 in a browser (client-rendered from sf16-website-login.neutral.ttwstatic.com): https://business-api.tiktok.com/portal/docs/get-campaigns/v1.3 and https://business-api.tiktok.com/portal/docs/create-an-asynchronous-report-task/v1.3. The portal's ?id= links and bare /portal/docs now redirect to a v2.0 'About the Guide' page, which says the v2.0 API reference so far documents only Reporting endpoints; v1.3 pages are reached by their /portal/docs/<slug>/v1.3 paths. The v2.0 pages read give no request URL, so this fact says nothing about v2.0.",
       "verificationBasis": "vendor-docs"
     },
@@ -1131,7 +1131,35 @@
       "verifyBy": "2027-03-24",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/config/index.ts:31"]
+      "codeRefs": ["packages/tiktok-mcp/src/config/index.ts:32"]
+    },
+    {
+      "id": "tiktok.app_endpoint_rate_limits",
+      "package": "tiktok-mcp",
+      "class": "behavioral-constraint",
+      "claim": "TikTok's rate limits are per developer app and per endpoint (\"Developer app-level rate limits apply to API requests to each endpoint by a developer app\"; endpoints are independent), so every tenant whose token the app issued shares them. Each app has a level, Basic by default: Basic 10 QPS / 600 QPM / 864,000 QPD, Advanced 20 / 1,200 / 1,728,000, Premium 30 / 1,800 / 2,592,000, Ultimate 50 / 3,000 / 4,320,000. Endpoint-specific limits replace the level for some endpoints; those tiktok-mcp calls: /ad/create/ (Basic 5 / 150 / 86,400), asynchronous report create (POST /report/task/create/, 2 / 60 / 4,500 at every level), /campaign/copy/task/create/ (1 / 30 / 432,000) and /campaign/copy/task/check/ (2 / 60 / 864,000). The QPD limit resets at 00:00:00 UTC. tiktok-mcp's app-wide limiter (#503) counts against these, configurable per level and endpoint. Read in a rendered browser, 2026-12-19.",
+      "value": "qps: 10, qpm: 600, qpd: 864_000",
+      "sourceUrl": "https://business-api.tiktok.com/portal/docs/rate-limits/v1.3",
+      "status": "verified",
+      "verifiedAt": "2026-12-19",
+      "verifyBy": "2027-06-17",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/app-quota/endpoint-quotas.ts:42"]
+    },
+    {
+      "id": "tiktok.throttle_suspension",
+      "package": "tiktok-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Once an app's rate limit is met TikTok returns code 40100 and the app must suspend calls to that interface: after a QPM limit wait 5 minutes, after a QPD limit wait until the next day (00:00 UTC). tiktok-mcp does not re-send after 40100 (or 40016, which the Return codes appendix describes with the same text) and holds the endpoint for every tenant for 5 minutes by default (TIKTOK_APP_THROTTLE_HOLD_MS, #503). A 40100 does not say which limit was met, so a QPD throttle is re-probed every 5 minutes rather than held to midnight. Read in a rendered browser, 2026-12-19.",
+      "value": "300_000",
+      "sourceUrl": "https://business-api.tiktok.com/portal/docs/rate-limits/v1.3",
+      "status": "verified",
+      "verifiedAt": "2026-12-19",
+      "verifyBy": "2027-06-17",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/tiktok-mcp/src/config/index.ts:45"]
     },
     {
       "id": "tiktok.async_report_download_endpoint",

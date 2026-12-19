@@ -12,6 +12,7 @@ import {
 } from "@cesteral/shared";
 import type { RequestContext, RetryConfig } from "@cesteral/shared";
 import { withTikTokApiSpan } from "../../utils/platform.js";
+import type { TikTokAppRateLimiter } from "./app-quota/index.js";
 import {
   classifyTikTokAccessError,
   tiktokAccessErrorData,
@@ -91,6 +92,21 @@ const INVALID_PARAM_CODES = new Set([40000, 40002]);
  */
 export const TIKTOK_RATE_LIMIT_CODES: ReadonlySet<number> = new Set([40016, 40100, 40132, 40133]);
 
+/**
+ * The throttle codes that suspend the developer app's calls to the endpoint
+ * (#503): 40100 and 40016, which the "Return codes" appendix describes with the
+ * same text (the app-level limit for the endpoint was reached).
+ *
+ * basis: TikTok's "Rate limits" page (https://business-api.tiktok.com/portal/docs/rate-limits/v1.3,
+ * read 2026-12-19): on code 40100 "You will need to suspend calls to that
+ * interface for a period of time"; after a QPM limit wait 5 minutes, after a QPD
+ * limit until 00:00 UTC. So the client never re-sends after one: a re-send
+ * seconds later lands inside the suspension. The endpoint is held for the app
+ * instead (`app-quota/`). 40132 (a per-field-value QPS limit) and 40133 (the
+ * advertiser-level limit) are not app-wide and keep the short retry.
+ */
+export const TIKTOK_APP_THROTTLE_CODES: ReadonlySet<number> = new Set([40016, 40100]);
+
 /** Advertiser problems: 40300 ADVERTISER_NOT_EXIST, 40301 ADVERTISER_ROLE_ERROR, 40013 SANDBOX_ADV_NOT_EXIST. */
 const ADVERTISER_ERROR_CODES = new Set([40013, 40300, 40301]);
 
@@ -116,6 +132,9 @@ function mapTikTokErrorToJsonRpc(tiktokCode: number, httpStatus: number): JsonRp
 function buildTikTokEnvelopeNextAction(tiktokCode: number): string | undefined {
   if (AUTH_ERROR_CODES.has(tiktokCode)) {
     return "Renew the TikTok access token. Regenerate it in TikTok Business Center and update TIKTOK_ACCESS_TOKEN.";
+  }
+  if (TIKTOK_APP_THROTTLE_CODES.has(tiktokCode)) {
+    return "TikTok throttled this endpoint for the whole developer app. Do not retry for 5 minutes (after a daily limit, not before 00:00 UTC); calls to this endpoint are held meanwhile.";
   }
   if (TIKTOK_RATE_LIMIT_CODES.has(tiktokCode)) {
     return "Back off and retry with exponential delay. TikTok rate limits are per-app and per-advertiser; reduce concurrent requests.";
@@ -174,6 +193,8 @@ function parseTikTokEnvelope(
 export function isTikTokRetryable(status: number, errorBody: string): boolean {
   const envelope = parseTikTokEnvelope(errorBody);
   if (envelope && classifyTikTokAccessError(envelope.code, envelope.message)) return false;
+  // An app-level throttle suspends the endpoint for minutes: never re-sent (#503).
+  if (envelope && TIKTOK_APP_THROTTLE_CODES.has(envelope.code)) return false;
   return status === 429 || status >= 500;
 }
 
@@ -241,13 +262,16 @@ function validateTikTokEnvelope(body: unknown): unknown {
   if (accessError) throw accessError;
 
   const jsonRpcCode = mapTikTokErrorToJsonRpc(json.code, 200);
-  const retryable = TIKTOK_RATE_LIMIT_CODES.has(json.code);
+  const throttled = TIKTOK_RATE_LIMIT_CODES.has(json.code);
+  // An app-level throttle is not re-sent within the call (#503): the endpoint is
+  // suspended for minutes, so a short backoff only extends the throttle.
+  const retryable = throttled && !TIKTOK_APP_THROTTLE_CODES.has(json.code);
   const nextAction = buildTikTokEnvelopeNextAction(json.code);
 
   throw new McpError(jsonRpcCode, json.message || `TikTok API error: code=${json.code}`, {
     ...envelopeData,
     retryable,
-    ...(retryable ? { [REJECTED_WITHOUT_PROCESSING]: true } : {}),
+    ...(throttled ? { [REJECTED_WITHOUT_PROCESSING]: true } : {}),
     ...(nextAction ? { nextAction } : {}),
   });
 }
@@ -270,8 +294,42 @@ export class TikTokHttpClient {
     readonly advertiserId: string,
     private readonly baseUrl: string,
     private readonly logger: Logger,
-    private readonly apiVersion: string = "v1.3"
+    private readonly apiVersion: string = "v1.3",
+    /** The app-wide, per-endpoint limiter (#503); none in tests and when switched off. */
+    private readonly appLimiter?: TikTokAppRateLimiter
   ) {}
+
+  /**
+   * Run `send` (one `executeWithRetry`) under the app-wide limiter: every
+   * attempt first takes a place in the app's counters for this endpoint
+   * (`beforeAttempt`), and an answer with an app-level throttle code holds the
+   * endpoint for every tenant and carries the hold as `retryAfterMs`.
+   */
+  private async withAppQuota<T>(
+    url: string,
+    send: (beforeAttempt?: (attempt: number) => Promise<void>) => Promise<T>
+  ): Promise<T> {
+    const limiter = this.appLimiter;
+    if (!limiter) return send();
+    const { pathname } = new URL(url);
+    try {
+      return await send(() =>
+        limiter.acquire({ pathname, tokenKey: this.authAdapter.quotaClient })
+      );
+    } catch (error) {
+      const data =
+        error instanceof McpError && error.data && typeof error.data === "object"
+          ? (error.data as Record<string, unknown>)
+          : undefined;
+      const code = data?.tiktokCode;
+      if (data && typeof code === "number" && TIKTOK_APP_THROTTLE_CODES.has(code)) {
+        const holdMs = await limiter.holdAfterThrottle(pathname, code);
+        data.retryAfterMs = holdMs;
+        data.retryAfterSeconds = Math.ceil(holdMs / 1000);
+      }
+      throw error;
+    }
+  }
 
   /**
    * Rate-limit identity of this session's TikTok token (a one-way hash of the
@@ -406,24 +464,27 @@ export class TikTokHttpClient {
       );
 
       const uploadConfig = { ...TIKTOK_RETRY_CONFIG, timeoutMs: TIKTOK_UPLOAD_TIMEOUT_MS };
-      const result = await executeWithRetry(uploadConfig, {
-        url,
-        fetchOptions: { method: "POST", body },
-        context,
-        logger: this.logger,
-        fetchFn: fetchWithTimeout,
-        getHeaders: async () => {
-          const accessToken = await this.authAdapter.getAccessToken();
-          return {
-            [TIKTOK_ACCESS_TOKEN_HEADER]: accessToken,
-            "Content-Type": contentType,
-          };
-        },
-        validateResponseBody: validateTikTokEnvelope,
-        buildNextAction: buildTikTokHttpNextAction,
-        buildErrorData: tiktokEnvelopeErrorData,
-        isRetryable: isTikTokRetryable,
-      });
+      const result = await this.withAppQuota(url, (beforeAttempt) =>
+        executeWithRetry(uploadConfig, {
+          url,
+          ...(beforeAttempt ? { beforeAttempt } : {}),
+          fetchOptions: { method: "POST", body },
+          context,
+          logger: this.logger,
+          fetchFn: fetchWithTimeout,
+          getHeaders: async () => {
+            const accessToken = await this.authAdapter.getAccessToken();
+            return {
+              [TIKTOK_ACCESS_TOKEN_HEADER]: accessToken,
+              "Content-Type": contentType,
+            };
+          },
+          validateResponseBody: validateTikTokEnvelope,
+          buildNextAction: buildTikTokHttpNextAction,
+          buildErrorData: tiktokEnvelopeErrorData,
+          isRetryable: isTikTokRetryable,
+        })
+      );
       span.setAttribute("http.response.status_code", 200);
       return result;
     });
@@ -455,29 +516,32 @@ export class TikTokHttpClient {
     return withTikTokApiSpan(`api.${method}`, tracedUrl, async (span) => {
       span.setAttribute("http.request.method", method);
       span.setAttribute("http.url", tracedUrl);
-      return executeWithRetry(TIKTOK_RETRY_CONFIG, {
-        url,
-        ...(retry?.readOnly ? { readOnly: true } : {}),
-        fetchOptions: options,
-        context,
-        logger: this.logger,
-        fetchFn: fetchWithTimeout,
-        getHeaders: async () => {
-          const accessToken = await this.authAdapter.getAccessToken();
-          const headers: Record<string, string> = {
-            [TIKTOK_ACCESS_TOKEN_HEADER]: accessToken,
-          };
-          // Only include Content-Type for requests with a body (POST/DELETE)
-          if (options?.body) {
-            headers["Content-Type"] = "application/json";
-          }
-          return headers;
-        },
-        validateResponseBody: validateTikTokEnvelope,
-        buildNextAction: buildTikTokHttpNextAction,
-        buildErrorData: tiktokEnvelopeErrorData,
-        isRetryable: isTikTokRetryable,
-      });
+      return this.withAppQuota(url, (beforeAttempt) =>
+        executeWithRetry(TIKTOK_RETRY_CONFIG, {
+          url,
+          ...(beforeAttempt ? { beforeAttempt } : {}),
+          ...(retry?.readOnly ? { readOnly: true } : {}),
+          fetchOptions: options,
+          context,
+          logger: this.logger,
+          fetchFn: fetchWithTimeout,
+          getHeaders: async () => {
+            const accessToken = await this.authAdapter.getAccessToken();
+            const headers: Record<string, string> = {
+              [TIKTOK_ACCESS_TOKEN_HEADER]: accessToken,
+            };
+            // Only include Content-Type for requests with a body (POST/DELETE)
+            if (options?.body) {
+              headers["Content-Type"] = "application/json";
+            }
+            return headers;
+          },
+          validateResponseBody: validateTikTokEnvelope,
+          buildNextAction: buildTikTokHttpNextAction,
+          buildErrorData: tiktokEnvelopeErrorData,
+          isRetryable: isTikTokRetryable,
+        })
+      );
     });
   }
 }

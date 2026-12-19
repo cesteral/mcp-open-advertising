@@ -58,6 +58,7 @@ export {
   writeOutcomeApplied,
   writeOutcomeUnknown,
   refusedBeforeDispatch,
+  NOT_DISPATCHED,
   classifyUpstreamWriteError,
   recordedUpstreamTraceId,
   markUpstreamRecords,

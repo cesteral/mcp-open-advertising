@@ -1,7 +1,32 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { McpError, JsonRpcErrorCode, NOT_DISPATCHED } from "@cesteral/shared";
 import type { BulkCapacityBucket, RateLimiter } from "@cesteral/shared";
+
+/**
+ * The per-token limiter runs before the request it paces, so a refusal (or a
+ * shutdown while queued) sent nothing: mark it `notDispatched`, which the write
+ * outcome reads as `refused` when no write had left yet (#503).
+ */
+async function markNotDispatched(consume: () => Promise<void>): Promise<void> {
+  try {
+    await consume();
+  } catch (error) {
+    if (
+      error instanceof McpError &&
+      (error.code === JsonRpcErrorCode.RateLimited ||
+        error.code === JsonRpcErrorCode.ServiceUnavailable)
+    ) {
+      if (error.data) {
+        Object.assign(error.data, { [NOT_DISPATCHED]: true });
+      } else {
+        throw new McpError(error.code, error.message, { [NOT_DISPATCHED]: true });
+      }
+    }
+    throw error;
+  }
+}
 
 /**
  * Rate-limit scope of a TikTok session: the access token its calls are sent
@@ -60,7 +85,7 @@ export async function consumeTikTokQuota(
   scope: TikTokQuotaScope,
   tokens: number = 1
 ): Promise<void> {
-  await rateLimiter.consume(`tiktok:token:${scope.quotaClient}`, tokens);
+  await markNotDispatched(() => rateLimiter.consume(`tiktok:token:${scope.quotaClient}`, tokens));
 }
 
 /** Take one token from the scope's reporting bucket. */
@@ -68,7 +93,7 @@ export async function consumeTikTokReportingQuota(
   rateLimiter: RateLimiter,
   scope: TikTokQuotaScope
 ): Promise<void> {
-  await rateLimiter.consume(`tiktok:token:${scope.quotaClient}:reporting`);
+  await markNotDispatched(() => rateLimiter.consume(`tiktok:token:${scope.quotaClient}:reporting`));
 }
 
 /**

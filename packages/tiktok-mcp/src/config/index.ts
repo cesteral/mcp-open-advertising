@@ -9,6 +9,7 @@ import {
   parseConfigWithSchema,
   getDefaultHost,
 } from "@cesteral/shared";
+import { TIKTOK_APP_RATE_LIMIT_LEVELS } from "../services/tiktok/app-quota/endpoint-quotas.js";
 
 // Load .env file from package root
 loadDotEnv();
@@ -29,6 +30,21 @@ const ConfigSchema = BaseConfigSchema.extend({
   // In-memory rate limiting is per-process; effective_limit = configured × instance_count.
   // Override via TIKTOK_RATE_LIMIT_PER_MINUTE for different scaling profiles.
   tiktokRateLimitPerMinute: z.number().default(10),
+
+  // App-wide limiter (#503): TikTok counts quota per developer app and per
+  // endpoint, shared by every tenant. `services/tiktok/app-quota/`.
+  // memory: in-process counters (exact for one instance); firestore: shared by
+  // every instance and revision; off: no app-wide check.
+  tiktokAppQuotaStore: z.enum(["memory", "firestore", "off"]).default("memory"),
+  tiktokAppRateLimitLevel: z.enum(TIKTOK_APP_RATE_LIMIT_LEVELS).default("basic"),
+  tiktokAppEndpointQuotas: z.string().optional(),
+  tiktokAppQuotaAppKey: z.string().min(1).optional(),
+  tiktokAppQuotaTokenShare: z.number().gt(0).max(1).default(0.5),
+  tiktokAppQuotaMaxWaitMs: z.number().int().min(0).default(1_000),
+  // TikTok's documented suspension after a QPM throttle: 5 minutes.
+  tiktokAppThrottleHoldMs: z.number().int().min(0).default(300_000),
+  tiktokAppQuotaFirestoreCollection: z.string().min(1).default("tiktok_app_quota"),
+  tiktokAppQuotaFirestoreDatabase: z.string().min(1).optional(),
 
   // Stdio fallback: TikTok access token and default advertiser ID
   tiktokAccessToken: z.string().optional(),
@@ -72,6 +88,22 @@ export function parseConfig(): AppConfig {
     tiktokRateLimitPerMinute: process.env.TIKTOK_RATE_LIMIT_PER_MINUTE
       ? Number(process.env.TIKTOK_RATE_LIMIT_PER_MINUTE)
       : undefined,
+    tiktokAppQuotaStore: process.env.TIKTOK_APP_QUOTA_STORE || undefined,
+    tiktokAppRateLimitLevel: process.env.TIKTOK_APP_RATE_LIMIT_LEVEL || undefined,
+    tiktokAppEndpointQuotas: process.env.TIKTOK_APP_ENDPOINT_QUOTAS || undefined,
+    tiktokAppQuotaAppKey: process.env.TIKTOK_APP_QUOTA_APP_KEY || undefined,
+    tiktokAppQuotaTokenShare: process.env.TIKTOK_APP_QUOTA_TOKEN_SHARE
+      ? Number(process.env.TIKTOK_APP_QUOTA_TOKEN_SHARE)
+      : undefined,
+    tiktokAppQuotaMaxWaitMs: process.env.TIKTOK_APP_QUOTA_MAX_WAIT_MS
+      ? Number(process.env.TIKTOK_APP_QUOTA_MAX_WAIT_MS)
+      : undefined,
+    tiktokAppThrottleHoldMs: process.env.TIKTOK_APP_THROTTLE_HOLD_MS
+      ? Number(process.env.TIKTOK_APP_THROTTLE_HOLD_MS)
+      : undefined,
+    tiktokAppQuotaFirestoreCollection:
+      process.env.TIKTOK_APP_QUOTA_FIRESTORE_COLLECTION || undefined,
+    tiktokAppQuotaFirestoreDatabase: process.env.TIKTOK_APP_QUOTA_FIRESTORE_DATABASE || undefined,
 
     // Stdio fallback credentials
     tiktokAccessToken: process.env.TIKTOK_ACCESS_TOKEN,
