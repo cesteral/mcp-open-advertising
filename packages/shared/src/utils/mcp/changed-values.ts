@@ -17,78 +17,23 @@
  * "Per-row changed values".
  */
 
-import { z } from "zod";
+import {
+  MAX_CHANGED_FIELDS_PER_ROW,
+  MAX_CHANGED_VALUE_CHARS,
+  bulkProjectedRowSchema,
+  changedValueSchema,
+  rowChangedValuesShape,
+  type BulkProjectedRow,
+  type ChangedValue,
+} from "@cesteral/contract-schema";
 
-/** At most this many changed fields are listed on one row; the rest are counted. */
-export const MAX_CHANGED_FIELDS_PER_ROW = 25;
-/** A value whose JSON is longer than this is left out (`valueOmitted`). */
-export const MAX_CHANGED_VALUE_CHARS = 512;
-
-export const ChangedValueSchema = z.object({
-  field: z
-    .string()
-    .describe(
-      "Field path as the platform names it (dot-separated, e.g. `bidStrategy.fixedBid.bidAmountMicros`)"
-    ),
-  previous: z
-    .any()
-    .optional()
-    .describe(
-      "Value before the write, read from the platform; `null` when the field was unset. Absent (with `new` present) when the connector does not read the entity before writing it: the field was written, and a dry run of the same call shows its previous value."
-    ),
-  new: z
-    .any()
-    .optional()
-    .describe(
-      "Value after the write: the platform's answer on a real write, the symbolic apply on a dry run; `null` when unset"
-    ),
-  valueOmitted: z
-    .literal(true)
-    .optional()
-    .describe(
-      `Set when either value is longer than ${MAX_CHANGED_VALUE_CHARS} characters of JSON: \`previous\` and \`new\` are then left out; read the entity for them`
-    ),
-});
-
-export type ChangedValue = z.infer<typeof ChangedValueSchema>;
-
-/**
- * The fields a bulk row adds to report its changes. Spread into a row's
- * `z.object({...})`.
- */
-export const rowChangedValuesShape = {
-  changed: z
-    .array(ChangedValueSchema)
-    .optional()
-    .describe(
-      "Fields this row changed, `previous -> new`. Where the connector does not read before writing, each written field with `new` only. `[]` when the row applied but nothing differed; absent on a row that failed or could not be read, whose values are not guessed."
-    ),
-  changedOmitted: z
-    .number()
-    .int()
-    .positive()
-    .optional()
-    .describe(
-      `How many further changed fields were left out after the first ${MAX_CHANGED_FIELDS_PER_ROW}; read the entity for them`
-    ),
-};
-
-/**
- * One row of a dry run's `projectedRows[]`: what the row would change. A dry
- * run keeps `results` empty (Bulk Result Conventions), so its rows go here.
- */
-export const BulkProjectedRowSchema = z.object({
-  index: z.number().int().describe("Index of the item in the input array"),
-  entityId: z.string().optional().describe("Entity ID the item targets, when it names one"),
-  projected: z.literal(true).describe("Always true: a preview of the row, nothing was written"),
-  ...rowChangedValuesShape,
-  error: z
-    .string()
-    .optional()
-    .describe("Why the row could not be projected (it would fail, or could not be read)"),
-});
-
-export type BulkProjectedRow = z.infer<typeof BulkProjectedRowSchema>;
+// The shapes are defined once in `@cesteral/contract-schema` (2.12.0), which
+// the governance layer parses with; re-exported here under the names the tools
+// already import.
+export { MAX_CHANGED_FIELDS_PER_ROW, MAX_CHANGED_VALUE_CHARS, rowChangedValuesShape };
+export type { BulkProjectedRow, ChangedValue };
+export const ChangedValueSchema = changedValueSchema;
+export const BulkProjectedRowSchema = bulkProjectedRowSchema;
 
 export interface RowChangedValues {
   changed: ChangedValue[];

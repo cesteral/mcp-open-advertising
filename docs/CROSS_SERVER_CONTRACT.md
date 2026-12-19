@@ -1,6 +1,6 @@
 # Cross-Server Contract
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-19
 
 Standards that all MCP servers in this repository should follow for consistent AI agent orchestration.
 
@@ -148,6 +148,28 @@ A caller may send `X-Cesteral-Allowed-Accounts: <id>,<id>,...` on any `/mcp` req
 - **Not yet covered.** A tool that states no account in its input and relies on the session-bound account is checked only on tiktok, pinterest, snapchat and amazon-dsp (they call `assertAccountScope`), and on msads. On the other platforms such a tool (for example `meta_get_entity`, and most cm360 tools, which name a `profileId`) is checked only for the empty-header case. Closing that needs each platform's bound account exposed to the guard.
 - **msads.** Microsoft Ads pins the account in the `CustomerAccountId` header; a tool's `accountId` argument (or a body `AccountId` in `data` / `additionalParams`) must equal it, else the call is refused before any upstream request.
 
+### The list in `params._meta` (`cesteral/allowedAccounts`, #505)
+
+The header shares Node's 16 KiB request-header limit with the credentials, so a large selection does not fit in it. A caller may also send the list in the `tools/call` request's `params._meta`, under `cesteral/allowedAccounts` (`ALLOWED_ACCOUNTS_META_KEY` in `@cesteral/shared`), as an array of the same account ids. The body may be 10 MB.
+
+| Header             | `_meta` list | The call runs under                                       |
+| ------------------ | ------------ | --------------------------------------------------------- |
+| absent             | absent       | No restriction.                                           |
+| absent             | ids          | The `_meta` list.                                         |
+| ids                | absent       | The header list.                                          |
+| ids                | ids          | The **intersection** (after the id normalisation above).  |
+| `@meta`            | ids          | The `_meta` list.                                         |
+| `@meta`            | absent       | Nothing: every call is refused, except the listing tools. |
+| empty or malformed | anything     | Nothing: every call is refused, except the listing tools. |
+| anything           | malformed    | Nothing: every call is refused, except the listing tools. |
+
+- **Either source only narrows.** Neither can add an account the other leaves out, and an empty intersection refuses every call. A `_meta` key a client slips past the caller can only take accounts away.
+- **Malformed `_meta`** is anything but a non-empty array of account ids (a string, an empty array, a number, an entry that is not an account id). It is refused whole and never cut.
+- **`@meta`** is the header value for "the list is in the body". It is not an account id, so a connector that predates this section reads it as malformed and refuses every call: moving the list out of the header can never widen access on an older connector.
+- **Per call, per authenticated request.** The tool handler factory works out each call's list from that request's header and that call's `_meta`, and keeps it in the call's own request context. It is never stored on the session, the principal-keyed services or a cache, so one call's selection never applies to another call. The session-bound account (`assertAccountScope`) is checked against the same list.
+- **Negotiation.** The discovery card (`/.well-known/mcp/server-card.json`) declares support in `account_selection`: `{ version: 1, header, metaKey, headerValueForMetaOnly: "@meta", combine: "intersection" }`. A caller should move the list out of the header only for a connector whose card says so, and keep sending the full header to any other.
+- **Contract schema.** The key lives on the request, like `cesteral/timeBudgetMs`, so no tool definition hash moves.
+
 ## Per-call time budget (`cesteral/timeBudgetMs`)
 
 A caller may send how much time a governed write has left in the `tools/call` request's `params._meta`, under `cesteral/timeBudgetMs` (`TIME_BUDGET_META_KEY` in `@cesteral/shared`, beside `UNTRUSTED_RESULT_META_KEY`). The connector then stops queueing and retrying once a further step cannot finish in time, instead of working on after the caller has given up (it does not cancel when the client disconnects).
@@ -271,6 +293,6 @@ A bulk or bid-adjust row reports what it changed, not the entity it wrote. The s
 - `changedOmitted?: number` — fields past the first 25 on a row; a value longer than 512 characters of JSON is listed with `valueOmitted: true` and no values. Read the entity for those.
 - On a dry run `results` stays `[]` (above), and the same entries go on `projectedRows[]`: `{ index, entityId?, projected: true, changed? | error? }`, one per input item, with `previous` from a read and `new` from the symbolic apply. A dry run is an explicit ask for a preview, so it reads each row even where the real write would not (one read per item, on the same rate limit; a batch the limiter would refuse is not read).
 
-The full entity is no longer echoed on a row that carries `changed`. Adopted so far by `dv360_bulk_update_entities`, `dv360_bulk_update_status` and `dv360_adjust_line_item_bids` (whose dry-run `successful[]` rows also carry `projected: true`); the other connectors follow one PR each.
+The full entity is no longer echoed on a row that carries `changed`. Adopted so far by `dv360_bulk_update_entities`, `dv360_bulk_update_status` and `dv360_adjust_line_item_bids` (whose dry-run `successful[]` rows also carry `projected: true`), `ttd_bulk_update_entities`, `ttd_bulk_update_status`, `ttd_adjust_bids`, `cm360_bulk_update_entities` and `cm360_bulk_update_status`; the other connectors follow one PR each.
 
 `gads_bulk_mutate` keeps Google's native `GoogleAdsService.Mutate` response (`mutateResult`, `operationCount`) in place of a per-item `results[]`, so it is outside the `results[]` rule. In atomic mode (the default) the batch succeeds or fails as a whole; with `partialFailure: true` the native response carries per-operation outcomes and `partialFailureError`. It still reports `successCount` and `failureCount`, derived from that response.

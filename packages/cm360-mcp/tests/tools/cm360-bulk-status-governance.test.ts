@@ -32,15 +32,26 @@ const baseInput = {
 };
 
 describe("cm360_bulk_update_status governance contract (effect class)", () => {
-  let svc: { bulkUpdateStatus: ReturnType<typeof vi.fn> };
+  let svc: { bulkUpdateStatus: ReturnType<typeof vi.fn>; getEntity: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
       bulkUpdateStatus: vi.fn().mockResolvedValue([
-        { entityId: "111", success: true, outcome: "applied" },
+        {
+          entityId: "111",
+          success: true,
+          outcome: "applied",
+          previous: { id: "111", archived: false },
+          entity: { id: "111", archived: true },
+        },
         { entityId: "222", success: false, outcome: "unknown", error: "x" },
       ]),
+      getEntity: vi.fn(async (_type: string, _profile: string, id: string) => ({
+        id,
+        archived: false,
+        activeStatus: "PLACEMENT_STATUS_ACTIVE",
+      })),
     };
     mockResolveSessionServices.mockReturnValue({ cm360Service: svc });
     mockElicit.mockResolvedValue(true);
@@ -87,6 +98,33 @@ describe("cm360_bulk_update_status governance contract (effect class)", () => {
       sdk
     );
     expect(result.dryRun?.wouldSucceed).toBe(true);
+    // Each entity is read to project its change (#514).
+    expect(result.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "111",
+        projected: true,
+        changed: [
+          {
+            field: "activeStatus",
+            previous: "PLACEMENT_STATUS_ACTIVE",
+            new: "PLACEMENT_STATUS_INACTIVE",
+          },
+        ],
+      },
+      {
+        index: 1,
+        entityId: "222",
+        projected: true,
+        changed: [
+          {
+            field: "activeStatus",
+            previous: "PLACEMENT_STATUS_ACTIVE",
+            new: "PLACEMENT_STATUS_INACTIVE",
+          },
+        ],
+      },
+    ]);
   });
 
   it("dry_run flags an empty entity ID", async () => {
@@ -102,6 +140,10 @@ describe("cm360_bulk_update_status governance contract (effect class)", () => {
   it("execute returns the batch effect identity + null-kind capability", async () => {
     const result = await bulkUpdateStatusLogic({ ...baseInput } as any, ctx, sdk);
     expect(svc.bulkUpdateStatus).toHaveBeenCalledOnce();
+    // The applied row reports the status it changed, from the read the write
+    // already makes (#514); the failed row reports none.
+    expect(result.results[0]?.changed).toEqual([{ field: "archived", previous: false, new: true }]);
+    expect(result.results[1]?.changed).toBeUndefined();
     expect(result.effect).toEqual({
       effectKind: "entity_statuses_updated",
       summary: {

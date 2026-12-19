@@ -40,8 +40,17 @@ export interface RequestContext {
    * Parsed `X-Cesteral-Allowed-Accounts` header of the incoming request. The HTTP
    * transport sets it; `undefined` means the header was absent (no restriction),
    * `[]` means it was present but empty or malformed (refuse every call).
+   * Inside a tool call the tool-handler factory replaces it with the call's
+   * effective allowlist: this header intersected with the call's
+   * `params._meta["cesteral/allowedAccounts"]` (`resolveAllowedAccounts`).
    */
   allowedAccounts?: string[];
+  /**
+   * True when the header's value is `@meta` (`ALLOWED_ACCOUNTS_IN_META`): the
+   * list travels in each call's `params._meta` instead. `allowedAccounts` is
+   * then `[]`, so anything that runs outside a tool call refuses.
+   */
+  allowedAccountsDeferToMeta?: boolean;
   /**
    * The caller's per-call time budget (`cesteral/timeBudgetMs`), started when the
    * request arrived. Set by the tool-handler factory only when the request sent a

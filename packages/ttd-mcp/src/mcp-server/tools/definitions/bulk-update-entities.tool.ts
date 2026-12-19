@@ -3,7 +3,6 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { summarizeTtdEntity } from "../utils/summarize-entity.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getBulkEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
 import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
@@ -22,6 +21,11 @@ import {
   bulkWriteOutcome,
   refusedBeforeDispatch,
   withWriteFailureOutcome,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  buildWrittenValues,
+  payloadFieldPaths,
 } from "@cesteral/shared";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
@@ -33,6 +37,7 @@ import type {
   DispatchedCapability,
   DryRunValidationError,
   CesteralWriteToolAnnotations,
+  BulkProjectedRow,
 } from "@cesteral/shared";
 
 const TOOL_NAME = "ttd_bulk_update_entities";
@@ -45,7 +50,9 @@ const TOOL_DESCRIPTION = `Update multiple The Trade Desk entities of the same ty
 
 Provide an array of update items, each with an entityId and data payload. Partial failures are reported per-item.
 
-**Updates are partial:** TTD's PUT changes only the properties you send; everything you omit is left as is. Send just the fields you want to change — do not copy a full GET response into \`data\` (TTD advises against it, and deprecated properties in a GET payload are rejected with 410 Gone). **Arrays replace:** an array you send replaces the entity's current array, so to add items GET the current array first and send the merged list.`;
+**Updates are partial:** TTD's PUT changes only the properties you send; everything you omit is left as is. Send just the fields you want to change — do not copy a full GET response into \`data\` (TTD advises against it, and deprecated properties in a GET payload are rejected with 410 Gone). **Arrays replace:** an array you send replaces the entity's current array, so to add items GET the current array first and send the merged list.
+
+Each row reports the fields it wrote (\`changed\`: field and new value, from TTD's answer) instead of the whole entity. Preview change reads each item and lists its changes with previous values under \`projectedRows\`.`;
 
 const EFFECT_KIND = "entities_updated";
 
@@ -74,7 +81,7 @@ export const BulkUpdateEntitiesInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) without prompting for confirmation or calling the TTD API. No entities are updated."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) and the per-item changes under `projectedRows`, without prompting for confirmation or writing. No entities are updated."
       ),
   })
   .superRefine((input, ctx) => {
@@ -98,7 +105,23 @@ export const BulkUpdateEntitiesOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(BulkOperationResultWithOutcomeSchema),
+    results: z
+      .array(
+        BulkOperationResultWithOutcomeSchema.omit({ entity: true }).extend({
+          index: z.number().describe("Index of the item in the input array"),
+          entityId: z.string().describe("Entity ID that was targeted"),
+          ...rowChangedValuesShape,
+        })
+      )
+      .describe(
+        "Per-item results. An applied row lists each field it sent under `changed` (dot paths of `data`, `new` from TTD's answer to the PUT; no `previous`, because the entity is not read before the write: a dry run shows it); a failed row has none. Read the entity with ttd_get_entity for its other fields."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a GET, new from `data`), or `error` when the item is invalid or could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No entities were updated."
@@ -154,12 +177,18 @@ async function runBulkUpdateEntities(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   // One partial PUT per item, one token each on `ttd:client:{quotaClient}`
-  // (TtdService.bulkUpdateEntities → updateEntity).
+  // (TtdService.bulkUpdateEntities → updateEntity). A dry run reads each item
+  // instead, also one token each.
   const { ttdService } = resolveSessionServices(sdkContext);
   const capacityCheck = ttdService.bulkCapacityCheck(TOOL_NAME, input.items.length, [1]);
 
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input, bulkCapacityDryRunErrors([capacityCheck]));
+    const { dryRun, projectedRows } = await buildBulkEffectDryRun(
+      input,
+      bulkCapacityDryRunErrors([capacityCheck]),
+      ttdService,
+      context
+    );
     return {
       confirmed: true,
       entityType: input.entityType,
@@ -167,6 +196,7 @@ async function runBulkUpdateEntities(
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -242,13 +272,13 @@ async function runBulkUpdateEntities(
     totalRequested: items.length,
     successCount: succeeded,
     failureCount,
+    // A row reports the fields it sent and wrote, not the entity (#514). The
+    // parent ids merged into `data` are not the caller's change.
     results: results.map((r, i) => ({
+      index: i,
+      entityId: input.items[i].entityId,
       success: r.success,
-      entity: summarizeTtdEntity(
-        input.entityType as TtdEntityType,
-        r.entity,
-        Object.keys(items[i].data)
-      ),
+      ...(r.success ? buildWrittenValues(r.entity, payloadFieldPaths(input.items[i].data)) : {}),
       error: r.error,
       outcome: r.outcome!,
     })),
@@ -260,39 +290,86 @@ async function runBulkUpdateEntities(
 }
 
 /**
- * Symbolic effect dry-run for `bulk_update_entities`. Validates the batch (every
- * item must target a non-empty entityId and carry a non-empty data payload) and
- * projects the would-be effect (an N-item update of one entity kind). TTD has no
- * native bulk validate, so both axes are symbolic. Pure (no I/O).
+ * Effect dry-run for `bulk_update_entities`. Validates the batch (every item
+ * must target a non-empty entityId and carry a non-empty data payload), reads
+ * each valid item (GET only, the read the execute path makes before its PUT)
+ * to project the fields it would change (`projectedRows`), and projects the
+ * would-be effect (an N-item update of one entity kind). TTD has no native
+ * bulk validate, so validation and the effect are symbolic. A batch the rate
+ * limiter would refuse is not read.
  */
-function buildBulkEffectDryRun(
+async function buildBulkEffectDryRun(
   input: BulkUpdateInput,
-  capacityErrors: DryRunValidationError[] = []
-): EffectDryRunResult {
+  capacityErrors: DryRunValidationError[],
+  ttdService: ReturnType<typeof resolveSessionServices>["ttdService"],
+  context: RequestContext
+): Promise<{ dryRun: EffectDryRunResult; projectedRows: BulkProjectedRow[] }> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  input.items.forEach((item, i) => {
+  const projectedRows: BulkProjectedRow[] = [];
+  for (const [i, item] of input.items.entries()) {
+    const structural: DryRunValidationError[] = [];
     if (!item.entityId || item.entityId.trim().length === 0) {
-      validationErrors.push({
+      structural.push({
         code: "INVALID_ENTITY_ID",
         message: `items[${i}].entityId must be a non-empty entity ID`,
         field: `items.${i}.entityId`,
       });
     }
     if (!item.data || typeof item.data !== "object" || Object.keys(item.data).length === 0) {
-      validationErrors.push({
+      structural.push({
         code: "EMPTY_UPDATE",
         message: `items[${i}].data must contain at least one field to update`,
         field: `items.${i}.data`,
       });
     }
-  });
+    validationErrors.push(...structural);
+    if (structural.length > 0) {
+      projectedRows.push({
+        index: i,
+        entityId: item.entityId || undefined,
+        projected: true,
+        error: structural.map((e) => e.message).join("; "),
+      });
+      continue;
+    }
+    if (capacityErrors.length > 0) {
+      projectedRows.push({
+        index: i,
+        entityId: item.entityId,
+        projected: true,
+        error: "not read: the batch exceeds the rate limiter's capacity",
+      });
+      continue;
+    }
+    try {
+      const current = await ttdService.getEntity(
+        input.entityType as TtdEntityType,
+        item.entityId,
+        context
+      );
+      projectedRows.push({
+        index: i,
+        entityId: item.entityId,
+        projected: true,
+        ...buildChangedValues(current, item.data, payloadFieldPaths(item.data)),
+      });
+    } catch (err: any) {
+      const message = `items[${i}]: could not read the current ${input.entityType} ${item.entityId}: ${err?.message ?? String(err)}`;
+      validationErrors.push({
+        code: "ENTITY_READ_FAILED",
+        message,
+        field: `items.${i}.entityId`,
+      });
+      projectedRows.push({ index: i, entityId: item.entityId, projected: true, error: message });
+    }
+  }
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
     summary: { entity_kind: input.entityType, requested: input.items.length },
   };
 
-  return assertGovernedEffectDryRun(
+  const dryRun = assertGovernedEffectDryRun(
     {
       wouldSucceed: validationErrors.length === 0,
       validationErrors,
@@ -303,6 +380,7 @@ function buildBulkEffectDryRun(
     TOOL_NAME,
     { requiresValidation: true, requiresSimulation: true }
   );
+  return { dryRun, projectedRows };
 }
 
 export function bulkUpdateEntitiesResponseFormatter(result: BulkUpdateOutput): McpTextContent[] {
@@ -318,6 +396,9 @@ export function bulkUpdateEntitiesResponseFormatter(result: BulkUpdateOutput): M
         text:
           `Dry run: bulk-updating ${String(n)} ${result.entityType}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were updated.` +
           (errs ? `\n${errs}` : "") +
+          ((result.projectedRows ?? []).length > 0
+            ? `\n\nProjected changes (NOT applied; a preview only):\n${JSON.stringify(result.projectedRows, null, 2)}`
+            : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -435,7 +516,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

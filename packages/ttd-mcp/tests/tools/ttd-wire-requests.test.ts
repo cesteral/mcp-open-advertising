@@ -242,6 +242,11 @@ function restRequests(): WireRequest[] {
   return stub.to(REST_HOST);
 }
 
+/** Answer every REST PUT with the body it sent, the way TTD answers the entity it wrote. */
+function echoRestPuts(): void {
+  stub.route({ method: "PUT", path: /.*/, response: (req: WireRequest) => req.body });
+}
+
 function restWrites(): WireRequest[] {
   return restRequests().filter((r) => r.method !== "GET");
 }
@@ -812,7 +817,8 @@ describe("ttd_bulk_update_status → one partial PUT per id", () => {
     ["Paused", false],
     ["Available", true],
   ])("adGroup %s → PUT /v3/adgroup { AdGroupId, IsEnabled: %s } per id", async (status, on) => {
-    await bulkUpdateStatusLogic(
+    echoRestPuts();
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         entityType: "adGroup",
         entityIds: ["adg001", "adg002"],
@@ -837,8 +843,42 @@ describe("ttd_bulk_update_status → one partial PUT per id", () => {
         { AdGroupId: "adg002", IsEnabled: on },
       ])
     );
+    // No read before the write (#514): each row lists the written field, `new` only.
+    expect(restRequests()).toHaveLength(2);
     expect(sdk.elicitInput).toHaveBeenCalledTimes(1);
     expect(remaining()).toBe(LIMIT - 2);
+    expect(out.results.map((r) => r.changed)).toEqual([
+      [{ field: "IsEnabled", new: on }],
+      [{ field: "IsEnabled", new: on }],
+    ]);
+  });
+
+  it("a row whose PUT fails reports no changed values", async () => {
+    echoRestPuts();
+    stub.route({
+      method: "PUT",
+      path: `${V}/campaign`,
+      match: (req) => (req.body as { CampaignId?: string }).CampaignId === "camp404",
+      status: 400,
+      response: { Message: "bad" },
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        entityType: "campaign",
+        entityIds: ["camp001", "camp404"],
+        status: "Archived",
+      }),
+      ctx,
+      sdk
+    );
+    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT).
+    expect(restWrites()).toHaveLength(2);
+    expect(out.results[0]).toMatchObject({
+      success: true,
+      changed: [{ field: "Availability", new: "Archived" }],
+    });
+    expect(out.results[1].success).toBe(false);
+    expect(out.results[1].changed).toBeUndefined();
   });
 
   it("refuses to pause a campaign", () => {
@@ -866,8 +906,13 @@ describe("ttd_bulk_update_status → one partial PUT per id", () => {
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run reads each id, writes nothing and projects the change", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/adgroup/adg001`,
+      response: { AdGroupId: "adg001", IsEnabled: true },
+    });
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         entityType: "adGroup",
         entityIds: ["adg001"],
@@ -877,7 +922,17 @@ describe("ttd_bulk_update_status → one partial PUT per id", () => {
       ctx,
       sdk
     );
-    expect(stub.requests).toHaveLength(0);
+    // basis: GET by id — OpenTTD Platform API reference, REST GET /v3/adgroup/{adGroupId}.
+    expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${V}/adgroup/adg001`]);
+    expect(out.results).toEqual([]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "adg001",
+        projected: true,
+        changed: [{ field: "IsEnabled", previous: true, new: false }],
+      },
+    ]);
   });
 });
 
@@ -956,7 +1011,8 @@ describe("ttd_bulk_create_entities → one POST per item", () => {
 
 describe("ttd_bulk_update_entities → one partial PUT per item", () => {
   it("adGroup → PUT /v3/adgroup per item with AdGroupId and the merged parent ids", async () => {
-    await bulkUpdateEntitiesLogic(
+    echoRestPuts();
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         entityType: "adGroup",
         advertiserId: ADV,
@@ -995,7 +1051,50 @@ describe("ttd_bulk_update_entities → one partial PUT per item", () => {
         { AdGroupId: "ag002", AdvertiserId: ADV, CampaignId: "camp001", AdGroupName: "Two" },
       ])
     );
+    // No read before the write (#514).
+    expect(restRequests()).toHaveLength(2);
     expect(remaining()).toBe(LIMIT - 2);
+    // Each sent field with `new` only; the merged parent ids are not listed.
+    expect(out.results).toEqual([
+      {
+        index: 0,
+        entityId: "ag001",
+        success: true,
+        outcome: "applied",
+        changed: [
+          { field: "AdGroupName", new: "One" },
+          { field: "RTBAttributes.BudgetSettings", new: {} },
+        ],
+      },
+      {
+        index: 1,
+        entityId: "ag002",
+        success: true,
+        outcome: "applied",
+        changed: [{ field: "AdGroupName", new: "Two" }],
+      },
+    ]);
+  });
+
+  it("a row whose PUT fails reports no changed values", async () => {
+    stub.route({ method: "PUT", path: `${V}/campaign`, status: 400, response: { Message: "bad" } });
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "campaign",
+        advertiserId: ADV,
+        items: [{ entityId: "camp001", data: { CampaignName: "New" } }],
+      }),
+      ctx,
+      sdk
+    );
+    // basis: TTD Foundations §8 "Partial Object Updates" (partial PUT with the object id).
+    expect(onlyRestWrite().body).toEqual({
+      CampaignId: "camp001",
+      AdvertiserId: ADV,
+      CampaignName: "New",
+    });
+    expect(out.results[0].success).toBe(false);
+    expect(out.results[0].changed).toBeUndefined();
   });
 
   it("a sensitive field asks first; declined → sends nothing", async () => {
@@ -1015,8 +1114,13 @@ describe("ttd_bulk_update_entities → one partial PUT per item", () => {
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("dry_run reads each item, writes nothing and projects the change", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/campaign/camp001`,
+      response: { CampaignId: "camp001", CampaignName: "Old" },
+    });
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         entityType: "campaign",
         advertiserId: ADV,
@@ -1026,13 +1130,25 @@ describe("ttd_bulk_update_entities → one partial PUT per item", () => {
       ctx,
       sdk
     );
-    expect(stub.requests).toHaveLength(0);
+    // basis: GET by id — OpenTTD Platform API reference, REST GET /v3/campaign/{campaignId}.
+    expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
+      `GET ${V}/campaign/camp001`,
+    ]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "camp001",
+        projected: true,
+        changed: [{ field: "CampaignName", previous: "Old", new: "X" }],
+      },
+    ]);
   });
 });
 
 describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes }", () => {
   it("with currencyCode → one PUT per ad group carrying only the bid money objects", async () => {
-    await adjustBidsLogic(
+    echoRestPuts();
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({
         adjustments: [
           { adGroupId: "ag001", baseBidCpm: 1.5, maxBidCpm: 4, currencyCode: "EUR" },
@@ -1066,9 +1182,17 @@ describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes
         { AdGroupId: "ag002", RTBAttributes: { MaxBidCPM: { Amount: 6, CurrencyCode: "EUR" } } },
       ])
     );
+    // With a currencyCode nothing is read (#514): rows list the written bids, `new` only.
     expect(restRequests()).toHaveLength(2);
     expect(sdk.elicitInput).toHaveBeenCalledTimes(1);
     expect(remaining()).toBe(LIMIT - 2);
+    expect(out.results.map((r) => r.changed)).toEqual([
+      [
+        { field: "RTBAttributes.BaseBidCPM", new: { Amount: 1.5, CurrencyCode: "EUR" } },
+        { field: "RTBAttributes.MaxBidCPM", new: { Amount: 4, CurrencyCode: "EUR" } },
+      ],
+      [{ field: "RTBAttributes.MaxBidCPM", new: { Amount: 6, CurrencyCode: "EUR" } }],
+    ]);
   });
 
   it("without currencyCode → reads the ad group, then PUTs in the ad group's bid currency", async () => {
@@ -1081,7 +1205,8 @@ describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes
         RTBAttributes: { BaseBidCPM: { Amount: 1, CurrencyCode: "GBP" } },
       },
     });
-    await adjustBidsLogic(
+    echoRestPuts();
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({ adjustments: [{ adGroupId: "ag001", baseBidCpm: 2 }] }),
       ctx,
       sdk
@@ -1097,6 +1222,14 @@ describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes
       RTBAttributes: { BaseBidCPM: { Amount: 2, CurrencyCode: "GBP" } },
     });
     expect(remaining()).toBe(LIMIT - 2);
+    // The currency read also gives the row its previous bid (#514).
+    expect(out.results[0].changed).toEqual([
+      {
+        field: "RTBAttributes.BaseBidCPM",
+        previous: { Amount: 1, CurrencyCode: "GBP" },
+        new: { Amount: 2, CurrencyCode: "GBP" },
+      },
+    ]);
   });
 
   it("sends nothing when the confirmation is declined", async () => {
@@ -1112,8 +1245,16 @@ describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing", async () => {
-    await adjustBidsLogic(
+  it("dry_run reads each ad group, writes nothing and projects the bid change", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/adgroup/ag001`,
+      response: {
+        AdGroupId: "ag001",
+        RTBAttributes: { BaseBidCPM: { Amount: 1, CurrencyCode: "USD" } },
+      },
+    });
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({
         adjustments: [{ adGroupId: "ag001", baseBidCpm: 2, currencyCode: "USD" }],
         dry_run: true,
@@ -1121,8 +1262,23 @@ describe("ttd_adjust_bids → partial PUT /v3/adgroup { AdGroupId, RTBAttributes
       ctx,
       sdk
     );
-    expect(stub.requests).toHaveLength(0);
+    // basis: GET by id — OpenTTD Platform API reference, REST GET /v3/adgroup/{adGroupId}.
+    expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${V}/adgroup/ag001`]);
     expect(sdk.elicitInput).not.toHaveBeenCalled();
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "ag001",
+        projected: true,
+        changed: [
+          {
+            field: "RTBAttributes.BaseBidCPM",
+            previous: { Amount: 1, CurrencyCode: "USD" },
+            new: { Amount: 2, CurrencyCode: "USD" },
+          },
+        ],
+      },
+    ]);
   });
 });
 
@@ -1133,6 +1289,7 @@ describe("ttd_duplicate_entity → GET /v3/campaign/{id}, then POST /v3/campaign
     CampaignName: "Autumn",
     Version: "Kokai",
     Budget: { Amount: 1200, CurrencyCode: "USD" },
+    DailyBudget: { Amount: 40, CurrencyCode: "USD" },
     StartDate: "2026-11-01T00:00:00",
     EndDate: "2026-12-31T23:59:00",
     PacingMode: "PaceAhead",
@@ -1170,7 +1327,9 @@ describe("ttd_duplicate_entity → GET /v3/campaign/{id}, then POST /v3/campaign
     // AdvertiserId, CampaignName, Version, Budget, StartDate, EndDate,
     // PacingMode, CampaignConversionReportingColumns, PrimaryGoal,
     // PrimaryChannel, SeedId); TTD Foundations §8 "Best Practices" ("Do not paste
-    // the entire GET response schema").
+    // the entire GET response schema"). DailyBudget is not in that sample: a
+    // live POST /v3/campaign on the test advertiser (2026-12-19) took it and set
+    // the new flight's DailyTargetInAdvertiserCurrency from it.
     expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `GET ${V}/campaign/camp001`,
       `POST ${V}/campaign`,
@@ -1182,6 +1341,7 @@ describe("ttd_duplicate_entity → GET /v3/campaign/{id}, then POST /v3/campaign
       CampaignName: "Autumn (copy)",
       Version: "Kokai",
       Budget: { Amount: 1200, CurrencyCode: "USD" },
+      DailyBudget: { Amount: 40, CurrencyCode: "USD" },
       StartDate: "2026-11-01T00:00:00",
       EndDate: "2026-12-31T23:59:00",
       PacingMode: "PaceAhead",

@@ -148,6 +148,18 @@ export function describeServerCard(options: ServerCardOptions): void {
       expect(body.transports).toEqual([{ type: "streamable_http", endpoint: "/mcp" }]);
     });
 
+    it("declares that it reads the account allowlist from _meta too (#505)", async () => {
+      // A caller moves the list out of the header only once the card says so.
+      const body = await readServerCard(options);
+      expect(body.account_selection).toEqual({
+        version: 1,
+        header: "X-Cesteral-Allowed-Accounts",
+        metaKey: "cesteral/allowedAccounts",
+        headerValueForMetaOnly: "@meta",
+        combine: "intersection",
+      });
+    });
+
     it("serves a v1 Server Card at /mcp/server-card that matches the registry entry", async () => {
       // SEP-2127 Final (ext-server-card v1). The description must fit the v1
       // limit of 100 characters as written in registry.json, not by truncation.
