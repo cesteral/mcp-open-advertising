@@ -1133,6 +1133,7 @@ describe("ttd_duplicate_entity → GET /v3/campaign/{id}, then POST /v3/campaign
     CampaignName: "Autumn",
     Version: "Kokai",
     Budget: { Amount: 1200, CurrencyCode: "USD" },
+    DailyBudget: { Amount: 40, CurrencyCode: "USD" },
     StartDate: "2026-11-01T00:00:00",
     EndDate: "2026-12-31T23:59:00",
     PacingMode: "PaceAhead",
@@ -1170,7 +1171,9 @@ describe("ttd_duplicate_entity → GET /v3/campaign/{id}, then POST /v3/campaign
     // AdvertiserId, CampaignName, Version, Budget, StartDate, EndDate,
     // PacingMode, CampaignConversionReportingColumns, PrimaryGoal,
     // PrimaryChannel, SeedId); TTD Foundations §8 "Best Practices" ("Do not paste
-    // the entire GET response schema").
+    // the entire GET response schema"). DailyBudget is not in that sample: a
+    // live POST /v3/campaign on the test advertiser (2026-12-19) took it and set
+    // the new flight's DailyTargetInAdvertiserCurrency from it.
     expect(restRequests().map((r) => `${r.method} ${r.path}`)).toEqual([
       `GET ${V}/campaign/camp001`,
       `POST ${V}/campaign`,
@@ -1182,6 +1185,7 @@ describe("ttd_duplicate_entity → GET /v3/campaign/{id}, then POST /v3/campaign
       CampaignName: "Autumn (copy)",
       Version: "Kokai",
       Budget: { Amount: 1200, CurrencyCode: "USD" },
+      DailyBudget: { Amount: 40, CurrencyCode: "USD" },
       StartDate: "2026-11-01T00:00:00",
       EndDate: "2026-12-31T23:59:00",
       PacingMode: "PaceAhead",

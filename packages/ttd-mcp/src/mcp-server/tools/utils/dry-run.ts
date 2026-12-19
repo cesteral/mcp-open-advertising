@@ -108,6 +108,17 @@ export function applyTtdPatch(
   return snapshot ?? undefined;
 }
 
+/** An ad group's budget is in `RTBAttributes.BudgetSettings.{Budget, DailyBudget}`. */
+function namesAdGroupBudget(data: Record<string, unknown>): boolean {
+  const rtb = data.RTBAttributes as Record<string, unknown> | undefined;
+  const settings = rtb?.BudgetSettings as Record<string, unknown> | undefined;
+  return (
+    !!settings &&
+    typeof settings === "object" &&
+    ("Budget" in settings || "DailyBudget" in settings)
+  );
+}
+
 /**
  * Resolve the concrete `(operation, entityKind)` a `ttd_update_entity` call
  * dispatches to, from its `data` payload. The tool is a multi-operation
@@ -129,7 +140,11 @@ export function resolveTtdDispatchedCapability(
     operation = "pause";
   } else if (availability === "Available" || isEnabled === true) {
     operation = "resume";
-  } else if ("Budget" in data || "DailyBudget" in data) {
+  } else if (
+    "Budget" in data ||
+    "DailyBudget" in data ||
+    (entityType === "adGroup" && namesAdGroupBudget(data))
+  ) {
     operation = "update_budget";
   } else {
     operation = "update";
