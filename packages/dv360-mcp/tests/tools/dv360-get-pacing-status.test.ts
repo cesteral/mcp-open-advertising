@@ -38,8 +38,8 @@ describe("dv360_get_pacing_status formatter", () => {
 describe("dv360_get_pacing_status flight edge cases", () => {
   const parse = (over: Record<string, unknown>) =>
     GetPacingStatusInputSchema.parse({
-      advertiserId: "1472139",
-      campaignId: "55691067",
+      advertiserId: "1234567",
+      campaignId: "9876543",
       spendToDate: 10,
       budgetTotal: 100,
       flightStartDate: "2999-01-01",
@@ -54,13 +54,19 @@ describe("dv360_get_pacing_status flight edge cases", () => {
     expect(getPacingStatusTool.outputSchema.safeParse(result).success).toBe(true);
   });
 
-  it("rejects a flight that ends before it starts instead of returning negative days", async () => {
-    await expect(
-      getPacingStatusLogic(
-        parse({ flightStartDate: "2026-03-31", flightEndDate: "2026-03-01" }),
-        ctx
-      )
-    ).rejects.toThrow(/before flightStartDate/);
+  it("rejects a flight that ends before it starts instead of returning negative days", () => {
+    expect(() => parse({ flightStartDate: "2026-03-31", flightEndDate: "2026-03-01" })).toThrow(
+      /before flightStartDate/
+    );
+  });
+
+  it("reports a zero budget with spend as NOT_APPLICABLE with a warning", async () => {
+    const result = await getPacingStatusLogic(
+      parse({ flightStartDate: "2000-01-01", flightEndDate: "2000-01-31", budgetTotal: 0 }),
+      ctx
+    );
+    expect(result.pacing.status).toBe("NOT_APPLICABLE");
+    expect(result.warnings.map((w) => w.code)).toEqual(["SPEND_WITHOUT_BUDGET"]);
   });
 
   it("says in the campaignId description that the id is not verified", () => {

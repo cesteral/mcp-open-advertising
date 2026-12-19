@@ -21,9 +21,9 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [amazon-dsp-mcp](#amazon-dsp-mcp) | 30 | 4 | 0 | 15 | 11 | 0 | 0 | 9 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 | 0 | 0 | 6 |
-| [dbm-mcp](#dbm-mcp) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [dv360-mcp](#dv360-mcp) | 27 | 16 | 9 | 2 | 0 | 0 | 0 | 2 |
-| [gads-mcp](#gads-mcp) | 20 | 15 | 5 | 0 | 0 | 0 | 0 | 1 |
+| [dbm-mcp](#dbm-mcp) | 8 | 7 | 1 | 0 | 0 | 0 | 0 | 0 |
+| [dv360-mcp](#dv360-mcp) | 27 | 15 | 10 | 2 | 0 | 0 | 0 | 2 |
+| [gads-mcp](#gads-mcp) | 20 | 14 | 6 | 0 | 0 | 0 | 0 | 1 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
 | [meta-mcp](#meta-mcp) | 28 | 10 | 9 | 1 | 8 | 0 | 0 | 7 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 | 0 | 0 | 11 |
@@ -31,7 +31,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
 | [tiktok-mcp](#tiktok-mcp) | 29 | 13 | 3 | 5 | 8 | 0 | 0 | 5 |
-| [ttd-mcp](#ttd-mcp) | 46 | 15 | 20 | 3 | 8 | 0 | 0 | 18 |
+| [ttd-mcp](#ttd-mcp) | 46 | 14 | 21 | 3 | 8 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
 
@@ -101,7 +101,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | --- | --- | --- | --- | --- | --- | --- |
 | `dbm_get_campaign_delivery` | ✅ Live-verified | 2026-12-11 | On a real advertiser with delivery: 7-day campaign totals. The first run summed the report's footer lines into the totals; after the fix, impressions and clicks matched the same report's raw rows exactly. | Not run |  |  |
 | `dbm_get_historical_metrics` | ✅ Live-verified | 2026-12-11 | Daily over 7 days and weekly over 10 weeks (monthly ran before the fix only). After the fix there is no footer period, dates are ISO, and the daily series equals the raw report rows. | Not run |  |  |
-| `dbm_get_pacing_status` | ✅ Live-verified | 2026-12-11 | A month flight with a caller-supplied budget: spend, expected and actual percent and projection are plausible after the fix, and an omitted currency is reported as XXX instead of USD. | Not run |  |  |
+| `dbm_get_pacing_status` | ⚠️ Changed since test | 2026-12-11 | A month flight with a caller-supplied budget: spend, expected and actual percent and projection are plausible after the fix, and an omitted currency is reported as XXX instead of USD. | Not run |  |  |
 | `dbm_get_performance_metrics` | ✅ Live-verified | 2026-12-11 | Same campaign and dates: CPM, CTR, CPC and CPA derived from the corrected totals and checked by hand. No revenue is tracked on the advertiser, so ROAS is 0. | Not run |  |  |
 | `dbm_list_advertisers` | ✅ Live-verified | 2026-12-11 | Listed a partner's advertisers with id, partner, name, status and currency; pageSize 1 paged through with the returned cursor, the last page ended with no cursor, and a partner with no visible advertisers returned an empty page. A partner id the credential cannot use was refused by DV360 with HTTP 400, returned as -32602. | Not run |  |  |
 | `dbm_list_partners` | ✅ Live-verified | 2026-12-11 | Listed the partners the test credential can access, with id, name, status and currency; a small pageSize returned a cursor and the next page returned the following partners. With a token issued for Bid Manager alone, the call refused with HTTP 403 (-32005) and the hint to re-authorize with the display-video scope. | Not run |  |  |
@@ -127,7 +127,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `dv360_get_assigned_targeting` | ✅ Live-verified | 2026-12-10 | One line item environment option. | Not run |  |  |
 | `dv360_get_delivery_estimate` | ✅ Live-verified | 2026-12-10 | One line item, re-run after the fix: the assigned targeting is now summarised by type with a sample instead of inlined. | Not run |  |  |
 | `dv360_get_entity` | ⚠️ Changed since test | 2026-12-10 | Campaign, insertion order, line item, creative, advertiser and custom bidding algorithm; test objects after writes. Campaign and insertion order budget and schedule snapshots were fixed and re-checked live. An archived custom bidding algorithm cannot be read (DV360 hides it). | Not run |  |  |
-| `dv360_get_pacing_status` | ✅ Live-verified | 2026-12-10 | Client-side calculator, re-run after the fix: an unstarted flight reports NOT_STARTED and an inverted flight is refused. | Not run |  |  |
+| `dv360_get_pacing_status` | ⚠️ Changed since test | 2026-12-10 | Client-side calculator, re-run after the fix: an unstarted flight reports NOT_STARTED and an inverted flight is refused. | Not run |  |  |
 | `dv360_list_assigned_targeting` | ✅ Live-verified | 2026-12-10 | Line item geo (paged), environment and channel options, an empty list, and advertiser-level inherited channels. | Not run |  |  |
 | `dv360_list_custom_bidding_algorithms` | ✅ Live-verified | 2026-12-10 | Advertiser scope, re-run after the fix for model details without readinessState: two algorithms returned. Partner scope was not re-run. | Not run |  |  |
 | `dv360_list_entities` | ✅ Live-verified | 2026-12-10 | Campaign, insertion order, line item, creative, custom bidding algorithm, ad group, ad group ad, location list, inventory source group, advertiser, inventory source and partner, with paging cursors. | Not run |  |  |
@@ -155,7 +155,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `gads_get_ad_preview` | ✅ Live-verified | 2026-12-11 | One responsive search ad. | Not run |  |  |
 | `gads_get_entity` | ⚠️ Changed since test | 2026-12-11 | Campaign, campaign budget, ad group, ad, keyword and asset. The campaign snapshot's budget was fixed in the same branch to come from the referenced campaign budget and re-checked live (daily budget in minor units). | Not run |  |  |
 | `gads_get_insights` | ✅ Live-verified | 2026-12-11 | Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised. | Not run |  |  |
-| `gads_get_pacing_status` | ✅ Live-verified | 2026-12-11 | Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash. | Not run |  |  |
+| `gads_get_pacing_status` | ⚠️ Changed since test | 2026-12-11 | Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash. | Not run |  |  |
 | `gads_list_accounts` | ✅ Live-verified | 2026-12-11 | Accessible customers listed with OAuth user credentials and no developer token. | Not run |  |  |
 | `gads_list_entities` | ✅ Live-verified | 2026-12-11 | An empty account; keywords after a remove (the removed one is not listed); campaigns filtered by channel type with orderBy. | Not run |  |  |
 | `gads_remove_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account: a campaign copy removed; read back as REMOVED. | Not run |  |  |
@@ -400,7 +400,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `ttd_get_context` | ✅ Live-verified | 2026-12-07 | Resolved the partner for the credential. | Not run |  |  |
 | `ttd_get_entity` | ⚠️ Changed since test | 2026-12-07 | All five entity types, and test objects after writes. | Not run |  |  |
 | `ttd_get_entity_report_types` | ✅ Live-verified | 2026-12-07 | Ad group and campaign. | Not run |  |  |
-| `ttd_get_pacing_status` | ✅ Live-verified | 2026-12-07 | One call. | Not run |  |  |
+| `ttd_get_pacing_status` | ⚠️ Changed since test | 2026-12-07 | One call. | Not run |  |  |
 | `ttd_get_report` | ✅ Live-verified | 2026-12-07 | One report to completion. | Not run |  |  |
 | `ttd_get_report_executions` | ✅ Live-verified | 2026-12-07 | Single-schedule and list mode. | Not run |  |  |
 | `ttd_get_report_schedule` | ✅ Live-verified | 2026-12-07 | Active and disabled schedules. | Not run |  |  |
