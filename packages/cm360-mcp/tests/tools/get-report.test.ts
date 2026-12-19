@@ -44,18 +44,23 @@ import {
 
 const mockContext = { requestId: "test-req" } as any;
 
+/** What runReport resolves: the file already downloaded, the report already deleted. */
+const ran = (over: Record<string, unknown> = {}) => ({
+  reportId: "r1",
+  fileId: "f1",
+  file: {},
+  csvText: "Report Fields\nimpressions,clicks\n10,2\n",
+  cleanup: { reportId: "r1", deleted: true },
+  ...over,
+});
+
 describe("getReportLogic", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("calls cm360ReportingService.runReport with merged config", async () => {
-    mockState.cm360ReportingService.runReport.mockResolvedValue({
-      reportId: "r1",
-      fileId: "f1",
-      file: {},
-      downloadUrl: "https://example.com/download",
-    });
+    mockState.cm360ReportingService.runReport.mockResolvedValue(ran());
 
     await getReportLogic(
       {
@@ -81,11 +86,7 @@ describe("getReportLogic", () => {
   });
 
   it("uses reachCriteria for REACH reports", async () => {
-    mockState.cm360ReportingService.runReport.mockResolvedValue({
-      reportId: "r1",
-      fileId: "f1",
-      file: {},
-    });
+    mockState.cm360ReportingService.runReport.mockResolvedValue(ran());
 
     await getReportLogic(
       {
@@ -112,11 +113,7 @@ describe("getReportLogic", () => {
   });
 
   it("injects datePreset into the matching criteria field", async () => {
-    mockState.cm360ReportingService.runReport.mockResolvedValue({
-      reportId: "r1",
-      fileId: "f1",
-      file: {},
-    });
+    mockState.cm360ReportingService.runReport.mockResolvedValue(ran());
 
     await getReportLogic(
       {
@@ -137,13 +134,10 @@ describe("getReportLogic", () => {
     });
   });
 
-  it("returns reportId, fileId, file, downloadUrl", async () => {
-    mockState.cm360ReportingService.runReport.mockResolvedValue({
-      reportId: "r1",
-      fileId: "f1",
-      file: { status: "REPORT_AVAILABLE" },
-      downloadUrl: "https://example.com/dl",
-    });
+  it("returns reportId, fileId, file, the rows of the file and the cleanup outcome", async () => {
+    mockState.cm360ReportingService.runReport.mockResolvedValue(
+      ran({ file: { status: "REPORT_AVAILABLE" } })
+    );
 
     const result = await getReportLogic(
       { profileId: "123", name: "Test", type: "STANDARD" },
@@ -153,31 +147,29 @@ describe("getReportLogic", () => {
     expect(result.reportId).toBe("r1");
     expect(result.fileId).toBe("f1");
     expect(result.file).toEqual({ status: "REPORT_AVAILABLE" });
-    expect(result.downloadUrl).toBe("https://example.com/dl");
+    expect(result.headers).toEqual(["impressions", "clicks"]);
+    expect(result.totalRows).toBe(1);
+    expect(result.previewRows).toEqual([{ impressions: "10", clicks: "2" }]);
+    expect(result.cleanup).toEqual({ reportId: "r1", deleted: true });
+    expect(result).not.toHaveProperty("downloadUrl");
     expect(result.timestamp).toBeDefined();
   });
 
-  it("handles missing downloadUrl (undefined in result)", async () => {
-    mockState.cm360ReportingService.runReport.mockResolvedValue({
-      reportId: "r1",
-      fileId: "f1",
-      file: {},
-    });
+  it("returns a failed cleanup instead of hiding it", async () => {
+    mockState.cm360ReportingService.runReport.mockResolvedValue(
+      ran({ cleanup: { reportId: "r1", deleted: false, error: "403 Forbidden" } })
+    );
 
     const result = await getReportLogic(
       { profileId: "123", name: "Test", type: "STANDARD" },
       mockContext
     );
 
-    expect(result.downloadUrl).toBeUndefined();
+    expect(result.cleanup).toEqual({ reportId: "r1", deleted: false, error: "403 Forbidden" });
   });
 
   it("handles missing criteria (not included when undefined)", async () => {
-    mockState.cm360ReportingService.runReport.mockResolvedValue({
-      reportId: "r1",
-      fileId: "f1",
-      file: {},
-    });
+    mockState.cm360ReportingService.runReport.mockResolvedValue(ran());
 
     await getReportLogic({ profileId: "123", name: "Test", type: "STANDARD" }, mockContext);
 
@@ -186,11 +178,7 @@ describe("getReportLogic", () => {
   });
 
   it("handles empty additionalConfig", async () => {
-    mockState.cm360ReportingService.runReport.mockResolvedValue({
-      reportId: "r1",
-      fileId: "f1",
-      file: {},
-    });
+    mockState.cm360ReportingService.runReport.mockResolvedValue(ran());
 
     await getReportLogic(
       {
@@ -218,41 +206,47 @@ describe("getReportLogic", () => {
 });
 
 describe("getReportResponseFormatter", () => {
+  const view = {
+    headers: ["impressions"],
+    selectedColumns: ["impressions"],
+    totalRows: 1,
+    returnedRows: 1,
+    truncated: false,
+    nextOffset: null,
+    mode: "summary" as const,
+    previewRows: [{ impressions: "10" }],
+    warnings: [],
+  };
+
   it("includes report ID and file ID", () => {
     const result = getReportResponseFormatter({
       reportId: "r123",
       fileId: "f456",
       file: {},
-      downloadUrl: "https://example.com/dl",
+      ...view,
+      cleanup: { reportId: "r123", deleted: true },
       timestamp: "2026-01-01T00:00:00.000Z",
     });
 
     expect(result).toHaveLength(1);
     expect(result[0].text).toContain("r123");
     expect(result[0].text).toContain("f456");
+    expect(result[0].text).not.toContain("WARNING");
   });
 
-  it("shows download URL when present", () => {
+  it("warns, naming the report, when it could not be deleted", () => {
     const result = getReportResponseFormatter({
       reportId: "r1",
       fileId: "f1",
       file: {},
-      downloadUrl: "https://example.com/download",
+      ...view,
+      cleanup: { reportId: "r1", deleted: false, error: "403 Forbidden" },
       timestamp: "2026-01-01T00:00:00.000Z",
     });
 
-    expect(result[0].text).toContain("https://example.com/download");
-  });
-
-  it("shows 'No download URL available yet' when missing", () => {
-    const result = getReportResponseFormatter({
-      reportId: "r1",
-      fileId: "f1",
-      file: {},
-      timestamp: "2026-01-01T00:00:00.000Z",
-    });
-
-    expect(result[0].text).toContain("No download URL available yet");
+    expect(result[0].text).toContain("WARNING: report r1");
+    expect(result[0].text).toContain("still in the CM360 profile");
+    expect(result[0].text).toContain("403 Forbidden");
   });
 });
 

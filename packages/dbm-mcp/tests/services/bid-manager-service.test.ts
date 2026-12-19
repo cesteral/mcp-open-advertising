@@ -985,6 +985,100 @@ describe("BidManagerService", () => {
       expect(mockClient.queries.delete).toHaveBeenCalledOnce();
     });
 
+    it("reports the delete outcome through onCleanup, for each of the four reads", async () => {
+      const params = {
+        advertiserId: "adv-123",
+        campaignId: "camp-456",
+        startDate: "2024-01-01",
+        endDate: "2024-01-31",
+      };
+      const calls: Array<[string, (onCleanup: any) => Promise<unknown>]> = [
+        ["getDeliveryMetrics", (onCleanup) => service.getDeliveryMetrics(params, { onCleanup })],
+        [
+          "getPerformanceMetrics",
+          (onCleanup) => service.getPerformanceMetrics(params, { onCleanup }),
+        ],
+        [
+          "getHistoricalMetrics",
+          (onCleanup) =>
+            service.getHistoricalMetrics({ ...params, granularity: "DAILY" } as any, { onCleanup }),
+        ],
+        [
+          "getPacingStatus",
+          (onCleanup) =>
+            service.getPacingStatus(
+              {
+                advertiserId: "adv-123",
+                campaignId: "camp-456",
+                budgetTotal: 1000,
+                flightStartDate: "2024-01-01",
+                flightEndDate: "2024-01-31",
+              } as any,
+              { onCleanup }
+            ),
+        ],
+      ];
+      for (const [name, run] of calls) {
+        vi.clearAllMocks();
+        setupFullLifecycleMocks(mockClient);
+        const outcomes: unknown[] = [];
+        await withAdvancedTimers(() => run((c: unknown) => outcomes.push(c)));
+        expect(outcomes, name).toEqual([{ queryId: "q-lifecycle", deleted: true }]);
+      }
+    });
+
+    it("returns the data and a failed-delete outcome when the delete fails", async () => {
+      setupFullLifecycleMocks(mockClient);
+      mockClient.queries.delete.mockRejectedValue(new Error("delete failed"));
+      const outcomes: unknown[] = [];
+
+      const result = await withAdvancedTimers(() =>
+        service.getDeliveryMetrics(
+          {
+            advertiserId: "adv-123",
+            campaignId: "camp-456",
+            startDate: "2024-01-01",
+            endDate: "2024-01-31",
+          },
+          { onCleanup: (c) => outcomes.push(c) }
+        )
+      );
+
+      expect(result).toBeDefined();
+      expect(outcomes).toEqual([
+        { queryId: "q-lifecycle", deleted: false, error: "delete failed" },
+      ]);
+    });
+
+    it("says on the thrown error that the query was left behind when the run and the delete both fail", async () => {
+      mockClient.queries.create.mockResolvedValue({ data: { queryId: "q-9" } });
+      mockClient.queries.run.mockRejectedValue(
+        Object.assign(new Error("Bad request"), { status: 400, response: { status: 400 } })
+      );
+      mockClient.queries.delete.mockRejectedValue(new Error("delete failed"));
+
+      const settled = service
+        .getDeliveryMetrics({
+          advertiserId: "adv-123",
+          campaignId: "camp-456",
+          startDate: "2024-01-01",
+          endDate: "2024-01-31",
+        })
+        .catch((e: unknown) => e as any);
+      for (let i = 0; i < 10; i++) {
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      const error = await settled;
+
+      expect(error.message).toContain("Bad request");
+      expect(error.message).toContain("saved query q-9 could not be deleted");
+      expect(error.data.cleanup).toEqual({
+        queryId: "q-9",
+        deleted: false,
+        error: "delete failed",
+      });
+    });
+
     it("deletes the query when the run fails after creation, and rethrows the original error", async () => {
       mockClient.queries.create.mockResolvedValue({ data: { queryId: "q-9" } });
       mockClient.queries.run.mockRejectedValue(

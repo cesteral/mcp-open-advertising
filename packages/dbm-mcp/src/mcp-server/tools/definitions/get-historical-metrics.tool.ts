@@ -2,6 +2,11 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import {
+  captureQueryCleanup,
+  QueryCleanupSchema,
+  withQueryCleanupNotice,
+} from "../utils/query-cleanup.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, ToolDefinition } from "@cesteral/shared";
@@ -70,6 +75,7 @@ export const GetHistoricalMetricsOutputSchema = z
       totalConversions: z.number(),
       dataPoints: z.number(),
     }),
+    cleanup: QueryCleanupSchema.optional(),
     timestamp: z.string().datetime(),
   })
   .describe("Historical metrics time-series result");
@@ -87,15 +93,20 @@ export async function getHistoricalMetricsLogic(
 ): Promise<GetHistoricalMetricsOutput> {
   // Resolve services for this session
   const { bidManagerService } = resolveSessionServices(sdkContext);
+  // The saved query this call creates is deleted after the report is read; a failed delete is returned.
+  const queryCleanup = captureQueryCleanup();
 
   // Fetch historical metrics via Bid Manager API
-  const historicalData = await bidManagerService.getHistoricalMetrics({
-    advertiserId: input.advertiserId,
-    campaignId: input.campaignId,
-    startDate: input.startDate,
-    endDate: input.endDate,
-    granularity: input.granularity,
-  });
+  const historicalData = await bidManagerService.getHistoricalMetrics(
+    {
+      advertiserId: input.advertiserId,
+      campaignId: input.campaignId,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      granularity: input.granularity,
+    },
+    queryCleanup.options
+  );
 
   // Transform to output format
   const timeSeries = historicalData.map((point) => ({
@@ -131,6 +142,7 @@ export async function getHistoricalMetricsLogic(
     granularity: input.granularity,
     timeSeries,
     summary,
+    cleanup: queryCleanup.get(),
     timestamp: new Date().toISOString(),
   };
 }
@@ -221,5 +233,5 @@ export const getHistoricalMetricsTool: ToolDefinition<
     },
   ],
   logic: getHistoricalMetricsLogic,
-  responseFormatter: getHistoricalMetricsResponseFormatter,
+  responseFormatter: withQueryCleanupNotice(getHistoricalMetricsResponseFormatter),
 };

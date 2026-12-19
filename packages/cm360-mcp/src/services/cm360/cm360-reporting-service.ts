@@ -11,7 +11,56 @@ import {
   ReportFailedError,
   type RequestContext,
 } from "@cesteral/shared";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import {
+  McpError,
+  JsonRpcErrorCode,
+  mapHttpStatusToJsonRpc,
+  readErrorBody,
+} from "@cesteral/shared";
+
+/** What became of the report definition a blocking report call created. */
+export interface CM360ReportCleanup {
+  reportId: string;
+  deleted: boolean;
+  /** Why the delete failed, when it did. The report is then still in the profile. */
+  error?: string;
+}
+
+export interface CM360RunReportResult {
+  reportId: string;
+  fileId: string;
+  file: Record<string, unknown>;
+  /** The report file's body, read before the report was deleted. */
+  csvText: string;
+  cleanup: CM360ReportCleanup;
+}
+
+/**
+ * Put a failed cleanup on the error a report call is about to throw, so the
+ * caller learns that a report was left behind as well as why the call failed.
+ * A successful cleanup changes nothing.
+ */
+function withCleanupOutcome(error: unknown, cleanup: CM360ReportCleanup): unknown {
+  if (cleanup.deleted) return error;
+  const note = `The report ${cleanup.reportId} could not be deleted and is still in the profile (${cleanup.error}).`;
+  if (error instanceof McpError) {
+    return new McpError(
+      error.code,
+      `${error.message} ${note}`,
+      { ...(error.data ?? {}), cleanup },
+      { cause: error }
+    );
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return new McpError(
+    JsonRpcErrorCode.InternalError,
+    `${message} ${note}`,
+    { cleanup },
+    {
+      cause: error,
+    }
+  );
+}
 
 export interface CM360ReportConfig {
   name: string;
@@ -45,11 +94,26 @@ export class CM360ReportingService {
     private readonly maxPollAttempts: number = 60
   ) {}
 
+  /**
+   * Create a report, run it, poll until the file is ready and download it, all
+   * inside this one call, then delete the report definition this call created.
+   *
+   * The delete runs whatever the outcome (owner ruling, 19 Dec 2026): after the
+   * download, after a failed run or poll, and after a failed download. It only
+   * ever deletes the report this call created, never one that was already in
+   * the profile. A report is deleted only after its file has been read, because
+   * the file belongs to the report. A failed delete is never swallowed: it is
+   * returned as `cleanup` on success and attached to the error on failure, so
+   * the caller can tell the user a report was left in the profile.
+   *
+   * The result carries the CSV body, not a download URL: the URL would stop
+   * working once the report is deleted.
+   */
   async runReport(
     profileId: string,
     config: CM360ReportConfig,
     context?: RequestContext
-  ): Promise<unknown> {
+  ): Promise<CM360RunReportResult> {
     await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
 
     // Step 1: Create report
@@ -63,6 +127,23 @@ export class CM360ReportingService {
 
     this.logger.info({ reportId, requestId: context?.requestId }, "CM360 report created");
 
+    let result: Omit<CM360RunReportResult, "cleanup">;
+    try {
+      result = await this.runCreatedReport(profileId, reportId, context);
+    } catch (error) {
+      const cleanup = await this.deleteCreatedReport(profileId, reportId, context);
+      throw withCleanupOutcome(error, cleanup);
+    }
+    const cleanup = await this.deleteCreatedReport(profileId, reportId, context);
+    return { ...result, cleanup };
+  }
+
+  /** Run, poll and download a report this service just created. */
+  private async runCreatedReport(
+    profileId: string,
+    reportId: string,
+    context?: RequestContext
+  ): Promise<Omit<CM360RunReportResult, "cleanup">> {
     // Step 2: Run report
     await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
     const file = (await this.httpClient.fetch(
@@ -79,14 +160,67 @@ export class CM360ReportingService {
     );
 
     // Step 3: Poll for completion
-    const completedFile = await this.pollReportFile(profileId, reportId, fileId, context);
+    const completedFile = (await this.pollReportFile(
+      profileId,
+      reportId,
+      fileId,
+      context
+    )) as Record<string, unknown>;
 
-    const urls = (completedFile as Record<string, unknown>).urls as
-      | Record<string, string>
-      | undefined;
+    const urls = completedFile.urls as Record<string, string> | undefined;
     const downloadUrl = urls?.apiUrl;
+    if (!downloadUrl) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        "CM360 report is available but names no download URL",
+        { reportId, fileId, file: completedFile }
+      );
+    }
 
-    return { reportId, fileId, file: completedFile, downloadUrl };
+    // Step 4: Download, before the report (and with it the file) is deleted
+    const response = await this.downloadReportFile(downloadUrl, 30_000, context);
+    if (!response.ok) {
+      const errorBody = await readErrorBody(response);
+      const detail = errorBody ? ` — ${errorBody.substring(0, 500)}` : "";
+      throw new McpError(
+        mapHttpStatusToJsonRpc(response.status),
+        `Failed to download report: ${response.status} ${response.statusText}${detail}`,
+        { reportId, fileId }
+      );
+    }
+    const csvText = await response.text();
+
+    return { reportId, fileId, file: completedFile, csvText };
+  }
+
+  /**
+   * Delete a report this service created. Returns the outcome instead of
+   * throwing, so a failed delete can neither mask the report's result nor the
+   * original error; the callers put it in front of the user. The delete draws
+   * its token from the per-user bucket like every other call (the limiter
+   * queues, it never rejects), and a failure to draw one counts as a failed
+   * delete.
+   */
+  private async deleteCreatedReport(
+    profileId: string,
+    reportId: string,
+    context?: RequestContext
+  ): Promise<CM360ReportCleanup> {
+    try {
+      await this.rateLimiter.consume(`cm360:user:${this.quotaUser}`);
+      await this.httpClient.fetch(`/userprofiles/${profileId}/reports/${reportId}`, context, {
+        method: "DELETE",
+      });
+      this.logger.info({ reportId, requestId: context?.requestId }, "CM360 report deleted");
+      return { reportId, deleted: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        { reportId, error: message, requestId: context?.requestId },
+        "Failed to delete CM360 report after report run (left in profile)"
+      );
+      return { reportId, deleted: false, error: message };
+    }
   }
 
   async createReport(
