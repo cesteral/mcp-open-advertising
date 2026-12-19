@@ -89,39 +89,56 @@ describe("ttd report-template + execution governance contract (effect class)", (
       expect(result.dryRun?.validationErrors[0]?.code).toBe("INVALID_REPORT_TYPE_ID");
     });
 
-    it("execute emits the effect when the mutation executed", async () => {
-      ttdService.graphqlQuery
-        .mockResolvedValueOnce({ data: { myReportsTemplateCreate: { data: "ok", errors: null } } })
-        .mockResolvedValueOnce({
-          data: { myReportsReportTemplates: { nodes: [{ id: "tpl-1", name: "My Template" }] } },
-        });
+    it("execute emits the effect, with the id TTD answers in data { id }", async () => {
+      ttdService.graphqlQuery.mockResolvedValueOnce({
+        data: { myReportsTemplateCreate: { data: { id: "tpl-1" }, errors: null } },
+      });
       const result = await createReportTemplateLogic({ ...input } as any, ctx, sdk);
+      // One request: the id comes in the mutation's own answer, so the old
+      // "newest template visible to this user" lookup (fleet review ttd REST #15)
+      // is gone and cannot pick up someone else's template.
+      expect(ttdService.graphqlQuery).toHaveBeenCalledTimes(1);
+      expect(result.templateId).toBe("tpl-1");
       expect(result.effect).toEqual({
         effectKind: "report_template_created",
         summary: { template_name: "My Template", template_id: "tpl-1" },
       });
+      expect(result.writeOutcome?.state).toBe("applied");
       expect(result.dispatchedCapability.canonicalEntityKind).toBeNull();
       expect(() => EffectResultSchema.parse(result.effect)).not.toThrow();
       expect(() => CreateReportTemplateOutputSchema.parse(result)).not.toThrow();
     });
 
-    // Fleet review ttd REST #15: the id comes from "newest template visible to
-    // this user". A template created concurrently by someone else must not be
-    // recorded as this call's template in the governed effect.
-    it("does not claim the newest template's id when its name is not ours", async () => {
-      ttdService.graphqlQuery
-        .mockResolvedValueOnce({ data: { myReportsTemplateCreate: { data: "ok", errors: null } } })
-        .mockResolvedValueOnce({
-          data: {
-            myReportsReportTemplates: { nodes: [{ id: "tpl-other", name: "Another Template" }] },
-          },
-        });
+    it("a 200 without the template's id is unknown and emits no effect", async () => {
+      ttdService.graphqlQuery.mockResolvedValueOnce({
+        data: { myReportsTemplateCreate: { data: {}, errors: null } },
+      });
       const result = await createReportTemplateLogic({ ...input } as any, ctx, sdk);
       expect(result.templateId).toBeUndefined();
-      expect(result.effect).toEqual({
-        effectKind: "report_template_created",
-        summary: { template_name: "My Template" },
+      expect(result.effect).toBeUndefined();
+      expect(result.writeOutcome?.state).toBe("unknown");
+    });
+
+    it("reads MutationError.field as the list TTD's schema declares", async () => {
+      ttdService.graphqlQuery.mockResolvedValueOnce({
+        data: {
+          myReportsTemplateCreate: {
+            data: null,
+            errors: [
+              {
+                __typename: "MyReportsTemplateCreateValidationError",
+                field: ["input", "name"],
+                message: "Name already in use",
+              },
+            ],
+          },
+        },
       });
+      const result = await createReportTemplateLogic({ ...input } as any, ctx, sdk);
+      expect(() => CreateReportTemplateOutputSchema.parse(result)).not.toThrow();
+      expect(result.writeOutcome?.state).toBe("unknown");
+      const text = createReportTemplateResponseFormatter(result)[0].text;
+      expect(text).toContain("- input.name: Name already in use");
     });
 
     it("execute omits the effect when the mutation returned errors", async () => {
@@ -178,7 +195,7 @@ describe("ttd report-template + execution governance contract (effect class)", (
 
     it("execute emits the effect when the mutation executed", async () => {
       ttdService.graphqlQuery.mockResolvedValueOnce({
-        data: { myReportsTemplateUpdate: { data: "ok", errors: null } },
+        data: { myReportsTemplateUpdate: { data: { id: "tpl-1" }, errors: null } },
       });
       const result = await updateReportTemplateLogic({ ...input } as any, ctx, sdk);
       expect(result.effect).toEqual({

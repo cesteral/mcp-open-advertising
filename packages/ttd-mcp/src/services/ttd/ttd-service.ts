@@ -16,7 +16,10 @@ import {
   type TtdEntityType,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
 import { withAdvertiserId } from "../../mcp-server/tools/utils/capture-snapshot.js";
-import { throwIfGraphqlErrors } from "../../mcp-server/tools/utils/graphql-errors.js";
+import {
+  graphqlAnswerErrorData,
+  throwIfGraphqlErrors,
+} from "../../mcp-server/tools/utils/graphql-errors.js";
 import { consumeTtdQuota, ttdQuotaBucket } from "./rate-limit-keys.js";
 import {
   assertRowConfirmed,
@@ -1003,7 +1006,7 @@ export function assertBidListMutationSucceeded(
     throw new McpError(
       JsonRpcErrorCode.InternalError,
       `TTD ${mutationName} returned no payload — the operation cannot be confirmed`,
-      { response: raw }
+      graphqlAnswerErrorData({ response: raw })
     );
   }
 
@@ -1019,9 +1022,14 @@ export function assertBidListMutationSucceeded(
         return field ? `${String(field)}: ${message}` : message;
       })
       .join("; ");
-    throw new McpError(JsonRpcErrorCode.InvalidParams, `TTD ${mutationName} failed: ${messages}`, {
-      errors: payloadErrors,
-    });
+    // TTD answered (HTTP 200) and refused with a payload error. Still `unknown`,
+    // not `refused`: no TTD source says such a mutation applied nothing
+    // (`graphqlAnswerErrorData`, docs/write-outcome.md).
+    throw new McpError(
+      JsonRpcErrorCode.InvalidParams,
+      `TTD ${mutationName} failed: ${messages}`,
+      graphqlAnswerErrorData({ errors: payloadErrors })
+    );
   }
 
   if (mutationName === "bidListDelete") {
@@ -1030,7 +1038,7 @@ export function assertBidListMutationSucceeded(
       throw new McpError(
         JsonRpcErrorCode.InternalError,
         `TTD bidListDelete did not confirm the deletion (wasDeleted: ${String(wasDeleted)})`,
-        { response: raw }
+        graphqlAnswerErrorData({ response: raw })
       );
     }
   }
