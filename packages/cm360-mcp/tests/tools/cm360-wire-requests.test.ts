@@ -436,6 +436,13 @@ describe("cm360_bulk_update_status → <collection>.get then <collection>.update
       response: current,
     });
 
+    // CM360 answers the update with the written resource.
+    stub.route({
+      method: "PUT",
+      path: `/dfareporting/v5/userprofiles/${PID}/campaigns`,
+      response: (req: WireRequest) => req.body,
+    });
+
     const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         profileId: PID,
@@ -458,6 +465,37 @@ describe("cm360_bulk_update_status → <collection>.get then <collection>.update
     expect(req.body).toEqual({ ...current, archived: true });
     expect(out.successCount).toBe(1);
     expectOneTokenPerApiCall();
+    // The row reports the status it changed, from the GET the write already
+    // makes and CM360's answer (#514).
+    expect(out.results[0]?.changed).toEqual([{ field: "archived", previous: false, new: true }]);
+  });
+
+  it("a row whose PUT fails reports no changed values", async () => {
+    stub.route({
+      method: "GET",
+      path: `/dfareporting/v5/userprofiles/${PID}/campaigns/1`,
+      response: { id: "1", archived: false },
+    });
+    stub.route({
+      method: "PUT",
+      path: `/dfareporting/v5/userprofiles/${PID}/campaigns`,
+      status: 400,
+      response: { error: { code: 400, message: "bad" } },
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        profileId: PID,
+        entityType: "campaign",
+        entityIds: ["1"],
+        status: "ARCHIVED",
+      }),
+      ctx,
+      sdk
+    );
+    // basis: `campaigns.update` — PUT `userprofiles/{userprofilesId}/campaigns`.
+    expect(onlyWrite().method).toBe("PUT");
+    expect(out.results[0]?.success).toBe(false);
+    expect(out.results[0]?.changed).toBeUndefined();
   });
 
   it("placement PAUSED → activeStatus PLACEMENT_STATUS_INACTIVE", async () => {
@@ -500,8 +538,13 @@ describe("cm360_bulk_update_status → <collection>.get then <collection>.update
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run reads each entity, writes nothing and projects the change", async () => {
+    stub.route({
+      method: "GET",
+      path: `/dfareporting/v5/userprofiles/${PID}/campaigns/1`,
+      response: { id: "1", archived: false },
+    });
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         profileId: PID,
         entityType: "campaign",
@@ -512,7 +555,17 @@ describe("cm360_bulk_update_status → <collection>.get then <collection>.update
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // basis: `campaigns.get` — GET `userprofiles/{userprofilesId}/campaigns/{id}`.
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET"]);
+    expect(writes()).toHaveLength(0);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "1",
+        projected: true,
+        changed: [{ field: "archived", previous: false, new: true }],
+      },
+    ]);
   });
 });
 
@@ -587,6 +640,35 @@ describe("cm360_bulk_update_entities → one <collection>.patch per item", () =>
     expect(byId["12"]?.body).toEqual({ active: false, id: "12" });
     expect(out.successCount).toBe(2);
     expectOneTokenPerApiCall();
+    // No read before the write (#514): each row lists the fields it sent, `new`
+    // from CM360's answer (here the default route answers only the id).
+    expect(out.results.map((r) => r.changed)).toEqual([
+      [{ field: "name", new: null }],
+      [{ field: "active", new: null }],
+    ]);
+  });
+
+  it("an applied row lists the written values from CM360's answer; a failed row none", async () => {
+    stub.route({
+      method: "PATCH",
+      path: `/dfareporting/v5/userprofiles/${PID}/creatives`,
+      status: (req: WireRequest) => (req.query.id === "11" ? 400 : 200),
+      response: (req: WireRequest) =>
+        req.query.id === "11"
+          ? { error: { code: 400, message: "bad" } }
+          : { id: "12", name: "Creative 12", active: false },
+    });
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({ profileId: PID, entityType: "creative", items }),
+      ctx,
+      sdk
+    );
+    // basis: `creatives.patch` — PATCH `userprofiles/{userprofilesId}/creatives?id=`.
+    expect(writes()).toHaveLength(2);
+    const byId = Object.fromEntries(out.results.map((r) => [r.entityId, r]));
+    expect(byId["11"]?.success).toBe(false);
+    expect(byId["11"]?.changed).toBeUndefined();
+    expect(byId["12"]?.changed).toEqual([{ field: "active", new: false }]);
   });
 
   it("sends nothing when the confirmation is declined", async () => {
@@ -599,8 +681,17 @@ describe("cm360_bulk_update_entities → one <collection>.patch per item", () =>
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("dry_run reads each item, writes nothing and projects the changes", async () => {
+    stub.route({
+      method: "GET",
+      path: /^\/dfareporting\/v5\/userprofiles\/\d+\/creatives\/1[12]$/,
+      response: (req: WireRequest) => ({
+        id: req.path.split("/").pop(),
+        name: "Old",
+        active: true,
+      }),
+    });
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         profileId: PID,
         entityType: "creative",
@@ -610,7 +701,23 @@ describe("cm360_bulk_update_entities → one <collection>.patch per item", () =>
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // basis: `creatives.get` — GET `userprofiles/{userprofilesId}/creatives/{id}`.
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET", "GET"]);
+    expect(writes()).toHaveLength(0);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "11",
+        projected: true,
+        changed: [{ field: "name", previous: "Old", new: "Creative 11" }],
+      },
+      {
+        index: 1,
+        entityId: "12",
+        projected: true,
+        changed: [{ field: "active", previous: true, new: false }],
+      },
+    ]);
   });
 });
 

@@ -77,6 +77,8 @@ describe("the shipped ledger", () => {
     ["tiktok.smart_plus_objectives", "2026-11-13"],
     ["tiktok.smart_plus_legacy_compat", "2026-11-13"],
     ["tiktok.campaign_copy_task", "2026-12-07"],
+    ["tiktok.app_endpoint_rate_limits", "2026-12-19"],
+    ["tiktok.throttle_suspension", "2026-12-19"],
     ["ttd.bulk_mutation_variable_binding", "2026-10-01"],
     ["ttd.bulk_job_poll_fields", "2026-10-01"],
     ["ttd.bulk_mutation_limits", "2026-10-01"],

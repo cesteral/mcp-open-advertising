@@ -25,6 +25,8 @@ import {
   JsonRpcErrorCode,
   type ReportingErrorData,
   type RateLimiter,
+  calculatePacingStatus,
+  pacingInputProblem,
 } from "@cesteral/shared";
 import {
   QueryCreationError,
@@ -52,8 +54,6 @@ import type {
   DateObject,
   ExponentialBackoffConfig,
 } from "./types.js";
-import { safeDivide, round } from "../../utils/math.js";
-import { daysBetween } from "../../utils/date.js";
 import { withBidManagerApiSpan } from "../../utils/platform.js";
 import { classifyReportError, isNetworkError } from "./retry-policy.js";
 import {
@@ -841,69 +841,59 @@ export class BidManagerService {
     );
 
     const today = getTodayString();
-    const flightStartDate = params.flightStartDate;
-    const flightEndDate = params.flightEndDate;
+    const { flightStartDate, flightEndDate } = params;
 
-    // A flight that has not started has nothing to pace, and querying
-    // [flightStart, today] would send a reversed date range.
-    if (flightStartDate > today) {
-      throw new McpError(
-        JsonRpcErrorCode.InvalidParams,
-        `The flight starts on ${flightStartDate}, after today (${today} UTC); there is no delivery to pace yet.`
-      );
-    }
+    // Rejects the same inputs as every other pacing tool (#519) before any query.
+    const problem = pacingInputProblem({
+      spendToDate: 0,
+      budgetTotal: params.budgetTotal,
+      flightStartDate,
+      flightEndDate,
+    });
+    if (problem) throw new McpError(JsonRpcErrorCode.InvalidParams, problem);
 
-    // Determine the effective end date for metrics (either today or flight end, whichever is earlier)
-    const effectiveEndDate = today < flightEndDate ? today : flightEndDate;
+    // A flight that has not started has no delivery to read, and querying
+    // [flightStart, today] would send a reversed date range: answer
+    // NOT_STARTED (or NOT_APPLICABLE for a zero budget) with no Bid Manager call.
+    const spendToDate =
+      flightStartDate > today
+        ? 0
+        : (
+            await this.getDeliveryMetrics(
+              {
+                advertiserId: params.advertiserId,
+                campaignId: params.campaignId,
+                startDate: flightStartDate,
+                // Today or the flight end, whichever is earlier.
+                endDate: today < flightEndDate ? today : flightEndDate,
+              },
+              runOptions
+            )
+          ).spend;
 
-    // Get delivery metrics from flight start to effective end date
-    const metrics = await this.getDeliveryMetrics(
-      {
-        advertiserId: params.advertiserId,
-        campaignId: params.campaignId,
-        startDate: flightStartDate,
-        endDate: effectiveEndDate,
-      },
-      runOptions
-    );
-
-    // Calculate pacing using safe math utilities
-    const totalDays = daysBetween(flightStartDate, flightEndDate) + 1;
-    const daysPassed = daysBetween(flightStartDate, effectiveEndDate) + 1;
-    const daysRemaining = Math.max(0, totalDays - daysPassed);
-
-    // Use safe division to avoid NaN/Infinity
-    const expectedDeliveryPercent = round(safeDivide(daysPassed, totalDays, 0) * 100, 2);
-    const actualDeliveryPercent = round(safeDivide(metrics.spend, params.budgetTotal, 0) * 100, 2);
-    const pacingRatio = round(safeDivide(actualDeliveryPercent, expectedDeliveryPercent, 0), 4);
-
-    // Simple inline status determination (advanced optimization logic lives in cesteral-mcp)
-    let status: "ON_PACE" | "AHEAD" | "BEHIND" | "SEVERELY_BEHIND";
-    if (pacingRatio >= 0.95 && pacingRatio <= 1.05) {
-      status = "ON_PACE";
-    } else if (pacingRatio > 1.05) {
-      status = "AHEAD";
-    } else if (pacingRatio >= 0.8) {
-      status = "BEHIND";
-    } else {
-      status = "SEVERELY_BEHIND";
-    }
-
-    // Project end spend using safe division
-    const dailySpendRate = safeDivide(metrics.spend, daysPassed, 0);
-    const projectedEndSpend = round(metrics.spend + dailySpendRate * daysRemaining, 2);
+    // The same math and statuses as the twelve `createPacingTool` servers.
+    const result = calculatePacingStatus({
+      spendToDate,
+      budgetTotal: params.budgetTotal,
+      flightStartDate,
+      flightEndDate,
+      today,
+    });
 
     const pacingStatus: PacingStatus = {
       advertiserId: params.advertiserId,
       campaignId: params.campaignId,
       budgetTotal: params.budgetTotal,
-      spendToDate: metrics.spend,
-      expectedDeliveryPercent,
-      actualDeliveryPercent,
-      pacingRatio,
-      status,
-      daysRemaining,
-      projectedEndSpend,
+      spendToDate,
+      expectedDeliveryPercent: result.expectedSpendPercent,
+      actualDeliveryPercent: result.actualSpendPercent,
+      pacingRatio: result.pacingRatio,
+      status: result.status,
+      daysElapsed: result.daysElapsed,
+      daysRemaining: result.daysRemaining,
+      totalDays: result.totalDays,
+      projectedEndSpend: result.projectedEndSpend,
+      warnings: result.warnings,
     };
 
     this.logger.info(

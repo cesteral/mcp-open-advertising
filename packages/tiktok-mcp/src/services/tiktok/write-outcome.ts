@@ -110,7 +110,12 @@ export function tiktokRowFailureOutcome(
   error: unknown,
   dispatched = true
 ): Exclude<BulkRowOutcome, "applied"> {
-  return bulkRowOutcomeOfFailure(error, { dispatched, upstream: tiktokWriteOutcomeOptions(0) });
+  // A row's failing request is its write or a read before it, never one after,
+  // so a local refusal's `notDispatched` marker is the row's own (#503).
+  return bulkRowOutcomeOfFailure(error, {
+    dispatched,
+    upstream: { ...tiktokWriteOutcomeOptions(0), trustNotDispatched: true },
+  });
 }
 
 /** The id TikTok names for something it created, in any of the shapes its create endpoints use. */

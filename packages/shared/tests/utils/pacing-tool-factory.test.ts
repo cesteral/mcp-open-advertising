@@ -1,6 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
-import { createPacingTool } from "../../src/utils/mcp/pacing-tool-factory.js";
+import {
+  createPacingTool,
+  PACING_STATUS_GUIDANCE,
+} from "../../src/utils/mcp/pacing-tool-factory.js";
+import {
+  calculatePacingStatus,
+  isIsoCalendarDate,
+  pacingInputProblem,
+} from "../../src/utils/reporting/pacing.js";
 import { NO_UNTRUSTED_CONTENT } from "../../src/utils/mcp/untrusted-content.js";
 
 const ctx = { requestId: "r" } as never;
@@ -52,7 +60,8 @@ describe("createPacingTool", () => {
     expect(tiktok.description).toBe(
       "Client-side pacing calculator — does NOT call the TikTok API. " +
         "Computes actual vs expected delivery given caller-supplied budget, spend-to-date, and flight dates. " +
-        "To populate spend, first call `tiktok_get_report`."
+        PACING_STATUS_GUIDANCE +
+        " To populate spend, first call `tiktok_get_report`."
     );
   });
 
@@ -139,6 +148,7 @@ describe("createPacingTool", () => {
     expect(result.budget).toEqual({ total: 10000, spent: 2500, remaining: 7500, currency: "EUR" });
     expect(result.flight).toMatchObject({ startDate: "2026-09-01", endDate: "2026-10-31" });
     expect(["ON_PACE", "AHEAD", "BEHIND", "SEVERELY_BEHIND"]).toContain(result.pacing.status);
+    expect(result.warnings).toEqual([]);
     expect(tiktok.outputSchema.safeParse(result).success).toBe(true);
   });
 
@@ -172,9 +182,10 @@ describe("createPacingTool", () => {
       campaignId: "c",
       budget: { total: 1, spent: 1, remaining: 0, currency: "USD" },
       flight: { startDate: "s", endDate: "e", daysElapsed: 1, daysRemaining: 1, totalDays: 2 },
+      warnings: [],
       timestamp: "2026-09-01T00:00:00.000Z",
     };
-    const pacing = (status: "ON_PACE" | "AHEAD" | "BEHIND" | "SEVERELY_BEHIND") => ({
+    const pacing = (status: keyof typeof marker) => ({
       expectedSpendPercent: 50,
       actualSpendPercent: 50,
       pacingRatio: 1,
@@ -186,6 +197,8 @@ describe("createPacingTool", () => {
       AHEAD: "[AHEAD]",
       BEHIND: "[BEHIND]",
       SEVERELY_BEHIND: "[CRITICAL]",
+      NOT_STARTED: "[NOT STARTED]",
+      NOT_APPLICABLE: "[N/A]",
     } as const;
     for (const status of Object.keys(marker) as (keyof typeof marker)[]) {
       const text = tiktok.responseFormatter({ ...base, pacing: pacing(status) })[0]!.text;
@@ -226,58 +239,214 @@ describe("createPacingTool currencyOptional", () => {
   });
 });
 
-describe("createPacingTool strictFlight", () => {
-  const strict = createPacingTool({
-    toolName: "x_get_pacing_status",
-    accountId: { field: "advertiserId", schema: z.string().min(1) },
-    campaignIdSchema: z.string().min(1),
-    platformApi: "the X API",
-    populateGuidance: "Guidance.",
-    strictFlight: true,
-    exampleIds: [
-      { accountId: "1", campaignId: "11" },
-      { accountId: "2", campaignId: "22" },
-    ],
-  });
+describe("strict pacing on every pacing tool (#519)", () => {
   const input = (over: Record<string, unknown>) =>
-    strict.inputSchema.parse({ advertiserId: "1", ...baseInput, ...over });
+    tiktok.inputSchema.parse({ advertiserId: "1", ...baseInput, ...over });
 
   it("reports a flight that has not started as NOT_STARTED, not BEHIND", async () => {
-    const out = await strict.logic(
+    const out = await tiktok.logic(
       input({ flightStartDate: "2999-01-01", flightEndDate: "2999-01-31", spendToDate: 10 }),
       ctx
     );
     expect(out.pacing.status).toBe("NOT_STARTED");
+    expect(out.pacing.pacingRatio).toBe(0);
     expect(out.flight.daysElapsed).toBe(0);
     expect(out.flight.totalDays).toBe(31);
-    expect(strict.outputSchema.safeParse(out).success).toBe(true);
-    expect(strict.responseFormatter(out)[0].text).toContain("NOT STARTED");
+    expect(out.warnings).toEqual([]);
+    expect(tiktok.outputSchema.safeParse(out).success).toBe(true);
+    expect(tiktok.responseFormatter(out)[0]!.text).toContain("[NOT STARTED] Status: NOT_STARTED");
   });
 
-  it("rejects a flight that ends before it starts", async () => {
+  it("reports a zero budget as NOT_APPLICABLE with no warning when nothing was spent", async () => {
+    const out = await tiktok.logic(
+      input({
+        flightStartDate: "2000-01-01",
+        flightEndDate: "2000-01-31",
+        budgetTotal: 0,
+        spendToDate: 0,
+      }),
+      ctx
+    );
+    expect(out.pacing.status).toBe("NOT_APPLICABLE");
+    expect(out.pacing.actualSpendPercent).toBe(0);
+    expect(out.pacing.pacingRatio).toBe(0);
+    expect(out.warnings).toEqual([]);
+    expect(tiktok.outputSchema.safeParse(out).success).toBe(true);
+  });
+
+  it("warns explicitly when a zero budget has positive spend, instead of reporting it behind", async () => {
+    const out = await tiktok.logic(
+      input({
+        flightStartDate: "2000-01-01",
+        flightEndDate: "2000-01-31",
+        budgetTotal: 0,
+        spendToDate: 250,
+      }),
+      ctx
+    );
+    expect(out.pacing.status).toBe("NOT_APPLICABLE");
+    expect(out.warnings).toHaveLength(1);
+    expect(out.warnings[0]!.code).toBe("SPEND_WITHOUT_BUDGET");
+    expect(out.warnings[0]!.message).toMatch(/250/);
+    expect(tiktok.outputSchema.safeParse(out).success).toBe(true);
+    const text = tiktok.responseFormatter(out)[0]!.text;
+    expect(text).toContain("[N/A] Status: NOT_APPLICABLE");
+    expect(text).toContain("Warnings:");
+    expect(text).toContain("[SPEND_WITHOUT_BUDGET]");
+  });
+
+  it("reports a zero budget on a future flight as NOT_APPLICABLE, keeping the warning", async () => {
+    const out = await tiktok.logic(
+      input({
+        flightStartDate: "2999-01-01",
+        flightEndDate: "2999-01-31",
+        budgetTotal: 0,
+        spendToDate: 5,
+      }),
+      ctx
+    );
+    expect(out.pacing.status).toBe("NOT_APPLICABLE");
+    expect(out.warnings.map((w) => w.code)).toEqual(["SPEND_WITHOUT_BUDGET"]);
+  });
+
+  it("rejects a flight that ends before it starts in the input schema", () => {
+    const parsed = tiktok.inputSchema.safeParse({
+      advertiserId: "1",
+      ...baseInput,
+      flightStartDate: "2026-03-31",
+      flightEndDate: "2026-03-01",
+    });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues[0]?.message).toMatch(/before flightStartDate/);
+    expect(parsed.error?.issues[0]?.path).toEqual(["flightEndDate"]);
+  });
+
+  it("rejects dates that match YYYY-MM-DD but are not calendar days", () => {
+    for (const bad of ["2026-02-30", "2026-13-01", "2025-02-29", "2026-04-31", "2026-00-10"]) {
+      expect(
+        tiktok.inputSchema.safeParse({ advertiserId: "1", ...baseInput, flightStartDate: bad })
+          .success,
+        bad
+      ).toBe(false);
+    }
+    expect(
+      tiktok.inputSchema.safeParse({
+        advertiserId: "1",
+        ...baseInput,
+        flightStartDate: "2028-02-29",
+        flightEndDate: "2028-03-31",
+      }).success
+    ).toBe(true);
+  });
+
+  it("rejects negative and non-finite amounts", () => {
+    for (const over of [
+      { spendToDate: -1 },
+      { budgetTotal: -0.01 },
+      { budgetTotal: Number.POSITIVE_INFINITY },
+      { spendToDate: Number.NaN },
+    ]) {
+      expect(
+        tiktok.inputSchema.safeParse({ advertiserId: "1", ...baseInput, ...over }).success
+      ).toBe(false);
+    }
+  });
+
+  it("refuses invalid input as InvalidParams even when the schema is skipped", async () => {
     await expect(
-      strict.logic(input({ flightStartDate: "2026-03-31", flightEndDate: "2026-03-01" }), ctx)
-    ).rejects.toThrow(/before flightStartDate/);
+      tiktok.logic(
+        {
+          advertiserId: "1",
+          ...baseInput,
+          flightStartDate: "2026-03-31",
+          flightEndDate: "2026-03-01",
+          currency: "USD",
+        },
+        ctx
+      )
+    ).rejects.toMatchObject({
+      code: -32602,
+      message: expect.stringMatching(/before flightStartDate/),
+    });
   });
 
-  it("keeps the other statuses for a started flight", async () => {
-    const out = await strict.logic(
+  it("keeps the ratio statuses for a started flight with a budget", async () => {
+    const out = await tiktok.logic(
       input({ flightStartDate: "2000-01-01", flightEndDate: "2000-01-31" }),
       ctx
     );
     expect(out.pacing.status).toBe("SEVERELY_BEHIND");
   });
 
-  it("leaves the default tool's published statuses and behaviour unchanged", async () => {
-    const out = await tiktok.logic(
-      tiktok.inputSchema.parse({
-        advertiserId: "1",
-        ...baseInput,
-        flightStartDate: "2999-01-01",
-        flightEndDate: "2999-01-31",
-      }),
-      ctx
+  it("publishes the two extra statuses and the warnings on every factory tool", () => {
+    for (const tool of [tiktok, meta]) {
+      const out = tool.outputSchema as unknown as z.ZodObject<z.ZodRawShape>;
+      const json = z.toJSONSchema(out) as {
+        properties: { pacing: { properties: { status: { enum: string[] } } } };
+        required: string[];
+      };
+      expect(json.properties.pacing.properties.status.enum).toEqual([
+        "ON_PACE",
+        "AHEAD",
+        "BEHIND",
+        "SEVERELY_BEHIND",
+        "NOT_STARTED",
+        "NOT_APPLICABLE",
+      ]);
+      expect(json.required).toContain("warnings");
+      expect(tool.description).toContain(PACING_STATUS_GUIDANCE);
+    }
+  });
+});
+
+describe("calculatePacingStatus", () => {
+  const base = {
+    spendToDate: 500,
+    budgetTotal: 1000,
+    flightStartDate: "2024-01-01",
+    flightEndDate: "2024-01-31",
+  };
+
+  it("classifies by the ratio of actual to expected spend on a given day", () => {
+    expect(calculatePacingStatus({ ...base, today: "2024-01-16" }).status).toBe("ON_PACE");
+    expect(calculatePacingStatus({ ...base, spendToDate: 800, today: "2024-01-10" }).status).toBe(
+      "AHEAD"
     );
-    expect(out.pacing.status).toBe("BEHIND");
+    expect(calculatePacingStatus({ ...base, spendToDate: 550, today: "2024-01-20" }).status).toBe(
+      "BEHIND"
+    );
+    expect(calculatePacingStatus({ ...base, spendToDate: 200, today: "2024-01-25" }).status).toBe(
+      "SEVERELY_BEHIND"
+    );
+  });
+
+  it("treats the start day itself as started (day 1), and the day before as NOT_STARTED", () => {
+    expect(calculatePacingStatus({ ...base, today: "2024-01-01" }).daysElapsed).toBe(1);
+    expect(calculatePacingStatus({ ...base, today: "2023-12-31" }).status).toBe("NOT_STARTED");
+  });
+
+  it("reports an overspent zero budget as NOT_APPLICABLE, never SEVERELY_BEHIND", () => {
+    const out = calculatePacingStatus({ ...base, budgetTotal: 0, today: "2024-01-16" });
+    expect(out.status).toBe("NOT_APPLICABLE");
+    expect(out.warnings.map((w) => w.code)).toEqual(["SPEND_WITHOUT_BUDGET"]);
+    expect(out.projectedEndSpend).toBeGreaterThan(500);
+  });
+
+  it("throws a RangeError on invalid input", () => {
+    expect(() => calculatePacingStatus({ ...base, flightEndDate: "2023-12-01" })).toThrow(
+      RangeError
+    );
+    expect(() => calculatePacingStatus({ ...base, flightStartDate: "2024-02-30" })).toThrow(
+      /not a calendar date/
+    );
+    expect(() => calculatePacingStatus({ ...base, budgetTotal: -1 })).toThrow(/budgetTotal/);
+  });
+
+  it("names the problem, or nothing for valid input", () => {
+    expect(pacingInputProblem(base)).toBeUndefined();
+    expect(pacingInputProblem({ ...base, spendToDate: Number.NaN })).toMatch(/spendToDate/);
+    expect(isIsoCalendarDate("2024-02-29")).toBe(true);
+    expect(isIsoCalendarDate("2023-02-29")).toBe(false);
+    expect(isIsoCalendarDate("2024-2-1")).toBe(false);
   });
 });

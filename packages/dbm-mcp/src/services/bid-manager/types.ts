@@ -9,6 +9,7 @@
  */
 
 import { z } from "zod";
+import { PACING_STATUS_VALUES, PACING_WARNING_CODES } from "@cesteral/shared";
 
 // =============================================================================
 // ENUMS - Available values for Bid Manager API queries
@@ -344,11 +345,15 @@ export const PacingStatusSchema = z.object({
   budgetTotal: z.number().min(0),
   spendToDate: z.number().min(0),
   expectedDeliveryPercent: z.number().min(0).max(100),
-  actualDeliveryPercent: z.number().min(0).max(100),
+  // Not capped at 100: spend can exceed the budget.
+  actualDeliveryPercent: z.number().min(0),
   pacingRatio: z.number().min(0), // actual / expected
-  status: z.enum(["ON_PACE", "AHEAD", "BEHIND", "SEVERELY_BEHIND"]),
+  status: z.enum(PACING_STATUS_VALUES),
+  daysElapsed: z.number().int().min(0),
   daysRemaining: z.number().int().min(0),
+  totalDays: z.number().int().min(1),
   projectedEndSpend: z.number().min(0),
+  warnings: z.array(z.object({ code: z.enum(PACING_WARNING_CODES), message: z.string() })),
 });
 export type PacingStatus = z.infer<typeof PacingStatusSchema>;
 

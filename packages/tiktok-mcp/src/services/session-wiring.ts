@@ -8,7 +8,7 @@ import {
   TikTokRefreshTokenAdapter,
   type TikTokAuthAdapter,
 } from "../auth/tiktok-auth-adapter.js";
-import { rateLimiter } from "../utils/platform.js";
+import { appRateLimiter, rateLimiter } from "../utils/platform.js";
 import { createSessionServices, type SessionServices } from "./session-services.js";
 
 /** The one place session services are built, for stdio and every HTTP session path. */
@@ -26,7 +26,8 @@ export function buildSessionServices(
       apiVersion: cfg.tiktokApiVersion,
     },
     logger,
-    rateLimiter
+    rateLimiter,
+    appRateLimiter
   );
 }
 

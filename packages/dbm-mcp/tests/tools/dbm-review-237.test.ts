@@ -127,22 +127,38 @@ describe("dbm review #13: reversed date ranges are rejected before any query", (
     expect(JSON.stringify(result.error.issues)).toContain("is before");
   });
 
-  it("pacing refuses a flight that has not started without creating a query", async () => {
+  // #519: a flight that has not started reports NOT_STARTED, like every other
+  // pacing tool, and still creates no query.
+  it("pacing reports a flight that has not started as NOT_STARTED without creating a query", async () => {
     const client = {
       queries: { create: vi.fn(), run: vi.fn(), delete: vi.fn(), reports: { get: vi.fn() } },
     };
     const logger: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
     const service = new BidManagerService({} as any, logger, client as any);
-    await expect(
-      service.getPacingStatus({
-        advertiserId: "1",
-        campaignId: "2",
-        budgetTotal: 100,
-        flightStartDate: "2999-01-01",
-        flightEndDate: "2999-01-31",
-      })
-    ).rejects.toThrow(/no delivery to pace yet/);
+    const result = await service.getPacingStatus({
+      advertiserId: "1",
+      campaignId: "2",
+      budgetTotal: 100,
+      flightStartDate: "2999-01-01",
+      flightEndDate: "2999-01-31",
+    });
+    expect(result.status).toBe("NOT_STARTED");
+    expect(result.spendToDate).toBe(0);
+    expect(result.daysElapsed).toBe(0);
+    expect(result.totalDays).toBe(31);
+    expect(result.warnings).toEqual([]);
     expect(client.queries.create).not.toHaveBeenCalled();
+  });
+
+  it("pacing rejects a date that is not a calendar day", () => {
+    const parsed = GetPacingStatusInputSchema.safeParse({
+      advertiserId: "1",
+      campaignId: "2",
+      budgetTotal: 1,
+      flightStartDate: "2026-02-30",
+      flightEndDate: "2026-03-31",
+    });
+    expect(parsed.success).toBe(false);
   });
 });
 
@@ -171,6 +187,7 @@ describe("dbm review #15: pacing is not real-time and not always in dollars", ()
           status: "AHEAD",
           projectedEndSpend: 1120,
         },
+        warnings: [],
         timestamp: "2026-02-10T00:00:00.000Z",
       },
       {} as any
@@ -202,6 +219,7 @@ describe("dbm review #15: pacing is not real-time and not always in dollars", ()
           status: "AHEAD",
           projectedEndSpend: 1120,
         },
+        warnings: [],
         timestamp: "2026-02-10T00:00:00.000Z",
       },
       {} as any

@@ -105,7 +105,9 @@ describe("TtdService advanced methods", () => {
 
       const result = await service.bulkUpdateStatus("adGroup", ["ag1"], "Paused");
 
-      expect(result.results).toEqual([{ entityId: "ag1", success: true, outcome: "applied" }]);
+      expect(result.results).toEqual([
+        { entityId: "ag1", success: true, outcome: "applied", entity: { AdGroupId: "ag1" } },
+      ]);
       expect(httpClient.fetch).toHaveBeenCalledTimes(1);
       expect(httpClient.fetch.mock.calls[0][0]).toBe("/adgroup");
       expect(httpClient.fetch.mock.calls[0][2].method).toBe("PUT");

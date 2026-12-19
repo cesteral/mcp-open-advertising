@@ -1377,6 +1377,48 @@ describe("BidManagerService", () => {
 
       expect(result.status).toBe("SEVERELY_BEHIND");
     });
+
+    // #519: a zero budget has no pacing answer. Spend against it is reported
+    // as an explicit warning, not as SEVERELY_BEHIND.
+    it("reports a zero budget with spend as NOT_APPLICABLE with a warning", async () => {
+      vi.setSystemTime(new Date("2024-01-16T12:00:00Z"));
+
+      setupFullLifecycleMocks(mockClient);
+      (parseCSVToDeliveryMetrics as any).mockReturnValue({
+        impressions: 10000,
+        clicks: 200,
+        spend: 500,
+        conversions: 50,
+        revenue: 1000,
+      });
+
+      const result = await withAdvancedTimers(() =>
+        service.getPacingStatus({
+          advertiserId: "adv-123",
+          campaignId: "camp-456",
+          budgetTotal: 0,
+          flightStartDate: "2024-01-01",
+          flightEndDate: "2024-01-31",
+        })
+      );
+
+      expect(result.status).toBe("NOT_APPLICABLE");
+      expect(result.spendToDate).toBe(500);
+      expect(result.actualDeliveryPercent).toBe(0);
+      expect(result.warnings.map((w) => w.code)).toEqual(["SPEND_WITHOUT_BUDGET"]);
+    });
+
+    it("rejects a flight that ends before it starts before creating any query", async () => {
+      await expect(
+        service.getPacingStatus({
+          advertiserId: "adv-123",
+          campaignId: "camp-456",
+          budgetTotal: 1000,
+          flightStartDate: "2024-01-31",
+          flightEndDate: "2024-01-01",
+        })
+      ).rejects.toThrow(/before flightStartDate/);
+    });
   });
 
   // =========================================================================

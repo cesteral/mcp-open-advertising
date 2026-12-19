@@ -116,4 +116,12 @@ describe("create requirements", () => {
   it("a duplicate keeps Objective, which TTD wants with the channel and goal", () => {
     expect(buildDuplicateCreateBody("campaign", goals)).toEqual(goals);
   });
+
+  it("a duplicate keeps the source's daily budget", () => {
+    const DailyBudget = { Amount: 0.03, CurrencyCode: "EUR" };
+    expect(buildDuplicateCreateBody("campaign", { ...goals, DailyBudget })).toEqual({
+      ...goals,
+      DailyBudget,
+    });
+  });
 });

@@ -22,6 +22,9 @@ import {
   bulkWriteOutcome,
   withWriteFailureOutcome,
   BulkOperationResultWithOutcomeSchema,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
 } from "@cesteral/shared";
 import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
@@ -33,6 +36,7 @@ import type {
   DispatchedCapability,
   DryRunValidationError,
   CesteralWriteToolAnnotations,
+  BulkProjectedRow,
 } from "@cesteral/shared";
 
 const TOOL_NAME = "cm360_bulk_update_status";
@@ -42,7 +46,7 @@ const TOOL_TITLE = "Bulk Update CM360 Entity Status";
 const EFFECT_KIND = "entity_statuses_updated";
 const TOOL_DESCRIPTION = `Batch update the status of multiple CM360 entities.
 
-Each entity is fetched and then written back whole (GET + PUT, because CM360's PUT replaces the entity), so every entity costs two calls. Calls are paced by the per-user rate limit (\`CM360_RATE_LIMIT_PER_MINUTE\`, default 5/min, shared by every profile of the authenticated user). A batch that cannot clear that limit within the 2-minute queue budget is refused before anything is sent, and the error carries \`itemsThatFit\` and \`retryAfterMs\`. At the default limit, 7 entities fit when nothing else is queued. Preview change checks a batch against that limit before anything is sent. The schema accepts up to 50 IDs.
+Each entity is fetched and then written back whole (GET + PUT, because CM360's PUT replaces the entity), so every entity costs two calls. Each row reports the status fields it changed (\`changed\`: field, previous, new); Preview change reads each entity (one call each) and lists the changes under \`projectedRows\`. Calls are paced by the per-user rate limit (\`CM360_RATE_LIMIT_PER_MINUTE\`, default 5/min, shared by every profile of the authenticated user). A batch that cannot clear that limit within the 2-minute queue budget is refused before anything is sent, and the error carries \`itemsThatFit\` and \`retryAfterMs\`. At the default limit, 7 entities fit when nothing else is queued. Preview change checks a batch against that limit before anything is sent. The schema accepts up to 50 IDs.
 
 Supported mappings:
 - campaign: ACTIVE, ARCHIVED
@@ -73,7 +77,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the CM360 API. No statuses are changed."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation or writing. No statuses are changed."
       ),
   })
   .describe("Parameters for bulk status update");
@@ -88,9 +92,18 @@ export const BulkUpdateStatusOutputSchema = z
       .array(
         BulkOperationResultWithOutcomeSchema.omit({ entity: true }).extend({
           entityId: z.string(),
+          ...rowChangedValuesShape,
         })
       )
-      .describe("Per-entity results"),
+      .describe(
+        "Per-entity results. An applied row lists the status fields it changed under `changed` (`archived`, `active` or `activeStatus` by entity type; previous from the GET the write already makes, new from CM360's answer), `[]` when the entity already had that status; a failed row has none."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, the status fields it would change (`[]` when it already has that status), or `error` when its id is invalid or it could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No statuses were changed."
@@ -148,12 +161,13 @@ async function runBulkUpdateStatus(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input, cm360Service.quotaUser);
+    const { dryRun, projectedRows } = await buildBulkEffectDryRun(input, cm360Service, context);
     return {
       confirmed: true,
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -209,10 +223,18 @@ async function runBulkUpdateStatus(
 
   let updated = 0;
   let failed = 0;
+  // A row reports the status fields it changed (#514), from the read the
+  // write already makes and CM360's answer.
+  const statusFields = statusFieldsOf(entityType, input.status);
   const results: BulkUpdateStatusOutput["results"] = bulkResults.map((r) => {
     if (r.success) {
       updated++;
-      return { entityId: r.entityId, success: true, outcome: r.outcome };
+      return {
+        entityId: r.entityId,
+        success: true,
+        outcome: r.outcome,
+        ...(r.previous ? buildChangedValues(r.previous, r.entity, statusFields) : {}),
+      };
     }
     failed++;
     return { entityId: r.entityId, success: false, outcome: r.outcome, error: r.error };
@@ -243,40 +265,78 @@ async function runBulkUpdateStatus(
 }
 
 /**
- * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
- * entity ID must be non-empty) and projects the would-be effect (an N-entity
- * status change to one target status). CM360 has no native bulk validate, so
- * both axes are symbolic. Also projects the batch against the rate limiter
- * (read-only) so a batch the execute path would refuse as
- * `BULK_EXCEEDS_CAPACITY` fails here too. No I/O.
+ * Effect dry-run for `bulk_update_status`. Validates the batch (every entity ID
+ * must be non-empty, the status mapped for the type), projects it against the
+ * rate limiter (read-only) so a batch the execute path would refuse as
+ * `BULK_EXCEEDS_CAPACITY` fails here too, then reads each valid entity (GET
+ * only, one call each on the same per-user limit) to project its status
+ * change (`projectedRows`). CM360 has no native bulk validate, so validation
+ * and the effect are symbolic. A batch that fails the status or capacity check
+ * is not read.
  */
-function buildBulkEffectDryRun(
+async function buildBulkEffectDryRun(
   input: BulkUpdateStatusInput,
-  quotaUser: string
-): EffectDryRunResult {
+  cm360Service: ReturnType<typeof resolveSessionServices>["cm360Service"],
+  context: RequestContext
+): Promise<{ dryRun: EffectDryRunResult; projectedRows: BulkProjectedRow[] }> {
   const validationErrors: DryRunValidationError[] = [];
-  input.entityIds.forEach((id, i) => {
-    if (!id || id.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] must be a non-empty entity ID`,
-        field: `entityIds.${i}`,
-      });
-    }
-  });
+  const entityType = input.entityType as CM360EntityType;
   // Parity with the execute path's refusal of an unmapped status.
-  const statusError = unsupportedStatusError(input.entityType as CM360EntityType, input.status);
-  if (statusError) {
-    validationErrors.push({ code: "UNSUPPORTED_STATUS", message: statusError, field: "status" });
-  }
+  const statusError = unsupportedStatusError(entityType, input.status);
   // Parity with the execute path's assertCM360BulkCapacity refusal.
   const capacityError = cm360BulkCapacityDryRunError(
     TOOL_NAME,
     "status",
-    quotaUser,
+    cm360Service.quotaUser,
     input.entityIds.length,
     "entityIds"
   );
+  const statusFields = statusError ? [] : statusFieldsOf(entityType, input.status);
+  const projectedRows: BulkProjectedRow[] = [];
+  for (const [i, id] of input.entityIds.entries()) {
+    if (!id || id.trim().length === 0) {
+      const message = `entityIds[${i}] must be a non-empty entity ID`;
+      validationErrors.push({ code: "INVALID_ENTITY_ID", message, field: `entityIds.${i}` });
+      projectedRows.push({ index: i, projected: true, error: message });
+      continue;
+    }
+    if (statusError || capacityError) {
+      projectedRows.push({
+        index: i,
+        entityId: id,
+        projected: true,
+        error: statusError
+          ? "not read: the status is not supported for this entity type"
+          : "not read: the batch exceeds the rate limiter's capacity",
+      });
+      continue;
+    }
+    try {
+      const current = (await cm360Service.getEntity(
+        entityType,
+        input.profileId,
+        id,
+        context
+      )) as Record<string, unknown>;
+      projectedRows.push({
+        index: i,
+        entityId: id,
+        projected: true,
+        ...buildChangedValues(
+          current,
+          applyStatusUpdate(entityType, current, input.status),
+          statusFields
+        ),
+      });
+    } catch (err: any) {
+      const message = `Could not read ${input.entityType} ${id}: ${err?.message ?? String(err)}`;
+      validationErrors.push({ code: "ENTITY_READ_FAILED", message, field: `entityIds.${i}` });
+      projectedRows.push({ index: i, entityId: id, projected: true, error: message });
+    }
+  }
+  if (statusError) {
+    validationErrors.push({ code: "UNSUPPORTED_STATUS", message: statusError, field: "status" });
+  }
   if (capacityError) validationErrors.push(capacityError);
 
   const expectedEffect: EffectResult = {
@@ -288,7 +348,7 @@ function buildBulkEffectDryRun(
     },
   };
 
-  return assertGovernedEffectDryRun(
+  const dryRun = assertGovernedEffectDryRun(
     {
       wouldSucceed: validationErrors.length === 0,
       validationErrors,
@@ -299,6 +359,16 @@ function buildBulkEffectDryRun(
     TOOL_NAME,
     { requiresValidation: true, requiresSimulation: true }
   );
+  return { dryRun, projectedRows };
+}
+
+/**
+ * The fields {@link applyStatusUpdate} writes for this entity type and
+ * status (it sets the same ones whatever the entity holds). Throws for an
+ * unmapped pair, like the mapping itself.
+ */
+function statusFieldsOf(entityType: CM360EntityType, status: string): string[] {
+  return Object.keys(applyStatusUpdate(entityType, {}, status));
 }
 
 /**
@@ -377,6 +447,9 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          ((result.projectedRows ?? []).length > 0
+            ? `\n\nProjected changes (NOT applied; a preview only):\n${JSON.stringify(result.projectedRows, null, 2)}`
+            : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -460,7 +533,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -183,26 +183,28 @@ describe("TikTokHttpClient", () => {
   });
 
   describe("retry behavior", () => {
-    it("retries on rate limit error code 40100", async () => {
-      mockTikTokErrorResponse(40100, "Rate limit exceeded");
+    it.each([40100, 40016])(
+      "does not re-send after app-level throttle code %i: TikTok suspends the endpoint for minutes (#503)",
+      async (code) => {
+        mockTikTokErrorResponse(code, "Requests made too frequently");
+        mockTikTokSuccessResponse({ list: [] });
+
+        await expect(client.get("/open_api/v1.3/campaign/get/")).rejects.toMatchObject({
+          code: -32003,
+          data: { tiktokCode: code, retryable: false, rejectedWithoutProcessing: true },
+        });
+        expect(mockFetchWithTimeout).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it.each([40132, 40133])("retries on documented throttle code %i (#506)", async (code) => {
+      mockTikTokErrorResponse(code, "Requests made too frequently");
       mockTikTokSuccessResponse({ list: [] });
 
       const result = await client.get("/open_api/v1.3/campaign/get/");
       expect(result).toEqual({ list: [] });
       expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
     });
-
-    it.each([40016, 40132, 40133])(
-      "retries on documented throttle code %i (#506)",
-      async (code) => {
-        mockTikTokErrorResponse(code, "Requests made too frequently");
-        mockTikTokSuccessResponse({ list: [] });
-
-        const result = await client.get("/open_api/v1.3/campaign/get/");
-        expect(result).toEqual({ list: [] });
-        expect(mockFetchWithTimeout).toHaveBeenCalledTimes(2);
-      }
-    );
 
     it("retries on HTTP 500 errors", async () => {
       mockHttpErrorResponse(500);
@@ -312,10 +314,10 @@ describe("TikTokHttpClient", () => {
 
     it("maps rate limit codes to RateLimited", async () => {
       // Need 4 errors: initial attempt + 3 retries (MAX_RETRIES = 3)
-      mockTikTokErrorResponse(40100, "Rate limit");
-      mockTikTokErrorResponse(40100, "Rate limit");
-      mockTikTokErrorResponse(40100, "Rate limit");
-      mockTikTokErrorResponse(40100, "Rate limit");
+      mockTikTokErrorResponse(40132, "Rate limit");
+      mockTikTokErrorResponse(40132, "Rate limit");
+      mockTikTokErrorResponse(40132, "Rate limit");
+      mockTikTokErrorResponse(40132, "Rate limit");
 
       try {
         await client.get("/open_api/v1.3/campaign/get/");

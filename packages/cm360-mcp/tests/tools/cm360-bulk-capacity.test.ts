@@ -193,15 +193,22 @@ describe("cm360_bulk_update_status (GET + PUT per entity)", () => {
       expect.objectContaining({ code: "BULK_EXCEEDS_CAPACITY", field: "entityIds" }),
     ]);
     expect(refused.dryRun?.validationErrors[0]?.message).toContain("7 item(s) fit");
+    // A refused dry run reads nothing, and the projection reserved nothing.
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rateLimiter.getRemainingTokens(`cm360:user:${QUOTA_USER}`)).toBe(5);
 
-    const fits = await bulkUpdateStatusLogic(input(7, true) as any, ctx, sdk);
+    // A batch that fits is read, one GET per entity (#514), on the same limit.
+    const pending = bulkUpdateStatusLogic(input(7, true) as any, ctx, sdk);
+    await vi.advanceTimersByTimeAsync(120_000);
+    const fits = await pending;
     expect(fits.dryRun?.wouldSucceed).toBe(true);
     expect(fits.dryRun?.validationErrors).toEqual([]);
-
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fits.projectedRows).toHaveLength(7);
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(
+      fetchMock.mock.calls.every((call: any[]) => !call[2]?.method || call[2].method === "GET")
+    ).toBe(true);
     expect(mockElicitStatus).not.toHaveBeenCalled();
-    // The projection reserved nothing.
-    expect(rateLimiter.getRemainingTokens(`cm360:user:${QUOTA_USER}`)).toBe(5);
   });
 });
 
@@ -232,9 +239,16 @@ describe("cm360_bulk_update_entities (one PATCH per item)", () => {
     expect(refused.dryRun?.validationErrors).toEqual([
       expect.objectContaining({ code: "BULK_EXCEEDS_CAPACITY", field: "items" }),
     ]);
-    const fits = await bulkUpdateEntitiesLogic(input(15, true) as any, ctx, sdk);
-    expect(fits.dryRun?.wouldSucceed).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+    // A batch that fits is read, one GET per item (#514), on the same limit.
+    const pending = bulkUpdateEntitiesLogic(input(15, true) as any, ctx, sdk);
+    await vi.advanceTimersByTimeAsync(240_000);
+    const fits = await pending;
+    expect(fits.dryRun?.wouldSucceed).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
+    expect(
+      fetchMock.mock.calls.every((call: any[]) => !call[2]?.method || call[2].method === "GET")
+    ).toBe(true);
   });
 });
 

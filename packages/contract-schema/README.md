@@ -36,6 +36,14 @@ package owns _the shape of what gets governed_:
   when its own checks refuse the input first. `effectDryRunResultSchema` is
   unchanged, so a reader parsing such a tool's `dryRun` with it reads a native
   verdict as malformed; parse with the new schema.
+- **Per-row changed values** (2.12.0) — `changedValueSchema`,
+  `rowChangedValuesShape` and `bulkProjectedRowSchema`: how a bulk or bid-adjust
+  row reports `{ field, previous, new }`, on a real write's `results[]` and on a
+  dry run's `projectedRows[]` (the servers publish these exact schemas, through
+  `@cesteral/shared`). Readers parse a whole response with `bulkDryRunRowsSchema`
+  (`projectedRows`, absent on a connector that has not adopted it) and
+  `bulkAppliedRowsSchema` (`results[]`, with `index` where the tool carries it).
+  A row with no `changed` failed or was not read: never treat it as applied.
 - **Write outcome** — `writeOutcomeSchema` / `WRITE_OUTCOME_VERSION`: whether a
   write was applied, refused with evidence, or is unknown. `writeOutcomeSchema` is
   the shape a tool advertises in its `outputSchema` (unchanged since 2.4.0);

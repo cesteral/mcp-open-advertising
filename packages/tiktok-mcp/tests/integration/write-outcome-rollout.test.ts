@@ -385,7 +385,7 @@ describe("a throttle TikTok answers as a 200 envelope", () => {
       path: `${V}/campaign/create/`,
       respond: () =>
         n++ === 0
-          ? envelopeError(40100, "Too frequent")()
+          ? envelopeError(40132, "Too frequent")()
           : okAnswer({ campaign_id: "1800000000000001" })(),
     });
 
@@ -396,7 +396,7 @@ describe("a throttle TikTok answers as a 200 envelope", () => {
   });
 
   it("is refused when every attempt is throttled: TikTok documents a throttled call as not run (#493)", async () => {
-    h.route({ method: "POST", path: `${V}/campaign/create/`, respond: envelopeError(40100) });
+    h.route({ method: "POST", path: `${V}/campaign/create/`, respond: envelopeError(40132) });
 
     const result = await create();
 
@@ -405,7 +405,7 @@ describe("a throttle TikTok answers as a 200 envelope", () => {
     expect(outcome.state).toBe("refused");
     expect(outcome.evidence).toMatchObject({
       kind: "upstream_envelope_rejection",
-      platformCode: 40100,
+      platformCode: 40132,
     });
   });
 
@@ -414,7 +414,7 @@ describe("a throttle TikTok answers as a 200 envelope", () => {
     h.route({
       method: "POST",
       path: `${V}/campaign/create/`,
-      respond: () => (n++ === 0 ? envelopeError(40100)() : envelopeError(40002)()),
+      respond: () => (n++ === 0 ? envelopeError(40132)() : envelopeError(40002)()),
     });
 
     const result = await create();

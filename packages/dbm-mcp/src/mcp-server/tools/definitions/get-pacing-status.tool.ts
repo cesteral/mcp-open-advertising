@@ -10,13 +10,23 @@ import {
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, ToolDefinition } from "@cesteral/shared";
-import { NO_UNTRUSTED_CONTENT, UNKNOWN_CURRENCY } from "@cesteral/shared";
-import { daysBetween, refineDateOrder } from "../../../utils/date.js";
+import {
+  NO_UNTRUSTED_CONTENT,
+  UNKNOWN_CURRENCY,
+  PACING_STATUS_VALUES,
+  PACING_WARNING_CODES,
+  PACING_STATUS_GUIDANCE,
+  PACING_STATUS_MARKER,
+  formatPacingWarnings,
+  isIsoCalendarDate,
+} from "@cesteral/shared";
+import { refineDateOrder } from "../../../utils/date.js";
 
 const TOOL_NAME = "dbm_get_pacing_status";
 const TOOL_TITLE = "Get Pacing Status";
 const TOOL_DESCRIPTION =
-  "Get pacing status for a campaign (actual vs expected delivery) from Bid Manager report data, which lags real time by hours. Requires budget and flight dates as inputs; amounts are in the caller's currency.";
+  "Get pacing status for a campaign (actual vs expected delivery) from Bid Manager report data, which lags real time by hours. Requires budget and flight dates as inputs; amounts are in the caller's currency. " +
+  PACING_STATUS_GUIDANCE;
 
 /**
  * Input schema
@@ -29,10 +39,12 @@ export const GetPacingStatusInputSchema = z
     flightStartDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format")
+      .refine(isIsoCalendarDate, "Date must be a real calendar day")
       .describe("Campaign flight start date (YYYY-MM-DD)"),
     flightEndDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format")
+      .refine(isIsoCalendarDate, "Date must be a real calendar day")
       .describe("Campaign flight end date (YYYY-MM-DD)"),
     // Never default to USD: amounts are in the advertiser's currency, which the
     // caller may not state. Same rule as the shared pacing factory's
@@ -71,10 +83,13 @@ export const GetPacingStatusOutputSchema = z
       expectedSpendPercent: z.number(),
       actualSpendPercent: z.number(),
       pacingRatio: z.number().describe("actual / expected (1.0 = on pace)"),
-      status: z.enum(["ON_PACE", "AHEAD", "BEHIND", "SEVERELY_BEHIND"]),
+      status: z.enum(PACING_STATUS_VALUES),
       projectedEndSpend: z.number(),
     }),
     cleanup: QueryCleanupSchema.optional(),
+    warnings: z
+      .array(z.object({ code: z.enum(PACING_WARNING_CODES), message: z.string() }))
+      .describe("Conditions to check before acting on the status. Empty when there are none."),
     timestamp: z.string().datetime(),
   })
   .describe("Campaign pacing status result");
@@ -107,12 +122,6 @@ export async function getPacingStatusLogic(
     queryCleanup.options
   );
 
-  // Calculate flight details
-  const totalDays = daysBetween(input.flightStartDate, input.flightEndDate) + 1;
-  const today = new Date().toISOString().split("T")[0];
-  const effectiveEndDate = today < input.flightEndDate ? today : input.flightEndDate;
-  const daysElapsed = daysBetween(input.flightStartDate, effectiveEndDate) + 1;
-
   return {
     advertiserId: input.advertiserId,
     campaignId: input.campaignId,
@@ -125,9 +134,9 @@ export async function getPacingStatusLogic(
     flight: {
       startDate: input.flightStartDate,
       endDate: input.flightEndDate,
-      daysElapsed,
+      daysElapsed: pacingStatus.daysElapsed,
       daysRemaining: pacingStatus.daysRemaining,
-      totalDays,
+      totalDays: pacingStatus.totalDays,
     },
     pacing: {
       expectedSpendPercent: pacingStatus.expectedDeliveryPercent,
@@ -137,6 +146,7 @@ export async function getPacingStatusLogic(
       projectedEndSpend: pacingStatus.projectedEndSpend,
     },
     cleanup: queryCleanup.get(),
+    warnings: pacingStatus.warnings,
     timestamp: new Date().toISOString(),
   };
 }
@@ -148,14 +158,7 @@ export function getPacingStatusResponseFormatter(
   result: GetPacingStatusOutput,
   _input: GetPacingStatusInput
 ): McpTextContent[] {
-  const statusEmoji =
-    result.pacing.status === "ON_PACE"
-      ? "[OK]"
-      : result.pacing.status === "AHEAD"
-        ? "[AHEAD]"
-        : result.pacing.status === "BEHIND"
-          ? "[BEHIND]"
-          : "[CRITICAL]";
+  const statusEmoji = PACING_STATUS_MARKER[result.pacing.status];
   // Amounts are in the caller's `currency` (advertiser currency), not always
   // dollars: print the ISO code rather than a hard-coded "$" (as ttd-mcp does),
   // and no code at all when it is unknown.
@@ -183,7 +186,7 @@ Pacing Analysis:
 • Expected Spend: ${result.pacing.expectedSpendPercent.toFixed(1)}%
 • Actual Spend: ${result.pacing.actualSpendPercent.toFixed(1)}%
 • Pacing Ratio: ${result.pacing.pacingRatio.toFixed(2)}x
-• Projected End Spend: ${money(result.pacing.projectedEndSpend.toFixed(2))}`,
+• Projected End Spend: ${money(result.pacing.projectedEndSpend.toFixed(2))}${formatPacingWarnings(result.warnings)}`,
     },
   ];
 }

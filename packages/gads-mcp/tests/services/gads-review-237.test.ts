@@ -91,6 +91,7 @@ describe("gads review #16: pacing prints the caller's currency, not a hard-coded
           status: "AHEAD",
           projectedEndSpend: 1120,
         },
+        warnings: [],
         timestamp: "2026-02-10T00:00:00.000Z",
       } as any,
       {} as any

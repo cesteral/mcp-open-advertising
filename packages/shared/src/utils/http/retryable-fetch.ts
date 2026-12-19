@@ -68,6 +68,14 @@ export interface RetryableRequestOptions {
    */
   getHeaders: () => Promise<Record<string, string>>;
   /**
+   * Called before each attempt, first retry included, before the headers are
+   * built and before the request leaves: a client-side quota check that every
+   * request (re-sends too) must pass (TikTok's app-wide limiter, #503). It may
+   * wait; it may throw to stop the call, and the error propagates as thrown,
+   * so a refusal on the first attempt means nothing was sent.
+   */
+  beforeAttempt?: (attempt: number) => Promise<void>;
+  /**
    * Map an HTTP error status + body to a JsonRpcErrorCode.
    * If not provided, uses a sensible default mapping.
    */
@@ -564,6 +572,7 @@ export async function executeWithRetry(
   const timeBudget = getTimeBudget();
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (options.beforeAttempt) await options.beforeAttempt(attempt);
     // Auth headers may fetch a token: this call's wait for it is bounded by the
     // budget (the refresh itself is not), and it is never a dispatch.
     const headers = await awaitWithinBudget(runInHeadersScope(() => getHeaders()));

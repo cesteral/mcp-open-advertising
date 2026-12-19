@@ -33,7 +33,22 @@ import type { BulkRowOutcome, WriteOutcome } from "@cesteral/contract-schema";
 import { McpError } from "../mcp-errors.js";
 import { ConfirmationRequired } from "./confirmation-rounds.js";
 import { EARLIER_ATTEMPT_MAY_HAVE_APPLIED } from "../http/retryable-fetch.js";
-import { getRecordedUpstreamRequests } from "../observability/http-request-recorder.js";
+import {
+  MAX_RECORDED_UPSTREAM_REQUESTS,
+  getRecordedUpstreamRequests,
+} from "../observability/http-request-recorder.js";
+
+/**
+ * `McpError.data` marker: this error was raised by a check in the connector
+ * itself (a local rate limiter, a quota hold) before the request it guards was
+ * sent, so that request never left (#503). {@link classifyUpstreamWriteError}
+ * reads it as `refused` (`pre_dispatch`) only when it can also see that no
+ * request that could write was sent since the write began: a marker on a read
+ * made AFTER the write (a re-read, a currency lookup) says nothing about the
+ * write, which stays `unknown`. Set it only where the throw site is before the
+ * guarded request's first byte.
+ */
+export const NOT_DISPATCHED = "notDispatched";
 import {
   DEADLINE_AFTER_DISPATCH,
   DEADLINE_BEFORE_DISPATCH,
@@ -119,6 +134,13 @@ export interface UpstreamWriteErrorOptions {
    * request id to a write that returned none.
    */
   sinceRecord?: number;
+  /**
+   * The failing request is the write's only request, or its last (a bulk row,
+   * whose rows run concurrently, so the recorder cannot tell one row's requests
+   * from another's): a {@link NOT_DISPATCHED} marker is trusted without checking
+   * the recorder. Leave it unset where anything is sent after the write.
+   */
+  trustNotDispatched?: boolean;
 }
 
 /** The recorder's position now. Take it just before the write's upstream call. */
@@ -198,6 +220,12 @@ export function classifyUpstreamWriteError(
     }
   }
 
+  if (
+    data?.[NOT_DISPATCHED] === true &&
+    (options.trustNotDispatched === true || !writeRequestRecordedSince(options.sinceRecord ?? 0))
+  ) {
+    return refusedBeforeDispatch(error);
+  }
   if (httpStatus === undefined) {
     return writeOutcomeUnknown(
       "No upstream answer: the request may have been applied (timeout, network error, or a failure before the answer was read)",
@@ -274,6 +302,21 @@ export function classifyUpstreamWriteError(
     },
     ...(operationId ? { operationId } : {}),
   };
+}
+
+/**
+ * Whether this tool call recorded, at or after position `since`, a request that
+ * could have written: any method but GET and HEAD (a POST that only reads counts
+ * too, which errs toward `unknown`). Outside a tool call nothing is recorded.
+ */
+function writeRequestRecordedSince(since: number): boolean {
+  const records = getRecordedUpstreamRequests();
+  // A full recorder has dropped its oldest entries, so positions have moved and
+  // a write may be among the dropped: assume one was sent.
+  if (records.length >= MAX_RECORDED_UPSTREAM_REQUESTS) return true;
+  return records
+    .slice(since)
+    .some((record) => !["GET", "HEAD"].includes(record.method.toUpperCase()));
 }
 
 /**
