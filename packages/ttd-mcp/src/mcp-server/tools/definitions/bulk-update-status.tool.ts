@@ -19,7 +19,12 @@ import {
   bulkWriteOutcome,
   refusedBeforeDispatch,
   withWriteFailureOutcome,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  buildWrittenValues,
 } from "@cesteral/shared";
+import { ttdStatusFields } from "../../../services/ttd/ttd-service.js";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
   McpTextContent,
@@ -30,6 +35,7 @@ import type {
   DispatchedCapability,
   DryRunValidationError,
   CesteralWriteToolAnnotations,
+  BulkProjectedRow,
 } from "@cesteral/shared";
 
 const TOOL_NAME = "ttd_bulk_update_status";
@@ -46,7 +52,7 @@ const TOOL_DESCRIPTION = `Batch update the availability status for multiple The 
 - \`Paused\` — ad groups only: switches them off (\`IsEnabled: false\`). TTD has no paused state for campaigns or other types; to stop a campaign, pause its ad groups
 - \`Archived\` — permanently deactivated (cannot be un-archived)
 
-**Note:** Each entity gets one partial PUT containing only its ID and the one status field — no other field is read or written. TTD has no optimistic locking, so the last write wins; avoid running multiple status updates for the same entity in parallel.`;
+**Note:** Each entity gets one partial PUT containing only its ID and the one status field; no other field is read or written. Each row reports the status field it wrote (\`changed\`: field and new value); Preview change reads each entity and lists the change with its previous value under \`projectedRows\`. TTD has no optimistic locking, so the last write wins; avoid running multiple status updates for the same entity in parallel.`;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -64,7 +70,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the TTD API. No statuses are changed."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation or writing. No statuses are changed."
       ),
   })
   .superRefine((input, ctx) => {
@@ -87,11 +93,22 @@ export const BulkUpdateStatusOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(
-      BulkOperationResultWithOutcomeSchema.extend({
-        entityId: z.string(),
-      })
-    ),
+    results: z
+      .array(
+        BulkOperationResultWithOutcomeSchema.omit({ entity: true }).extend({
+          entityId: z.string(),
+          ...rowChangedValuesShape,
+        })
+      )
+      .describe(
+        "Per-entity results. An applied row lists the status field it wrote under `changed` (`IsEnabled` for an ad group's pause or resume, else `Availability`; `new` from TTD's answer, no `previous` because the entity is not read before the write: a dry run shows it); a failed row has none."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, the status field it would change (`[]` when it already has the target value), or `error` when its id is invalid or it could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No statuses were changed."
@@ -147,12 +164,18 @@ async function runBulkUpdateStatus(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   // One partial PUT per id, one token each on `ttd:client:{quotaClient}`
-  // (TtdService.bulkUpdateStatus → writeStatusFields).
+  // (TtdService.bulkUpdateStatus → writeStatusFields). A dry run reads each id
+  // instead, also one token each.
   const { ttdService } = resolveSessionServices(sdkContext);
   const capacityCheck = ttdService.bulkCapacityCheck(TOOL_NAME, input.entityIds.length, [1]);
 
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input, bulkCapacityDryRunErrors([capacityCheck]));
+    const { dryRun, projectedRows } = await buildBulkEffectDryRun(
+      input,
+      bulkCapacityDryRunErrors([capacityCheck]),
+      ttdService,
+      context
+    );
     return {
       confirmed: true,
       entityType: input.entityType,
@@ -161,6 +184,7 @@ async function runBulkUpdateStatus(
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -206,6 +230,9 @@ async function runBulkUpdateStatus(
 
   const succeeded = results.filter((r) => r.success).length;
   const failureCount = input.entityIds.length - succeeded;
+  const statusFields = Object.keys(
+    ttdStatusFields(input.entityType as TtdEntityType, input.status)
+  );
 
   const effect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -226,7 +253,14 @@ async function runBulkUpdateStatus(
     totalRequested: input.entityIds.length,
     successCount: succeeded,
     failureCount,
-    results,
+    // A row reports the status field it wrote, not the entity (#514).
+    results: results.map((r) => ({
+      entityId: r.entityId,
+      success: r.success,
+      ...(r.success ? buildWrittenValues(r.entity, statusFields) : {}),
+      error: r.error,
+      outcome: r.outcome,
+    })),
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
@@ -235,25 +269,52 @@ async function runBulkUpdateStatus(
 }
 
 /**
- * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
- * entity ID must be non-empty) and projects the would-be effect (an N-entity
- * status change to one target status). TTD has no native bulk validate, so both
- * axes are symbolic. Pure (no I/O).
+ * Effect dry-run for `bulk_update_status`. Validates the batch (every entity ID
+ * must be non-empty), reads each valid entity (GET only, the read the execute
+ * path makes before its PUT) to project its status change (`projectedRows`),
+ * and projects the would-be effect (an N-entity status change to one target
+ * status). TTD has no native bulk validate, so validation and the effect are
+ * symbolic. A batch the rate limiter would refuse is not read.
  */
-function buildBulkEffectDryRun(
+async function buildBulkEffectDryRun(
   input: BulkStatusInput,
-  capacityErrors: DryRunValidationError[] = []
-): EffectDryRunResult {
+  capacityErrors: DryRunValidationError[],
+  ttdService: ReturnType<typeof resolveSessionServices>["ttdService"],
+  context: RequestContext
+): Promise<{ dryRun: EffectDryRunResult; projectedRows: BulkProjectedRow[] }> {
   const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  input.entityIds.forEach((id, i) => {
+  const projectedRows: BulkProjectedRow[] = [];
+  const target = ttdStatusFields(input.entityType as TtdEntityType, input.status);
+  for (const [i, id] of input.entityIds.entries()) {
     if (!id || id.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] must be a non-empty entity ID`,
-        field: `entityIds.${i}`,
-      });
+      const message = `entityIds[${i}] must be a non-empty entity ID`;
+      validationErrors.push({ code: "INVALID_ENTITY_ID", message, field: `entityIds.${i}` });
+      projectedRows.push({ index: i, projected: true, error: message });
+      continue;
     }
-  });
+    if (capacityErrors.length > 0) {
+      projectedRows.push({
+        index: i,
+        entityId: id,
+        projected: true,
+        error: "not read: the batch exceeds the rate limiter's capacity",
+      });
+      continue;
+    }
+    try {
+      const current = await ttdService.getEntity(input.entityType as TtdEntityType, id, context);
+      projectedRows.push({
+        index: i,
+        entityId: id,
+        projected: true,
+        ...buildChangedValues(current, target, Object.keys(target)),
+      });
+    } catch (err: any) {
+      const message = `Could not read ${input.entityType} ${id}: ${err?.message ?? String(err)}`;
+      validationErrors.push({ code: "ENTITY_READ_FAILED", message, field: `entityIds.${i}` });
+      projectedRows.push({ index: i, entityId: id, projected: true, error: message });
+    }
+  }
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -264,7 +325,7 @@ function buildBulkEffectDryRun(
     },
   };
 
-  return assertGovernedEffectDryRun(
+  const dryRun = assertGovernedEffectDryRun(
     {
       wouldSucceed: validationErrors.length === 0,
       validationErrors,
@@ -275,6 +336,7 @@ function buildBulkEffectDryRun(
     TOOL_NAME,
     { requiresValidation: true, requiresSimulation: true }
   );
+  return { dryRun, projectedRows };
 }
 
 export function bulkUpdateStatusResponseFormatter(result: BulkStatusOutput): McpTextContent[] {
@@ -290,6 +352,9 @@ export function bulkUpdateStatusResponseFormatter(result: BulkStatusOutput): Mcp
         text:
           `Dry run: bulk status change of ${String(n)} ${result.entityType}(s) to ${result.targetStatus} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          ((result.projectedRows ?? []).length > 0
+            ? `\n\nProjected changes (NOT applied; a preview only):\n${JSON.stringify(result.projectedRows, null, 2)}`
+            : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -372,7 +437,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

@@ -40,6 +40,14 @@ import type {
 
 export type { TtdAdvertiser, TtdCampaign, TtdAdGroup, TtdCreative, TtdConversionTracker };
 
+/** One ad group's bid change, as `ttd_adjust_bids` takes it. */
+export interface BidAdjustment {
+  adGroupId: string;
+  baseBidCpm?: number;
+  maxBidCpm?: number;
+  currencyCode?: string;
+}
+
 /** A row of a bulk create or update: the shared executor's row with its outcome stated. */
 export interface BulkWriteRow {
   success: boolean;
@@ -48,12 +56,31 @@ export interface BulkWriteRow {
   outcome?: BulkRowOutcome;
 }
 
-/** A row of a bulk status change or archive. */
+/**
+ * A row of a bulk status change or archive. An applied status-change row also
+ * carries TTD's answer to its PUT (`entity`), so the tool can report the value
+ * it wrote (#514).
+ */
 export interface BulkStatusRow {
   entityId: string;
   success: boolean;
   error?: string;
   outcome: BulkRowOutcome;
+  entity?: unknown;
+}
+
+/**
+ * The fields a status change writes: TTD's `Availability` has no "Paused", so
+ * an ad group is switched off and on by `IsEnabled`; every other change sets
+ * `Availability`.
+ */
+export function ttdStatusFields(
+  entityType: TtdEntityType,
+  status: "Available" | "Paused" | "Archived"
+): Record<string, unknown> {
+  return entityType === "adGroup" && status !== "Archived"
+    ? { IsEnabled: status === "Available" }
+    : { Availability: status };
 }
 
 interface GraphqlQueryOptions {
@@ -393,8 +420,9 @@ export class TtdService {
   }
 
   /**
-   * Bulk update entities of the same type.
-   * Each item must include the entity ID in its data payload.
+   * Bulk update entities of the same type: one partial PUT of the sent fields
+   * per item, and no read (a server makes no upstream call the write does not
+   * need, #514). A row that applied carries TTD's answer to the PUT (`entity`).
    */
   async bulkUpdateEntities(
     entityType: TtdEntityType,
@@ -414,6 +442,25 @@ export class TtdService {
       { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
     return { results };
+  }
+
+  /**
+   * GET an entity a write needs to read first. A failure here sent no write:
+   * the error is marked `refused`.
+   */
+  private async readBeforeWrite(
+    entityType: TtdEntityType,
+    entityId: string,
+    context?: RequestContext
+  ): Promise<Record<string, unknown>> {
+    try {
+      return (await this.getEntity(entityType, entityId, context)) as unknown as Record<
+        string,
+        unknown
+      >;
+    } catch (error) {
+      throw refusedRow(error);
+    }
   }
 
   // ─── Archive (Batch Soft-Delete) ──────────────────────────────────
@@ -454,7 +501,7 @@ export class TtdService {
 
   /**
    * Batch update status for multiple entities of the same type, one partial PUT
-   * per entity. TTD's `Availability` has no "Paused": an ad group is switched
+   * per entity and no read. TTD's `Availability` has no "Paused": an ad group is switched
    * off and on by `IsEnabled`, and no other type can be paused.
    */
   async bulkUpdateStatus(
@@ -464,10 +511,7 @@ export class TtdService {
     context?: RequestContext
   ): Promise<{ results: BulkStatusRow[] }> {
     const { idField } = getEntityConfig(entityType);
-    const fields =
-      entityType === "adGroup" && status !== "Archived"
-        ? { IsEnabled: status === "Available" }
-        : { Availability: status };
+    const fields = ttdStatusFields(entityType, status);
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
@@ -486,6 +530,7 @@ export class TtdService {
         success: r.success,
         error: r.error,
         outcome: r.outcome!,
+        ...(r.success ? { entity: r.entity } : {}),
       })),
     };
   }
@@ -519,20 +564,20 @@ export class TtdService {
   // ─── Bid Adjustment ───────────────────────────────────────────────
 
   /**
-   * Batch adjust bids for multiple ad groups.
+   * Batch adjust bids for multiple ad groups: one partial PUT of
+   * `RTBAttributes.BaseBidCPM` / `MaxBidCPM` per ad group. An adjustment sent
+   * without `currencyCode` reads the ad group first for its bid currency; that
+   * row also carries the read as `previous`, so it can report the bids it
+   * replaced (#514). No read is made only for `previous`.
    */
   async adjustBids(
-    adjustments: Array<{
-      adGroupId: string;
-      baseBidCpm?: number;
-      maxBidCpm?: number;
-      currencyCode?: string;
-    }>,
+    adjustments: BidAdjustment[],
     context?: RequestContext
   ): Promise<{
     results: Array<{
       adGroupId: string;
       success: boolean;
+      previous?: Record<string, unknown>;
       entity?: unknown;
       error?: string;
       outcome: BulkRowOutcome;
@@ -546,29 +591,20 @@ export class TtdService {
     // deprecated fields (e.g. AdBrainHouseholdCrossDeviceEnabled, retired
     // 2026-01-12) come back from GET but TTD rejects them on PUT with 410 Gone.
     // Per TTD Foundations §8: "avoid copying GET payloads to PUT requests".
-    // Sending only {AdGroupId, RTBAttributes:{BaseBidCPM, MaxBidCPM}} also
-    // halves the API budget per adjustment.
+    // The PUT sends only {AdGroupId, RTBAttributes:{BaseBidCPM, MaxBidCPM}}.
     const putResults = await executeBulkConcurrent(
       adjustments,
       async (adj) => {
-        // The currency lookup is a read: a failure there sent no write, so the row
-        // is refused. Everything from the PUT on is classified as a write.
-        let cc: string;
-        try {
-          cc =
-            adj.currencyCode ||
-            (await this.resolveAdGroupBidCurrency(adj.adGroupId, advertiserCurrency, context));
-        } catch (error) {
-          throw refusedRow(error);
-        }
-        const rtb: Record<string, unknown> = {};
-        if (adj.baseBidCpm !== undefined)
-          rtb.BaseBidCPM = { Amount: adj.baseBidCpm, CurrencyCode: cc };
-        if (adj.maxBidCpm !== undefined)
-          rtb.MaxBidCPM = { Amount: adj.maxBidCpm, CurrencyCode: cc };
-
+        // The read and the currency lookup send no write: a failure there
+        // refuses the row. Everything from the PUT on is classified as a write.
+        const { previous, rtb } = await this.prepareBidAdjustment(
+          adj,
+          advertiserCurrency,
+          context,
+          false
+        );
         await consumeTtdQuota(this.rateLimiter, this.httpClient);
-        return assertRowConfirmed(
+        const entity = assertRowConfirmed(
           await this.httpClient.fetch(adGroupConfig.apiPath, context, {
             method: "PUT",
             body: JSON.stringify({ AdGroupId: adj.adGroupId, RTBAttributes: rtb }),
@@ -576,6 +612,7 @@ export class TtdService {
           adGroupConfig.idField,
           adj.adGroupId
         );
+        return { previous, entity };
       },
       { logger: this.logger, classifyFailure: ttdRowFailureOutcome }
     );
@@ -584,11 +621,78 @@ export class TtdService {
       results: putResults.map((r, i) => ({
         adGroupId: adjustments[i].adGroupId,
         success: r.success,
-        entity: r.entity,
+        previous: r.entity?.previous,
+        entity: r.entity?.entity,
         error: r.error,
         outcome: r.outcome!,
       })),
     };
+  }
+
+  /**
+   * What each bid adjustment would send, without sending it (a dry run, #514):
+   * the ad group as read now (`previous`) and the `RTBAttributes` the PUT would
+   * carry, or why the ad group could not be read or its currency found. Reads
+   * every ad group (a dry run is an explicit ask for a preview), and writes
+   * nothing.
+   */
+  async previewBidAdjustments(
+    adjustments: BidAdjustment[],
+    context?: RequestContext
+  ): Promise<
+    Array<{
+      adGroupId: string;
+      previous?: Record<string, unknown>;
+      rtb?: Record<string, unknown>;
+      error?: string;
+    }>
+  > {
+    const advertiserCurrency = new Map<string, Promise<string | undefined>>();
+    const rows = await executeBulkConcurrent(
+      adjustments,
+      (adj) => this.prepareBidAdjustment(adj, advertiserCurrency, context, true),
+      { logger: this.logger }
+    );
+    return rows.map((r, i) => ({
+      adGroupId: adjustments[i].adGroupId,
+      ...(r.success ? { previous: r.entity?.previous, rtb: r.entity?.rtb } : { error: r.error }),
+    }));
+  }
+
+  /**
+   * Build the `RTBAttributes` of an ad group's bid PUT. The currency is the
+   * caller's, else the ad group's current bid currency, else its advertiser's.
+   * The ad group is read when its currency is needed or `alwaysRead` is set (a
+   * dry run), and the read is returned as `previous`. Any failure here is
+   * before the write: `refused`.
+   */
+  private async prepareBidAdjustment(
+    adj: BidAdjustment,
+    advertiserCurrency: Map<string, Promise<string | undefined>>,
+    context: RequestContext | undefined,
+    alwaysRead: boolean
+  ): Promise<{ previous?: Record<string, unknown>; rtb: Record<string, unknown> }> {
+    const previous =
+      alwaysRead || !adj.currencyCode
+        ? await this.readBeforeWrite("adGroup", adj.adGroupId, context)
+        : undefined;
+    let cc: string;
+    try {
+      cc =
+        adj.currencyCode ||
+        (await this.resolveAdGroupBidCurrency(
+          adj.adGroupId,
+          previous ?? {},
+          advertiserCurrency,
+          context
+        ));
+    } catch (error) {
+      throw refusedRow(error);
+    }
+    const rtb: Record<string, unknown> = {};
+    if (adj.baseBidCpm !== undefined) rtb.BaseBidCPM = { Amount: adj.baseBidCpm, CurrencyCode: cc };
+    if (adj.maxBidCpm !== undefined) rtb.MaxBidCPM = { Amount: adj.maxBidCpm, CurrencyCode: cc };
+    return { previous, rtb };
   }
 
   /**
@@ -602,13 +706,10 @@ export class TtdService {
    */
   private async resolveAdGroupBidCurrency(
     adGroupId: string,
+    adGroup: Record<string, any>,
     advertiserCurrency: Map<string, Promise<string | undefined>>,
     context?: RequestContext
   ): Promise<string> {
-    const adGroup = (await this.getEntity("adGroup", adGroupId, context)) as unknown as Record<
-      string,
-      any
-    >;
     const rtb = adGroup?.RTBAttributes as Record<string, any> | undefined;
     const fromBid = [rtb?.BaseBidCPM?.CurrencyCode, rtb?.MaxBidCPM?.CurrencyCode].find(
       (c): c is string => typeof c === "string" && c.length > 0

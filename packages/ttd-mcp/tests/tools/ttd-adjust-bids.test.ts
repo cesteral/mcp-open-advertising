@@ -42,6 +42,7 @@ const unlimitedBulkCapacityCheck = (
 describe("ttd_adjust_bids governance contract (effect class)", () => {
   let svc: {
     adjustBids: ReturnType<typeof vi.fn>;
+    previewBidAdjustments: ReturnType<typeof vi.fn>;
     bulkCapacityCheck: typeof unlimitedBulkCapacityCheck;
   };
 
@@ -55,16 +56,24 @@ describe("ttd_adjust_bids governance contract (effect class)", () => {
             adGroupId: "ag-1",
             success: true,
             outcome: "applied",
-            entity: { RTBAttributes: { BaseBidCPM: { Amount: 4.5 } } },
+            previous: { RTBAttributes: { BaseBidCPM: { Amount: 3, CurrencyCode: "USD" } } },
+            entity: { RTBAttributes: { BaseBidCPM: { Amount: 4.5, CurrencyCode: "USD" } } },
           },
         ],
       }),
+      previewBidAdjustments: vi.fn().mockResolvedValue([
+        {
+          adGroupId: "ag-1",
+          previous: { RTBAttributes: { BaseBidCPM: { Amount: 3, CurrencyCode: "USD" } } },
+          rtb: { BaseBidCPM: { Amount: 4.5, CurrencyCode: "USD" } },
+        },
+      ]),
     };
     mockResolveSessionServices.mockReturnValue({ ttdService: svc });
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no API call or confirmation", async () => {
+  it("dry_run returns a symbolic effect preview and projected rows, no write or confirmation", async () => {
     const result = await adjustBidsLogic(
       { adjustments: [{ adGroupId: "ag-1", baseBidCpm: 4.5 }], dry_run: true } as any,
       ctx,
@@ -76,6 +85,21 @@ describe("ttd_adjust_bids governance contract (effect class)", () => {
       effectKind: "bids_adjusted",
       summary: { entity_label: "ad_group", requested: 1 },
     });
+    expect(result.results).toEqual([]);
+    expect(result.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "ag-1",
+        projected: true,
+        changed: [
+          {
+            field: "RTBAttributes.BaseBidCPM",
+            previous: { Amount: 3, CurrencyCode: "USD" },
+            new: { Amount: 4.5, CurrencyCode: "USD" },
+          },
+        ],
+      },
+    ]);
     expect(result.dryRun?.validationSource).toBe("symbolic");
     expect(result.dispatchedCapability).toEqual({
       operation: "adjust_bids",
@@ -92,6 +116,18 @@ describe("ttd_adjust_bids governance contract (effect class)", () => {
       sdk
     );
     expect(svc.adjustBids).toHaveBeenCalledOnce();
+    expect(result.results[0]).toEqual({
+      adGroupId: "ag-1",
+      success: true,
+      outcome: "applied",
+      changed: [
+        {
+          field: "RTBAttributes.BaseBidCPM",
+          previous: { Amount: 3, CurrencyCode: "USD" },
+          new: { Amount: 4.5, CurrencyCode: "USD" },
+        },
+      ],
+    });
     expect(result.effect).toEqual({
       effectKind: "bids_adjusted",
       summary: { entity_label: "ad_group", requested: 1, succeeded: 1, failed: 0 },

@@ -524,6 +524,8 @@ export class CM360Service {
    *
    * A row whose GET or status mapping fails sent no write (`refused`,
    * `pre_dispatch`); one whose PUT fails is classified from the PUT's answer.
+   * An applied row carries the GET (`previous`) and CM360's answer to the PUT
+   * (`entity`), so the tool can report the status it changed (#514).
    */
   async bulkUpdateStatus<T extends CM360EntityType>(
     entityType: T,
@@ -533,20 +535,26 @@ export class CM360Service {
     applyStatus: (current: Record<string, unknown>, status: string) => Record<string, unknown>,
     context?: RequestContext
   ): Promise<
-    Array<{ entityId: string; success: boolean; error?: string; outcome: BulkRowOutcome }>
+    Array<{
+      entityId: string;
+      success: boolean;
+      error?: string;
+      outcome: BulkRowOutcome;
+      previous?: Record<string, unknown>;
+      entity?: CM360EntityMap[T];
+    }>
   > {
     const bulkResults = await executeBulkConcurrent(
       entityIds,
       async (entityId) => {
         let dispatched = false;
         let updated: CM360EntityMap[T];
+        let current: Record<string, unknown>;
         try {
-          const current = (await this.getEntity(
-            entityType,
-            profileId,
-            entityId,
-            context
-          )) as Record<string, unknown>;
+          current = (await this.getEntity(entityType, profileId, entityId, context)) as Record<
+            string,
+            unknown
+          >;
           updated = await this.updateEntity(
             entityType,
             profileId,
@@ -563,7 +571,7 @@ export class CM360Service {
           });
         }
         if (!hasEntityId(updated)) throw unconfirmedRowError("updated entity");
-        return entityId;
+        return { previous: current, entity: updated };
       },
       { logger: this.logger, classifyFailure: cm360ClassifyRowFailure }
     );
@@ -572,6 +580,7 @@ export class CM360Service {
       success: r.success,
       error: r.error,
       outcome: r.outcome ?? (r.success ? "applied" : "unknown"),
+      ...(r.success ? { previous: r.entity?.previous, entity: r.entity?.entity } : {}),
     }));
   }
 }
