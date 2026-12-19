@@ -125,6 +125,15 @@ jobs:
             "terraform/${ENVIRONMENT}.tfvars" \
             || fail_setup "Secret ${{ matrix.vars_secret }} must set request_state_secret_name to match the applied state, or this check will plan removal of every service's access to that secret. Update the secret from the tfvars that was last applied."
 
+          # The decision-token posture defaults to enforce + a Firestore jti
+          # store (#556). tfvars that leave either unset plan that posture
+          # against an environment applied at another one, which reads as
+          # drift and would move it on the next apply (#545). Pin both.
+          for var in governance_token_mode enable_governance_jti_store; do
+            grep -Eq "^[[:space:]]*${var}[[:space:]]*=" "terraform/${ENVIRONMENT}.tfvars" \
+              || fail_setup "Secret ${{ matrix.vars_secret }} must set ${var} explicitly to match the applied state; its default (enforce + Firestore jti store) would otherwise be planned. Update the secret from the tfvars that was last applied."
+          done
+
       - name: Check for Terraform state drift
         id: drift
         # The script's exit code is the payload, not a pass/fail: 1 (drift) and
