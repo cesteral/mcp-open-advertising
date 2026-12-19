@@ -115,8 +115,29 @@ function toMoney(
   return { amountMinor: n, currency: isIsoUnit ? currency : UNKNOWN_CURRENCY };
 }
 
+/**
+ * Strict reading of Meta's `bid_amount`: a whole, non-negative number (or its digit string).
+ * `undefined` for an absent field or one that is anything else (unknown), `null` amount only for
+ * an explicit null.
+ */
+function toBid(
+  raw: unknown,
+  currency: string
+): { amount: { amountMinor: number; currency: string } | null } | undefined {
+  if (raw === null) return { amount: null };
+  const n =
+    typeof raw === "number"
+      ? raw
+      : typeof raw === "string" && /^\d+$/.test(raw)
+        ? Number(raw)
+        : Number.NaN;
+  if (!Number.isSafeInteger(n) || n < 0) return undefined;
+  const money = toMoney(n, currency);
+  return money ? { amount: money } : undefined;
+}
+
 /** The entity fields that carry an amount, and so need a currency. */
-const AMOUNT_FIELDS = ["daily_budget", "lifetime_budget"] as const;
+const AMOUNT_FIELDS = ["daily_budget", "lifetime_budget", "bid_amount"] as const;
 
 /**
  * The currency a snapshot of `entity` is stated in. A currency the entity itself
@@ -179,6 +200,13 @@ export function buildMetaSnapshot(
       ? buildSnapshotParents([{ kind: "campaign", id: merged.campaign_id }])
       : undefined;
 
+  // An ad set's bid cap is `bid_amount`, in the same per-currency unit as its budgets. Only an ad
+  // set reports one as the governed bid. Three answers stay apart: the key is omitted when the
+  // read-back did not carry the field or carried something that is not a whole non-negative
+  // amount (unknown); `{ amount: null }` only when Meta explicitly says there is none; an amount
+  // otherwise. A malformed value is never read as "no bid".
+  const bid = entityKind === "ad_set" ? toBid(merged.bid_amount, currency) : undefined;
+
   // A campaign ends at `stop_time`; an ad set at `end_time`. The Graph API has no
   // `end_time` on a campaign, so reading only that left a campaign's `endAt` null.
   const endRaw = entityKind === "campaign" ? merged.stop_time : merged.end_time;
@@ -204,6 +232,7 @@ export function buildMetaSnapshot(
       startAt: toScheduleDate(merged.start_time),
       endAt: toScheduleDate(endRaw),
     },
+    ...(bid ? { bid } : {}),
     ...(parents ? { parents } : {}),
   };
 }

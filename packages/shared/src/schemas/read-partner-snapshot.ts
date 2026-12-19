@@ -44,6 +44,10 @@ export const readPartnerSnapshotShape = {
     })
     .optional(),
   schedule: z.object({ startAt: z.string().nullable(), endAt: z.string().nullable() }).optional(),
+  bid: z
+    .object({ amount: money.nullable() })
+    .optional()
+    .describe("The entity's bid as a plain amount; absent means the read-back says nothing"),
   parents: z
     .array(
       z.object({
@@ -55,4 +59,10 @@ export const readPartnerSnapshotShape = {
     .max(4)
     .optional()
     .describe("Ancestors the read-back names; absent means unknown, not none"),
+  profileId: z
+    .string()
+    .optional()
+    .describe(
+      "The connection-level profile the read ran under (CM360 user profile, Amazon Ads profile); absent means the read-back names none"
+    ),
 };

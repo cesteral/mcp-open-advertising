@@ -261,6 +261,12 @@ describe("resolveTiktokDispatchedCapability", () => {
     ).toEqual({ operation: "update_budget", canonicalEntityKind: "ad_group" });
   });
 
+  it("labels a rename that also changes the budget as update (#506)", () => {
+    expect(
+      resolveTiktokDispatchedCapability("campaign", { campaign_name: "Renamed", budget: 200 })
+    ).toEqual({ operation: "update", canonicalEntityKind: "campaign" });
+  });
+
   it("falls back to update for a non-status, non-budget patch", () => {
     expect(resolveTiktokDispatchedCapability("campaign", { campaign_name: "Renamed" })).toEqual({
       operation: "update",

@@ -60,6 +60,13 @@ describe("amazon_dsp_get_entity as a governance read partner", () => {
     expect(parsed.budget.daily).toEqual({ amountMinor: 1500, currency: "JPY" });
   });
 
+  it("names the Amazon Ads profile the read ran under, beside the account", async () => {
+    const result = await read("order", order);
+    const parsed = NormalizedEntitySnapshotSchema.parse(result);
+    expect(parsed.profileId).toBe("p1");
+    expect(parsed.accountId).toBe("a1");
+  });
+
   it("returns only entity + timestamp for a kind outside governance", async () => {
     const result = await read("target", { targetId: "o1" });
     expect(Object.keys(result).sort()).toEqual(["entity", "timestamp"]);
