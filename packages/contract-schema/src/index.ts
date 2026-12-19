@@ -87,6 +87,22 @@ export {
   type NativeEffectDryRunResult,
 } from "./dry-run.js";
 
+// Per-row changed values on bulk and bid-adjust tools (2.12.0)
+export {
+  MAX_CHANGED_FIELDS_PER_ROW,
+  MAX_CHANGED_VALUE_CHARS,
+  changedValueSchema,
+  rowChangedValuesShape,
+  bulkProjectedRowSchema,
+  bulkDryRunRowsSchema,
+  bulkAppliedRowSchema,
+  bulkAppliedRowsSchema,
+  type ChangedValue,
+  type BulkProjectedRow,
+  type BulkDryRunRows,
+  type BulkAppliedRow,
+} from "./bulk-rows.js";
+
 // First-party write outcome (applied / refused with evidence / unknown)
 export {
   WRITE_OUTCOME_VERSION,

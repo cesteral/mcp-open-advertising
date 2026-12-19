@@ -29,6 +29,8 @@ import {
 } from "../mcp/untrusted-content.js";
 import {
   ALLOWED_ACCOUNTS_HEADER,
+  ACCOUNT_SELECTION_DECLARATION,
+  headerDefersToMeta,
   parseAllowedAccountsHeader,
 } from "../mcp/assert-account-scope.js";
 import { runInServingEra } from "../mcp/serving-era.js";
@@ -875,6 +877,10 @@ export function createMcpHttpTransport(
         ...UNTRUSTED_CONTENT_DECLARATION,
         path_reporting: extras?.untrustedPathReporting ?? "unsupported",
       },
+      // #505. How this server reads the account allowlist: the header, the
+      // `tools/call` `_meta` list, and their intersection. A caller moves the
+      // list out of the header only once a connector declares this.
+      account_selection: ACCOUNT_SELECTION_DECLARATION,
       // #201. The operational envelope a client needs BEFORE pointing this
       // server at a live ad account: how hard we hit their quota, what we
       // re-send after an ambiguous failure, which duplicate-write rails are
@@ -1003,7 +1009,11 @@ export function createMcpHttpTransport(
     reqCtx.decisionToken = c.req.header("x-cesteral-decision-token");
     // Per-call account allowlist: absent = unrestricted; present but empty or
     // malformed = every call refused (parseAllowedAccountsHeader).
-    reqCtx.allowedAccounts = parseAllowedAccountsHeader(c.req.header(ALLOWED_ACCOUNTS_HEADER));
+    // `@meta` defers to the call's `params._meta` list (#505); it still parses
+    // as `[]` here, so only the tool-handler factory can turn it into a list.
+    const allowedAccountsHeader = c.req.header(ALLOWED_ACCOUNTS_HEADER);
+    reqCtx.allowedAccounts = parseAllowedAccountsHeader(allowedAccountsHeader);
+    reqCtx.allowedAccountsDeferToMeta = headerDefersToMeta(allowedAccountsHeader);
 
     return runWithRequestContext(reqCtx, async () => {
       // 2026-07-28 requests carry their own envelope and have no session.

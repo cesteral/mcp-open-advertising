@@ -33,8 +33,8 @@
   },
   "cm360-mcp": {
     "cm360_bulk_create_entities": "2c010e92fde53c5d82deabde9e5304531f2a0a81d9171caf7dfaba09638a49af",
-    "cm360_bulk_update_entities": "3372a4f8b5c260e0f4464dcff6269d97692d8541fd9deae60fec3e93663322ad",
-    "cm360_bulk_update_status": "ff5760f9ddcdab46626af681dd3f7d0b0e91bd0dac62d01bc701c9066a460257",
+    "cm360_bulk_update_entities": "eafdb0a80798e348c4d7cfcabb6f5257b3e28a5f28fcf9b8f83b53392f3dcf46",
+    "cm360_bulk_update_status": "966d180630cc81742a28cc481f79f52c3e59433299e21a40e00717bf5df966f9",
     "cm360_check_report_status": "3c82f60edc50a467fb18b628331998ad2e6434c29af292151cbafc565b22fe97",
     "cm360_create_entity": "e9960291420c1c81605a1fd7c3ab71efb8336dea76a34d00f324f2ba4bdbe821",
     "cm360_create_report_schedule": "09222b39285da126d2eabcf737f0a4a7a6a8745604fbfd6a804d31b011a92441",
@@ -306,12 +306,12 @@
     "tiktok_validate_entity": "a2b96ff50239d997bc41bf43e909ef2544420fa5467e9e8f9c1cf2769bd658df"
   },
   "ttd-mcp": {
-    "ttd_adjust_bids": "9c419c77d73ec6b8fd3f94cc433c0e1350fa22ad85012a55da05b3da9058ba75",
+    "ttd_adjust_bids": "62bdb28f5487083de02a9773cb0d014edcb84fdf3290e8193b3d1967b787e85b",
     "ttd_archive_entities": "253e2339269a0f4782c1d8eeb0968bf15a1032a4940b6cadf8f9420556ed7519",
     "ttd_bulk_create_entities": "2244704245947970208eaa834de37d70fb706843e65f555ead2d6e20a093ca8e",
     "ttd_bulk_manage_bid_lists": "789a92ae2e03ad3248f6102d8ca473d9c8b560e43594c292b896af8739e19786",
-    "ttd_bulk_update_entities": "395c1b93d1a2eed0df167ca4f784570ec5867aac49ed9f412a9519ec0cc18d9e",
-    "ttd_bulk_update_status": "8bfdf182c7e643d2d595fb4443fdaa789036767b1749b5e643425d8a15b2fe4d",
+    "ttd_bulk_update_entities": "e065dd4f99abc48f90bd9e2774388948f6744ed9a58a3fe3d365bca959596518",
+    "ttd_bulk_update_status": "ef90bff6b7b07f0b0cad17a10cd0cfe144ef589f0e63938335a6b8f83d60c38c",
     "ttd_cancel_report_execution": "2cf584af46d963e530db133351d344ecfaf0d7b0ff050c527a51ea98067040e2",
     "ttd_check_report_status": "8e557bb09e0fd17505ee474401969fae284c3ac16f4cf62203d68d2335cd1aff",
     "ttd_create_entity": "695b23ca7b4462930b184a987dd1e8faa56d2696e2a42041ac79e89e53fbdc37",

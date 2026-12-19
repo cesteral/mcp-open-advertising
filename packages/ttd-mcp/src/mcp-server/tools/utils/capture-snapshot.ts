@@ -18,9 +18,8 @@
  * TTD budget amounts (`DailyBudget`, `Budget`) are `{ Amount, CurrencyCode }`
  * objects in the advertiser-currency major units; the canonical snapshot
  * stores that currency's ISO 4217 minor units, and "XXX" for a budget that
- * names no currency. `campaign` carries both budget
- * fields; `adGroup` budget lives in `RTBAttributes.BudgetSettings` which is
- * out of round-3 scope, so an `adGroup` snapshot carries no budget.
+ * names no currency. `campaign` carries both budget fields at the top level;
+ * an `adGroup` carries them in the `RTBAttributes.BudgetSettings` object.
  *
  * A campaign's flight is `StartDate` / `EndDate`, UTC without a zone
  * designator. An ad group is also switched off by `IsEnabled: false`, which
@@ -83,6 +82,23 @@ function toMoney(raw: unknown): { amountMinor: number; currency: string } | null
 }
 
 /**
+ * An ad group's `RTBAttributes.BudgetSettings`, with the patch's budget fields
+ * over the current ones. TTD's PUT is partial (an omitted property is left as
+ * is), so a patch naming only `DailyBudget` keeps the current `Budget`.
+ */
+function adGroupBudgetSettings(
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const settings = (entity: Record<string, unknown>): Record<string, unknown> => {
+    const rtb = entity?.RTBAttributes as Record<string, unknown> | undefined;
+    const budget = rtb?.BudgetSettings;
+    return budget && typeof budget === "object" ? (budget as Record<string, unknown>) : {};
+  };
+  return { ...settings(current), ...settings(patch) };
+}
+
+/**
  * Pure builder: combine `current` + `patch` into a canonical snapshot. TTD
  * updates replace the provided fields, so the patch is a shallow overlay
  * (mirrors the platform's own PUT semantics).
@@ -101,11 +117,11 @@ export function buildTtdSnapshot(
 
   const merged = { ...current, ...patch } as Record<string, any>;
 
-  // Budget: `campaign` carries `DailyBudget` / `Budget` objects directly.
-  // `adGroup` budget lives in a nested `RTBAttributes.BudgetSettings` array
-  // that is out of round-3 scope — leave both null.
-  const daily = entityKind === "campaign" ? toMoney(merged.DailyBudget) : null;
-  const lifetime = entityKind === "campaign" ? toMoney(merged.Budget) : null;
+  // Budget: `campaign` carries `DailyBudget` / `Budget` objects directly; an
+  // ad group carries them in `RTBAttributes.BudgetSettings`.
+  const budgetSource = entityKind === "campaign" ? merged : adGroupBudgetSettings(current, patch);
+  const daily = toMoney(budgetSource.DailyBudget);
+  const lifetime = toMoney(budgetSource.Budget);
 
   const nameField = entityKind === "campaign" ? "CampaignName" : "AdGroupName";
 
@@ -217,7 +233,8 @@ export function snapshotFromTtdEntity(
     (entity.Availability == null &&
       entity[nameField] == null &&
       entity.Budget == null &&
-      entity.DailyBudget == null)
+      entity.DailyBudget == null &&
+      (entity.RTBAttributes as Record<string, unknown> | undefined)?.BudgetSettings == null)
   ) {
     return undefined;
   }
