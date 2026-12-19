@@ -29,6 +29,7 @@ vi.mock("../../src/utils/metrics.js", () => ({
 import {
   getCampaignDeliveryLogic,
   getCampaignDeliveryResponseFormatter,
+  getCampaignDeliveryTool,
   type GetCampaignDeliveryInput,
   type GetCampaignDeliveryOutput,
 } from "../../src/mcp-server/tools/definitions/get-campaign-delivery.tool.js";
@@ -120,12 +121,36 @@ describe("getCampaignDeliveryLogic", () => {
     await getCampaignDeliveryLogic(input, createMockContext(), createMockSdkContext());
 
     expect(mockBidManagerService.getDeliveryMetrics).toHaveBeenCalledOnce();
-    expect(mockBidManagerService.getDeliveryMetrics).toHaveBeenCalledWith({
-      advertiserId: "adv-001",
-      campaignId: "camp-001",
-      startDate: "2025-01-01",
-      endDate: "2025-01-31",
-    });
+    expect(mockBidManagerService.getDeliveryMetrics).toHaveBeenCalledWith(
+      {
+        advertiserId: "adv-001",
+        campaignId: "camp-001",
+        startDate: "2025-01-01",
+        endDate: "2025-01-31",
+      },
+      { onCleanup: expect.any(Function) }
+    );
+  });
+
+  it("returns the outcome of the query delete, so a query left behind is visible", async () => {
+    mockBidManagerService.getDeliveryMetrics.mockImplementation(
+      async (_params: unknown, options: { onCleanup: (c: unknown) => void }) => {
+        options.onCleanup({ queryId: "q-1", deleted: false, error: "403 Forbidden" });
+        return createMockDeliveryMetrics();
+      }
+    );
+
+    const result = await getCampaignDeliveryLogic(
+      createDefaultInput(),
+      createMockContext(),
+      createMockSdkContext()
+    );
+
+    expect(result.cleanup).toEqual({ queryId: "q-1", deleted: false, error: "403 Forbidden" });
+    const text = getCampaignDeliveryTool.responseFormatter!(result, createDefaultInput())
+      .map((b: any) => b.text)
+      .join("\n");
+    expect(text).toContain("saved query q-1 was created for this call and could not be deleted");
   });
 
   it("throws when resolveSessionServices fails (no session)", async () => {

@@ -4,6 +4,17 @@
 import { z } from "zod";
 import { Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import {
+  ComputedMetricsFlagSchema,
+  formatReportViewResponse,
+  ReportViewInputSchema,
+  ReportViewOutputSchema,
+} from "@cesteral/shared";
+import {
+  buildCm360ReportView,
+  Cm360ReportCleanupSchema,
+  cleanupNotice,
+} from "../utils/report-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import {
@@ -18,15 +29,16 @@ import type { CM360ReportConfig } from "../../../services/cm360/cm360-reporting-
 
 const TOOL_NAME = "cm360_get_report";
 const TOOL_TITLE = "Get CM360 Report";
-const TOOL_DESCRIPTION = `Create and run a CM360 report, polling until completion (blocking).
+const TOOL_DESCRIPTION = `Create and run a CM360 report, polling until completion (blocking), and return its rows.
 
 Uses the CM360 Reports API async workflow:
 1. Create report definition
 2. Trigger execution
 3. Poll until REPORT_AVAILABLE
-4. Return download URL
+4. Download the file and return a bounded summary or page of rows
+5. Delete the report definition this call created (also when the run fails)
 
-This may take 30-120 seconds depending on report complexity.`;
+The report is deleted once its file has been read, so nothing is left in the profile and no download URL is returned. If the delete fails the answer says so (\`cleanup.deleted\` is false) and names the report. This may take 30-120 seconds depending on report complexity.`;
 
 export const GetReportInputSchema = z
   .object({
@@ -54,15 +66,18 @@ export const GetReportInputSchema = z
         "Additional report configuration fields. schedule and delivery are refused: use cm360_create_report_schedule for recurring or emailed reports"
       ),
   })
+  .merge(ReportViewInputSchema)
+  .merge(ComputedMetricsFlagSchema)
   .superRefine(validateTypedCriteriaUsage)
   .describe("Parameters for generating a CM360 report");
 
 export const GetReportOutputSchema = z
   .object({
-    reportId: z.string().describe("Report ID"),
+    reportId: z.string().describe("Report ID (the report is deleted once the file was read)"),
     fileId: z.string().describe("Report file ID"),
     file: z.record(z.string(), z.any()).describe("Report file details"),
-    downloadUrl: z.string().optional().describe("URL to download report results"),
+    ...ReportViewOutputSchema.shape,
+    cleanup: Cm360ReportCleanupSchema,
     timestamp: z.string().datetime(),
   })
   .describe("Report generation result");
@@ -80,30 +95,23 @@ export async function getReportLogic(
 
   const reportConfig = buildTypedReportConfig(input) as CM360ReportConfig;
 
-  const result = (await cm360ReportingService.runReport(
-    input.profileId,
-    reportConfig,
-    context
-  )) as Record<string, unknown>;
+  const result = await cm360ReportingService.runReport(input.profileId, reportConfig, context);
 
   return {
-    reportId: result.reportId as string,
-    fileId: result.fileId as string,
-    file: (result.file as Record<string, any>) || {},
-    downloadUrl: result.downloadUrl as string | undefined,
+    reportId: result.reportId,
+    fileId: result.fileId,
+    file: result.file,
+    ...buildCm360ReportView(result.csvText, input),
+    cleanup: result.cleanup,
     timestamp: new Date().toISOString(),
   };
 }
 
 export function getReportResponseFormatter(result: GetReportOutput): McpTextContent[] {
-  const downloadInfo = result.downloadUrl
-    ? `\n\nDownload URL: ${result.downloadUrl}`
-    : "\n\nNo download URL available yet.";
-
   return [
     {
       type: "text" as const,
-      text: `Report generated: ${result.reportId} (file: ${result.fileId})${downloadInfo}\n\nFile details:\n${JSON.stringify(result.file, null, 2)}\n\nTimestamp: ${result.timestamp}`,
+      text: `Report generated: ${result.reportId} (file: ${result.fileId})\n\n${formatReportViewResponse(result, "Report data")}${cleanupNotice(result.cleanup)}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }
@@ -152,7 +160,14 @@ export const getReportTool = {
   responseFormatter: getReportResponseFormatter,
   // file is the raw CM360 report file resource; reportId, fileId and downloadUrl are platform-generated.
   untrustedContent: {
-    structuredPaths: ["$.file"],
+    structuredPaths: [
+      "$.file",
+      "$.headers",
+      "$.selectedColumns",
+      "$.rows",
+      "$.previewRows",
+      "$.warnings",
+    ],
     contentBlocks: [0],
   },
 };

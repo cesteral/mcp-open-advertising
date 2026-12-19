@@ -2,6 +2,11 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import {
+  captureQueryCleanup,
+  QueryCleanupSchema,
+  withQueryCleanupNotice,
+} from "../utils/query-cleanup.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, ToolDefinition } from "@cesteral/shared";
@@ -51,6 +56,7 @@ export const GetCampaignDeliveryOutputSchema = z
       conversions: z.number(),
       revenue: z.number(),
     }),
+    cleanup: QueryCleanupSchema.optional(),
     timestamp: z.string().datetime(),
   })
   .describe("Campaign delivery metrics result");
@@ -68,14 +74,19 @@ export async function getCampaignDeliveryLogic(
 ): Promise<GetCampaignDeliveryOutput> {
   // Resolve services for this session
   const { bidManagerService } = resolveSessionServices(sdkContext);
+  // The saved query this call creates is deleted after the report is read; a failed delete is returned.
+  const queryCleanup = captureQueryCleanup();
 
   // Fetch delivery metrics via Bid Manager API
-  const metrics = await bidManagerService.getDeliveryMetrics({
-    advertiserId: input.advertiserId,
-    campaignId: input.campaignId,
-    startDate: input.startDate,
-    endDate: input.endDate,
-  });
+  const metrics = await bidManagerService.getDeliveryMetrics(
+    {
+      advertiserId: input.advertiserId,
+      campaignId: input.campaignId,
+      startDate: input.startDate,
+      endDate: input.endDate,
+    },
+    queryCleanup.options
+  );
 
   return {
     advertiserId: input.advertiserId,
@@ -91,6 +102,7 @@ export async function getCampaignDeliveryLogic(
       conversions: metrics.conversions,
       revenue: metrics.revenue,
     },
+    cleanup: queryCleanup.get(),
     timestamp: new Date().toISOString(),
   };
 }
@@ -177,5 +189,5 @@ export const getCampaignDeliveryTool: ToolDefinition<
     },
   ],
   logic: getCampaignDeliveryLogic,
-  responseFormatter: getCampaignDeliveryResponseFormatter,
+  responseFormatter: withQueryCleanupNotice(getCampaignDeliveryResponseFormatter),
 };

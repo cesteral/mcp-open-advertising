@@ -4,6 +4,17 @@
 import { z } from "zod";
 import { Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import {
+  ComputedMetricsFlagSchema,
+  formatReportViewResponse,
+  ReportViewInputSchema,
+  ReportViewOutputSchema,
+} from "@cesteral/shared";
+import {
+  buildCm360ReportView,
+  Cm360ReportCleanupSchema,
+  cleanupNotice,
+} from "../utils/report-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import {
@@ -30,7 +41,7 @@ creative, or any other CM360 dimension.
 
 This may take 30-120 seconds depending on report complexity.
 
-Returns a \`downloadUrl\`. Use \`cm360_download_report\` with \`includeComputedMetrics: true\` to fetch the CSV data with computed CPA, ROAS, CPM, CTR, CPC appended.`;
+Downloads the report file and returns a bounded summary or page of rows (\`includeComputedMetrics: true\` appends CPA, ROAS, CPM, CTR, CPC). The report definition this call created is deleted once the file was read, also when the run fails, so nothing is left in the profile and no download URL is returned. If the delete fails the answer says so (\`cleanup.deleted\` is false) and names the report.`;
 
 export const GetReportBreakdownsInputSchema = z
   .object({
@@ -61,6 +72,8 @@ export const GetReportBreakdownsInputSchema = z
         "Additional report configuration fields. schedule and delivery are refused: use cm360_create_report_schedule for recurring or emailed reports"
       ),
   })
+  .merge(ReportViewInputSchema)
+  .merge(ComputedMetricsFlagSchema)
   .superRefine((input, ctx) => {
     validateTypedCriteriaUsage(input as Parameters<typeof validateTypedCriteriaUsage>[0], ctx);
     if (input.type === "PATH_TO_CONVERSION") {
@@ -78,8 +91,9 @@ export const GetReportBreakdownsOutputSchema = z
     reportId: z.string().describe("Report ID"),
     fileId: z.string().describe("Report file ID"),
     file: z.record(z.string(), z.any()).describe("Report file details"),
-    downloadUrl: z.string().optional().describe("URL to download report results"),
+    ...ReportViewOutputSchema.shape,
     appliedDimensions: z.array(z.string()).describe("All dimension names used in the report"),
+    cleanup: Cm360ReportCleanupSchema,
     timestamp: z.string().datetime(),
   })
   .describe("Report with breakdowns result");
@@ -121,18 +135,15 @@ export async function getReportBreakdownsLogic(
     [criteriaField]: mergedCriteria,
   }) as CM360ReportConfig;
 
-  const result = (await cm360ReportingService.runReport(
-    input.profileId,
-    reportConfig,
-    context
-  )) as Record<string, unknown>;
+  const result = await cm360ReportingService.runReport(input.profileId, reportConfig, context);
 
   return {
-    reportId: result.reportId as string,
-    fileId: result.fileId as string,
-    file: (result.file as Record<string, any>) || {},
-    downloadUrl: result.downloadUrl as string | undefined,
+    reportId: result.reportId,
+    fileId: result.fileId,
+    file: result.file,
+    ...buildCm360ReportView(result.csvText, input),
     appliedDimensions: mergedDimensions.map((d) => d.name),
+    cleanup: result.cleanup,
     timestamp: new Date().toISOString(),
   };
 }
@@ -140,14 +151,10 @@ export async function getReportBreakdownsLogic(
 export function getReportBreakdownsResponseFormatter(
   result: GetReportBreakdownsOutput
 ): McpTextContent[] {
-  const downloadInfo = result.downloadUrl
-    ? `\n\nDownload URL: ${result.downloadUrl}`
-    : "\n\nNo download URL available yet.";
-
   return [
     {
       type: "text" as const,
-      text: `Report generated: ${result.reportId} (file: ${result.fileId})\nApplied dimensions: ${result.appliedDimensions.join(", ")}${downloadInfo}\n\nFile details:\n${JSON.stringify(result.file, null, 2)}\n\nTimestamp: ${result.timestamp}`,
+      text: `Report generated: ${result.reportId} (file: ${result.fileId})\nApplied dimensions: ${result.appliedDimensions.join(", ")}\n\n${formatReportViewResponse(result, "Report data")}${cleanupNotice(result.cleanup)}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }
@@ -196,7 +203,14 @@ export const getReportBreakdownsTool = {
   responseFormatter: getReportBreakdownsResponseFormatter,
   // file is the raw CM360 report file resource; appliedDimensions is built from the caller's own criteria, and reportId, fileId and downloadUrl are platform-generated.
   untrustedContent: {
-    structuredPaths: ["$.file"],
+    structuredPaths: [
+      "$.file",
+      "$.headers",
+      "$.selectedColumns",
+      "$.rows",
+      "$.previewRows",
+      "$.warnings",
+    ],
     contentBlocks: [0],
   },
 };

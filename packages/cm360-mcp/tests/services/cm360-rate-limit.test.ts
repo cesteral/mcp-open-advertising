@@ -135,7 +135,9 @@ describe("CM360 rate limiting (real limiter)", () => {
       .mockResolvedValueOnce({ status: "PROCESSING" })
       .mockResolvedValueOnce({ status: "PROCESSING" })
       .mockResolvedValueOnce({ status: "PROCESSING" }) // 6th call: over the cap
-      .mockResolvedValueOnce({ status: "REPORT_AVAILABLE", urls: { apiUrl: "https://x" } });
+      .mockResolvedValueOnce({ status: "REPORT_AVAILABLE", urls: { apiUrl: "https://x" } })
+      .mockResolvedValueOnce({}); // delete of the report this call created
+    httpClient.fetchRaw.mockResolvedValueOnce({ ok: true, text: async () => "a,b\n1,2\n" });
     const reporting = new CM360ReportingService(
       limiter,
       httpClient as any,
@@ -145,10 +147,11 @@ describe("CM360 rate limiting (real limiter)", () => {
 
     const pending = reporting.runReport("12345", { name: "r", type: "STANDARD" });
     await vi.advanceTimersByTimeAsync(3 * 60_000);
-    const result = (await pending) as { downloadUrl?: string };
+    const result = await pending;
 
-    expect(result.downloadUrl).toBe("https://x");
-    expect(httpClient.fetch).toHaveBeenCalledTimes(7);
+    expect(result.csvText).toBe("a,b\n1,2\n");
+    expect(result.cleanup).toEqual({ reportId: "report-1", deleted: true });
+    expect(httpClient.fetch).toHaveBeenCalledTimes(8);
   });
 
   it("keeps userProfiles.list under the user's limiter", async () => {

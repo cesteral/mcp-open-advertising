@@ -61,6 +61,14 @@ import {
   REPORT_POLL_BACKOFF_MULTIPLIER,
 } from "./report-timing.js";
 
+/** What became of the saved query a report call created. */
+export interface QueryCleanup {
+  queryId: string;
+  deleted: boolean;
+  /** Why the delete failed, when it did. The query is then still in the account. */
+  error?: string;
+}
+
 /** Options accepted by {@link BidManagerService.executeQueryWithRetry}. */
 export interface ExecuteQueryOptions {
   maxRetries?: number;
@@ -71,6 +79,13 @@ export interface ExecuteQueryOptions {
    * can fail — so the caller can delete the saved query whatever happens next.
    */
   onQueryCreated?: (queryId: string) => void;
+  /**
+   * Called once the saved query's delete has been tried, with its outcome, on
+   * success and on failure of the report alike. A failed delete is logged and
+   * never masks the report, so this is how a tool tells the user that a query
+   * was left in the account.
+   */
+  onCleanup?: (cleanup: QueryCleanup) => void;
   /**
    * Wall-time cap on the whole create → run → poll → retry loop, in ms.
    * Omitted: `reportSyncMaxWallTimeMs` (a synchronous tool call). `null`:
@@ -85,7 +100,7 @@ export interface ExecuteQueryOptions {
 }
 
 /** Options a report-running public method passes through to the run. */
-export type ReportRunOptions = Pick<ExecuteQueryOptions, "maxWallTimeMs">;
+export type ReportRunOptions = Pick<ExecuteQueryOptions, "maxWallTimeMs" | "onCleanup">;
 
 /** Resolves after `ms`, or as soon as `signal` aborts (never rejects). */
 function sleepUntil(ms: number, signal?: AbortSignal): Promise<void> {
@@ -135,6 +150,33 @@ function parseDateString(dateStr: string): DateObject {
 function getTodayString(): string {
   const today = new Date();
   return today.toISOString().split("T")[0];
+}
+
+/**
+ * Put a failed query delete on the error a report call is about to throw, so
+ * the caller learns that a saved query was left in the account as well as why
+ * the call failed. A successful delete, or no query at all, changes nothing.
+ */
+function withQueryCleanupOutcome(error: unknown, cleanup: QueryCleanup | undefined): unknown {
+  if (!cleanup || cleanup.deleted) return error;
+  const note = `The saved query ${cleanup.queryId} could not be deleted and is still in the account (${cleanup.error}).`;
+  if (error instanceof McpError) {
+    return new McpError(
+      error.code,
+      `${error.message} ${note}`,
+      { ...(error.data ?? {}), cleanup },
+      { cause: error }
+    );
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return new McpError(
+    JsonRpcErrorCode.InternalError,
+    `${message} ${note}`,
+    { cleanup },
+    {
+      cause: error,
+    }
+  );
 }
 
 export class BidManagerService {
@@ -271,34 +313,47 @@ export class BidManagerService {
   }
 
   /**
-   * Best-effort cleanup: every tool call creates a saved query in the user's
-   * DV360 account, which used to be left behind forever. Failures are logged
-   * and swallowed so they can never mask the report result or the original
-   * error. Deliberately not routed through the local rate limiter — a cleanup
-   * the limiter could veto would leak exactly the query it exists to remove;
-   * DELETE is idempotent, so gaxios' own retry (429/5xx) covers it.
+   * Cleanup: every tool call creates a saved query in the user's DV360
+   * account, which used to be left behind forever. A failure is logged and
+   * returned, never thrown, so it can neither mask the report result nor the
+   * original error; the callers surface it (owner ruling, 19 Dec 2026). Deliberately
+   * not routed through the local rate limiter — a cleanup the limiter could
+   * veto would leak exactly the query it exists to remove; DELETE is
+   * idempotent, so gaxios' own retry (429/5xx) covers it.
    */
-  private async deleteQueryBestEffort(queryId: string): Promise<void> {
+  private async deleteQueryReportingOutcome(queryId: string): Promise<QueryCleanup> {
     try {
       await this.deleteQuery(queryId);
+      return { queryId, deleted: true };
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(
-        { queryId, error: error instanceof Error ? error.message : String(error) },
+        { queryId, error: message },
         "Failed to delete Bid Manager query after report run (left in account)"
       );
+      return { queryId, deleted: false, error: message };
     }
   }
 
   /**
    * Create → run → poll → download, then delete the saved query whatever the
    * outcome. The download happens before the delete because deleting a query
-   * also deletes its reports.
+   * also deletes its reports. The outcome of the delete goes to
+   * `options.onCleanup`; when the report itself failed and the query could not
+   * be deleted either, the error that is thrown says so.
    */
   private async runReportAndFetch(
     spec: QuerySpec,
     options?: ExecuteQueryOptions
   ): Promise<{ csv: string; queryId: string; reportId: string }> {
     let createdQueryId: string | undefined;
+    const cleanUp = async (): Promise<QueryCleanup | undefined> => {
+      if (!createdQueryId) return undefined;
+      const cleanup = await this.deleteQueryReportingOutcome(createdQueryId);
+      options?.onCleanup?.(cleanup);
+      return cleanup;
+    };
+    let outcome: { csv: string; queryId: string; reportId: string };
     try {
       const result = await this.executeQueryWithRetry(spec, {
         ...options,
@@ -308,12 +363,12 @@ export class BidManagerService {
         },
       });
       const csv = await this.fetchReportData(result.gcsPath);
-      return { csv, queryId: result.queryId, reportId: result.reportId };
-    } finally {
-      if (createdQueryId) {
-        await this.deleteQueryBestEffort(createdQueryId);
-      }
+      outcome = { csv, queryId: result.queryId, reportId: result.reportId };
+    } catch (error) {
+      throw withQueryCleanupOutcome(error, await cleanUp());
     }
+    await cleanUp();
+    return outcome;
   }
 
   /**
@@ -624,13 +679,19 @@ export class BidManagerService {
    * Uses executeQueryWithRetry for automatic retry with exponential backoff
    * and query continuation on failure.
    */
-  async getDeliveryMetrics(params: GetDeliveryMetricsInput): Promise<DeliveryMetrics> {
+  async getDeliveryMetrics(
+    params: GetDeliveryMetricsInput,
+    runOptions?: ReportRunOptions
+  ): Promise<DeliveryMetrics> {
     return withBidManagerApiSpan("getDeliveryMetrics", undefined, async () => {
-      return this.getDeliveryMetricsInner(params);
+      return this.getDeliveryMetricsInner(params, runOptions);
     });
   }
 
-  private async getDeliveryMetricsInner(params: GetDeliveryMetricsInput): Promise<DeliveryMetrics> {
+  private async getDeliveryMetricsInner(
+    params: GetDeliveryMetricsInput,
+    runOptions?: ReportRunOptions
+  ): Promise<DeliveryMetrics> {
     this.logger.info(
       { advertiserId: params.advertiserId, campaignId: params.campaignId },
       "Getting delivery metrics"
@@ -665,7 +726,7 @@ export class BidManagerService {
     };
 
     // Execute with retry and exponential backoff; the saved query is deleted afterwards
-    const { csv: csvData } = await this.runReportAndFetch(querySpec);
+    const { csv: csvData } = await this.runReportAndFetch(querySpec, runOptions);
     const metrics = parseCSVToDeliveryMetrics(csvData);
 
     this.logger.info(
@@ -682,14 +743,18 @@ export class BidManagerService {
    * Uses executeQueryWithRetry for automatic retry with exponential backoff
    * and query continuation on failure.
    */
-  async getHistoricalMetrics(params: GetHistoricalMetricsInput): Promise<HistoricalDataPoint[]> {
+  async getHistoricalMetrics(
+    params: GetHistoricalMetricsInput,
+    runOptions?: ReportRunOptions
+  ): Promise<HistoricalDataPoint[]> {
     return withBidManagerApiSpan("getHistoricalMetrics", undefined, async () => {
-      return this.getHistoricalMetricsInner(params);
+      return this.getHistoricalMetricsInner(params, runOptions);
     });
   }
 
   private async getHistoricalMetricsInner(
-    params: GetHistoricalMetricsInput
+    params: GetHistoricalMetricsInput,
+    runOptions?: ReportRunOptions
   ): Promise<HistoricalDataPoint[]> {
     this.logger.info(
       {
@@ -736,7 +801,7 @@ export class BidManagerService {
     };
 
     // Execute with retry and exponential backoff; the saved query is deleted afterwards
-    const { csv: csvData } = await this.runReportAndFetch(querySpec);
+    const { csv: csvData } = await this.runReportAndFetch(querySpec, runOptions);
     const historicalData = parseCSVToHistoricalData(csvData, timeGroupBy);
 
     this.logger.info(
@@ -757,13 +822,19 @@ export class BidManagerService {
    * Returns basic pacing metrics and status. For advanced pacing optimization
    * with feedback loops, use the cesteral-mcp optimization server.
    */
-  async getPacingStatus(params: GetPacingStatusInput): Promise<PacingStatus> {
+  async getPacingStatus(
+    params: GetPacingStatusInput,
+    runOptions?: ReportRunOptions
+  ): Promise<PacingStatus> {
     return withBidManagerApiSpan("getPacingStatus", undefined, async () => {
-      return this.getPacingStatusInner(params);
+      return this.getPacingStatusInner(params, runOptions);
     });
   }
 
-  private async getPacingStatusInner(params: GetPacingStatusInput): Promise<PacingStatus> {
+  private async getPacingStatusInner(
+    params: GetPacingStatusInput,
+    runOptions?: ReportRunOptions
+  ): Promise<PacingStatus> {
     this.logger.info(
       { advertiserId: params.advertiserId, campaignId: params.campaignId },
       "Getting pacing status"
@@ -788,13 +859,16 @@ export class BidManagerService {
       flightStartDate > today
         ? 0
         : (
-            await this.getDeliveryMetrics({
-              advertiserId: params.advertiserId,
-              campaignId: params.campaignId,
-              startDate: flightStartDate,
-              // Today or the flight end, whichever is earlier.
-              endDate: today < flightEndDate ? today : flightEndDate,
-            })
+            await this.getDeliveryMetrics(
+              {
+                advertiserId: params.advertiserId,
+                campaignId: params.campaignId,
+                startDate: flightStartDate,
+                // Today or the flight end, whichever is earlier.
+                endDate: today < flightEndDate ? today : flightEndDate,
+              },
+              runOptions
+            )
           ).spend;
 
     // The same math and statuses as the twelve `createPacingTool` servers.
@@ -834,10 +908,11 @@ export class BidManagerService {
    * Get performance metrics (delivery + calculated KPIs)
    */
   async getPerformanceMetrics(
-    params: GetDeliveryMetricsInput
+    params: GetDeliveryMetricsInput,
+    runOptions?: ReportRunOptions
   ): Promise<ReturnType<typeof calculatePerformanceMetrics>> {
     return withBidManagerApiSpan("getPerformanceMetrics", undefined, async () => {
-      const delivery = await this.getDeliveryMetrics(params);
+      const delivery = await this.getDeliveryMetrics(params, runOptions);
       return calculatePerformanceMetrics(delivery);
     });
   }
