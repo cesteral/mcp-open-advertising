@@ -1044,10 +1044,15 @@ export class TtdService {
  * time-zone section; thetradedesk/platform
  * Python/Campaign/Creating/CreateCampaignWorkflowREST.py) plus `Description`.
  *
+ * `DailyBudget` is not in that sample, but a live create on 2026-12-19 took it
+ * and set the new flight's daily target from it; without it a copy lost the
+ * source's daily cap.
+ *
  * Deliberately NOT copied: IDs and audit fields, `Availability` (the source's
- * state), flights (they carry the source's flight IDs), and every other
- * property of the GET payload — any of which may be read-only or deprecated.
- * Pass anything else explicitly via the duplicate `options`.
+ * state), flights (they carry the source's flight IDs; the create makes one
+ * flight from `Budget`, `DailyBudget` and the dates), and every other property
+ * of the GET payload — any of which may be read-only or deprecated. Pass
+ * anything else explicitly via the duplicate `options`.
  */
 export const CAMPAIGN_DUPLICATE_FIELDS = [
   "AdvertiserId",
@@ -1056,6 +1061,7 @@ export const CAMPAIGN_DUPLICATE_FIELDS = [
   "Version",
   "SeedId",
   "Budget",
+  "DailyBudget",
   "StartDate",
   "EndDate",
   "TimeZone",
