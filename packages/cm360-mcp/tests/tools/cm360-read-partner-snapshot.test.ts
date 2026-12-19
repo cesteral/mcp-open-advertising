@@ -42,6 +42,11 @@ describe("cm360_get_entity as a governance read partner", () => {
     expect(parsed.budget).toEqual({ daily: null, lifetime: null });
   });
 
+  it("names the profile the read ran under, which the entity does not carry", async () => {
+    const result = await read("campaign", { id: "55", name: "Spring", accountId: "9" });
+    expect(NormalizedEntitySnapshotSchema.parse(result).profileId).toBe("1");
+  });
+
   it("returns only entity + timestamp for a kind outside governance", async () => {
     const result = await read("placement", { id: "55" });
     expect(Object.keys(result).sort()).toEqual(["entity", "timestamp"]);

@@ -105,7 +105,12 @@ export async function createEntityLogic(
 
   if (input.dry_run === true) {
     const dryRun = await runAmazonDspCreateDryRun(
-      { entityType: input.entityType, accountId: input.accountId, data: input.data },
+      {
+        entityType: input.entityType,
+        profileId: input.profileId,
+        accountId: input.accountId,
+        data: input.data,
+      },
       amazonDspService,
       context
     );
@@ -164,7 +169,8 @@ export async function createEntityLogic(
     input.entityType,
     createdId,
     entity,
-    input.accountId
+    input.accountId,
+    input.profileId
   );
 
   return {

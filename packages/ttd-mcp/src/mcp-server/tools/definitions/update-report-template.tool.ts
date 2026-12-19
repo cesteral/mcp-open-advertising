@@ -79,9 +79,17 @@ export const UpdateReportTemplateInputSchema = z
 
 export const UpdateReportTemplateOutputSchema = z
   .object({
-    templateData: z.unknown().optional().describe("Raw data scalar returned by TTD"),
+    templateData: z
+      .unknown()
+      .optional()
+      .describe("The mutation's `data` object as TTD returned it (`{ id }`)"),
     errors: z
-      .array(z.object({ field: z.string().optional(), message: z.string() }))
+      .array(
+        z.object({
+          field: z.union([z.string(), z.array(z.string())]).optional(),
+          message: z.string(),
+        })
+      )
       .optional()
       .describe("Mutation errors from TTD"),
     rawResponse: z.record(z.string(), z.unknown()).optional(),
@@ -98,7 +106,7 @@ export const UpdateReportTemplateOutputSchema = z
     writeOutcome: writeOutcomeSchema
       .optional()
       .describe(
-        "What the update did: `applied` (TTD answered 200 with the template data and no errors), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or mutation errors, a 200 without template data). Present on every answer of a real update, error answers included; absent on a dry run, which changes nothing."
+        "What the update did: `applied` (TTD answered 200 with the template's id and no errors), `refused` (with evidence: a check before any TTD request; or an HTTP 429 from TTD, which TTD documents blocks the request) or `unknown` (a timeout, a lost reply, a 5xx, any 4xx other than TTD's 429, a 200 with GraphQL errors or mutation errors, a 200 without the template's id). Present on every answer of a real update, error answers included; absent on a dry run, which changes nothing."
       ),
   })
   .describe("Result of report template update");
@@ -106,9 +114,18 @@ export const UpdateReportTemplateOutputSchema = z
 type UpdateReportTemplateInput = z.infer<typeof UpdateReportTemplateInputSchema>;
 type UpdateReportTemplateOutput = z.infer<typeof UpdateReportTemplateOutputSchema>;
 
+// basis: TTD "User-defined report templates" guide (OpenTTD,
+// GuidesAdvertiser/reds/doc/ReportTemplates, read 2026-12-17): its
+// `myReportsTemplateCreate` and `myReportsTemplateUpdate` examples select
+// `data { id }` and `errors { __typename ... on MutationError { field message } }`.
+// `data` is an object, so a bare `data` selection is invalid GraphQL and TTD
+// rejected every call (live run 2026-12-17). `MutationError.field` is
+// `[String!]!` in TTD's published schema.
 const UPDATE_REPORT_TEMPLATE_MUTATION = `mutation UpdateReportTemplate($input: MyReportsTemplateUpdateInput!) {
   myReportsTemplateUpdate(input: $input) {
-    data
+    data {
+      id
+    }
     errors {
       __typename
       ... on MutationError {
@@ -183,11 +200,17 @@ async function runUpdateReportTemplate(
   const gqlData = (raw.data as Record<string, unknown> | undefined) ?? {};
   const mutationResult =
     (gqlData.myReportsTemplateUpdate as Record<string, unknown> | undefined) ?? {};
-  const errors = mutationResult.errors as Array<{ field?: string; message: string }> | undefined;
+  const errors = mutationResult.errors as
+    | Array<{ field?: string | string[]; message: string }>
+    | undefined;
 
-  // Effect emitted only when the mutation actually executed (data scalar present,
-  // no mutation errors). The summary uses stable scalar identities only.
-  const mutationExecuted = Boolean(mutationResult.data) && !errors?.length;
+  // Effect emitted only when the mutation actually executed (the template's id in
+  // `data`, no mutation errors). The summary uses stable scalar identities only.
+  const updated = mutationResult.data as Record<string, unknown> | null | undefined;
+  const mutationExecuted =
+    Boolean(
+      updated && typeof updated === "object" && updated.id !== undefined && updated.id !== null
+    ) && !errors?.length;
   const effect: EffectResult | undefined = mutationExecuted
     ? {
         effectKind: EFFECT_KIND,
@@ -205,7 +228,7 @@ async function runUpdateReportTemplate(
     writeOutcome: mutationExecuted
       ? writeOutcomeApplied()
       : writeOutcomeUnknown(
-          "TTD answered 200 without confirming the template (mutation errors, or no template data)"
+          "TTD answered 200 without confirming the template (mutation errors, or no template id)"
         ),
   };
 }
@@ -260,6 +283,12 @@ function buildEffectDryRun(input: UpdateReportTemplateInput): EffectDryRunResult
   );
 }
 
+/** `MutationError.field` is a path (`[String!]!`); older answers may carry a string. */
+function formatErrorField(field: string | string[] | undefined): string {
+  const path = Array.isArray(field) ? field.join(".") : field;
+  return path ? `${path}: ` : "";
+}
+
 export function updateReportTemplateResponseFormatter(
   result: UpdateReportTemplateOutput
 ): McpTextContent[] {
@@ -286,7 +315,7 @@ export function updateReportTemplateResponseFormatter(
         type: "text" as const,
         text:
           `Report template update failed:\n\n` +
-          result.errors.map((e) => `- ${e.field ? `${e.field}: ` : ""}${e.message}`).join("\n") +
+          result.errors.map((e) => `- ${formatErrorField(e.field)}${e.message}`).join("\n") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];

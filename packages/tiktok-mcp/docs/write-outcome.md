@@ -60,3 +60,7 @@ An error's `request_id` (the envelope's, as `tiktokRequestId`) when it is id-sha
 ## Retries
 
 `TIKTOK_RETRY_CONFIG` allows 3 retries. A POST is re-sent only after an envelope error with a throttle code (40016, 40100, 40132, 40133: `retryable`, answered as HTTP 200, a path the shared method guard does not govern). It is not re-sent after an HTTP 429 (the client supplies no `isPlatformThrottle` hook, so a 429 is not shown to be TikTok's own), a timeout, a network error or a 5xx (the shared guard `isMethodSafeToResend`), and no endpoint here opts into `retryNonIdempotent`. Every write in this package is a POST, uploads included (multipart, same guard). The client marks a throttle envelope `rejectedWithoutProcessing` (TikTok documents the call as throttled), so a write re-sent after one does not carry `earlierAttemptMayHaveApplied`: one that then fails is classified by its last answer (`refused` if that is a throttle code, otherwise `unknown`), and one that then succeeds is `applied`. Before #493 a write re-sent after a throttle was always `unknown` if it failed.
+
+## The operation label of `tiktok_update_entity` (#506)
+
+`resolveTiktokDispatchedCapability` labels a payload `update_budget` only when it carries `budget` and nothing but budget fields and entity ids. A rename plus a budget change is `update`. The label is cosmetic: the platform takes the budget effect from the before/after snapshot diff, and the label is stable for the same payload, so the dispatch-drift check is unaffected.

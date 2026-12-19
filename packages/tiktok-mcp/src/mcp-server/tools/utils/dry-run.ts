@@ -137,6 +137,16 @@ export function applyTiktokPatch(
   return snapshot ?? undefined;
 }
 
+/** Keys a payload may carry and still be labelled `update_budget`: the budget fields and the ids that address the entity. */
+const BUDGET_ONLY_KEYS: ReadonlySet<string> = new Set([
+  "budget",
+  "budget_mode",
+  "advertiser_id",
+  "campaign_id",
+  "adgroup_id",
+  "ad_id",
+]);
+
 /**
  * Resolve the concrete `(operation, entityKind)` a `tiktok_update_entity`
  * call dispatches to, from its `data` payload. The tool is a multi-operation
@@ -156,7 +166,9 @@ export function resolveTiktokDispatchedCapability(
   } else if (operationStatus) {
     // DELETE and any other operation_status value.
     operation = "update_status";
-  } else if ("budget" in data) {
+  } else if ("budget" in data && Object.keys(data).every((key) => BUDGET_ONLY_KEYS.has(key))) {
+    // A budget change that also renames or retargets is a plain `update`: the
+    // platform takes the budget effect from the before/after diff, not the label (#506).
     operation = "update_budget";
   } else {
     operation = "update";

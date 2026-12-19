@@ -66,7 +66,8 @@ export async function getEntityLogic(
     input.entityType,
     input.entityId,
     entity as unknown as Record<string, unknown>,
-    input.accountId
+    input.accountId,
+    input.profileId
   );
 
   return {

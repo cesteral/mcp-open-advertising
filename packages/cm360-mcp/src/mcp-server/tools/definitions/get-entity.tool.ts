@@ -54,7 +54,12 @@ export async function getEntityLogic(
 
   const record = entity as unknown as Record<string, any>;
   // Undefined for a type outside the governed kinds.
-  const snapshot = snapshotFromCm360Entity(input.entityType, input.entityId, record);
+  const snapshot = snapshotFromCm360Entity(
+    input.entityType,
+    input.entityId,
+    record,
+    input.profileId
+  );
 
   return {
     entity: record,

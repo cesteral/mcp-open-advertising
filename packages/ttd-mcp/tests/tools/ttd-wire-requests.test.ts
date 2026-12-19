@@ -1612,11 +1612,11 @@ describe("ttd_bulk_manage_bid_lists batch_update → one bidListUpdate per item"
 describe("ttd_manage_seed → seedCreate / seedUpdate / advertiserSetDefaultSeed / campaignUpdateSeed", () => {
   it("create → seedCreate(input: { advertiserId, name, targetingData })", async () => {
     routeGraphql("seedCreate", {
-      data: { seedCreate: { data: { id: "seed01", name: "1pd seed" }, userErrors: [] } },
+      data: { seedCreate: { data: { id: "seed01" }, userErrors: [] } },
     });
     const data = {
       name: "1pd seed",
-      targetingData: { firstPartyDataInclusionIds: [572489361, 817405926] },
+      targetingData: { firstPartyInclusionIds: ["123456789", "987654321"] },
     };
     await manageSeedLogic(
       ManageSeedInputSchema.parse({ operation: "create", advertiserId: ADV, data }),
@@ -1625,13 +1625,20 @@ describe("ttd_manage_seed → seedCreate / seedUpdate / advertiserSetDefaultSeed
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: OpenTTD Platform API reference, GQL seedCreate Mutation — `seedCreate(input:
-    // SeedCreateInput!): PayloadWithErrorsOfSeed!`; platform
-    // Python/Seed/CreateSeedGQL.py:153-182 create_seed_gql — seedCreate(input:
-    // { advertiserId, name, targetingData: { firstPartyDataInclusionIds } })
-    // selecting data { id } and userErrors { field message }.
+    // basis: TTD's published GraphQL schema (OpenTTD Platform reference, "Seed",
+    // GQL seedCreate Mutation and its introspection, read 2026-12-17):
+    // `seedCreate(input: SeedCreateInput!): PayloadWithErrorsOfSeedCreateReturn!`,
+    // `{ data: SeedCreateReturn, userErrors: [UserError!]! }`, and
+    // `SeedCreateReturn` has ONLY `id`. `SeedCreateInput` is { advertiserId: ID!,
+    // name: String!, targetingData: SeedTargetingDataInput,
+    // skipAutomaticAssignment }; `SeedTargetingDataInput` has
+    // `firstPartyInclusionIds` (TTD's older sample, platform
+    // Python/Seed/CreateSeedGQL.py, writes `firstPartyDataInclusionIds`). The
+    // earlier selection asked for `name status quality` on `SeedCreateReturn`,
+    // so every create failed (live run 2026-12-17).
     expect(gqlQuery(req)).toMatch(/\$input: SeedCreateInput!/);
     expect(gqlQuery(req)).toMatch(/seedCreate\(input: \$input\)/);
+    expect(gqlQuery(req)).toMatch(/data \{\s*id\s*\}/);
     expect(gqlQuery(req)).toMatch(/userErrors \{\s*field\s*message\s*\}/);
     expect(gqlVariables(req)).toEqual({ input: { advertiserId: ADV, ...data } });
     expect(remaining()).toBe(LIMIT - 1);
@@ -1641,7 +1648,7 @@ describe("ttd_manage_seed → seedCreate / seedUpdate / advertiserSetDefaultSeed
     routeGraphql("seedUpdate", {
       data: { seedUpdate: { data: { id: "seed01" }, userErrors: [] } },
     });
-    const data = { targetingData: { firstPartyDataInclusionIds: [1, 2] } };
+    const data = { targetingData: { firstPartyInclusionIds: ["1", "2"] } };
     await manageSeedLogic(
       ManageSeedInputSchema.parse({ operation: "update", seedId: "seed01", data }),
       ctx,
@@ -1649,13 +1656,48 @@ describe("ttd_manage_seed → seedCreate / seedUpdate / advertiserSetDefaultSeed
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: platform Python/Seed/CreateSeedGQL.py:212-237 update_seed_gql —
-    // seedUpdate(input: { id, targetingData: { firstPartyDataInclusionIds } });
-    // TTD Partner Portal docs, page "Seeds" (retired; no public equivalent located) (seedUpdate input { id,
-    // advertiserId, name, targetingData }). Type name SeedUpdateInput:
-    // unverified (code-only).
+    // basis: TTD's published GraphQL schema (read 2026-12-17):
+    // `seedUpdate(input: SeedUpdateInput!): PayloadWithErrorsOfSeed!`,
+    // `SeedUpdateInput` { id: ID!, name, targetingData, skipAutomaticAssignment },
+    // payload `{ data: Seed, userErrors }`; on `Seed`, `status` is deprecated for
+    // `statusEnum`. Also platform Python/Seed/CreateSeedGQL.py:212-237.
+    expect(gqlQuery(req)).toMatch(/\$input: SeedUpdateInput!/);
     expect(gqlQuery(req)).toMatch(/seedUpdate\(input: \$input\)/);
+    expect(gqlQuery(req)).toMatch(/data \{\s*id\s+name\s+statusEnum\s*\}/);
     expect(gqlVariables(req)).toEqual({ input: { id: "seed01", ...data } });
+  });
+
+  it("get → seed(id:) selecting only fields TTD's Seed type has", async () => {
+    routeGraphql("GetSeed", {
+      data: {
+        seed: {
+          id: "seed01",
+          name: "1pd seed",
+          statusEnum: "READY",
+          activeIds: 50000,
+          isDefault: false,
+          lowCount: false,
+        },
+      },
+    });
+    const out = await manageSeedLogic(
+      ManageSeedInputSchema.parse({ operation: "get", seedId: "seed01" }),
+      ctx,
+      sdk
+    );
+    const req = graphqlRequests()[0]!;
+    expectGraphqlRequest(req);
+    // basis: TTD's published GraphQL schema (OpenTTD Platform reference, GQL seed
+    // Query, read 2026-12-17): `seed(id: ID!): Seed!`; `Seed` has `activeIds`,
+    // `statusEnum`, `isDefault`, `lowCount`. It has no `activeSeedIdCount`, and
+    // its `quality` is "available only via advertiser.seeds", so neither is
+    // selected (the earlier selection failed live on 2026-12-17).
+    expect(gqlQuery(req)).toMatch(/seed\(id: \$id\)/);
+    expect(gqlQuery(req)).toMatch(/activeIds/);
+    expect(gqlQuery(req)).not.toMatch(/activeSeedIdCount|quality|\bstatus\b/);
+    expect(gqlVariables(req)).toEqual({ id: "seed01" });
+    expect(out.result).toMatchObject({ id: "seed01", activeIds: 50000 });
+    expect(out.writeOutcome).toBeUndefined();
   });
 
   it("set_default_advertiser → advertiserSetDefaultSeed(input: { advertiserId, seedId })", async () => {
@@ -1874,14 +1916,9 @@ describe("ttd_list_report_templates → reportingTemplates", () => {
 });
 
 describe("ttd_create_report_template → myReportsTemplateCreate", () => {
-  it("sends the mutation, then reads the newest template for its id", async () => {
+  it("sends the mutation selecting data { id } and reads the new id from it", async () => {
     routeGraphql("myReportsTemplateCreate", {
-      data: { myReportsTemplateCreate: { data: "ok", errors: [] } },
-    });
-    routeGraphql("myReportsReportTemplates", {
-      data: {
-        myReportsReportTemplates: { nodes: [{ id: "tmpl9", name: "Perf", format: "EXCEL" }] },
-      },
+      data: { myReportsTemplateCreate: { data: { id: "tmpl9" }, errors: [] } },
     });
 
     const out = await createReportTemplateLogic(
@@ -1892,19 +1929,24 @@ describe("ttd_create_report_template → myReportsTemplateCreate", () => {
 
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: OpenTTD Platform API reference, GQL myReportsTemplateCreate Mutation (mutation name). Input type
-    // MyReportsTemplateCreateInput and fields { name, format, resultSets }:
-    // unverified (code-only).
+    // basis: TTD "User-defined report templates" guide (OpenTTD,
+    // GuidesAdvertiser/reds/doc/ReportTemplates, read 2026-12-17), "Generate a
+    // report template": `myReportsTemplateCreate(input: { name, format: EXCEL,
+    // resultSets: [{ name, reportTypeId, fields: [{ columnId, columnOrder,
+    // includedInPivot }], metrics: [...] }] }) { data { id } errors { __typename
+    // ... on MutationError { field message } } }`. A bare `data` (the old
+    // selection) was rejected live on 2026-12-17.
     expect(gqlQuery(req)).toMatch(/myReportsTemplateCreate\(input: \$input\)/);
+    expect(gqlQuery(req)).toMatch(/data\s*\{\s*id\s*\}/);
+    expect(gqlQuery(req)).toMatch(/\.\.\. on MutationError\s*\{\s*field\s+message\s*\}/);
     expect(gqlVariables(req)).toEqual({
       input: { name: "Perf", format: "EXCEL", resultSets: [RESULT_SET] },
     });
-    // The follow-up is a query (no write): myReportsReportTemplates(last: 1) —
-    // name from OpenTTD Platform API reference, GQL reportingTemplates Query; args unverified.
-    expect(graphqlRequests()).toHaveLength(2);
-    expect(gqlQuery(graphqlRequests()[1]!)).toMatch(/myReportsReportTemplates\(last: 1\)/);
+    // The id comes in the mutation's answer: no follow-up read is sent.
+    expect(graphqlRequests()).toHaveLength(1);
     expect(out.templateId).toBe("tmpl9");
-    expect(remaining()).toBe(LIMIT - 2);
+    expect(out.writeOutcome?.state).toBe("applied");
+    expect(remaining()).toBe(LIMIT - 1);
   });
 
   it("dry_run sends nothing", async () => {
@@ -1924,7 +1966,7 @@ describe("ttd_create_report_template → myReportsTemplateCreate", () => {
 describe("ttd_update_report_template → myReportsTemplateUpdate", () => {
   it("sends { id, name, resultSets } as $input", async () => {
     routeGraphql("myReportsTemplateUpdate", {
-      data: { myReportsTemplateUpdate: { data: "ok", errors: [] } },
+      data: { myReportsTemplateUpdate: { data: { id: "tmpl9" }, errors: [] } },
     });
     await updateReportTemplateLogic(
       UpdateReportTemplateInputSchema.parse({
@@ -1937,9 +1979,12 @@ describe("ttd_update_report_template → myReportsTemplateUpdate", () => {
     );
     const req = onlyMutation();
     expectGraphqlRequest(req);
-    // basis: OpenTTD Platform API reference, GQL myReportsTemplateUpdate Mutation (mutation name); input
-    // fields: unverified (code-only).
+    // basis: TTD "User-defined report templates" guide (read 2026-12-17),
+    // "Update a report template": `myReportsTemplateUpdate(input: { id, name,
+    // resultSets: [...] }) { data { id } errors { __typename ... on MutationError
+    // { field message } } }`.
     expect(gqlQuery(req)).toMatch(/myReportsTemplateUpdate\(input: \$input\)/);
+    expect(gqlQuery(req)).toMatch(/data\s*\{\s*id\s*\}/);
     expect(gqlVariables(req)).toEqual({
       input: { id: "tmpl9", name: "Perf v2", resultSets: [RESULT_SET] },
     });

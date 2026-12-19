@@ -100,6 +100,7 @@ export async function updateEntityLogic(
     const dryRun = await runAmazonDspUpdateDryRun(
       {
         entityType: input.entityType,
+        profileId: input.profileId,
         accountId: input.accountId,
         entityId: input.entityId,
         data: input.data,
@@ -157,7 +158,8 @@ export async function updateEntityLogic(
       input.entityType,
       input.accountId,
       input.entityId,
-      context
+      context,
+      input.profileId
     );
 
     // `onDispatch` fires after the service's own translation checks pass.
@@ -178,7 +180,8 @@ export async function updateEntityLogic(
     input.entityType,
     input.entityId,
     updated ?? {},
-    input.accountId
+    input.accountId,
+    input.profileId
   );
   if (!after) {
     after = await captureAmazonDspSnapshot(
@@ -186,7 +189,8 @@ export async function updateEntityLogic(
       input.entityType,
       input.accountId,
       input.entityId,
-      context
+      context,
+      input.profileId
     );
   }
 

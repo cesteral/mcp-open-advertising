@@ -4,12 +4,16 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { computeMetaRowMetrics } from "../utils/computed-metrics.js";
+import {
+  createMetaInsightsView,
+  fetchInsightPages,
+  formatInsightsCursorHint,
+  formatMetaInsightsView,
+  getMetaInsightsFetchLimit,
+} from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import {
-  createReportView,
-  formatReportViewResponse,
-  getReportViewFetchLimit,
   ReportViewInputSchema,
   ReportViewOutputSchema,
   buildMetricContext,
@@ -58,6 +62,13 @@ export const GetInsightsBreakdownsInputSchema = z
       .optional()
       .default(false)
       .describe("Include computed CPA, ROAS, CPM, CTR, CPC derived from raw metrics"),
+    countAllRows: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        "Page through the whole report so totalRows is exact (up to 5,000 rows / 50 API calls, one call per page). Default false: read only the rows this view returns; totalRows is then a lower bound whenever nextCursor is set"
+      ),
   })
   .merge(ReportViewInputSchema)
   .describe("Parameters for getting Meta Ads insights with breakdowns");
@@ -82,20 +93,30 @@ export async function getInsightsBreakdownsLogic(
 ): Promise<GetInsightsBreakdownsOutput> {
   const { metaInsightsService } = resolveSessionServices(sdkContext);
 
-  const result = await metaInsightsService.getInsightsBreakdowns(
-    input.entityId,
+  // Meta's /insights edge gives no total count. Following the cursor to count
+  // it costs a Graph call per page, so it happens only when asked.
+  const result = await fetchInsightPages(
+    (page) =>
+      metaInsightsService.getInsightsBreakdowns(
+        input.entityId,
+        {
+          breakdowns: input.breakdowns,
+          fields: input.fields,
+          datePreset: input.datePreset,
+          timeRange: input.timeRange,
+          timeIncrement: input.timeIncrement,
+          level: input.level,
+          actionAttributionWindows: input.actionAttributionWindows,
+          limit: page.limit,
+          after: page.after,
+        },
+        context
+      ),
     {
-      breakdowns: input.breakdowns,
-      fields: input.fields,
-      datePreset: input.datePreset,
-      timeRange: input.timeRange,
-      timeIncrement: input.timeIncrement,
-      level: input.level,
-      actionAttributionWindows: input.actionAttributionWindows,
-      limit: getReportViewFetchLimit(input),
+      limit: getMetaInsightsFetchLimit(input),
       after: input.after,
-    },
-    context
+      maxPages: input.countAllRows ? undefined : 1,
+    }
   );
 
   let rows = result.data as Record<string, unknown>[];
@@ -104,13 +125,13 @@ export async function getInsightsBreakdownsLogic(
   }
 
   return {
-    ...createReportView({
+    ...createMetaInsightsView({
       rows,
-      totalRows: rows.length + (result.nextCursor ? 1 : 0),
+      nextCursor: result.nextCursor,
       input,
-      warnings: result.nextCursor
-        ? ["More rows are available. Call again with after set to nextCursor to continue."]
-        : [],
+      exactCountHint: input.countAllRows
+        ? "Narrow the date range or breakdowns to get an exact count."
+        : "Set countAllRows to page through and count every row.",
       // `datePreset` is NOT resolved here — Meta expands it server-side, so the
       // concrete window is unknown to us and the field stays absent. The
       // attribution window is only known when the caller named one; otherwise
@@ -134,14 +155,12 @@ export function getInsightsBreakdownsResponseFormatter(
   result: GetInsightsBreakdownsOutput
 ): McpTextContent[] {
   const summary = `Retrieved ${result.returnedRows} breakdown row(s)`;
-  const pagination = result.nextCursor
-    ? `\n\nMore results available. Use after: "${result.nextCursor}"`
-    : "";
+  const pagination = formatInsightsCursorHint(result);
 
   return [
     {
       type: "text" as const,
-      text: `${summary}\n\n${formatReportViewResponse(result, "Breakdown data")}${pagination}\n\nTimestamp: ${result.timestamp}`,
+      text: `${summary}\n\n${formatMetaInsightsView(result, "Breakdown data")}${pagination}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }

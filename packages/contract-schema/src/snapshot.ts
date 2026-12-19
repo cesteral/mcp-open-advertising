@@ -52,6 +52,17 @@ export interface StatusSnapshot {
   platformRaw: string;
 }
 
+/**
+ * The entity's bid, where the platform's read-back states one as a plain amount (an ad set's bid
+ * cap). ABSENT means the read-back says nothing about a bid (the key is omitted, never `null`);
+ * `amount: null` means it says there is none. A bidding strategy that is not an amount (automatic,
+ * target cost) is never carried here. Money rules are those of {@link MoneyAmount}: ISO 4217 minor
+ * units, `XXX` where the platform's unit is not the ISO one.
+ */
+export interface BidSnapshot {
+  amount: MoneyAmount | null;
+}
+
 export interface ScheduleSnapshot {
   startAt: string | null;
   endAt: string | null;
@@ -88,6 +99,8 @@ export interface NormalizedEntitySnapshot {
   status: StatusSnapshot;
   budget: BudgetSnapshot;
   schedule: ScheduleSnapshot;
+  /** See {@link BidSnapshot}. Optional and additive (contract 2.10.0). */
+  bid?: BidSnapshot;
   /**
    * Ancestors the platform's read-back names, at most one per kind and at most
    * 4. ABSENT means unknown, never "has none": the key is omitted, not sent
@@ -95,6 +108,14 @@ export interface NormalizedEntitySnapshot {
    * count (a campaign snapshot has no parents).
    */
   parents?: SnapshotParent[];
+  /**
+   * The connection-level profile the read ran under, for the platforms whose calls are scoped by
+   * one beside the ad account: the CM360 user profile ID, the Amazon Ads profile ID. Optional and
+   * additive (contract 2.11.0). ABSENT means the read-back names none (a platform with no such
+   * scope, or an older connector), never "none applies"; a consumer binds a send's profile to it
+   * only when it is present.
+   */
+  profileId?: string;
 }
 
 // =============================================================================
@@ -129,6 +150,10 @@ const scheduleSnapshotSchema = z.object({
   endAt: z.string().nullable(),
 });
 
+const bidSnapshotSchema = z.object({
+  amount: moneyAmountSchema.nullable(),
+});
+
 const snapshotParentSchema = z.object({
   kind: z.enum(["campaign", "insertion_order"]),
   id: z.string().min(1),
@@ -149,5 +174,7 @@ export const normalizedEntitySnapshotSchema: z.ZodType<NormalizedEntitySnapshot>
   status: statusSnapshotSchema,
   budget: budgetSnapshotSchema,
   schedule: scheduleSnapshotSchema,
+  bid: bidSnapshotSchema.optional(),
   parents: z.array(snapshotParentSchema).max(4).optional(),
+  profileId: z.string().min(1).optional(),
 });

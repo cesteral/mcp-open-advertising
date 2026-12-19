@@ -107,7 +107,7 @@ async function runCreateEntity(
 
   if (input.dry_run === true) {
     const dryRun = await runCm360CreateDryRun(
-      { entityType: input.entityType, data: input.data },
+      { entityType: input.entityType, profileId: input.profileId, data: input.data },
       cm360Service,
       context
     );
@@ -152,7 +152,8 @@ async function runCreateEntity(
   const after: NormalizedEntitySnapshot | undefined = snapshotFromCm360Entity(
     input.entityType,
     createdId,
-    entity
+    entity,
+    input.profileId
   );
 
   return {
