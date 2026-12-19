@@ -242,3 +242,13 @@ plans the removal of every service's `secretAccessor` grant on that secret (#413
 the workflow hard-fails on this too. The CI copy of the tfvars does not follow local
 edits: after an apply that adds or changes a variable, update the CI secret from the
 tfvars that was applied.
+
+It **must also pin `governance_token_mode` and `enable_governance_jti_store`**. Both
+default to the hosted posture (`enforce` plus a Firestore jti store, #556), so a tfvars
+that omits them plans a Firestore database, its TTL field and a `datastore.user` grant
+per service against an environment applied in `warn` (#545). Dev pins `warn` and
+`false`; prod pins `enforce` and `true`. The workflow hard-fails if either is missing.
+
+Dev also sets `enable_fleet_lb = false` explicitly: the fleet load balancer was turned
+off on 13 Dec 2026, and a CI copy that still enables it plans the whole load balancer
+and its uptime checks as creates.

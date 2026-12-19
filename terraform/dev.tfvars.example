@@ -62,8 +62,13 @@ allow_unauthenticated = false # Cloud Run IAM required; callers present a Google
 authorized_invokers = ["serviceAccount:<invoker-sa>@<invoker-project>.iam.gserviceaccount.com"]
 
 # MCP Server configuration
-log_level             = "debug" # More verbose logging in dev
-governance_token_mode = "warn"  # off | warn | enforce — verify+log decision tokens without blocking
+log_level = "debug" # More verbose logging in dev
+# Dev stays at "warn", not the fleet default "enforce" (owner, 2026-12-19, #545):
+# tokens are verified and logged, nothing is blocked. Pin both lines below. The
+# variables default to enforce + jti store (#556), so tfvars that omit them move
+# dev to enforce and plan a Firestore database on the next apply.
+governance_token_mode       = "warn" # off | warn | enforce — verify+log decision tokens without blocking
+enable_governance_jti_store = false  # warn needs no distributed jti store; turn on with enforce
 # Shared decision-token signing secret (verify side). The secret container is
 # provisioned out-of-band (shared with the governance layer's mint side) and
 # must already hold a version before apply — the name here must match it.
@@ -91,5 +96,7 @@ monitoring_notification_email = "your-email@example.com"
 # the fleet_lb_ip output; the Google-managed certificate provisions once DNS
 # resolves to the LB (15-60 min). Unmatched paths redirect to
 # fleet_redirect_host (default cesteral.com).
-# enable_fleet_lb = true
+# Off in dev since 13 Dec 2026 to cut cost (#545); set it explicitly so the CI
+# copy of these tfvars (TF_VARS_DEV) matches the applied state.
+enable_fleet_lb = false
 # fleet_domain    = "mcp.example.com"
