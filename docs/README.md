@@ -25,11 +25,12 @@ Navigation index for the `docs/` directory. Every file under `docs/` is reachabl
 
 ### Getting started
 
-| Document                                                 | Description                                                           |
-| -------------------------------------------------------- | --------------------------------------------------------------------- |
-| [`guides/quickstart.md`](guides/quickstart.md)           | Self-host a flagship connector, by how much credential setup you have |
-| [`guides/connect-clients.md`](guides/connect-clients.md) | Connect Claude Code or Codex, with per-server credentials and configs |
-| [`guides/observability.md`](guides/observability.md)     | Audit-grade logging: tool-call and tool-failure records               |
+| Document                                                                 | Description                                                           |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| [`guides/quickstart.md`](guides/quickstart.md)                           | Self-host a flagship connector, by how much credential setup you have |
+| [`guides/connect-clients.md`](guides/connect-clients.md)                 | Connect Claude Code or Codex, with per-server credentials and configs |
+| [`guides/observability.md`](guides/observability.md)                     | Audit-grade logging: tool-call and tool-failure records               |
+| [`guides/client-config-reference.md`](guides/client-config-reference.md) | Client configuration reference for connecting to the servers          |
 
 ### Developers
 
@@ -75,14 +76,18 @@ Navigation index for the `docs/` directory. Every file under `docs/` is reachabl
 
 ### Deployment & operations
 
-| Document                                                                   | Description                                                       |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [`guides/publishing.md`](guides/publishing.md)                             | Publishing to Artifact Registry, npm and the MCP Registry         |
-| [`guides/deployment-instructions.md`](guides/deployment-instructions.md)   | Self-hosting deployment guide                                     |
-| [`guides/first-deploy-checklist.md`](guides/first-deploy-checklist.md)     | One-time bootstrap of a fresh GCP project                         |
-| [`guides/secret-collection-sheet.md`](guides/secret-collection-sheet.md)   | Secret Manager values reference                                   |
-| [`runbooks/load-balancer-recovery.md`](runbooks/load-balancer-recovery.md) | Recovering the fleet load balancer, and the Terraform drift check |
-| [`../terraform/README.md`](../terraform/README.md)                         | Terraform for the Cloud Run fleet                                 |
+| Document                                                                             | Description                                                           |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| [`guides/publishing.md`](guides/publishing.md)                                       | Publishing to Artifact Registry, npm and the MCP Registry             |
+| [`guides/deployment-instructions.md`](guides/deployment-instructions.md)             | Self-hosting deployment guide                                         |
+| [`guides/first-deploy-checklist.md`](guides/first-deploy-checklist.md)               | One-time bootstrap of a fresh GCP project                             |
+| [`guides/secret-collection-sheet.md`](guides/secret-collection-sheet.md)             | Secret Manager values reference                                       |
+| [`runbooks/load-balancer-recovery.md`](runbooks/load-balancer-recovery.md)           | Recovering the fleet load balancer, and the Terraform drift check     |
+| [`runbooks/re-record-live-verification.md`](runbooks/re-record-live-verification.md) | Re-recording live verification after a tool definition changes        |
+| [`verification-status.md`](verification-status.md)                                   | Generated verification status of every governed tool                  |
+| [`reviews/`](reviews/)                                                               | Per-release `definitionHash` diff records (`2026-12-v*-hash-diff.md`) |
+| [`../ROADMAP.md`](../ROADMAP.md)                                                     | Roadmap                                                               |
+| [`../terraform/README.md`](../terraform/README.md)                                   | Terraform for the Cloud Run fleet                                     |
 
 ### Per-package docs
 
