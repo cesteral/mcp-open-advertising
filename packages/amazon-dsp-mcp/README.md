@@ -68,7 +68,7 @@ All three tools that return report data use the shared bounded report-view contr
 
 ## Current Scope
 
-Entity management runs on the Amazon Ads **Unified API** (`POST /adsApi/v1/{create,update,query,delete}/{resource}`, #234), per Amazon's machine-readable Unified DSP spec and DSP migration guide ([amzn/ads-advanced-tools-docs](https://github.com/amzn/ads-advanced-tools-docs) @ `e25aace0`, `unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json` and `skills/unified-dsp-cm-migration`). Campaign and ad-group reads and writes have been exercised against Amazon (create, update, bulk, status, bids, duplicate); ads, targets and ad associations have not been written. Per-tool status is in [`verification.json`](verification.json) and [docs/verification-status.md](../../docs/verification-status.md).
+Entity management runs on the Amazon Ads **Unified API** (`POST /adsApi/v1/{create,update,query,delete}/{resource}`, #234), per Amazon's machine-readable Unified DSP spec and DSP migration guide ([amzn/ads-advanced-tools-docs](https://github.com/amzn/ads-advanced-tools-docs) @ `e25aace0`, `unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json` and `skills/unified-dsp-cm-migration`). Campaigns and ad groups have been created and updated against Amazon, and a campaign duplicated; ads, targets and ad associations have not been written. Per-tool status is in [`verification.json`](verification.json) and [docs/verification-status.md](../../docs/verification-status.md).
 
 The entity tools keep the pre-Unified entity-type names (`entityType` accepts exactly these values — `campaign` / `adGroup` are **not** accepted); each maps onto one Unified resource:
 
@@ -88,7 +88,7 @@ The entity tools keep the pre-Unified entity-type names (`entityType` accepts ex
 - Targets have no Unified read-by-ID and no update: list them with `filters.adGroupId`, delete and recreate to change them.
 - Lists paginate with `nextToken`.
 - `amazon_dsp_list_profiles` calls `GET /v2/profiles` with `Amazon-Advertising-API-ClientId` and no scope header, so it works before a profile is chosen. It lists the region of `AMAZON_DSP_API_BASE_URL` only, and not DSP advertiser accounts. It has not yet run against Amazon.
-- `amazon_dsp_list_advertisers` and the session-validation call use `POST /adsApi/v1/query/advertiserAccounts` (Amazon deprecated `GET /dsp/advertisers`: HTTP 404 from July 2027). It lists global accounts by default; `isGlobalAccount: false` lists non-global ones. The `accountId` the other tools take is a `dspAdvertiserId` from an account's `alternateIds`, not the `advertiserAccountId`. `amazon_dsp_get_ad_preview` (`GET /dsp/creatives/{id}/preview`) stays on a legacy endpoint: the Unified DSP spec has no equivalent.
+- `amazon_dsp_list_advertisers` and the session-validation call use `POST /adsApi/v1/query/advertiserAccounts` (Amazon deprecated `GET /dsp/advertisers`: HTTP 404 from July 2027). It lists global accounts by default; `isGlobalAccount: false` lists non-global ones. The `accountId` the other tools take is a `dspAdvertiserId` from an account's `alternateIds`, not the `advertiserAccountId`.
 
 Commitments, commitment spend and campaign forecasts use the same Unified API family (`/adsApi/v1/*`).
 
@@ -114,7 +114,7 @@ All upstream requests carry `Authorization: Bearer <access token>`. The rest dep
 - **Unified API** (`/adsApi/v1/*` — entities, commitments, forecasts): `Amazon-Ads-ClientId` (spec `ClientIdHeader`) and, on every entity operation and the forecast, `Amazon-Ads-AccountId: <DSP advertiser id>` (spec `AccountIdHeader`). No `Amazon-Advertising-API-Scope`: the spec declares none and the DSP migration guide lists it as "Not used" (Amazon's generic Unified Postman collection does still send it). The exception is the commitment and commitment-spend paths, which Amazon refuses with 400 "profile ID required" without it, so those also send the profile scope header.
 - **Legacy** (`/dsp/*`, `/assets/*`, DSP reporting): `Amazon-Advertising-API-Scope: <profile id>` and `Amazon-Advertising-API-ClientId`.
 
-In HTTP mode a session opened without `Amazon-Advertising-API-Scope` is account-unbound: only `amazon_dsp_list_advertisers` and `amazon_dsp_search_tools` run, and every other tool is refused with `account_not_selected` until a new session names a profile.
+In HTTP mode a session opened without `Amazon-Advertising-API-Scope` is account-unbound: only `amazon_dsp_list_advertisers`, `amazon_dsp_list_profiles` and `amazon_dsp_search_tools` run, and every other tool is refused with `account_not_selected` until a new session names a profile.
 
 The MCP server does not inject profile IDs into request bodies — scope is conveyed through Amazon's required headers.
 
