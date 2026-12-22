@@ -98,7 +98,13 @@ describe("Microsoft Ads bulk capacity pre-check", () => {
   function resetMocks() {
     vi.clearAllMocks();
     http = {
-      post: vi.fn().mockResolvedValue({}),
+      // A by-ids read (a dry run's preview) answers every id asked for.
+      post: vi.fn().mockImplementation(async (path: string, body: Record<string, number[]>) => {
+        const byIds = path.endsWith("/QueryByIds") && /^\/(\w+)\//.exec(path)?.[1];
+        if (!byIds) return {};
+        const ids = body.CampaignIds ?? body.AdIds ?? [];
+        return { [byIds]: ids.map((Id) => ({ Id })) };
+      }),
       put: vi.fn().mockResolvedValue({}),
       delete: vi.fn().mockResolvedValue({}),
       request: vi.fn().mockResolvedValue({}),
@@ -176,11 +182,20 @@ describe("Microsoft Ads bulk capacity pre-check", () => {
       );
       expect(capacityError?.message).toContain("450 item(s)");
 
-      const fits: any = await run(450, true);
+      // A refused batch is not read.
+      expect(upstreamCalls()).toBe(0);
+
+      // One that fits is read before it answers (none for a create); the reads
+      // queue on the read bucket, so run the clock.
+      vi.useFakeTimers();
+      const pending = run(450, true);
+      await vi.runAllTimersAsync();
+      const fits: any = await pending;
+      vi.useRealTimers();
       expect(fits.dryRun.wouldSucceed).toBe(true);
       expect(fits.dryRun.validationErrors).toEqual([]);
       expect(mockElicit).not.toHaveBeenCalled();
-      expect(upstreamCalls()).toBe(0);
+      expect(http.put).not.toHaveBeenCalled();
     });
   });
 
@@ -225,9 +240,10 @@ describe("Microsoft Ads bulk capacity pre-check", () => {
           (e: { code: string }) => e.code === "BULK_EXCEEDS_CAPACITY"
         )
       ).toBe(true);
+      expect(upstreamCalls()).toBe(0);
       const fits: any = await updateStatus(30, true);
       expect(fits.dryRun.wouldSucceed).toBe(true);
-      expect(upstreamCalls()).toBe(0);
+      expect(http.put).not.toHaveBeenCalled();
     });
   });
 

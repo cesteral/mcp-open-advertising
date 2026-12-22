@@ -34,6 +34,7 @@ import type {
   MsAdsAudience,
   MsAdsLabel,
 } from "./types.js";
+import { buildChangedValues, type ChangedValue } from "@cesteral/shared";
 
 export type {
   MsAdsCampaign,
@@ -119,6 +120,8 @@ export interface MsAdsBidAdjustmentResult {
   success: boolean;
   error?: string;
   errorCode?: string;
+  /** An applied row's bid change, from the read before the Update (#514). */
+  changed?: ChangedValue[];
   /**
    * `refused` for an entity missing on the read-before-write (nothing was sent
    * for it), `applied` when the Update's answer confirms it, otherwise `unknown`.
@@ -743,11 +746,19 @@ export class MsAdsService {
       const adjIndex = submittedFrom[outcome.index];
       const adj = adjIndex !== undefined ? adjustments[adjIndex] : undefined;
       if (adjIndex === undefined || !adj) continue;
+      const current = currentEntities.find(
+        (e) => String((e as unknown as Record<string, unknown>)[config.idField]) === adj.entityId
+      );
       results[adjIndex] = {
         entityId: adj.entityId,
         success: outcome.success,
         ...(outcome.error ? { error: outcome.error } : {}),
         ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
+        ...(outcome.success && updateConfirmed
+          ? buildChangedValues(current, { [adj.bidField]: { Amount: adj.newBid } }, [
+              `${adj.bidField}.Amount`,
+            ])
+          : {}),
         outcome: outcome.success && updateConfirmed ? "applied" : "unknown",
       };
     }

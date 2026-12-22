@@ -520,6 +520,94 @@ describe("msads_bulk_update_status", () => {
   });
 });
 
+// #514: a dry run reads by ids and lists previous and new; it writes nothing.
+describe("msads bulk dry runs → QueryByIds only", () => {
+  it("msads_bulk_update_entities lists each sent field, previous and new", async () => {
+    // basis: campaign-management-service/getkeywordsbyids.md — `POST
+    // …/v13/Keywords/QueryByIds`; body AdGroupId, KeywordIds.
+    stub.route({
+      method: "POST",
+      path: "/CampaignManagement/v13/Keywords/QueryByIds",
+      response: { Keywords: [{ Id: 8, Bid: { Amount: 0.5 } }] },
+    });
+    const out = await bulkUpdateEntitiesLogic(
+      {
+        entityType: "keyword",
+        adGroupId: "30",
+        items: [
+          { Id: 8, Bid: { Amount: 0.75 } },
+          { Id: 9, Status: "Paused" },
+        ],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(campaignRequest("POST", "/CampaignManagement/v13/Keywords/QueryByIds")?.body).toEqual({
+      KeywordIds: [8, 9],
+      AdGroupId: 30,
+    });
+    expect(campaignWrites().filter((r) => r.method === "PUT")).toHaveLength(0);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "8",
+        projected: true,
+        changed: [{ field: "Bid.Amount", previous: 0.5, new: 0.75 }],
+      },
+      { index: 1, entityId: "9", projected: true, error: expect.stringContaining("not found") },
+    ]);
+  });
+
+  it("msads_bulk_update_status lists the status change", async () => {
+    // basis: campaign-management-service/getcampaignsbyids.md — `POST
+    // …/v13/Campaigns/QueryByIds`; body AccountId, CampaignIds.
+    stub.route({
+      method: "POST",
+      path: "/CampaignManagement/v13/Campaigns/QueryByIds",
+      response: { Campaigns: [{ Id: 1, Status: "Active" }] },
+    });
+    const out = await bulkUpdateStatusLogic(
+      {
+        entityType: "campaign",
+        accountId: "900",
+        entityIds: ["1"],
+        status: "Paused",
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(campaignWrites().filter((r) => r.method === "PUT")).toHaveLength(0);
+    expect(out.projectedRows![0]!.changed).toEqual([
+      { field: "Status", previous: "Active", new: "Paused" },
+    ]);
+  });
+
+  it("msads_adjust_bids lists the bid change", async () => {
+    // basis: campaign-management-service/getkeywordsbyids.md — as above.
+    stub.route({
+      method: "POST",
+      path: "/CampaignManagement/v13/Keywords/QueryByIds",
+      response: { Keywords: [{ Id: 8, Bid: { Amount: 0.5 } }] },
+    });
+    const out = await adjustBidsLogic(
+      {
+        entityType: "keyword",
+        scope: { adGroupId: "30" },
+        adjustments: [{ entityId: "8", bidField: "Bid", newBid: 1.25 }],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(campaignWrites().filter((r) => r.method === "PUT")).toHaveLength(0);
+    expect(out.projectedRows![0]!.changed).toEqual([
+      { field: "Bid.Amount", previous: 0.5, new: 1.25 },
+    ]);
+  });
+});
+
 describe("msads_adjust_bids", () => {
   it("keyword → reads by id, then PUT /Keywords with a minimal { Id, Bid: { Amount } } patch", async () => {
     stub.route({
@@ -559,6 +647,7 @@ describe("msads_adjust_bids", () => {
     expect(req.url).toBe(`${CM}/Keywords`);
     expect(req.body).toEqual({ AdGroupId: 30, Keywords: [{ Id: 8, Bid: { Amount: 1.25 } }] });
     expect(out.confirmed).toBe(true);
+    expect(out.results[0]!.changed).toEqual([{ field: "Bid.Amount", previous: 0.5, new: 1.25 }]);
   });
 
   it("adGroup → PUT /AdGroups { CampaignId, AdGroups: [{ Id, CpcBid: { Amount } }] }", async () => {

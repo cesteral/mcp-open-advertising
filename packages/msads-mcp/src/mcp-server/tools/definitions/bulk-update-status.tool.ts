@@ -10,7 +10,7 @@ import {
   withBulkCapacityError,
   oneStatusWritePerItem,
 } from "../utils/bulk-capacity.js";
-import type { MsAdsEntityType } from "../utils/entity-mapping.js";
+import { getEntityConfig, type MsAdsEntityType } from "../utils/entity-mapping.js";
 import { parentIdInputFields, resolveParentId, validateParentId } from "../utils/parent-ids.js";
 import {
   McpError,
@@ -25,6 +25,13 @@ import {
   bulkRowOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  buildWrittenValues,
+  projectBulkRows,
+  formatProjectedRows,
+  formatRowChanges,
 } from "@cesteral/shared";
 import { guardBeforeWrite, withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
@@ -37,6 +44,7 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { chunkedEntityReader, previewUnavailable } from "../utils/preview-read.js";
 
 const TOOL_NAME = "msads_bulk_update_status";
 const TOOL_TITLE = "Bulk Update Microsoft Ads Entity Status";
@@ -49,7 +57,10 @@ only" on every one of these entity types; delete an entity with msads_delete_ent
 Supported entity types are the ones with a settable Status: campaign, adGroup, ad,
 keyword. All IDs in one call belong to one parent, sent as the request-body parent
 element Microsoft Ads' Update operation requires: campaign needs \`accountId\`,
-adGroup needs \`campaignId\`, ad and keyword need \`adGroupId\`.`;
+adGroup needs \`campaignId\`, ad and keyword need \`adGroupId\`.
+
+Each applied row lists the status it sent (\`changed\`). Preview change reads the entities and lists
+each change with its previous value under \`projectedRows\`.`;
 
 /**
  * Entity types with a writable Status in v13 (`campaign.md`, `adgroup.md`,
@@ -73,7 +84,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the Microsoft Ads API. No statuses are changed."
+        "When true, validates the batch, reads the entities (no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation. No statuses are changed."
       ),
   })
   .describe("Parameters for bulk status update");
@@ -82,16 +93,27 @@ export const BulkUpdateStatusOutputSchema = z
   .object({
     confirmed: z.boolean(),
     declineReason: z.string().optional(),
-    results: z.array(
-      z.object({
-        entityId: z.string(),
-        success: z.boolean(),
-        error: z.string().optional(),
-        outcome: bulkRowOutcomeSchema.describe(
-          "What this row's write did: `applied` when Microsoft Ads' answer confirms it, `refused` when nothing was sent for it, otherwise `unknown` (an item listed in PartialErrors, a 2xx that does not confirm it)."
-        ),
-      })
-    ),
+    results: z
+      .array(
+        z.object({
+          entityId: z.string(),
+          success: z.boolean(),
+          ...rowChangedValuesShape,
+          error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's write did: `applied` when Microsoft Ads' answer confirms it, `refused` when nothing was sent for it, otherwise `unknown` (an item listed in PartialErrors, a 2xx that does not confirm it)."
+          ),
+        })
+      )
+      .describe(
+        "Per-entity results. An applied row lists `Status` under `changed` (`new` as sent; no `previous`, because the entity is not read before the write: a dry run shows it)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, the status change (`[]` when it already has the target value), or `error` when its id is invalid or it could not be read."
+      ),
     entityType: z.string(),
     successCount: z.number(),
     failureCount: z.number(),
@@ -141,15 +163,33 @@ export async function bulkUpdateStatusLogic(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   if (input.dry_run === true) {
-    const dryRun = withBulkCapacityError(
-      buildBulkEffectDryRun(input),
-      bulkCapacityDryRunError(
-        TOOL_NAME,
-        input.entityIds.length,
-        oneStatusWritePerItem(msadsService.quotaScope),
-        "entityIds"
-      )
+    const capacityError = bulkCapacityDryRunError(
+      TOOL_NAME,
+      input.entityIds.length,
+      oneStatusWritePerItem(msadsService.quotaScope),
+      "entityIds"
     );
+    const entityType = input.entityType as MsAdsEntityType;
+    const parentId = resolveParentId(input);
+    const parentField = getEntityConfig(entityType).writeParentIdField;
+    const params = parentField && parentId ? { [parentField]: Number(parentId) } : {};
+    const skipReason = capacityError
+      ? "not read: the batch exceeds the rate limiter's capacity"
+      : validateParentId(input).length > 0
+        ? "not read: the parent ID is missing"
+        : previewUnavailable(entityType, params);
+    const read = chunkedEntityReader(msadsService, entityType, input.entityIds, params, context);
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.entityIds.map((entityId, i) => ({
+        entityId,
+        invalid: entityId.trim() ? undefined : `entityIds[${i}] must be a non-empty entity ID`,
+        errorField: `entityIds.${i}`,
+        read: async () =>
+          buildChangedValues(await read(entityId), { Status: input.status }, ["Status"]),
+      })),
+      skipReason
+    );
+    const dryRun = withBulkCapacityError(buildBulkEffectDryRun(input, readErrors), capacityError);
     return {
       confirmed: true,
       results: [],
@@ -157,6 +197,7 @@ export async function bulkUpdateStatusLogic(
       successCount: 0,
       failureCount: 0,
       status: input.status,
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -232,7 +273,13 @@ export async function bulkUpdateStatusLogic(
 
     return {
       confirmed: true,
-      results,
+      // A row reports the status it sent (#514).
+      results: results.map((r) => ({
+        ...r,
+        ...(r.success && r.outcome === "applied"
+          ? buildWrittenValues({ Status: input.status }, ["Status"])
+          : {}),
+      })),
       entityType: input.entityType,
       successCount,
       failureCount,
@@ -249,10 +296,14 @@ export async function bulkUpdateStatusLogic(
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
  * entity ID must be non-empty) and projects the would-be effect (an N-entity
  * status change to one target status). Microsoft Ads has no native bulk
- * validate, so both axes are symbolic. Pure (no I/O).
+ * validate, so both axes are symbolic. Pure (no I/O):
+ * `readErrors` carries what the reads found.
  */
-function buildBulkEffectDryRun(input: BulkUpdateStatusInput): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...validateParentId(input)];
+function buildBulkEffectDryRun(
+  input: BulkUpdateStatusInput,
+  readErrors: DryRunValidationError[]
+): EffectDryRunResult {
+  const validationErrors: DryRunValidationError[] = [...validateParentId(input), ...readErrors];
   input.entityIds.forEach((id, i) => {
     if (!id || id.trim().length === 0) {
       validationErrors.push({
@@ -301,6 +352,7 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} ${result.entityType}(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -316,7 +368,10 @@ export function bulkUpdateStatusResponseFormatter(
   const summary = `Bulk status update: ${result.successCount} succeeded, ${result.failureCount} failed (target status: ${result.status})`;
 
   const details = result.results
-    .map((r) => `  ${r.entityId}: ${r.success ? "OK" : `FAILED — ${r.error}`}`)
+    .map(
+      (r) =>
+        `  ${r.entityId}: ${r.success ? `OK ${formatRowChanges(r)}`.trimEnd() : `FAILED — ${r.error}`}`
+    )
     .join("\n");
 
   return [
@@ -375,7 +430,7 @@ export const bulkUpdateStatusTool = {
   responseFormatter: bulkUpdateStatusResponseFormatter,
   // results[].error is Microsoft's per-item failure text and is printed in block 0. dryRun is symbolic over caller ids.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

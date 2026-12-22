@@ -270,7 +270,7 @@ describe("bulk writes report per-item failures", () => {
 
     expect(result.results).toEqual([
       expect.objectContaining({ entityId: "1", success: false, outcome: "unknown" }),
-      { entityId: "2", success: true, outcome: "applied" },
+      { entityId: "2", success: true, outcome: "applied", changed: expect.any(Array) },
     ]);
     expect(result.response?.PartialErrors).toHaveLength(1);
     expect(result.effect?.summary).toMatchObject({
