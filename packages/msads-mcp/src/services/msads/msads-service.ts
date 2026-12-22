@@ -163,6 +163,11 @@ export class MsAdsService {
     return consumeMsAdsQuota(this.rateLimiter, this.quotaScope, kind, tokens);
   }
 
+  /** The session's ad account, which every request is sent under. */
+  getAccountId(): string | undefined {
+    return this.accountLookup?.accountId || undefined;
+  }
+
   /**
    * ISO 4217 currency of the session's ad account, from Customer Management
    * GetAccount (`POST /CustomerManagement/v13/Account/Query` with `AccountId`;

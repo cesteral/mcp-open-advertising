@@ -177,7 +177,8 @@ export async function duplicateEntityLogic(
     input.entityType,
     createdId,
     item,
-    await resolveMsAdsCurrency(msadsService, context)
+    await resolveMsAdsCurrency(msadsService, context),
+    msadsService.getAccountId?.()
   );
 
   return {

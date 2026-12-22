@@ -200,7 +200,8 @@ export async function createEntityLogic(
     input.entityType,
     createdId,
     entityItem,
-    await resolveMsAdsCurrency(msadsService, context)
+    await resolveMsAdsCurrency(msadsService, context),
+    msadsService.getAccountId?.()
   );
 
   return {

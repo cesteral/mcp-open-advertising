@@ -25,10 +25,17 @@ const read = (entityType: string, entities: unknown[], currency: ReturnType<type
     msadsService: {
       getEntity: vi.fn().mockResolvedValue({ entities }),
       getAccountCurrency: currency,
+      getAccountId: () => "9",
     },
   });
   return getEntityLogic(
-    { entityType: entityType as never, entityId: "55", accountId: "9" },
+    {
+      entityType: entityType as never,
+      entityId: "55",
+      accountId: "9",
+      campaignId: "1",
+      adGroupId: "2",
+    },
     context,
     { sessionId: "s" } as never
   );
@@ -47,6 +54,16 @@ describe("msads_get_entity as a governance read partner", () => {
     expect(parsed.status.canonical).toBe("active");
     expect(parsed.budget.daily).toEqual({ amountMinor: 150_000, currency: "HUF" });
   });
+
+  // Microsoft's entities carry no AccountId; the account is the one the read
+  // was sent under (governance-layer #4742).
+  it.each(["campaign", "adGroup", "ad", "budget"])(
+    "names the session's account on a %s",
+    async (entityType) => {
+      const result = await read(entityType, [campaign], vi.fn().mockResolvedValue("SEK"));
+      expect(NormalizedEntitySnapshotSchema.parse(result).accountId).toBe("9");
+    }
+  );
 
   it("returns no snapshot when the entity is not found", async () => {
     const currency = vi.fn();
