@@ -5,6 +5,7 @@ import { z } from "zod";
 import { assertMsAdsPayloadAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
+  getEntityConfig,
   getEntityTypeEnum,
   missingDeleteParentMessage,
   type MsAdsEntityType,
@@ -21,6 +22,9 @@ import {
   bulkRowOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { guardBeforeWrite, withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
@@ -107,6 +111,16 @@ export const DeleteEntityOutputSchema = z
 type DeleteEntityInput = z.infer<typeof DeleteEntityInputSchema>;
 type DeleteEntityOutput = z.infer<typeof DeleteEntityOutputSchema>;
 
+/** `additionalParams` names the parent, never other entities to delete. */
+function targetConflicts(input: DeleteEntityInput) {
+  const { idsField } = getEntityConfig(input.entityType as MsAdsEntityType);
+  return payloadTargetConflicts(
+    input.additionalParams,
+    [{ argument: "entityIds", value: input.entityIds, fields: [idsField] }],
+    "additionalParams"
+  );
+}
+
 export async function deleteEntityLogic(
   input: DeleteEntityInput,
   context: RequestContext,
@@ -132,10 +146,12 @@ export async function deleteEntityLogic(
       successCount: 0,
       failureCount: 0,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  guardBeforeWrite(input.dry_run, () => assertNoTargetConflicts(targetConflicts(input)));
 
   // The write outcome (#422, #444): a failure before the Delete request (a
   // declined confirmation, no session) is a refusal with evidence; the batch's

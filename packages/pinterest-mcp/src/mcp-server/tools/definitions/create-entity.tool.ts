@@ -17,6 +17,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { BILLABLE_EVENTS, ENTITY_STATUSES, OBJECTIVE_TYPES } from "../utils/pinterest-fields.js";
 import {
@@ -35,6 +37,7 @@ import type {
   NormalizedEntitySnapshot,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { pinterestPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "pinterest_create_entity";
 const TOOL_TITLE = "Create Pinterest Ads Entity";
@@ -98,6 +101,10 @@ export const CreateEntityOutputSchema = z
 type CreateEntityInput = z.infer<typeof CreateEntityInputSchema>;
 type CreateEntityOutput = z.infer<typeof CreateEntityOutputSchema>;
 
+function targetConflicts(input: CreateEntityInput) {
+  return pinterestPayloadConflicts(input, input.data);
+}
+
 export async function createEntityLogic(
   input: CreateEntityInput,
   context: RequestContext,
@@ -129,10 +136,12 @@ async function runCreateEntity(
       entity: {},
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Fail fast on an empty or invalid create payload before hitting the API,
   // applying the same symbolic validation the dry-run path uses (finding 6.20).

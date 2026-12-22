@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
+import { targetConflictsOf, Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   assertGovernedEffectDryRun,
@@ -14,6 +14,8 @@ import {
   writeOutcomeApplied,
   writeOutcomeUnknown,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
@@ -161,10 +163,15 @@ async function runCreateReportSchedule(
     const dryRun = buildEffectDryRun(input);
     return {
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(
+        dryRun,
+        targetConflictsOf(input, input.additionalConfig, "additionalConfig")
+      ),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflictsOf(input, input.additionalConfig, "additionalConfig"));
 
   const { cm360ReportingService } = resolveSessionServices(sdkContext);
 

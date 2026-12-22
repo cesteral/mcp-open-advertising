@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { payloadTargetConflicts, type DryRunValidationError } from "@cesteral/shared";
 
 /**
  * CM360 ids go into the request path (`/userprofiles/{profileId}/{collection}/{id}`).
@@ -20,4 +21,20 @@ export const Cm360ProfileIdSchema = z
 /** A CM360 entity id (campaign, placement, ad, creative, site, advertiser, floodlight). */
 export function cm360EntityIdSchema(description: string) {
   return z.string().regex(INT64_ID, "entity IDs must be numeric (int64)").describe(description);
+}
+
+/** A payload that names another entity or user profile than the call's own arguments. */
+export function targetConflictsOf(
+  input: { profileId: string; entityId?: string },
+  payload: unknown,
+  path = "data"
+): DryRunValidationError[] {
+  return payloadTargetConflicts(
+    payload,
+    [
+      { argument: "entityId", value: input.entityId, fields: ["id"] },
+      { argument: "profileId", value: input.profileId, fields: ["profileId", "ownerProfileId"] },
+    ],
+    path
+  );
 }

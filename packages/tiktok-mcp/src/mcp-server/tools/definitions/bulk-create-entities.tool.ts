@@ -21,6 +21,9 @@ import {
   writeOutcomeSchema,
   bulkWriteOutcome,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
@@ -104,6 +107,17 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+/** Ids in the payload that name another target than the call does. */
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    payloadTargetConflicts(
+      item,
+      [{ argument: "advertiserId", value: input.advertiserId, fields: ["advertiser_id"] }],
+      `items.${i}`
+    )
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the TikTok requests (validation,
  * capacity, a declined or unanswerable confirmation) is a refusal with evidence;
@@ -157,10 +171,12 @@ async function runBulkCreateEntities(
       failureCount: 0,
       results: [],
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Reuse the symbolic batch validator on the execute path: the dry-run
   // branch is opt-in, so without this an empty/degenerate item (Zod's

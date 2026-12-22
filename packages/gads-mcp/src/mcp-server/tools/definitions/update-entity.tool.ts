@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
+  entityTargetConflicts,
   assertMutateOpSupported,
   getEntityTypeEnum,
   type GAdsEntityType,
@@ -25,6 +26,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   gadsRequestId,
@@ -131,7 +134,7 @@ export async function updateEntityLogic(
     return {
       mutateResult: {},
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, entityTargetConflicts(input, input.data)),
       dispatchedCapability,
     };
   }
@@ -139,6 +142,8 @@ export async function updateEntityLogic(
   // The write outcome (#444): a check before the :mutate request is a refusal
   // with evidence; the answer decides the rest (see docs/write-outcome.md).
   return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    assertNoTargetConflicts(entityTargetConflicts(input, input.data));
+
     // Fail fast on an empty update payload before hitting the API (finding M3),
     // mirroring create_entity. Google Ads validates field-level payloads
     // server-side via the mutate call (native validateOnly), so no extra

@@ -1,6 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { urnConflicts } from "../utils/payload-targets.js";
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
@@ -36,6 +37,8 @@ import {
   payloadFieldPaths,
   projectBulkRows,
   formatProjectedRows,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -137,6 +140,12 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkUpdateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    urnConflicts({ ...input, entityUrn: item.entityUrn }, item.data, `items.${i}.data`)
+  );
+}
+
 /**
  * The write outcome (#422, #444): a failure or decline before the LinkedIn
  * requests is a refusal with evidence; a failure of a request is classified by
@@ -205,10 +214,12 @@ async function runBulkUpdateEntities(
       failureCount: 0,
       projectedRows,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit in time — before the prompt
   // and before the first write. One 3-token linkedin:default PATCH per item.

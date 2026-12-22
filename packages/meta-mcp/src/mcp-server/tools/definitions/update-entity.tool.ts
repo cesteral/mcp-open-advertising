@@ -1,6 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { graphPayloadConflicts } from "../utils/graph-payload.js";
 import { z } from "zod";
 import { META_DATA_VALIDATE_ONLY } from "../utils/validation-only-controls.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
@@ -35,6 +36,8 @@ import {
   recordedUpstreamTraceId,
   markUpstreamRecords,
   sanitizeOperationId,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
@@ -137,7 +140,7 @@ export async function updateEntityLogic(
         entityId: input.entityId,
         entityType: input.entityType,
         timestamp: new Date().toISOString(),
-        dryRun,
+        dryRun: withTargetConflicts(dryRun, graphPayloadConflicts(input, input.data)),
         dispatchedCapability,
       },
       targetingWarnings
@@ -155,6 +158,8 @@ export async function updateEntityLogic(
   let operationId: string | undefined;
   let writeStart = 0;
   try {
+    assertNoTargetConflicts(graphPayloadConflicts(input, input.data));
+
     // Fail fast on an empty or invalid update payload before hitting the Graph
     // API, applying the same symbolic validation the dry-run path uses (finding
     // M3). Without this, `data: z.record(z.any())` let any shape through on the

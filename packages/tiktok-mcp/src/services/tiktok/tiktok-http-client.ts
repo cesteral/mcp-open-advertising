@@ -354,7 +354,7 @@ export class TikTokHttpClient {
 
   /**
    * Make an authenticated GET request.
-   * advertiser_id is automatically injected into query params.
+   * advertiser_id is always the session's: `params` cannot name another one.
    */
   async get(
     path: string,
@@ -362,8 +362,8 @@ export class TikTokHttpClient {
     context?: RequestContext
   ): Promise<unknown> {
     const url = this.buildUrl(path, {
-      advertiser_id: this.advertiserId,
       ...params,
+      advertiser_id: this.advertiserId,
     });
     return this.executeRequest(url, context, { method: "GET" });
   }
@@ -383,7 +383,7 @@ export class TikTokHttpClient {
 
   /**
    * Make an authenticated POST request with JSON body.
-   * advertiser_id is automatically injected into the body.
+   * advertiser_id is always the session's: `data` cannot name another one.
    */
   async post(
     path: string,
@@ -393,8 +393,8 @@ export class TikTokHttpClient {
   ): Promise<unknown> {
     const url = this.buildUrl(path);
     const body = JSON.stringify({
-      advertiser_id: this.advertiserId,
       ...data,
+      advertiser_id: this.advertiserId,
     });
 
     return this.executeRequest(
@@ -413,7 +413,7 @@ export class TikTokHttpClient {
 
   /**
    * Make an authenticated DELETE request with JSON body.
-   * advertiser_id is automatically injected into the body.
+   * advertiser_id is always the session's: `data` cannot name another one.
    */
   async delete(
     path: string,
@@ -422,8 +422,8 @@ export class TikTokHttpClient {
   ): Promise<unknown> {
     const url = this.buildUrl(path);
     const body = JSON.stringify({
-      advertiser_id: this.advertiserId,
       ...data,
+      advertiser_id: this.advertiserId,
     });
 
     return this.executeRequest(url, context, {

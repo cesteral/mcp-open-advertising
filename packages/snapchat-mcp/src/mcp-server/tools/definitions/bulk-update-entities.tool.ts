@@ -30,6 +30,8 @@ import {
   projectBulkRows,
   formatProjectedRows,
   formatRowChanges,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { withSnapchatWriteOutcome } from "../../../services/snapchat/write-outcome.js";
 import type {
@@ -42,6 +44,7 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { snapchatPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "snapchat_bulk_update_entities";
 const TOOL_TITLE = "Snapchat Bulk Update Entities";
@@ -141,6 +144,12 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkUpdateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    snapchatPayloadConflicts({ ...input, entityId: item.entityId }, item.data, `items.${i}.data`)
+  );
+}
+
 /**
  * The write outcome (#422, #444): a failure before the Snapchat write requests
  * (validation, capacity, a declined confirmation, the account scope) is a
@@ -220,10 +229,12 @@ async function runBulkUpdateEntities(
       results: [],
       projectedRows,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit within its queue budget
   // BEFORE the confirmation prompt and the first read/write.

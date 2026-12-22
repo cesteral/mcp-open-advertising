@@ -15,6 +15,9 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   outcomeOfBidListMutation,
@@ -119,6 +122,13 @@ export const BidListOutputSchema = z
 type BidListInput = z.infer<typeof BidListInputSchema>;
 type BidListOutput = z.infer<typeof BidListOutputSchema>;
 
+/** `data` names the bid list TTD changes; it must be the `bidListId` of the call. */
+function targetConflicts(input: BidListInput) {
+  return payloadTargetConflicts(input.data, [
+    { argument: "bidListId", value: input.bidListId, fields: ["id", "bidListId"] },
+  ]);
+}
+
 /**
  * The write outcome (#422): a failure before the GraphQL request (a missing
  * `data`, a declined delete) is a refusal with evidence; a request that was sent
@@ -156,10 +166,15 @@ async function runBidList(
       operation: input.operation,
       bidListId: input.operation === "create" ? undefined : input.bidListId,
       timestamp: new Date().toISOString(),
-      dryRun: buildBidListEffectDryRun(input.operation),
+      dryRun: withTargetConflicts(
+        buildBidListEffectDryRun(input.operation),
+        targetConflicts(input)
+      ),
       dispatchedCapability,
     };
   }
+
+  if (input.operation !== "get") assertNoTargetConflicts(targetConflicts(input));
 
   const { ttdService } = resolveSessionServices(sdkContext);
   const selection = input.selection ?? "id name";

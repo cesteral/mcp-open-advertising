@@ -28,9 +28,12 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
+import { pinterestPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "pinterest_update_entity";
 /** This platform's one-way statuses, from registry.json (`terminalStatusValues`). */
@@ -94,6 +97,10 @@ export const UpdateEntityOutputSchema = z
 type UpdateEntityInput = z.infer<typeof UpdateEntityInputSchema>;
 type UpdateEntityOutput = z.infer<typeof UpdateEntityOutputSchema>;
 
+function targetConflicts(input: UpdateEntityInput) {
+  return pinterestPayloadConflicts(input, input.data);
+}
+
 export async function updateEntityLogic(
   input: UpdateEntityInput,
   context: RequestContext,
@@ -134,10 +141,12 @@ async function runUpdateEntity(
       entityType: input.entityType,
       updated: false,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Fail fast on an empty or invalid update payload before hitting the API,
   // applying the same symbolic validation the dry-run path uses (finding M3) so

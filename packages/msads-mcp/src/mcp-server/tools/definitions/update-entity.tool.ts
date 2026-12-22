@@ -35,6 +35,9 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   markUpstreamRecords,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   attachMsAdsWriteFailureOutcome,
@@ -44,6 +47,7 @@ import {
 } from "../../../services/msads/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
+import { parentTargets } from "../utils/parent-ids.js";
 
 const TOOL_NAME = "msads_update_entity";
 /** This platform's one-way statuses, from registry.json (`terminalStatusValues`). */
@@ -141,6 +145,14 @@ export const UpdateEntityOutputSchema = z
 type UpdateEntityInput = z.infer<typeof UpdateEntityInputSchema>;
 type UpdateEntityOutput = z.infer<typeof UpdateEntityOutputSchema>;
 
+/** `data` may repeat the entity and its parents, never name others. */
+function targetConflicts(input: UpdateEntityInput) {
+  return payloadTargetConflicts(input.data, [
+    { argument: "entityId", value: input.entityId, fields: ["Id"] },
+    ...parentTargets(input),
+  ]);
+}
+
 /**
  * Build the request-body parent element the Update operation takes for this
  * entity type (`updatecampaigns.md` / `updateadextensions.md`: AccountId;
@@ -198,7 +210,7 @@ export async function updateEntityLogic(
       entityType: input.entityType,
       updated: false,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -213,8 +225,10 @@ export async function updateEntityLogic(
   let since = 0;
   let before: Awaited<ReturnType<typeof captureMsAdsSnapshot>>;
   let result: Record<string, unknown>;
-  const entityItem = { Id: Number(input.entityId), ...input.data };
+  const entityItem = { ...input.data, Id: Number(input.entityId) };
   try {
+    assertNoTargetConflicts(targetConflicts(input));
+
     // R4-U5: capture pre-state before mutating. Best-effort — out-of-scope
     // entity types and read failures leave `before` undefined.
     before = await captureMsAdsSnapshot(

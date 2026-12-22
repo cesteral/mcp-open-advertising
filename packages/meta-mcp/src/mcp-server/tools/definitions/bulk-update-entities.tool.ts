@@ -1,6 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { graphPayloadConflicts } from "../utils/graph-payload.js";
 import { z } from "zod";
 import { META_BULK_UPDATE_VALIDATE_ONLY } from "../utils/validation-only-controls.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
@@ -31,6 +32,8 @@ import {
   bulkWriteOutcome,
   refusedBeforeDispatch,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
@@ -119,6 +122,12 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkUpdateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    graphPayloadConflicts(item, item.data, `items.${i}.data`)
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the Graph requests (validation,
  * capacity, a declined or unanswerable confirmation) is a refusal with
@@ -180,12 +189,14 @@ async function runBulkUpdateEntities(
         successCount: 0,
         failureCount: 0,
         timestamp: new Date().toISOString(),
-        dryRun,
+        dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
         dispatchedCapability,
       },
       targetingWarnings
     );
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit within its queue budget
   // BEFORE the confirmation prompt and the first write.

@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  entityTargetConflicts,
+  getEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import { runGAdsCreateDryRun, resolveGAdsCreateCapability } from "../utils/dry-run.js";
 import { captureGAdsSnapshot } from "../utils/capture-snapshot.js";
@@ -14,6 +18,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { assertMutateOpSupported } from "../utils/entity-mapping.js";
 import {
@@ -110,7 +116,7 @@ export async function createEntityLogic(
     return {
       mutateResult: {},
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, entityTargetConflicts(input, input.data)),
       dispatchedCapability,
     };
   }
@@ -118,6 +124,8 @@ export async function createEntityLogic(
   // The write outcome (#444): a check before the :mutate request is a refusal
   // with evidence; the answer decides the rest (see docs/write-outcome.md).
   return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    assertNoTargetConflicts(entityTargetConflicts(input, input.data));
+
     // Fail fast on an empty create payload before hitting the API (finding 6.20).
     // Google Ads validates field-level payloads server-side via the mutate call
     // (native validateOnly), so no extra client-side symbolic pass is added here —

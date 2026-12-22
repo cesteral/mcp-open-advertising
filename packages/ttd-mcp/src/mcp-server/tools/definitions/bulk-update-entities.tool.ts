@@ -5,7 +5,11 @@ import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getBulkEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
-import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
+import {
+  entityTargetConflicts,
+  addParentValidationIssue,
+  mergeParentIdsIntoData,
+} from "../utils/parent-id-validation.js";
 import {
   BulkOperationResultWithOutcomeSchema,
   elicitBulkMutationConfirmation,
@@ -26,6 +30,8 @@ import {
   buildChangedValues,
   buildWrittenValues,
   payloadFieldPaths,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
@@ -143,6 +149,12 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkUpdateInput) {
+  return input.items.flatMap((item, i) =>
+    entityTargetConflicts({ ...input, entityId: item.entityId }, item.data, `items.${i}.data`)
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the TTD requests (capacity,
  * validation, a declined or unanswerable confirmation) is a refusal with
@@ -198,10 +210,12 @@ async function runBulkUpdateEntities(
       results: [],
       projectedRows,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit in time — before the
   // confirmation prompt and before any upstream call.

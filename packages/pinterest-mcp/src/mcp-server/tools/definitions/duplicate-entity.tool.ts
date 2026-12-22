@@ -21,6 +21,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -29,6 +31,7 @@ import type {
   NormalizedEntitySnapshot,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { pinterestPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "pinterest_duplicate_entity";
 const TOOL_TITLE = "Duplicate Pinterest Ads Entity";
@@ -90,6 +93,10 @@ export const DuplicateEntityOutputSchema = z
 type DuplicateEntityInput = z.infer<typeof DuplicateEntityInputSchema>;
 type DuplicateEntityOutput = z.infer<typeof DuplicateEntityOutputSchema>;
 
+function targetConflicts(input: DuplicateEntityInput) {
+  return pinterestPayloadConflicts(input, input.options, "options");
+}
+
 export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
@@ -127,10 +134,12 @@ async function runDuplicateEntity(
       sourceEntityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   const newEntity = (await pinterestService.duplicateEntity(
     input.entityType as PinterestEntityType,

@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityConfig, getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
-import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
+import {
+  entityTargetConflicts,
+  addParentValidationIssue,
+  mergeParentIdsIntoData,
+} from "../utils/parent-id-validation.js";
 import {
   runTtdCreateDryRun,
   resolveTtdCreateCapability,
@@ -19,6 +23,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   outcomeOfEntityAnswer,
@@ -136,7 +142,7 @@ export async function createEntityLogic(
       entity: {},
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, entityTargetConflicts(input, input.data)),
       dispatchedCapability,
     };
   }
@@ -145,6 +151,8 @@ export async function createEntityLogic(
   // evidence; once it is sent, anything but a confirmed create is classified as
   // unknown (`docs/write-outcome.md`).
   const entity = await withWriteFailureOutcome(ttdWriteOutcomeOptions, async (markDispatched) => {
+    assertNoTargetConflicts(entityTargetConflicts(input, input.data));
+
     // Fail fast on an empty or invalid create payload before hitting the API,
     // applying the same symbolic validation the dry-run path uses on the merged
     // data (finding 6.20).

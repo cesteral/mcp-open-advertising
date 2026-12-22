@@ -18,6 +18,9 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   markUpstreamRecords,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   addAnswerConfirmsWrite,
@@ -106,6 +109,18 @@ export const DuplicateEntityOutputSchema = z
 type DuplicateEntityInput = z.infer<typeof DuplicateEntityInputSchema>;
 type DuplicateEntityOutput = z.infer<typeof DuplicateEntityOutputSchema>;
 
+/** `options` changes the copy, never which campaign or account is copied. */
+function targetConflicts(input: DuplicateEntityInput) {
+  return payloadTargetConflicts(
+    input.options,
+    [
+      { argument: "entityId", value: input.entityId, fields: ["Id"] },
+      { argument: "accountId", value: input.accountId, fields: ["AccountId"] },
+    ],
+    "options"
+  );
+}
+
 export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
@@ -140,10 +155,12 @@ export async function duplicateEntityLogic(
       sourceEntityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  guardBeforeWrite(input.dry_run, () => assertNoTargetConflicts(targetConflicts(input)));
 
   // The write outcome (#422, #444): the source is read first, so a failure of
   // that read (marked by the service) is a refusal, since no Add left. The try

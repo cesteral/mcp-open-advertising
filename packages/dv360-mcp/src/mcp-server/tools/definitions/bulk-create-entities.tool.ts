@@ -27,6 +27,9 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
@@ -122,6 +125,16 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    payloadTargetConflicts(
+      item,
+      [{ argument: "advertiserId", value: input.advertiserId, fields: ["advertiserId"] }],
+      `items.${i}`
+    )
+  );
+}
+
 /**
  * Bulk create entities tool logic
  */
@@ -176,10 +189,12 @@ async function runBulkCreateEntities(
       failureCount: 0,
       results: [],
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Execute-path guard (finding M4): reject only degenerate empty items (Zod's
   // z.record admits `{}`) before they reach the platform API. The full

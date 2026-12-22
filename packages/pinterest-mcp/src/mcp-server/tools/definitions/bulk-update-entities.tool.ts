@@ -33,6 +33,8 @@ import {
   projectBulkRows,
   formatProjectedRows,
   formatRowChanges,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -44,6 +46,7 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { pinterestPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "pinterest_bulk_update_entities";
 /** This platform's one-way statuses, from registry.json (`terminalStatusValues`). */
@@ -129,6 +132,12 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkUpdateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    pinterestPayloadConflicts({ ...input, entityId: item.entityId }, item.data, `items.${i}.data`)
+  );
+}
+
 export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
@@ -199,10 +208,12 @@ async function runBulkUpdateEntities(
       results: [],
       projectedRows,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit within its queue budget
   // BEFORE the confirmation prompt and the first write.

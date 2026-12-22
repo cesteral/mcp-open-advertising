@@ -13,6 +13,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   outcomeOfEntityAnswer,
@@ -25,6 +27,7 @@ import type {
   NormalizedEntitySnapshot,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { entityTargetConflicts } from "../utils/parent-id-validation.js";
 
 const TOOL_NAME = "ttd_duplicate_entity";
 const TOOL_TITLE = "Duplicate TTD Entity";
@@ -101,7 +104,7 @@ export async function duplicateEntityLogic(
       sourceEntityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, entityTargetConflicts(input, input.options, "options")),
       dispatchedCapability,
     };
   }
@@ -109,14 +112,18 @@ export async function duplicateEntityLogic(
   // The write outcome (#422): reading the source is not a write, so a failure
   // there is a refusal with evidence; a failure of the create is classified by what
   // TTD answered (`docs/write-outcome.md`).
-  const newEntity = (await withWriteFailureOutcome(ttdWriteOutcomeOptions, async (markDispatched) =>
-    ttdService.duplicateEntity(
-      input.entityType as TtdEntityType,
-      input.entityId,
-      input.options,
-      context,
-      markDispatched
-    )
+  const newEntity = (await withWriteFailureOutcome(
+    ttdWriteOutcomeOptions,
+    async (markDispatched) => {
+      assertNoTargetConflicts(entityTargetConflicts(input, input.options, "options"));
+      return ttdService.duplicateEntity(
+        input.entityType as TtdEntityType,
+        input.entityId,
+        input.options,
+        context,
+        markDispatched
+      );
+    }
   )) as unknown as Record<string, any>;
   const writeOutcome = outcomeOfEntityAnswer(newEntity, "CampaignId");
 

@@ -66,6 +66,8 @@ Each tool is a single file in `src/mcp-server/tools/definitions/` exporting thre
 
 Register by importing the tool definition in `tools/definitions/index.ts` and adding to the `allTools` array. `registerToolsFromDefinitions()` picks it up automatically — no switch statements or transport changes. Handlers focus on business logic; errors propagate to the factory's try/catch wrapper.
 
+**A payload must not name another target than the arguments.** Governance approves, previews and pauses a write by the ids in its arguments, so a write tool that also forwards a free-form object (`data`, `items`, `options`, `additionalConfig`) refuses one that gives a named entity, parent or account another value: `withTargetConflicts` on the dry run, `assertNoTargetConflicts` on the real call before any prompt, read or write (`payload-target.ts` in `@cesteral/shared`). Put the named ids last where the request body is built, too. Test it with `describePayloadTargets` in the package's `*payload-targets-wire.test.ts`; `scripts/lib/payload-targets.test.mjs` fails for a tool that is neither tested nor exempt with a reason.
+
 Every server also includes an auto-generated `*_search_tools` discovery tool registered via `createToolSearchTool({ platform, getTools })` in the same array (a SHOULD for every server type; `scripts/lib/contract-tiers.mjs`).
 
 ### Session Service Pattern

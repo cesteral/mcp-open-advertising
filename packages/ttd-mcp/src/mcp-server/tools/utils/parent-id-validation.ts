@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
+import { payloadTargetConflicts, type DryRunValidationError } from "@cesteral/shared";
 import { getEntityConfig, type ParentIdKey, type TtdEntityType } from "./entity-mapping.js";
 
 type ParentValueMap = Partial<Record<ParentIdKey, string>>;
@@ -92,4 +93,28 @@ export function mergeParentIdsIntoData(
   }
 
   return merged;
+}
+
+/**
+ * A payload that names another entity, or another parent, than the call's own
+ * arguments: refused, never merged over ({@link mergeParentIdsIntoData}).
+ */
+export function entityTargetConflicts(
+  input: { entityType: string; entityId?: string } & ParentValueMap,
+  data: unknown,
+  path = "data"
+): DryRunValidationError[] {
+  const { idField } = getEntityConfig(input.entityType as TtdEntityType);
+  return payloadTargetConflicts(
+    data,
+    [
+      { argument: "entityId", value: input.entityId, fields: [idField] },
+      ...(Object.keys(parentPayloadFieldMap) as ParentIdKey[]).map((key) => ({
+        argument: key,
+        value: input[key],
+        fields: [parentPayloadFieldMap[key]],
+      })),
+    ],
+    path
+  );
 }

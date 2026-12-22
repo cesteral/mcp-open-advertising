@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityConfig, getEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
-import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
+import {
+  entityTargetConflicts,
+  addParentValidationIssue,
+  mergeParentIdsIntoData,
+} from "../utils/parent-id-validation.js";
 import {
   runTtdUpdateDryRun,
   resolveTtdDispatchedCapability,
@@ -27,6 +31,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   outcomeOfEntityAnswer,
@@ -133,10 +139,15 @@ export async function updateEntityLogic(
     );
     return {
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, entityTargetConflicts(input, input.data)),
       dispatchedCapability,
     };
   }
+
+  // A payload that names another entity or parent is refused before anything is read.
+  await withWriteFailureOutcome(ttdWriteOutcomeOptions, async () =>
+    assertNoTargetConflicts(entityTargetConflicts(input, input.data))
+  );
 
   // R3-U2: capture pre-state before mutating. Best-effort — out-of-scope
   // entity types and read failures leave `before` undefined.

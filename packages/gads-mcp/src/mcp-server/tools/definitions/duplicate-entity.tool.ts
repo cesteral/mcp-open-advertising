@@ -5,6 +5,7 @@ import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
+  entityTargetConflicts,
   assertMutateOpSupported,
   getDuplicateEntityTypeEnum,
   type GAdsEntityType,
@@ -22,6 +23,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   gadsRequestId,
@@ -154,9 +157,10 @@ export async function duplicateEntityLogic(
   // and the copy build are checks before the create request (a refusal with
   // evidence); the :mutate answer decides the rest (#444).
   if (input.dry_run === true) return runDuplicateEntity(input, context, sdkContext, () => 0);
-  return withWriteFailureOutcome(gadsWriteOutcomeOptions, (markDispatched) =>
-    runDuplicateEntity(input, context, sdkContext, markDispatched)
-  );
+  return withWriteFailureOutcome(gadsWriteOutcomeOptions, async (markDispatched) => {
+    assertNoTargetConflicts(entityTargetConflicts(input, input.options, "options"));
+    return runDuplicateEntity(input, context, sdkContext, markDispatched);
+  });
 }
 
 async function runDuplicateEntity(
@@ -215,7 +219,7 @@ async function runDuplicateEntity(
       sourceEntityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, entityTargetConflicts(input, input.options, "options")),
       ...copyAdjustments,
       dispatchedCapability,
     };

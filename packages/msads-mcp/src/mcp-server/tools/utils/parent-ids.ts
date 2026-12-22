@@ -14,7 +14,7 @@
  */
 
 import { z } from "zod";
-import type { DryRunValidationError } from "@cesteral/shared";
+import type { DryRunValidationError, PayloadTarget } from "@cesteral/shared";
 import {
   getWriteParent,
   missingWriteParentMessage,
@@ -61,4 +61,13 @@ export function validateParentId(input: ParentIdInput): DryRunValidationError[] 
   if (!message) return [];
   const parent = getWriteParent(input.entityType as MsAdsEntityType);
   return [{ code: "MISSING_PARENT_ID", message, field: parent?.inputKey ?? "parentId" }];
+}
+
+/** The parents a call names, to compare with the same ids inside its payload. */
+export function parentTargets(input: Omit<ParentIdInput, "entityType">): PayloadTarget[] {
+  return [
+    { argument: "accountId", value: input.accountId, fields: ["AccountId"] },
+    { argument: "campaignId", value: input.campaignId, fields: ["CampaignId"] },
+    { argument: "adGroupId", value: input.adGroupId, fields: ["AdGroupId"] },
+  ];
 }

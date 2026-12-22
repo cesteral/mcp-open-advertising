@@ -381,7 +381,7 @@ describe("linkedin_create_entity → Rest.li CREATE", () => {
         ctx,
         sdk
       )
-    ).rejects.toThrow(/different ad account/);
+    ).rejects.toThrow(/data\.account .*differs from adAccountUrn/);
     expect(stub.requests).toHaveLength(0);
   });
 

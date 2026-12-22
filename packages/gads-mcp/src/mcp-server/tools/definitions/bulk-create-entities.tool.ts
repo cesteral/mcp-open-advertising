@@ -5,7 +5,11 @@ import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  entityTargetConflicts,
+  getEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import {
   BulkOperationResultWithOutcomeSchema,
@@ -17,6 +21,8 @@ import {
   EffectResultSchema,
   EffectDryRunResultSchema,
   DispatchedCapabilitySchema,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   gadsPartialFailureWriteOutcomeOptions,
@@ -106,6 +112,10 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) => entityTargetConflicts(input, item, `items.${i}`));
+}
+
 export async function bulkCreateEntitiesLogic(
   input: BulkCreateEntitiesInput,
   context: RequestContext,
@@ -127,7 +137,7 @@ export async function bulkCreateEntitiesLogic(
       successCount: 0,
       failureCount: 0,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -138,6 +148,8 @@ export async function bulkCreateEntitiesLogic(
   // The :mutate is sent with `partialFailure: true`, so an error answer to it is
   // never a refusal (docs/write-outcome.md).
   return withWriteFailureOutcome(gadsPartialFailureWriteOutcomeOptions, async (markDispatched) => {
+    assertNoTargetConflicts(targetConflicts(input));
+
     // Reuse the symbolic batch validator on the execute path: the dry-run
     // branch is opt-in, so without this an empty/degenerate item (Zod's
     // z.record admits {}) would otherwise reach the platform API.

@@ -9,6 +9,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   bulkWriteOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { withPinterestWriteOutcome } from "../../../services/pinterest/write-outcome.js";
@@ -35,6 +37,7 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { pinterestPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "pinterest_bulk_create_entities";
 const TOOL_TITLE = "Pinterest Bulk Create Entities";
@@ -98,6 +101,10 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) => pinterestPayloadConflicts(input, item, `items.${i}`));
+}
+
 export async function bulkCreateEntitiesLogic(
   input: BulkCreateEntitiesInput,
   context: RequestContext,
@@ -145,10 +152,12 @@ async function runBulkCreateEntities(
       failureCount: 0,
       results: [],
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Reuse the symbolic batch validator on the execute path: the dry-run
   // branch is opt-in, so without this an empty/degenerate item (Zod's

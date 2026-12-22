@@ -17,6 +17,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   confirmedWriteRequestId,
@@ -29,6 +31,7 @@ import type {
   NormalizedEntitySnapshot,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { snapchatPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "snapchat_duplicate_entity";
 const TOOL_TITLE = "Duplicate Snapchat Ads Entity";
@@ -90,6 +93,10 @@ export const DuplicateEntityOutputSchema = z
 type DuplicateEntityInput = z.infer<typeof DuplicateEntityInputSchema>;
 type DuplicateEntityOutput = z.infer<typeof DuplicateEntityOutputSchema>;
 
+function targetConflicts(input: DuplicateEntityInput) {
+  return snapchatPayloadConflicts(input, input.options, "options");
+}
+
 /**
  * The write outcome (#422, #444): the source read and every check before the
  * create request are refusals with evidence when they fail, a failure of the
@@ -127,10 +134,12 @@ async function runDuplicateEntity(
       sourceEntityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   const newEntity = (await snapchatService.duplicateEntity(
     input.entityType as SnapchatEntityType,

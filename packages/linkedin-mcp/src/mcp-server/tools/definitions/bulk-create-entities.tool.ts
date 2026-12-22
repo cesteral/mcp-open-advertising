@@ -1,6 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { urnConflicts } from "../utils/payload-targets.js";
 import { z } from "zod";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
@@ -23,6 +24,8 @@ import {
   writeOutcomeSchema,
   withWriteFailureOutcome,
   bulkWriteOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -101,6 +104,10 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) => urnConflicts(input, item, `items.${i}`));
+}
+
 /**
  * The write outcome (#422, #444): a failure or decline before the LinkedIn
  * requests is a refusal with evidence; a failure of a request is classified by
@@ -142,10 +149,12 @@ async function runBulkCreateEntities(
       successCount: 0,
       failureCount: 0,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Reuse the symbolic batch validator on the execute path: the dry-run
   // branch is opt-in, so without this an empty/degenerate item (Zod's

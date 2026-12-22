@@ -20,6 +20,9 @@ import {
   NormalizedEntitySnapshotSchema,
   DispatchedCapabilitySchema,
   WRITE_OUTCOME_VERSION,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   createdEntityOutcome,
@@ -86,6 +89,19 @@ export const DuplicateEntityOutputSchema = z
 type DuplicateEntityInput = z.infer<typeof DuplicateEntityInputSchema>;
 type DuplicateEntityOutput = z.infer<typeof DuplicateEntityOutputSchema>;
 
+/** Overrides that name another source or account than the call: refused before the source read. */
+function targetConflicts(input: DuplicateEntityInput) {
+  const { idField } = getEntityContract(input.entityType as AmazonDspEntityType);
+  return payloadTargetConflicts(
+    input.options,
+    [
+      { argument: "entityId", value: input.entityId, fields: [idField] },
+      { argument: "accountId", value: input.accountId, fields: ["advertiserId"] },
+    ],
+    "options"
+  );
+}
+
 export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
@@ -111,7 +127,7 @@ export async function duplicateEntityLogic(
       sourceEntityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -122,6 +138,8 @@ export async function duplicateEntityLogic(
   // classified by what Amazon answered (never a refusal, see
   // AMAZON_DSP_WRITE_OUTCOME).
   const newEntity = await withAmazonDspFailureOutcome(async (markDispatched) => {
+    assertNoTargetConflicts(targetConflicts(input));
+
     // Fail fast on a mismatched account — but only on the real-execution path, so a
     // dry-run preview with a different id is allowed (matches the other write tools).
     assertAccountScope(input.profileId, boundProfileId, "profileId");

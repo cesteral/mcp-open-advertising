@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
-import { getEntityTypeEnum, type TikTokEntityType } from "../utils/entity-mapping.js";
+import {
+  getEntityConfig,
+  getEntityTypeEnum,
+  type TikTokEntityType,
+} from "../utils/entity-mapping.js";
 import {
   runTiktokUpdateDryRun,
   resolveTiktokDispatchedCapability,
@@ -28,6 +32,9 @@ import {
   writeOutcomeSchema,
   attachWriteFailureOutcome,
   markUpstreamRecords,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   outcomeOfSuccessData,
@@ -98,6 +105,18 @@ export const UpdateEntityOutputSchema = z
 type UpdateEntityInput = z.infer<typeof UpdateEntityInputSchema>;
 type UpdateEntityOutput = z.infer<typeof UpdateEntityOutputSchema>;
 
+/** Ids in the payload that name another target than the call does. */
+function targetConflicts(input: UpdateEntityInput) {
+  return payloadTargetConflicts(input.data, [
+    {
+      argument: "entityId",
+      value: input.entityId,
+      fields: [getEntityConfig(input.entityType as TikTokEntityType).idField],
+    },
+    { argument: "advertiserId", value: input.advertiserId, fields: ["advertiser_id"] },
+  ]);
+}
+
 export async function updateEntityLogic(
   input: UpdateEntityInput,
   context: RequestContext,
@@ -120,7 +139,7 @@ export async function updateEntityLogic(
       entityType: input.entityType,
       updated: false,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -133,6 +152,8 @@ export async function updateEntityLogic(
   let dispatched = false;
   let writeStart = 0;
   try {
+    assertNoTargetConflicts(targetConflicts(input));
+
     // Fail fast on a mismatched account — but only on the real-execution path, so a
     // dry-run preview with a different id is allowed (matches the other write tools).
     assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");

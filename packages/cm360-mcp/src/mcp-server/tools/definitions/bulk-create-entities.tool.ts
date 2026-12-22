@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
+import { targetConflictsOf, Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type CM360EntityType } from "../utils/entity-mapping.js";
@@ -17,6 +17,8 @@ import {
   bulkWriteOutcome,
   withWriteFailureOutcome,
   BulkOperationResultWithOutcomeSchema,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
@@ -89,6 +91,12 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    targetConflictsOf({ ...input, entityId: undefined }, item, `items.${i}`)
+  );
+}
+
 export async function bulkCreateEntitiesLogic(
   input: BulkCreateEntitiesInput,
   context: RequestContext,
@@ -137,10 +145,12 @@ async function runBulkCreateEntities(
       failureCount: 0,
       results: [],
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Reuse the symbolic batch validator on the execute path: the dry-run
   // branch is opt-in, so without this an empty/degenerate item (Zod's

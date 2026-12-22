@@ -1,6 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { graphPayloadConflicts } from "../utils/graph-payload.js";
 import { z } from "zod";
 import { META_DATA_VALIDATE_ONLY } from "../utils/validation-only-controls.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
@@ -30,6 +31,8 @@ import {
   withWriteFailureOutcome,
   recordedUpstreamTraceId,
   sanitizeOperationId,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
@@ -122,7 +125,7 @@ export async function createEntityLogic(
         entity: {},
         entityType: input.entityType,
         timestamp: new Date().toISOString(),
-        dryRun,
+        dryRun: withTargetConflicts(dryRun, graphPayloadConflicts(input, input.data)),
         dispatchedCapability,
       },
       targetingWarnings
@@ -135,6 +138,8 @@ export async function createEntityLogic(
   // happen is unknown. The factory carries the attached outcome onto the error.
   let operationId: string | undefined;
   const entity = await withWriteFailureOutcome(metaWriteOutcomeOptions, async (markDispatched) => {
+    assertNoTargetConflicts(graphPayloadConflicts(input, input.data));
+
     // Fail fast on an empty or invalid create payload before hitting the Graph API,
     // applying the same symbolic validation the dry-run path uses (finding 6.20).
     // Without this, `data: z.record(z.any())` let any shape through to the API on

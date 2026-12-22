@@ -9,13 +9,19 @@ import {
   writeOutcomeSchema,
   bulkWriteOutcome,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { summarizeTtdEntity } from "../utils/summarize-entity.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import { getBulkEntityTypeEnum, type TtdEntityType } from "../utils/entity-mapping.js";
-import { addParentValidationIssue, mergeParentIdsIntoData } from "../utils/parent-id-validation.js";
+import {
+  entityTargetConflicts,
+  addParentValidationIssue,
+  mergeParentIdsIntoData,
+} from "../utils/parent-id-validation.js";
 import {
   BulkOperationResultWithOutcomeSchema,
   assertGovernedEffectDryRun,
@@ -108,6 +114,12 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateInput) {
+  return input.items.flatMap((item, i) =>
+    entityTargetConflicts({ ...input, entityId: undefined }, item, `items.${i}`)
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the TTD requests (capacity,
  * validation, a declined or unanswerable confirmation) is a refusal with
@@ -154,10 +166,12 @@ async function runBulkCreateEntities(
       failureCount: 0,
       results: [],
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Reuse the symbolic batch validator on the execute path: the dry-run
   // branch is opt-in, so without this an empty/degenerate item (Zod's

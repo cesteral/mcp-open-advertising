@@ -14,7 +14,12 @@ import {
   getEntityTypeEnum,
   type MsAdsEntityType,
 } from "../utils/entity-mapping.js";
-import { parentIdInputFields, resolveParentId, validateParentId } from "../utils/parent-ids.js";
+import {
+  parentIdInputFields,
+  parentTargets,
+  resolveParentId,
+  validateParentId,
+} from "../utils/parent-ids.js";
 import {
   McpError,
   JsonRpcErrorCode,
@@ -37,6 +42,7 @@ import {
   payloadFieldPaths,
   projectBulkRows,
   formatProjectedRows,
+  payloadTargetConflicts,
 } from "@cesteral/shared";
 import { guardBeforeWrite, withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
@@ -186,7 +192,7 @@ export async function bulkUpdateEntitiesLogic(
     const read = chunkedEntityReader(msadsService, entityType, items.map(itemId), params, context);
     const { projectedRows, readErrors } = await projectBulkRows(
       items.map((item, i) => {
-        const errors = itemErrors(item, i);
+        const errors = itemErrors(input, item, i);
         return {
           entityId: itemId(item),
           invalid: errors.length ? errors.map((e) => e.message).join("; ") : undefined,
@@ -212,19 +218,21 @@ export async function bulkUpdateEntitiesLogic(
   }
 
   return withMsAdsWriteOutcome(async (markDispatched) => {
-    // Refuse before prompting when the request-body parent ID is missing — the
-    // Update call cannot succeed without it.
-    const parentErrors = validateParentId(input);
-    if (parentErrors.length > 0) {
-      throw new McpError(
-        JsonRpcErrorCode.InvalidParams,
-        `Invalid bulk update payload: ${parentErrors.map((e) => e.message).join("; ")}`
-      );
-    }
-
     // MSAds items are flat records (e.g. { Id: 123, DailyBudget: 100 }) — the
     // whole row IS the payload, no .data wrapper.
     const items = input.items as Array<Record<string, unknown>>;
+    // Refuse before prompting what the dry run reports as failing: a missing
+    // request-body parent ID, or an item that names no entity or two of them.
+    const batchErrors = [
+      ...validateParentId(input),
+      ...items.flatMap((item, i) => itemErrors(input, item, i)),
+    ];
+    if (batchErrors.length > 0) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid bulk update payload: ${batchErrors.map((e) => e.message).join("; ")}`
+      );
+    }
     // Refuse a batch the rate limiter cannot admit in time — before the prompt
     // and before the first Update. One 3-token write per batchLimit-sized
     // chunk, on both quota buckets.
@@ -323,7 +331,11 @@ function writtenFields(item: Record<string, unknown>): string[] {
 }
 
 /** What is structurally wrong with one item; such an item is not read. */
-function itemErrors(item: Record<string, unknown>, i: number): DryRunValidationError[] {
+function itemErrors(
+  input: BulkUpdateEntitiesInput,
+  item: Record<string, unknown>,
+  i: number
+): DryRunValidationError[] {
   if (!item || typeof item !== "object" || Object.keys(item).length === 0) {
     return [
       {
@@ -342,7 +354,12 @@ function itemErrors(item: Record<string, unknown>, i: number): DryRunValidationE
       },
     ];
   }
-  return [];
+  // `Id` and `id` both name the row, and the parents are the call's.
+  return payloadTargetConflicts(
+    item,
+    [{ argument: `items[${i}].Id`, value: itemId(item), fields: ["Id"] }, ...parentTargets(input)],
+    `items.${i}`
+  );
 }
 
 /**
@@ -359,7 +376,9 @@ function buildBulkEffectDryRun(
   const validationErrors: DryRunValidationError[] = [
     ...validateParentId(input),
     ...readErrors,
-    ...(input.items as Array<Record<string, unknown>>).flatMap(itemErrors),
+    ...(input.items as Array<Record<string, unknown>>).flatMap((item, i) =>
+      itemErrors(input, item, i)
+    ),
   ];
 
   const expectedEffect: EffectResult = {

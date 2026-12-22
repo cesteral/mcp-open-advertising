@@ -14,6 +14,7 @@ import {
 import { extractParentIds } from "../utils/entity-id-extraction.js";
 import { createSimplifiedCreateEntityInputSchema } from "../utils/simplified-schemas.js";
 import { addIdValidationIssues, mergeIdsIntoData } from "../utils/parent-id-validation.js";
+import { idConflicts } from "../utils/id-conflicts.js";
 import {
   advertiserSuppliesEuPoliticalAds,
   declaresEuPoliticalAds,
@@ -31,6 +32,8 @@ import {
   writeOutcomeSchema,
   writeOutcomeApplied,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 import type {
@@ -229,6 +232,8 @@ async function runCreateEntity(
 ): Promise<CreateEntityOutput> {
   // Server-side validation using full schema
   const validatedInput = FullCreateEntityInputSchema.parse(input);
+  const conflicts = idConflicts(validatedInput as Record<string, unknown>, validatedInput.data);
+  if (input.dry_run !== true) assertNoTargetConflicts(conflicts);
   const mergedData = mergeIdsIntoData(
     validatedInput.entityType,
     validatedInput.data,
@@ -289,7 +294,7 @@ async function runCreateEntity(
         ? (dryRun.expectedPostState as unknown as Record<string, any>)
         : {},
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, conflicts),
       dispatchedCapability,
     };
   }
