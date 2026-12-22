@@ -792,8 +792,13 @@ describe("linkedin_bulk_update_status → one PARTIAL_UPDATE per entity", () => 
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing and does not prompt", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run only reads, and lists each status change", async () => {
+    stub.route({
+      method: "GET",
+      path: campaignItem(CAMPAIGN_URN),
+      response: campaignEntity(CAMPAIGN_URN, { status: "ACTIVE" }),
+    });
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         entityType: "campaign",
         adAccountUrn: ACCOUNT_URN,
@@ -805,7 +810,10 @@ describe("linkedin_bulk_update_status → one PARTIAL_UPDATE per entity", () => 
       sdk
     );
     expect(sdk.elicitInput).not.toHaveBeenCalled();
-    expect(stub.requests).toHaveLength(0);
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET"]);
+    expect(out.projectedRows![0]!.changed).toEqual([
+      { field: "status", previous: "ACTIVE", new: "PAUSED" },
+    ]);
   });
 });
 
@@ -931,8 +939,25 @@ describe("linkedin_bulk_update_entities → one PARTIAL_UPDATE per item", () => 
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing and does not prompt", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("an applied row lists what was sent, with no previous", async () => {
+    noContentRoute("POST", campaignItem(CAMPAIGN_URN));
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "campaign",
+        adAccountUrn: ACCOUNT_URN,
+        items: [{ entityUrn: CAMPAIGN_URN, data: { name: "Renamed" } }],
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.results[0]!.changed).toEqual([{ field: "name", new: "Renamed" }]);
+  });
+
+  it("dry_run only reads, and lists previous and new per item", async () => {
+    for (const urn of [CAMPAIGN_URN, CAMPAIGN_URN_2]) {
+      stub.route({ method: "GET", path: campaignItem(urn), response: campaignEntity(urn) });
+    }
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         entityType: "campaign",
         adAccountUrn: ACCOUNT_URN,
@@ -943,7 +968,10 @@ describe("linkedin_bulk_update_entities → one PARTIAL_UPDATE per item", () => 
       sdk
     );
     expect(sdk.elicitInput).not.toHaveBeenCalled();
-    expect(stub.requests).toHaveLength(0);
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET", "GET"]);
+    expect(out.projectedRows![0]!.changed).toEqual([
+      { field: "dailyBudget.amount", previous: "50.00", new: "75.00" },
+    ]);
   });
 });
 
@@ -983,6 +1011,14 @@ describe("linkedin_adjust_bids → PARTIAL_UPDATE of unitCost", () => {
     for (const req of reqs) expectRestliHeaders(req, { json: true, method: "PARTIAL_UPDATE" });
     expect(sdk.elicitInput).toHaveBeenCalledTimes(1);
     expect(out.successCount).toBe(2);
+    expect(out.results[0]!.changed).toEqual([
+      { field: "unitCost.amount", new: "8.50" },
+      { field: "unitCost.currencyCode", new: "USD" },
+    ]);
+    expect(out.results[0]!.changed).toEqual([
+      { field: "unitCost.amount", new: "8.50" },
+      { field: "unitCost.currencyCode", new: "USD" },
+    ]);
     expect(apiRequests()).toHaveLength(2);
     expect(remaining()).toBe(LIMIT - 2 * 3);
   });
@@ -999,14 +1035,24 @@ describe("linkedin_adjust_bids → PARTIAL_UPDATE of unitCost", () => {
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing and does not prompt", async () => {
-    await adjustBidsLogic(
+  it("dry_run only reads, and lists the bid change", async () => {
+    for (const urn of [CAMPAIGN_URN, CAMPAIGN_URN_2]) {
+      stub.route({
+        method: "GET",
+        path: campaignItem(urn),
+        response: campaignEntity(urn, { unitCost: { amount: "5.00", currencyCode: "USD" } }),
+      });
+    }
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({ adAccountUrn: ACCOUNT_URN, adjustments, dry_run: true }),
       ctx,
       sdk
     );
     expect(sdk.elicitInput).not.toHaveBeenCalled();
-    expect(stub.requests).toHaveLength(0);
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET", "GET"]);
+    expect(out.projectedRows![0]!.changed).toEqual([
+      { field: "unitCost.amount", previous: "5.00", new: "8.50" },
+    ]);
   });
 });
 

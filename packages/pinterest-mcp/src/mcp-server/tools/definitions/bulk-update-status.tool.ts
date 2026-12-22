@@ -24,6 +24,13 @@ import {
   bulkRowOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildAcceptedValues,
+  buildChangedValues,
+  projectBulkRows,
+  formatProjectedRows,
+  formatRowChanges,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -60,7 +67,9 @@ const TOOL_DESCRIPTION = `Batch update the status of Pinterest Ads entities.
 - **PAUSED** — Pause entities
 - **ARCHIVED** — Archive entities (soft-delete)
 
-Each id is sent as its own PATCH (a one-item batch), so every id gets its own success or error; Pinterest answers a rejected item with HTTP 200 and per-item exceptions, which are reported as failures.`;
+Each id is sent as its own PATCH (a one-item batch), so every id gets its own success or error; Pinterest answers a rejected item with HTTP 200 and per-item exceptions, which are reported as failures.
+
+Each applied row lists the status it wrote (\`changed\`). Preview change reads each entity and lists the change with its previous value under \`projectedRows\`.`;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -77,7 +86,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the Pinterest API. No statuses are changed."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation or writing. No statuses are changed."
       ),
   })
   .describe("Parameters for bulk status update of Pinterest Ads entities");
@@ -89,14 +98,25 @@ export const BulkUpdateStatusOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(
-      z.object({
-        entityId: z.string(),
-        success: z.boolean(),
-        error: z.string().optional(),
-        outcome: bulkRowOutcomeSchema,
-      })
-    ),
+    results: z
+      .array(
+        z.object({
+          entityId: z.string(),
+          success: z.boolean(),
+          ...rowChangedValuesShape,
+          error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema,
+        })
+      )
+      .describe(
+        "Per-entity results. An applied row lists `status` under `changed` (`new` from Pinterest's answer; no `previous`, because the entity is not read before the write: a dry run shows it); a failed row has none."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, the status change (`[]` when it already has the target value), or `error` when its id is invalid or it could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No statuses were changed."
@@ -148,24 +168,42 @@ async function runBulkUpdateStatus(
   // run fails as the real call would.
   const { pinterestService, boundAdAccountId } = resolveSessionServices(sdkContext);
 
-  // Symbolic dry-run: validate the batch and project the would-be effect. No
-  // confirmation prompt, no API call.
+  // Dry run: validate the batch, read each entity and project the would-be
+  // effect. No confirmation prompt, no write.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(
-      input,
-      pinterestBulkCapacityDryRunErrors(
-        TOOL_NAME,
-        input.entityIds.length,
-        pinterestBulkBuckets.perItemWrite(pinterestService.quotaScope, input.adAccountId),
-        "entityIds"
-      )
+    assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
+    const capacityErrors = pinterestBulkCapacityDryRunErrors(
+      TOOL_NAME,
+      input.entityIds.length,
+      pinterestBulkBuckets.perItemWrite(pinterestService.quotaScope, input.adAccountId),
+      "entityIds"
     );
+    const target = { status: input.operationStatus };
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.entityIds.map((entityId, i) => ({
+        entityId,
+        invalid: entityId.trim() ? undefined : `entityIds[${i}] must be a non-empty entity ID`,
+        errorField: `entityIds.${i}`,
+        read: async () => {
+          const current = await pinterestService.getEntity(
+            input.entityType as PinterestEntityType,
+            { adAccountId: input.adAccountId },
+            entityId,
+            context
+          );
+          return buildChangedValues(current, target, ["status"]);
+        },
+      })),
+      capacityErrors.length ? "not read: the batch exceeds the rate limiter's capacity" : undefined
+    );
+    const dryRun = buildBulkEffectDryRun(input, [...capacityErrors, ...readErrors]);
     return {
       confirmed: true,
       totalRequested: 0,
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -237,7 +275,14 @@ async function runBulkUpdateStatus(
     totalRequested: input.entityIds.length,
     successCount,
     failureCount,
-    results: result.results,
+    // A row reports the status it wrote, not the entity (#514).
+    results: result.results.map((r) => ({
+      entityId: r.entityId,
+      success: r.success,
+      ...(r.success ? buildAcceptedValues(r.entity, { status: input.operationStatus }) : {}),
+      error: r.error,
+      outcome: r.outcome,
+    })),
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
@@ -249,13 +294,14 @@ async function runBulkUpdateStatus(
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
  * entity ID must be non-empty) and projects the would-be effect (an N-entity
  * status change to one target status). Pinterest has no native bulk validate, so
- * both axes are symbolic. Pure (no I/O).
+ * both axes are symbolic. Pure (no I/O):
+ * `errors` carries what the capacity check and the reads found.
  */
 function buildBulkEffectDryRun(
   input: BulkUpdateStatusInput,
-  capacityErrors: DryRunValidationError[] = []
+  errors: DryRunValidationError[] = []
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...capacityErrors];
+  const validationErrors: DryRunValidationError[] = [...errors];
   input.entityIds.forEach((id, i) => {
     if (!id || id.trim().length === 0) {
       validationErrors.push({
@@ -304,6 +350,7 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -323,7 +370,7 @@ export function bulkUpdateStatusResponseFormatter(
 
   for (const r of result.results) {
     if (r.success) {
-      lines.push(`  ${r.entityId}: SUCCESS`);
+      lines.push(`  ${r.entityId}: SUCCESS ${formatRowChanges(r)}`.trimEnd());
     } else {
       lines.push(`  ${r.entityId}: FAILED - ${r.error}`);
     }
@@ -390,7 +437,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

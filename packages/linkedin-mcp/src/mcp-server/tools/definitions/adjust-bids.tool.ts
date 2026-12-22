@@ -21,9 +21,16 @@ import {
   bulkRowOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  buildWrittenValues,
+  projectBulkRows,
+  formatProjectedRows,
 } from "@cesteral/shared";
 import type {
   BulkRowOutcome,
+  ChangedValue,
   RequestContext,
   McpTextContent,
   SdkContext,
@@ -48,7 +55,8 @@ Updates the \`unitCost\` (bid) for each campaign via PATCH.
 - Only applies to campaigns with manual bidding (bidType: CPM, CPC, etc.).
 - LOWEST_COST campaigns may ignore unitCost.
 - Each adjustment consumes 3x rate limit tokens (write operation).
-- Max 50 adjustments per call.`;
+- Max 50 adjustments per call.
+- Each applied row lists what it sent (\`changed\`). Preview change reads each campaign and lists the changes with previous values under \`projectedRows\`.`;
 
 export const AdjustBidsInputSchema = z
   .object({
@@ -81,10 +89,17 @@ export const AdjustBidsInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, validates the bid adjustments and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) without calling the LinkedIn API or prompting for confirmation. No bids are changed."
+        "When true, validates the bid adjustments, reads each campaign (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) and the per-campaign bid changes under `projectedRows`, without prompting for confirmation or writing. No bids are changed."
       ),
   })
   .describe("Parameters for batch bid adjustment on LinkedIn campaigns");
+
+/** The campaign fields an adjustment writes. */
+const BID_FIELDS = ["unitCost.amount", "unitCost.currencyCode"] as const;
+
+function sentBid(a: { amount: string; currencyCode: string }) {
+  return { unitCost: { amount: a.amount, currencyCode: a.currencyCode } };
+}
 
 export const AdjustBidsOutputSchema = z
   .object({
@@ -99,12 +114,19 @@ export const AdjustBidsOutputSchema = z
         success: z.boolean(),
         newAmount: z.string().optional(),
         currencyCode: z.string().optional(),
+        ...rowChangedValuesShape,
         error: z.string().optional(),
         outcome: bulkRowOutcomeSchema.describe(
           "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (shown not to have happened, including a row skipped after a rate limit) or `unknown` (a timeout, a lost reply, a 5xx, an unrecognized 4xx). Treat `unknown` as possibly applied."
         ),
       })
     ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, the `unitCost` change (previous from a GET), or `error` when the amount is invalid or the campaign could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No bids were changed."
@@ -131,6 +153,7 @@ interface AdjustBidsResult {
   success: boolean;
   newAmount?: string;
   currencyCode?: string;
+  changed?: ChangedValue[];
   error?: string;
   outcome: BulkRowOutcome;
 }
@@ -165,14 +188,33 @@ async function runAdjustBids(
   };
 
   if (input.dry_run === true) {
+    const { linkedInService } = resolveSessionServices(sdkContext);
+    const capacityError = bulkCapacityDryRunError(
+      TOOL_NAME,
+      input.adjustments.length,
+      ONE_WRITE_PER_ITEM,
+      "adjustments"
+    );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.adjustments.map((a, i) => ({
+        entityId: a.campaignUrn,
+        invalid: Number(a.amount) > 0 ? undefined : "invalid bid amount",
+        errorField: `adjustments.${i}.campaignUrn`,
+        read: async () => {
+          const current = await linkedInService.getEntity(
+            "campaign",
+            a.campaignUrn,
+            input.adAccountUrn,
+            context
+          );
+          return buildChangedValues(current, sentBid(a), BID_FIELDS);
+        },
+      })),
+      capacityError ? "not read: the batch exceeds the rate limiter's capacity" : undefined
+    );
     const dryRun = withBulkCapacityError(
-      buildAdjustBidsEffectDryRun(input.adjustments),
-      bulkCapacityDryRunError(
-        TOOL_NAME,
-        input.adjustments.length,
-        ONE_WRITE_PER_ITEM,
-        "adjustments"
-      )
+      buildAdjustBidsEffectDryRun(input.adjustments, readErrors),
+      capacityError
     );
     return {
       confirmed: true,
@@ -180,6 +222,7 @@ async function runAdjustBids(
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -233,6 +276,10 @@ async function runAdjustBids(
     success: r.success,
     newAmount: r.success ? input.adjustments[i].amount : undefined,
     currencyCode: r.success ? input.adjustments[i].currencyCode : undefined,
+    // LinkedIn answers without the entity: `new` is what was sent (#514).
+    ...(r.success && r.outcome === "applied"
+      ? buildWrittenValues(sentBid(input.adjustments[i]!), BID_FIELDS)
+      : {}),
     error: r.error,
     outcome: r.outcome,
   }));
@@ -266,12 +313,14 @@ async function runAdjustBids(
  * Symbolic effect dry-run for `adjust_bids`. Validates the batch (each `amount`
  * parses to a positive number) and projects the would-be effect — a bid
  * adjustment over N campaigns. LinkedIn has no native bid validate/preview, so
- * both axes are symbolic. Pure (no I/O).
+ * both axes are symbolic. Pure (no I/O):
+ * `readErrors` carries what the reads found.
  */
 function buildAdjustBidsEffectDryRun(
-  adjustments: AdjustBidsInput["adjustments"]
+  adjustments: AdjustBidsInput["adjustments"],
+  readErrors: DryRunValidationError[]
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [];
+  const validationErrors: DryRunValidationError[] = [...readErrors];
   adjustments.forEach((a, i) => {
     if (!Number.isFinite(Number(a.amount)) || Number(a.amount) <= 0) {
       validationErrors.push({
@@ -313,6 +362,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
         text:
           `Dry run: adjusting bids on ${n} campaign(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -418,7 +468,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

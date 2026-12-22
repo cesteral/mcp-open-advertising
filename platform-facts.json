@@ -1373,7 +1373,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:911"]
+      "codeRefs": ["packages/snapchat-mcp/src/services/snapchat/snapchat-service.ts:923"]
     },
     {
       "id": "pinterest.ad_account_currency",
@@ -1387,7 +1387,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/pinterest-mcp/src/services/pinterest/pinterest-service.ts:460"]
+      "codeRefs": ["packages/pinterest-mcp/src/services/pinterest/pinterest-service.ts:462"]
     }
   ]
 }

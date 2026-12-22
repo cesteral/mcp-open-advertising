@@ -641,19 +641,36 @@ describe("pinterest_bulk_update_status → ad_groups/update per id", () => {
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run only reads, and lists each status change", async () => {
+    // basis: `ad_groups/get` — GET /ad_accounts/{ad_account_id}/ad_groups/{ad_group_id}.
+    stub.route({
+      method: "GET",
+      path: `/v5/ad_accounts/${AD}/ad_groups/201`,
+      response: { ...AD_GROUP, id: "201" },
+    });
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         entityType: "adGroup",
         adAccountId: AD,
-        entityIds: ["201"],
+        entityIds: ["201", "202"],
         operationStatus: "PAUSED",
         dry_run: true,
       }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET", "GET"]);
+    expect(out.results).toEqual([]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "201",
+        projected: true,
+        changed: [{ field: "status", previous: "ACTIVE", new: "PAUSED" }],
+      },
+      { index: 1, entityId: "202", projected: true, error: expect.any(String) },
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
   });
 });
 
@@ -741,8 +758,35 @@ describe("pinterest_bulk_update_entities → campaigns/update per item", () => {
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("an applied row lists what it wrote with no previous; a failed row lists nothing", async () => {
+    stub.route({
+      method: "PATCH",
+      path: `/v5/ad_accounts/${AD}/campaigns`,
+      response: (req: WireRequest) => {
+        const [item] = req.body as Array<Record<string, unknown>>;
+        return item!.id === "111"
+          ? batchEcho()(req)
+          : { items: [{ data: null, exceptions: [{ code: 1, message: "rejected" }] }] };
+      },
+    });
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({ entityType: "campaign", adAccountId: AD, items }),
+      ctx,
+      sdk
+    );
+    expect(out.results[0]!.changed).toEqual([{ field: "daily_spend_cap", new: 60_000_000 }]);
+    expect(out.results[1]!.success).toBe(false);
+    expect(out.results[1]).not.toHaveProperty("changed");
+  });
+
+  it("dry_run only reads, and lists previous and new per item", async () => {
+    // basis: `campaigns/get` — GET /ad_accounts/{ad_account_id}/campaigns/{campaign_id}.
+    stub.route({
+      method: "GET",
+      path: /\/campaigns\/11[12]$/,
+      response: (req: WireRequest) => ({ ...CAMPAIGN, id: req.path.split("/").pop() }),
+    });
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         entityType: "campaign",
         adAccountId: AD,
@@ -752,7 +796,12 @@ describe("pinterest_bulk_update_entities → campaigns/update per item", () => {
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET", "GET"]);
+    expect(out.projectedRows!.map((r) => r.changed)).toEqual([
+      [{ field: "daily_spend_cap", previous: 50_000_000, new: 60_000_000 }],
+      [{ field: "name", previous: "Autumn", new: "Renamed" }],
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(true);
   });
 });
 
@@ -865,6 +914,7 @@ describe("pinterest_adjust_bids → ad_groups/get then ad_groups/update", () => 
         success: true,
         previousBid: 1,
         newBid: 1.5,
+        changed: [{ field: "bid_in_micro_currency", previous: 1_000_000, new: 1_500_000 }],
       }),
     ]);
     expect(apiRequests().map((r) => r.method)).toEqual(["GET", "PATCH"]);
@@ -884,8 +934,13 @@ describe("pinterest_adjust_bids → ad_groups/get then ad_groups/update", () => 
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await adjustBidsLogic(
+  it("dry_run only reads, and lists the bid change", async () => {
+    stub.route({
+      method: "GET",
+      path: `/v5/ad_accounts/${AD}/ad_groups/${AD_GROUP.id}`,
+      response: AD_GROUP,
+    });
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({
         adAccountId: AD,
         adjustments: [{ adGroupId: AD_GROUP.id, bidPrice: 1.5 }],
@@ -894,7 +949,15 @@ describe("pinterest_adjust_bids → ad_groups/get then ad_groups/update", () => 
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    expect(apiRequests().map((r) => r.method)).toEqual(["GET"]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: AD_GROUP.id,
+        projected: true,
+        changed: [{ field: "bid_in_micro_currency", previous: 1_000_000, new: 1_500_000 }],
+      },
+    ]);
   });
 });
 

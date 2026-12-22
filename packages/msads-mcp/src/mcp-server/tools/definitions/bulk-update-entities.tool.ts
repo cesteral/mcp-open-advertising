@@ -9,7 +9,11 @@ import {
   chunkedBulkCapacityDryRunError,
   withBulkCapacityError,
 } from "../utils/bulk-capacity.js";
-import { getEntityTypeEnum, type MsAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  getEntityConfig,
+  getEntityTypeEnum,
+  type MsAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { parentIdInputFields, resolveParentId, validateParentId } from "../utils/parent-ids.js";
 import {
   McpError,
@@ -27,6 +31,12 @@ import {
   bulkRowOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildWrittenValues,
+  payloadFieldPaths,
+  projectBulkRows,
+  formatProjectedRows,
 } from "@cesteral/shared";
 import { guardBeforeWrite, withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
@@ -39,6 +49,8 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { chunkedEntityReader, previewUnavailable } from "../utils/preview-read.js";
+import { buildReadChanges } from "../../../services/msads/read-changes.js";
 
 const TOOL_NAME = "msads_bulk_update_entities";
 /** This platform's one-way statuses, from registry.json (`terminalStatusValues`). */
@@ -51,7 +63,10 @@ Each item must include the Id field. Only include fields you want to change.
 All items in one call belong to one parent, sent as the request-body parent element
 Microsoft Ads' Update operation requires: campaign and adExtension need \`accountId\`,
 adGroup needs \`campaignId\`, ad and keyword need \`adGroupId\`. budget, label and
-audience take no parent.`;
+audience take no parent.
+
+Each applied row lists the fields it sent (\`changed\`: field and new value). Preview change reads
+the entities and lists the changes with previous values under \`projectedRows\`.`;
 
 const EFFECT_KIND = "entities_updated";
 
@@ -68,7 +83,7 @@ export const BulkUpdateEntitiesInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) without prompting for confirmation or calling the Microsoft Ads API. No entities are updated."
+        "When true, validates the batch, reads the entities (no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) and the per-item changes under `projectedRows`, without prompting for confirmation. No entities are updated."
       ),
   })
   .describe("Parameters for bulk updating Microsoft Ads entities");
@@ -86,6 +101,7 @@ export const BulkUpdateEntitiesOutputSchema = z
             .string()
             .optional()
             .describe("Created ID (create) or targeted ID (update); absent when unknown"),
+          ...rowChangedValuesShape,
           error: z.string().optional(),
           errorCode: z.string().optional(),
           outcome: bulkRowOutcomeSchema.describe(
@@ -93,7 +109,15 @@ export const BulkUpdateEntitiesOutputSchema = z
           ),
         })
       )
-      .describe("Per-item outcome, one per input item, in request order"),
+      .describe(
+        "Per-item outcome, one per input item, in request order. An applied row lists each field it sent under `changed` (`new` as sent: Microsoft Ads answers an Update without the entity; no `previous`, because the entity is not read before the write: a dry run shows it)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a read and left out when the read does not return the field, new from the item), or `error` when the item is invalid or could not be read."
+      ),
     entityType: z.string(),
     totalItems: z.number(),
     successCount: z.number(),
@@ -143,15 +167,36 @@ export async function bulkUpdateEntitiesLogic(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   if (input.dry_run === true) {
-    const dryRun = withBulkCapacityError(
-      buildBulkEffectDryRun(input),
-      chunkedBulkCapacityDryRunError(
-        msadsService.quotaScope,
-        input.entityType,
-        input.items.length,
-        "items"
-      )
+    const capacityError = chunkedBulkCapacityDryRunError(
+      msadsService.quotaScope,
+      input.entityType,
+      input.items.length,
+      "items"
     );
+    const entityType = input.entityType as MsAdsEntityType;
+    const parentId = resolveParentId(input);
+    const parentField = getEntityConfig(entityType).writeParentIdField;
+    const params = parentField && parentId ? { [parentField]: Number(parentId) } : {};
+    const skipReason = capacityError
+      ? "not read: the batch exceeds the rate limiter's capacity"
+      : validateParentId(input).length > 0
+        ? "not read: the parent ID is missing"
+        : previewUnavailable(entityType, params);
+    const items = input.items as Array<Record<string, unknown>>;
+    const read = chunkedEntityReader(msadsService, entityType, items.map(itemId), params, context);
+    const { projectedRows, readErrors } = await projectBulkRows(
+      items.map((item, i) => {
+        const errors = itemErrors(item, i);
+        return {
+          entityId: itemId(item),
+          invalid: errors.length ? errors.map((e) => e.message).join("; ") : undefined,
+          errorField: `items.${i}.Id`,
+          read: async () => buildReadChanges(await read(itemId(item)), item, writtenFields(item)),
+        };
+      }),
+      skipReason
+    );
+    const dryRun = withBulkCapacityError(buildBulkEffectDryRun(input, readErrors), capacityError);
     return {
       confirmed: true,
       results: [],
@@ -159,6 +204,7 @@ export async function bulkUpdateEntitiesLogic(
       totalItems: 0,
       successCount: 0,
       failureCount: 0,
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -247,7 +293,13 @@ export async function bulkUpdateEntitiesLogic(
 
     return {
       confirmed: true,
-      results,
+      // A row reports the fields it sent, not the entity (#514).
+      results: results.map((r) => {
+        const item = items[r.index];
+        return r.success && r.outcome === "applied" && item
+          ? { ...r, ...buildWrittenValues(item, writtenFields(item)) }
+          : r;
+      }),
       entityType: input.entityType,
       totalItems: input.items.length,
       successCount: succeeded,
@@ -260,32 +312,55 @@ export async function bulkUpdateEntitiesLogic(
   });
 }
 
+/** The id an item targets, as a string; `""` when it has none. */
+function itemId(item: Record<string, unknown>): string {
+  return String(item?.Id ?? item?.id ?? "").trim();
+}
+
+/** The fields an item changes: everything it sends but the id. */
+function writtenFields(item: Record<string, unknown>): string[] {
+  return payloadFieldPaths(item).filter((f) => f !== "Id" && f !== "id");
+}
+
+/** What is structurally wrong with one item; such an item is not read. */
+function itemErrors(item: Record<string, unknown>, i: number): DryRunValidationError[] {
+  if (!item || typeof item !== "object" || Object.keys(item).length === 0) {
+    return [
+      {
+        code: "EMPTY_UPDATE",
+        message: `items[${i}] must be a non-empty entity record`,
+        field: `items.${i}`,
+      },
+    ];
+  }
+  if (itemId(item).length === 0) {
+    return [
+      {
+        code: "MISSING_ID",
+        message: `items[${i}] must include an Id to target for update`,
+        field: `items.${i}.Id`,
+      },
+    ];
+  }
+  return [];
+}
+
 /**
  * Symbolic effect dry-run for `bulk_update_entities`. Validates the batch (every
  * item must be a non-empty record carrying an Id/id to target) and projects the
  * would-be effect (an N-item update of one entity kind). Microsoft Ads has no
- * native bulk validate, so both axes are symbolic. Pure (no I/O).
+ * native bulk validate, so both axes are symbolic. Pure (no I/O):
+ * `readErrors` carries what the reads found.
  */
-function buildBulkEffectDryRun(input: BulkUpdateEntitiesInput): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...validateParentId(input)];
-  input.items.forEach((item, i) => {
-    if (!item || typeof item !== "object" || Object.keys(item).length === 0) {
-      validationErrors.push({
-        code: "EMPTY_UPDATE",
-        message: `items[${i}] must be a non-empty entity record`,
-        field: `items.${i}`,
-      });
-      return;
-    }
-    const id = (item as Record<string, unknown>).Id ?? (item as Record<string, unknown>).id;
-    if (id === undefined || id === null || String(id).trim().length === 0) {
-      validationErrors.push({
-        code: "MISSING_ID",
-        message: `items[${i}] must include an Id to target for update`,
-        field: `items.${i}.Id`,
-      });
-    }
-  });
+function buildBulkEffectDryRun(
+  input: BulkUpdateEntitiesInput,
+  readErrors: DryRunValidationError[]
+): EffectDryRunResult {
+  const validationErrors: DryRunValidationError[] = [
+    ...validateParentId(input),
+    ...readErrors,
+    ...(input.items as Array<Record<string, unknown>>).flatMap(itemErrors),
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -320,6 +395,7 @@ export function bulkUpdateEntitiesResponseFormatter(
         text:
           `Dry run: bulk-updating ${String(n)} ${result.entityType}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were updated.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -393,7 +469,7 @@ export const bulkUpdateEntitiesTool = {
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   // results holds raw batch responses (incl. BatchErrors text), printed in block 0. dryRun is symbolic over caller input.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

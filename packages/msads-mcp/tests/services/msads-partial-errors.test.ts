@@ -260,7 +260,12 @@ describe("MsAdsService — PartialErrors on HTTP 200", () => {
       { AdGroupId: 9 }
     );
 
-    expect(results[0]).toEqual({ entityId: "1", success: true, outcome: "applied" });
+    expect(results[0]).toEqual({
+      entityId: "1",
+      success: true,
+      outcome: "applied",
+      changed: [{ field: "Bid.Amount", previous: 1, new: 2 }],
+    });
     // Never sent: nothing happened to it.
     expect(results[1]).toMatchObject({ entityId: "2", success: false, outcome: "refused" });
     expect(results[1]?.error).toMatch(/not found/);

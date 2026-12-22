@@ -116,7 +116,13 @@ describe("msads_bulk_update_entities governance contract (effect class)", () => 
     expect(result.successCount).toBe(1);
     expect(result.failureCount).toBe(1);
     expect(result.results).toEqual([
-      { index: 0, entityId: "1", success: true, outcome: "applied" },
+      {
+        index: 0,
+        entityId: "1",
+        success: true,
+        outcome: "applied",
+        changed: expect.any(Array),
+      },
       { index: 1, success: false, error: "InvalidName", errorCode: "E101", outcome: "unknown" },
     ]);
     // A mixed batch is unknown at batch level.

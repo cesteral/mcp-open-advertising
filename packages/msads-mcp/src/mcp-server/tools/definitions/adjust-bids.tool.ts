@@ -17,6 +17,10 @@ import {
   bulkRowOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  projectBulkRows,
+  formatProjectedRows,
 } from "@cesteral/shared";
 import { withMsAdsWriteOutcome } from "../../../services/msads/write-outcome.js";
 import type {
@@ -29,6 +33,8 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { chunkedEntityReader } from "../utils/preview-read.js";
+import { buildReadChanges } from "../../../services/msads/read-changes.js";
 
 const TOOL_NAME = "msads_adjust_bids";
 const TOOL_TITLE = "Adjust Microsoft Ads Bids";
@@ -38,7 +44,10 @@ Reads the entities first to confirm they exist, then sends a minimal Update carr
 each entity's Id and bid field as a Bid object (\`{ "Amount": newBid }\`), so no other
 field is touched. Keyword bids (\`Bid\`) need \`scope.adGroupId\`; ad group bids
 (\`CpcBid\`, \`CpmBid\`, \`CpvBid\`) need \`scope.campaignId\` — the parent is sent
-as the request-body AdGroupId / CampaignId. All entities in one call share that parent.`;
+as the request-body AdGroupId / CampaignId. All entities in one call share that parent.
+
+Each applied row lists the bid change (\`changed\`: previous and new). Preview change reads the
+entities and lists the changes under \`projectedRows\`.`;
 
 /** Entity types that carry a Bid-object field (`keyword.md` Bid; `adgroup.md` CpcBid/CpmBid/CpvBid). */
 const BID_ENTITY_TYPES = ["keyword", "adGroup"] as const;
@@ -89,7 +98,7 @@ export const AdjustBidsInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, validates the bid adjustments and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) without calling the Microsoft Advertising API or prompting for confirmation. No bids are changed."
+        "When true, validates the bid adjustments, reads the entities (no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) and the per-entity bid changes under `projectedRows`, without prompting for confirmation. No bids are changed."
       ),
   })
   .describe("Parameters for adjusting bids");
@@ -103,13 +112,22 @@ export const AdjustBidsOutputSchema = z
         z.object({
           entityId: z.string(),
           success: z.boolean(),
+          ...rowChangedValuesShape,
           error: z.string().optional(),
           outcome: bulkRowOutcomeSchema.describe(
             "What this row's write did: `applied` when Microsoft Ads' answer confirms it, `refused` when nothing was sent for it (the entity was not found on the read), otherwise `unknown` (an item listed in PartialErrors, a 2xx that does not confirm it)."
           ),
         })
       )
-      .describe("Per-adjustment outcome, in the order of `adjustments`"),
+      .describe(
+        "Per-adjustment outcome, in the order of `adjustments`. An applied row lists `<bidField>.Amount` under `changed` when it differs (previous from the read before the Update, left out when the read does not return the field)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, the bid change (previous from a read, left out when the read does not return the field), or `error` when the bid is invalid or the entity could not be read."
+      ),
     response: z
       .record(z.string(), z.any())
       .optional()
@@ -152,7 +170,30 @@ export async function adjustBidsLogic(
   };
 
   if (input.dry_run === true) {
-    const dryRun = buildAdjustBidsEffectDryRun(input);
+    const { msadsService } = resolveSessionServices(sdkContext);
+    const params: Record<string, unknown> = {};
+    if (input.scope?.campaignId) params.CampaignId = Number(input.scope.campaignId);
+    if (input.scope?.adGroupId) params.AdGroupId = Number(input.scope.adGroupId);
+    const read = chunkedEntityReader(
+      msadsService,
+      input.entityType as MsAdsEntityType,
+      input.adjustments.map((a) => a.entityId),
+      params,
+      context
+    );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.adjustments.map((a, i) => ({
+        entityId: a.entityId,
+        invalid: Number.isFinite(a.newBid) && a.newBid > 0 ? undefined : "invalid bid amount",
+        errorField: `adjustments.${i}.entityId`,
+        read: async () =>
+          buildReadChanges(await read(a.entityId), { [a.bidField]: { Amount: a.newBid } }, [
+            `${a.bidField}.Amount`,
+          ]),
+      })),
+      validateScope(input).length > 0 ? "not read: the parent ID is missing" : undefined
+    );
+    const dryRun = buildAdjustBidsEffectDryRun(input, readErrors);
     return {
       confirmed: true,
       results: [],
@@ -160,6 +201,7 @@ export async function adjustBidsLogic(
       totalRequested: input.adjustments.length,
       successCount: 0,
       failureCount: 0,
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -244,6 +286,7 @@ export async function adjustBidsLogic(
       results: results.map((r) => ({
         entityId: r.entityId,
         success: r.success,
+        ...(r.changed ? { changed: r.changed } : {}),
         ...(r.error ? { error: r.error } : {}),
         outcome: r.outcome,
       })),
@@ -279,11 +322,15 @@ function validateScope(input: AdjustBidsInput): DryRunValidationError[] {
  * is a positive number; the required parent scope is present) and projects the
  * would-be effect — a bid adjustment over N entities of `entityType`.
  * Microsoft Advertising has no native bid validate/preview wired here, so both
- * axes are symbolic. Pure (no I/O).
+ * axes are symbolic. Pure (no I/O):
+ * `readErrors` carries what the reads found.
  */
-function buildAdjustBidsEffectDryRun(input: AdjustBidsInput): EffectDryRunResult {
+function buildAdjustBidsEffectDryRun(
+  input: AdjustBidsInput,
+  readErrors: DryRunValidationError[]
+): EffectDryRunResult {
   const { adjustments, entityType } = input;
-  const validationErrors: DryRunValidationError[] = [...validateScope(input)];
+  const validationErrors: DryRunValidationError[] = [...validateScope(input), ...readErrors];
   adjustments.forEach((a, i) => {
     if (!Number.isFinite(a.newBid) || a.newBid <= 0) {
       validationErrors.push({
@@ -325,6 +372,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
         text:
           `Dry run: adjusting bids on ${n} ${result.entityType}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -397,7 +445,7 @@ export const adjustBidsTool = {
   responseFormatter: adjustBidsResponseFormatter,
   // results[].error and response carry the raw Microsoft response (BatchErrors/PartialErrors text) and is printed in block 0. dryRun is symbolic over caller input (no read), so it is not declared.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.response", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.response", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

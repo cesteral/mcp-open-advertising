@@ -403,7 +403,15 @@ describe("SnapchatService", () => {
       undefined
     );
     expect(result.results).toEqual([
-      { entityId: "c1", success: true, error: undefined, outcome: "applied" },
+      {
+        entityId: "c1",
+        success: true,
+        error: undefined,
+        outcome: "applied",
+        previous: expect.objectContaining({ name: "A" }),
+        // The read merged with what was sent, then with the answer.
+        entity: expect.objectContaining({ name: "Updated A", daily_budget_micro: 100 }),
+      },
       { entityId: "c2", success: false, error: "Budget too low", outcome: "unknown" },
     ]);
   });
@@ -457,9 +465,15 @@ describe("SnapchatService", () => {
       "PAUSED"
     );
 
-    expect(result.results).toEqual([
-      { entityId: "c1", success: true, error: undefined, outcome: "applied" },
-      { entityId: "c2", success: true, error: undefined, outcome: "applied" },
-    ]);
+    expect(result.results).toEqual(
+      ["c1", "c2"].map((entityId) => ({
+        entityId,
+        success: true,
+        error: undefined,
+        outcome: "applied",
+        previous: expect.objectContaining({ status: "ACTIVE" }),
+        entity: expect.objectContaining({ status: "PAUSED" }),
+      }))
+    );
   });
 });

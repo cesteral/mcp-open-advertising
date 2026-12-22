@@ -566,6 +566,7 @@ describe("PinterestService", () => {
         {
           adGroupId: "1700000001",
           success: true,
+          changed: [{ field: "bid_in_micro_currency", previous: 2_000_000, new: 1_100_000 }],
           previousBid: 2,
           newBid: 1.1,
           outcome: "applied",
@@ -658,6 +659,7 @@ describe("PinterestService", () => {
       expect(result.results).toHaveLength(3);
       expect(result.results[0]).toEqual({
         entityId: "111",
+        entity: { id: "111" },
         success: true,
         error: undefined,
         outcome: "applied",
@@ -667,6 +669,7 @@ describe("PinterestService", () => {
       expect(result.results[1].error).toContain("Entity 222 not found");
       expect(result.results[2]).toEqual({
         entityId: "333",
+        entity: { id: "333" },
         success: true,
         error: undefined,
         outcome: "applied",

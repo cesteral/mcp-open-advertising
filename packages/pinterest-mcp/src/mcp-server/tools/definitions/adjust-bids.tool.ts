@@ -21,6 +21,11 @@ import {
   bulkRowOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  projectBulkRows,
+  formatProjectedRows,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -44,7 +49,9 @@ Bid prices are in the advertiser's account currency (e.g. 1.5 = $1.50); the serv
 - Writes the ad group's \`bid_in_micro_currency\`; meaningful for manual bid strategies (\`bid_strategy_type\` MAX_BID / TARGET_AVG).
 - Ad groups on AUTOMATIC_BID are bid by Pinterest and may ignore \`bid_in_micro_currency\`.
 - Each read + write pair consumes rate limit tokens.
-- Max 50 adjustments per call.`;
+- Max 50 adjustments per call.
+
+Each applied row also lists the written field under \`changed\` (micro-currency). Preview change reads each ad group and lists the changes under \`projectedRows\`.`;
 
 export const AdjustBidsInputSchema = z
   .object({
@@ -65,7 +72,7 @@ export const AdjustBidsInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, validates the bid adjustments and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) without calling the Pinterest API or prompting for confirmation. No bids are changed."
+        "When true, validates the bid adjustments, reads each ad group (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) and the per-ad-group bid changes under `projectedRows`, without prompting for confirmation or writing. No bids are changed."
       ),
   })
   .describe("Parameters for batch bid adjustment on Pinterest ad groups");
@@ -83,10 +90,17 @@ export const AdjustBidsOutputSchema = z
         success: z.boolean(),
         previousBid: z.number().optional(),
         newBid: z.number().optional(),
+        ...rowChangedValuesShape,
         error: z.string().optional(),
         outcome: bulkRowOutcomeSchema,
       })
     ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, the `bid_in_micro_currency` change (previous from a GET), or `error` when the bid is invalid or the ad group could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No bids were changed."
@@ -138,21 +152,45 @@ async function runAdjustBids(
   const { pinterestService, boundAdAccountId } = resolveSessionServices(sdkContext);
 
   if (input.dry_run === true) {
-    const dryRun = buildAdjustBidsEffectDryRun(
-      input.adjustments,
-      pinterestBulkCapacityDryRunErrors(
-        TOOL_NAME,
-        input.adjustments.length,
-        pinterestBulkBuckets.adjustBids(pinterestService.quotaScope, input.adAccountId),
-        "adjustments"
-      )
+    assertAccountScope(input.adAccountId, boundAdAccountId, "adAccountId");
+    const capacityErrors = pinterestBulkCapacityDryRunErrors(
+      TOOL_NAME,
+      input.adjustments.length,
+      pinterestBulkBuckets.adjustBids(pinterestService.quotaScope, input.adAccountId),
+      "adjustments"
     );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.adjustments.map((a, i) => ({
+        entityId: a.adGroupId,
+        invalid: Number.isFinite(a.bidPrice) && a.bidPrice > 0 ? undefined : "invalid bid amount",
+        errorField: `adjustments.${i}.adGroupId`,
+        read: async () => {
+          const current = await pinterestService.getEntity(
+            "adGroup",
+            { adAccountId: input.adAccountId },
+            a.adGroupId,
+            context
+          );
+          return buildChangedValues(
+            current,
+            { bid_in_micro_currency: Math.round(a.bidPrice * 1_000_000) },
+            ["bid_in_micro_currency"]
+          );
+        },
+      })),
+      capacityErrors.length ? "not read: the batch exceeds the rate limiter's capacity" : undefined
+    );
+    const dryRun = buildAdjustBidsEffectDryRun(input.adjustments, [
+      ...capacityErrors,
+      ...readErrors,
+    ]);
     return {
       confirmed: true,
       totalRequested: input.adjustments.length,
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -282,6 +320,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
         text:
           `Dry run: adjusting bids on ${n} ad group(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -367,7 +406,7 @@ export const adjustBidsTool = {
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

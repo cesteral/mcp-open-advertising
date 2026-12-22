@@ -585,7 +585,14 @@ describe("snapchat_adjust_bids write outcome (#444)", () => {
     const result = await adjust();
 
     expect(result.structuredContent?.results).toEqual([
-      { adGroupId: SQUAD, success: true, previousBid: 1, newBid: 1.5, outcome: "applied" },
+      {
+        adGroupId: SQUAD,
+        success: true,
+        previousBid: 1,
+        newBid: 1.5,
+        changed: [{ field: "bid_micro", previous: 1_000_000, new: 1_500_000 }],
+        outcome: "applied",
+      },
     ]);
     expect(outcomeOf(result).state).toBe("applied");
   });
