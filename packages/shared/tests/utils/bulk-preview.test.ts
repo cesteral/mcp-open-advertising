@@ -65,7 +65,9 @@ describe("projectBulkRows", () => {
       ],
       "not read"
     );
-    expect(projectedRows).toEqual([{ index: 0, entityId: "1", projected: true, error: "not read" }]);
+    expect(projectedRows).toEqual([
+      { index: 0, entityId: "1", projected: true, error: "not read" },
+    ]);
   });
 });
 

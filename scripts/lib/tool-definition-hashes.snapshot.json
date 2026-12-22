@@ -117,10 +117,10 @@
     "gads_validate_entity": "b29c579f0e7419595a14d335d7916a9090fbf0ec444e516776605f26f1aaf9bf"
   },
   "linkedin-mcp": {
-    "linkedin_adjust_bids": "005c0dcc422d3634ffa3603d573751cbebaa9a4a6b398afa247d4998facbf2fe",
+    "linkedin_adjust_bids": "90026668e37526de1379f2eb108d33c55a00b0c2b765739da3b2c7d1e1f91e28",
     "linkedin_bulk_create_entities": "ee84396590cf6215d60e10c5b39dfd611739075132405e506495a3f8c1ee9440",
-    "linkedin_bulk_update_entities": "1cc15d665a4ee9df9f13ff1ed68f8315faad6a5e604e08c6e9a9c0ff6ae15c2e",
-    "linkedin_bulk_update_status": "4b5acba257ecd6994d8fe673173575e6370e0d69e26550ad23c32b7085173237",
+    "linkedin_bulk_update_entities": "79817396dc4502e8ea4530b99e88276e50e7316eb44bbdd2ef03f3e0df4bf42c",
+    "linkedin_bulk_update_status": "96416f2f21d70f141c0de35c9ece48b4f7cc430b5d0977fcaa3aabed61c15039",
     "linkedin_create_entity": "5d4c9173a60bcf02f61ac1b29301fb126af66d66fce1de7289be4e83ab0c6098",
     "linkedin_delete_entity": "ec8ef33f8a147acd71364773a1c9098723816a84f603d794168a2f53389a82c7",
     "linkedin_duplicate_entity": "4a2db9ec652afd00cdf9ef815dba296243df079f9c853c28074b3b324a415a45",
@@ -172,10 +172,10 @@
     "meta_validate_entity": "a034ac8a278ac8acaf7b58c618467c33380a5b407081bea4992e1a53859dd3bb"
   },
   "msads-mcp": {
-    "msads_adjust_bids": "34be5c1c5681e089db07be88ed5380468974840cd3a7fb0739b1e2cc244fff09",
+    "msads_adjust_bids": "a218c89439a119d8ef587d7f935fc2a9ae24568a4f27e6b2f320a990aaefb3fc",
     "msads_bulk_create_entities": "6578cc546d397233e46e6c5fbf63f1cb6bc5c12d5a27423b37960b6ef3619d06",
-    "msads_bulk_update_entities": "855c006f3dcc422019d0b5fc62f2644f789e8de7758a1607515e7d9273e5d563",
-    "msads_bulk_update_status": "bb9d05098c6f8d2437221feda2852584dff1f82d3bfe002cbe6e90653fbbfe5e",
+    "msads_bulk_update_entities": "6807fe00da09ae1319f72a4861c052b62ddf4ad2a344f78aa48f5569a50ce5a4",
+    "msads_bulk_update_status": "a3ab29d2d66c7bf2250485d9b256d503f3fab3b3a197dccfee47a39203224d1d",
     "msads_check_report_status": "a675c2468dd451b8c1ca69cedf23c8b403a057cd779667677b6ad5f0e220395a",
     "msads_create_entity": "603b7197c9d0442510e200dd7de723058b6422612e80843de12ee71632d4315b",
     "msads_create_report_schedule": "824c1a855ffd3d659119af7451854389fc9cddad65896339e6a88b7c43fa8524",
@@ -202,10 +202,10 @@
     "msads_validate_entity": "99b51846a4ed342910388f439e42d5cba20204d705f0b83f677c6523387bf5ea"
   },
   "pinterest-mcp": {
-    "pinterest_adjust_bids": "90400c8cf27225257459fd82883e58418b85d3c8b0bced41eac670f50937aa12",
+    "pinterest_adjust_bids": "83c20ed9876829e62769eb8add0a6cf65304701ebd5eefb64ae181f05e9979f5",
     "pinterest_bulk_create_entities": "3cb8b484570980f060686411fff8cfb0d74a04c6289d37244fdd40b7710b4779",
-    "pinterest_bulk_update_entities": "cb577935bdc2d11a52c769c5cfc1f1d5a54dc08e0eb889fd8a123e75ecb069e3",
-    "pinterest_bulk_update_status": "3286b4b6aa398676cd0af3d5ed64fe76fc6eac4a96719aeffd4f41451af9d79b",
+    "pinterest_bulk_update_entities": "9121d6cde609bc122ffe38a6e7f34d6d84be8c453be55c0bb6e0d42530343ae7",
+    "pinterest_bulk_update_status": "274a0f53f84d4e635294e13c1381c9cab1876a52e2d205ed70308770bbe61527",
     "pinterest_check_report_status": "7471c0353dfdd62a1590a91583d26403b14c879a0ce5dba33f53111454960ea4",
     "pinterest_create_entity": "5892709753ff6085a64633ac2bcfa165c2bc63392d44f50ba1157086ec9dce28",
     "pinterest_delete_entity": "27a9661f985e83e0adbb5b8202c156224f74f7bb8ac4f6e03b8066ad7fed1048",
@@ -248,10 +248,10 @@
     "sa360_validate_conversion": "9a8753633dd62193516d8c2c7a6983ddbc15ade53f5d3e3688dbb6249d276280"
   },
   "snapchat-mcp": {
-    "snapchat_adjust_bids": "4fa3d82f6ab1b8c41b53653e71fe3def3f094c12699c86b5714f00a653d9b553",
+    "snapchat_adjust_bids": "c7212197cc9718737698c10f11bb5b4268e052681872a7c6659fc2eeb126f2d9",
     "snapchat_bulk_create_entities": "81adce6e885e5856035b50b08e8634cdf610c4f6f51a24d5d8564977e5286c72",
-    "snapchat_bulk_update_entities": "9897d07c4de0111830db4df0e1c0742c7f81bcca626053f83212206ef9a66585",
-    "snapchat_bulk_update_status": "7af770efba12a5cb9ac21a63096fe56dd605e73a0881bc1c4fd2c4585102ccf8",
+    "snapchat_bulk_update_entities": "f70eae5c381f4d6c5f48aa63383e10e17c76f3a52ce5f7feb9f347f25f71f444",
+    "snapchat_bulk_update_status": "19ac731828f516cb4d952411bf5f1eaa3aa76e559aea839d49bee7eac25a57c7",
     "snapchat_check_report_status": "bc2e77ca747ba0a5d4cd280f1194f4a974bd4b62fa4010f77f0ae8e066ad92dd",
     "snapchat_create_entity": "8cb05a696afdce3d208318c23bf489c6166fe63221052d6011750bc221bc5268",
     "snapchat_delete_entity": "db727c610ab2e7e964b5c82f1c19ca06c2ed468a96127724d8b8187fb9e45322",

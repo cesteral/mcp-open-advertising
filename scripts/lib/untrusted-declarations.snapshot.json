@@ -543,7 +543,7 @@
   },
   "linkedin-mcp": {
     "linkedin_adjust_bids": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "linkedin_bulk_create_entities": {
@@ -551,11 +551,11 @@
       "contentBlocks": [0]
     },
     "linkedin_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "linkedin_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "linkedin_create_entity": {
@@ -776,7 +776,7 @@
   },
   "msads-mcp": {
     "msads_adjust_bids": {
-      "structuredPaths": ["$.results", "$.response", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.response", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_bulk_create_entities": {
@@ -784,11 +784,11 @@
       "contentBlocks": [0]
     },
     "msads_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "msads_check_report_status": {
@@ -908,7 +908,7 @@
   },
   "pinterest-mcp": {
     "pinterest_adjust_bids": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_bulk_create_entities": {
@@ -916,11 +916,11 @@
       "contentBlocks": [0]
     },
     "pinterest_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "pinterest_check_report_status": {
@@ -1122,7 +1122,7 @@
   },
   "snapchat-mcp": {
     "snapchat_adjust_bids": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_create_entities": {
@@ -1130,11 +1130,11 @@
       "contentBlocks": [0]
     },
     "snapchat_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "snapchat_check_report_status": {
