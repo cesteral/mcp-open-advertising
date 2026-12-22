@@ -172,9 +172,9 @@
     "meta_validate_entity": "a034ac8a278ac8acaf7b58c618467c33380a5b407081bea4992e1a53859dd3bb"
   },
   "msads-mcp": {
-    "msads_adjust_bids": "a218c89439a119d8ef587d7f935fc2a9ae24568a4f27e6b2f320a990aaefb3fc",
+    "msads_adjust_bids": "32615dac23fe41bd410d9fdc9f4c71f5d18af48a3d6fce67197151c220e6b12b",
     "msads_bulk_create_entities": "6578cc546d397233e46e6c5fbf63f1cb6bc5c12d5a27423b37960b6ef3619d06",
-    "msads_bulk_update_entities": "6807fe00da09ae1319f72a4861c052b62ddf4ad2a344f78aa48f5569a50ce5a4",
+    "msads_bulk_update_entities": "e8ad9d476b986dbbdbe9910e4bf16f1f4da0ac80cdf99e1753eb15aefe8c14f8",
     "msads_bulk_update_status": "a3ab29d2d66c7bf2250485d9b256d503f3fab3b3a197dccfee47a39203224d1d",
     "msads_check_report_status": "a675c2468dd451b8c1ca69cedf23c8b403a057cd779667677b6ad5f0e220395a",
     "msads_create_entity": "603b7197c9d0442510e200dd7de723058b6422612e80843de12ee71632d4315b",

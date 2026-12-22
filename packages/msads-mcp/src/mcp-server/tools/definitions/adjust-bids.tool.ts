@@ -19,7 +19,6 @@ import {
   refusedBeforeDispatch,
   rowChangedValuesShape,
   BulkProjectedRowSchema,
-  buildChangedValues,
   projectBulkRows,
   formatProjectedRows,
 } from "@cesteral/shared";
@@ -35,6 +34,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 import { chunkedEntityReader } from "../utils/preview-read.js";
+import { buildReadChanges } from "../../../services/msads/read-changes.js";
 
 const TOOL_NAME = "msads_adjust_bids";
 const TOOL_TITLE = "Adjust Microsoft Ads Bids";
@@ -120,13 +120,13 @@ export const AdjustBidsOutputSchema = z
         })
       )
       .describe(
-        "Per-adjustment outcome, in the order of `adjustments`. An applied row lists `<bidField>.Amount` under `changed` when it differs (previous from the read before the Update)."
+        "Per-adjustment outcome, in the order of `adjustments`. An applied row lists `<bidField>.Amount` under `changed` when it differs (previous from the read before the Update, left out when the read does not return the field)."
       ),
     projectedRows: z
       .array(BulkProjectedRowSchema)
       .optional()
       .describe(
-        "Present only on a dry run: per adjustment, the bid change (previous from a read), or `error` when the bid is invalid or the entity could not be read."
+        "Present only on a dry run: per adjustment, the bid change (previous from a read, left out when the read does not return the field), or `error` when the bid is invalid or the entity could not be read."
       ),
     response: z
       .record(z.string(), z.any())
@@ -187,7 +187,7 @@ export async function adjustBidsLogic(
         invalid: Number.isFinite(a.newBid) && a.newBid > 0 ? undefined : "invalid bid amount",
         errorField: `adjustments.${i}.entityId`,
         read: async () =>
-          buildChangedValues(await read(a.entityId), { [a.bidField]: { Amount: a.newBid } }, [
+          buildReadChanges(await read(a.entityId), { [a.bidField]: { Amount: a.newBid } }, [
             `${a.bidField}.Amount`,
           ]),
       })),

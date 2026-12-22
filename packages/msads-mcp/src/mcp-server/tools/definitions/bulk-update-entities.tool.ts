@@ -33,7 +33,6 @@ import {
   refusedBeforeDispatch,
   rowChangedValuesShape,
   BulkProjectedRowSchema,
-  buildChangedValues,
   buildWrittenValues,
   payloadFieldPaths,
   projectBulkRows,
@@ -51,6 +50,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 import { chunkedEntityReader, previewUnavailable } from "../utils/preview-read.js";
+import { buildReadChanges } from "../../../services/msads/read-changes.js";
 
 const TOOL_NAME = "msads_bulk_update_entities";
 /** This platform's one-way statuses, from registry.json (`terminalStatusValues`). */
@@ -116,7 +116,7 @@ export const BulkUpdateEntitiesOutputSchema = z
       .array(BulkProjectedRowSchema)
       .optional()
       .describe(
-        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a read, new from the item), or `error` when the item is invalid or could not be read."
+        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a read and left out when the read does not return the field, new from the item), or `error` when the item is invalid or could not be read."
       ),
     entityType: z.string(),
     totalItems: z.number(),
@@ -191,7 +191,7 @@ export async function bulkUpdateEntitiesLogic(
           entityId: itemId(item),
           invalid: errors.length ? errors.map((e) => e.message).join("; ") : undefined,
           errorField: `items.${i}.Id`,
-          read: async () => buildChangedValues(await read(itemId(item)), item, writtenFields(item)),
+          read: async () => buildReadChanges(await read(itemId(item)), item, writtenFields(item)),
         };
       }),
       skipReason

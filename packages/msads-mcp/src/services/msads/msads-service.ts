@@ -34,7 +34,8 @@ import type {
   MsAdsAudience,
   MsAdsLabel,
 } from "./types.js";
-import { buildChangedValues, type ChangedValue } from "@cesteral/shared";
+import type { ChangedValue } from "@cesteral/shared";
+import { buildReadChanges } from "./read-changes.js";
 
 export type {
   MsAdsCampaign,
@@ -755,7 +756,7 @@ export class MsAdsService {
         ...(outcome.error ? { error: outcome.error } : {}),
         ...(outcome.errorCode ? { errorCode: outcome.errorCode } : {}),
         ...(outcome.success && updateConfirmed
-          ? buildChangedValues(current, { [adj.bidField]: { Amount: adj.newBid } }, [
+          ? buildReadChanges(current, { [adj.bidField]: { Amount: adj.newBid } }, [
               `${adj.bidField}.Amount`,
             ])
           : {}),

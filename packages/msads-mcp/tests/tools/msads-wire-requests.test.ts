@@ -559,6 +559,41 @@ describe("msads bulk dry runs → QueryByIds only", () => {
     ]);
   });
 
+  it("leaves previous out for a field the read does not return", async () => {
+    // basis: campaign-management-service/getadgroupsbyids.md — `POST
+    // …/v13/AdGroups/QueryByIds`; CpmBid is returned only when asked for
+    // through ReturnAdditionalFields (adgroup.md).
+    stub.route({
+      method: "POST",
+      path: "/CampaignManagement/v13/AdGroups/QueryByIds",
+      response: {
+        AdGroups: [{ Id: 8, Name: "a", CpmBid: null, Settings: [{ Type: "CoOpSetting" }] }],
+      },
+    });
+    const out = await bulkUpdateEntitiesLogic(
+      {
+        entityType: "adGroup",
+        campaignId: "30",
+        items: [
+          {
+            Id: 8,
+            Name: "b",
+            CpmBid: { Amount: 2 },
+            Settings: [{ Type: "TargetSetting", Details: [] }],
+          },
+        ],
+        dry_run: true,
+      } as any,
+      ctx,
+      sdk
+    );
+    expect(out.projectedRows?.[0]?.changed).toEqual([
+      { field: "Name", previous: "a", new: "b" },
+      { field: "CpmBid.Amount", new: 2 },
+      { field: "Settings", new: [{ Type: "TargetSetting", Details: [] }] },
+    ]);
+  });
+
   it("msads_bulk_update_status lists the status change", async () => {
     // basis: campaign-management-service/getcampaignsbyids.md — `POST
     // …/v13/Campaigns/QueryByIds`; body AccountId, CampaignIds.

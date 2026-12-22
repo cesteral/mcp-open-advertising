@@ -27,7 +27,6 @@ import {
   refusedBeforeDispatch,
   rowChangedValuesShape,
   BulkProjectedRowSchema,
-  buildChangedValues,
   buildWrittenValues,
   projectBulkRows,
   formatProjectedRows,
@@ -45,6 +44,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 import { chunkedEntityReader, previewUnavailable } from "../utils/preview-read.js";
+import { buildReadChanges } from "../../../services/msads/read-changes.js";
 
 const TOOL_NAME = "msads_bulk_update_status";
 const TOOL_TITLE = "Bulk Update Microsoft Ads Entity Status";
@@ -185,7 +185,7 @@ export async function bulkUpdateStatusLogic(
         invalid: entityId.trim() ? undefined : `entityIds[${i}] must be a non-empty entity ID`,
         errorField: `entityIds.${i}`,
         read: async () =>
-          buildChangedValues(await read(entityId), { Status: input.status }, ["Status"]),
+          buildReadChanges(await read(entityId), { Status: input.status }, ["Status"]),
       })),
       skipReason
     );
