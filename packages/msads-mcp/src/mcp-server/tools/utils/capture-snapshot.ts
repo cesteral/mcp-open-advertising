@@ -54,6 +54,8 @@ export interface MsAdsServiceLike {
   ) => Promise<{ entities: unknown[] }>;
   /** ISO 4217 currency of the session's ad account (`MsAdsService.getAccountCurrency`). */
   getAccountCurrency?: (context?: RequestContext) => Promise<string>;
+  /** The session's ad account (`MsAdsService.getAccountId`): every read and write is sent under it. */
+  getAccountId?: () => string | undefined;
 }
 
 /**
@@ -132,13 +134,17 @@ function dateToIso(raw: unknown): string | null {
  * Used by both the dry-run symbolic apply (patch = requested mutation) and the
  * real-write `after` capture (patch = `{}`, current = post-write entity).
  * `currency` is the account's ISO 4217 code (see `resolveMsAdsCurrency`).
+ * `accountId` is the session's ad account (`service.getAccountId`). A Microsoft
+ * Ads entity carries no `AccountId` of its own, so without it the snapshot
+ * names no account and a consumer cannot bind a write to the read.
  */
 export function buildMsAdsSnapshot(
   entityType: string,
   entityId: string,
   current: Record<string, unknown>,
   patch: Record<string, unknown>,
-  currency: string
+  currency: string,
+  accountId?: string
 ): NormalizedEntitySnapshot | null {
   const entityKind = ENTITY_KIND_MAP[entityType];
   if (!entityKind) return null;
@@ -173,7 +179,7 @@ export function buildMsAdsSnapshot(
     entityKind,
     platformEntityId: entityId,
     displayName: typeof merged.Name === "string" ? merged.Name : null,
-    accountId: merged.AccountId != null ? String(merged.AccountId) : null,
+    accountId: accountId || (merged.AccountId != null ? String(merged.AccountId) : null),
     status: normalizeStatus(merged.Status),
     budget: { daily, lifetime },
     schedule: {
@@ -202,7 +208,14 @@ export async function captureMsAdsSnapshot(
     const current = entities?.[0] as Record<string, unknown> | undefined;
     if (!current || typeof current !== "object") return undefined;
     const currency = await resolveMsAdsCurrency(service, context);
-    const snapshot = buildMsAdsSnapshot(entityType, entityId, current, {}, currency);
+    const snapshot = buildMsAdsSnapshot(
+      entityType,
+      entityId,
+      current,
+      {},
+      currency,
+      service.getAccountId?.()
+    );
     return snapshot ?? undefined;
   } catch {
     return undefined;
@@ -221,7 +234,8 @@ export function snapshotFromMsAdsEntity(
   entityType: string,
   entityId: string,
   entity: Record<string, unknown>,
-  currency: string
+  currency: string,
+  accountId?: string
 ): NormalizedEntitySnapshot | undefined {
   if (!ENTITY_KIND_MAP[entityType]) return undefined;
   if (
@@ -233,6 +247,6 @@ export function snapshotFromMsAdsEntity(
   ) {
     return undefined;
   }
-  const snapshot = buildMsAdsSnapshot(entityType, entityId, entity, {}, currency);
+  const snapshot = buildMsAdsSnapshot(entityType, entityId, entity, {}, currency, accountId);
   return snapshot ?? undefined;
 }

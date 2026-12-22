@@ -171,6 +171,10 @@ export class MsAdsService {
    * account lookup is configured or the response carries no currency; a failed
    * lookup is not cached, so a later call retries.
    */
+  getAccountId(): string | undefined {
+    return this.accountLookup?.accountId || undefined;
+  }
+
   async getAccountCurrency(context?: RequestContext): Promise<string> {
     const lookup = this.accountLookup;
     if (!lookup || !lookup.accountId) {

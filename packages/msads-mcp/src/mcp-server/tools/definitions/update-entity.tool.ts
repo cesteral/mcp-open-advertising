@@ -290,7 +290,8 @@ export async function updateEntityLogic(
       input.entityType,
       input.entityId,
       entityItem,
-      await resolveMsAdsCurrency(msadsService, context)
+      await resolveMsAdsCurrency(msadsService, context),
+      msadsService.getAccountId?.()
     );
   }
 

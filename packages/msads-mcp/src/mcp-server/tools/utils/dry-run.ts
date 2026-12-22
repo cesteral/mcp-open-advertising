@@ -213,7 +213,8 @@ export async function runMsAdsDuplicateDryRun(
           ...(input.options ?? {}),
           Status: MSADS_DUPLICATE_COPY_STATUS,
         },
-        currency
+        currency,
+        service.getAccountId?.()
       );
       if (snapshot) {
         expectedPostState = snapshot;
@@ -257,7 +258,14 @@ export async function runMsAdsCreateDryRun(
   let expectedStateSource: DryRunResult["expectedStateSource"] = "none";
   if (ENTITY_KIND_MAP[input.entityType]) {
     const currency = await resolveMsAdsCurrency(service, context);
-    const snapshot = buildMsAdsSnapshot(input.entityType, "", {}, input.data, currency);
+    const snapshot = buildMsAdsSnapshot(
+      input.entityType,
+      "",
+      {},
+      input.data,
+      currency,
+      service.getAccountId?.()
+    );
     if (snapshot) {
       expectedPostState = snapshot;
       expectedStateSource = "server_symbolic_apply";
@@ -316,7 +324,8 @@ export async function runMsAdsUpdateDryRun(
         input.entityId,
         current,
         input.data,
-        currency
+        currency,
+        service.getAccountId?.()
       );
       if (snapshot) {
         expectedPostState = snapshot;

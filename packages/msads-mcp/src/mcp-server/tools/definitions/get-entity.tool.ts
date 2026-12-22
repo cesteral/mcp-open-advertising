@@ -118,7 +118,8 @@ export async function getEntityLogic(
           input.entityType,
           input.entityId,
           entity,
-          await resolveMsAdsCurrency(msadsService, context)
+          await resolveMsAdsCurrency(msadsService, context),
+          msadsService.getAccountId?.()
         )
       : undefined;
 
