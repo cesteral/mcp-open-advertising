@@ -108,6 +108,30 @@ export function buildChangedValues(
  * which fields differed. Same caps as {@link buildChangedValues}. Pure.
  */
 export function buildWrittenValues(written: unknown, fields: readonly string[]): RowChangedValues {
+  return listNewValues(fields, (field) => valueAtPath(written, field));
+}
+
+/**
+ * {@link buildWrittenValues} for a write whose answer may leave a sent field
+ * out (or carries no entity at all): the answer's value where it has one, else
+ * the value sent in the request the platform accepted. A field the answer
+ * omits is never reported as `null`. Pure.
+ */
+export function buildAcceptedValues(
+  answer: unknown,
+  sent: unknown,
+  fields: readonly string[] = payloadFieldPaths(sent)
+): RowChangedValues {
+  return listNewValues(fields, (field) => {
+    const answered = valueAtPath(answer, field);
+    return answered === undefined ? valueAtPath(sent, field) : answered;
+  });
+}
+
+function listNewValues(
+  fields: readonly string[],
+  valueOf: (field: string) => unknown
+): RowChangedValues {
   const changed: ChangedValue[] = [];
   let omitted = 0;
   const seen = new Set<string>();
@@ -119,7 +143,7 @@ export function buildWrittenValues(written: unknown, fields: readonly string[]):
       omitted += 1;
       continue;
     }
-    const value = valueAtPath(written, field) ?? null;
+    const value = valueOf(field) ?? null;
     changed.push(
       stableJson(value).length > MAX_CHANGED_VALUE_CHARS
         ? { field, valueOmitted: true }

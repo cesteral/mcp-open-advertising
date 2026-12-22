@@ -9,6 +9,8 @@ import type { PinterestHttpClient, PinterestQueryParams } from "./pinterest-http
 import type { BulkRowOutcome, RateLimiter } from "@cesteral/shared";
 import {
   type RequestContext,
+  type ChangedValue,
+  buildChangedValues,
   executeBulkConcurrent,
   McpError,
   JsonRpcErrorCode,
@@ -523,6 +525,7 @@ export class PinterestService {
       success: boolean;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
       outcome: BulkRowOutcome;
     }>;
@@ -532,6 +535,7 @@ export class PinterestService {
       success: boolean;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
       outcome: BulkRowOutcome;
     }> = [];
@@ -562,7 +566,7 @@ export class PinterestService {
 
         // Update bid
         updateSent = true;
-        await this.updateEntity(
+        const updated = await this.updateEntity(
           "adGroup",
           filters,
           adjustment.adGroupId,
@@ -577,6 +581,12 @@ export class PinterestService {
           success: true,
           previousBid,
           newBid: adjustment.bidPrice,
+          // From the read above and the PATCH's answer (#514).
+          ...buildChangedValues(
+            entity,
+            { bid_in_micro_currency: updated?.bid_in_micro_currency ?? bidMicros },
+            ["bid_in_micro_currency"]
+          ),
           outcome: "applied",
         });
       } catch (error) {
@@ -631,6 +641,8 @@ export class PinterestService {
     results: Array<{
       entityId: string;
       success: boolean;
+      /** The PATCH's answer for an applied row. */
+      entity?: unknown;
       error?: string;
       outcome: BulkRowOutcome;
     }>;
@@ -647,6 +659,7 @@ export class PinterestService {
       results: bulkResults.map((r, i) => ({
         entityId: items[i].entityId,
         success: r.success,
+        entity: r.entity,
         error: r.error,
         outcome: r.success ? ("applied" as const) : (r.outcome ?? "unknown"),
       })),
@@ -663,6 +676,8 @@ export class PinterestService {
     results: Array<{
       entityId: string;
       success: boolean;
+      /** The PATCH's answer for an applied row. */
+      entity?: unknown;
       error?: string;
       outcome: BulkRowOutcome;
     }>;
@@ -681,6 +696,7 @@ export class PinterestService {
       results: bulkResults.map((r, i) => ({
         entityId: entityIds[i],
         success: r.success,
+        entity: r.entity,
         error: r.error,
         outcome: r.success ? ("applied" as const) : (r.outcome ?? "unknown"),
       })),
