@@ -59,31 +59,32 @@ All three tools that return report data use the shared bounded report-view contr
 
 ### Creatives, Preview and Discovery
 
-| Tool                           | Description                                                   |
-| ------------------------------ | ------------------------------------------------------------- |
-| `amazon_dsp_upload_video`      | Upload a video to the Creative Asset Library                  |
-| `amazon_dsp_get_ad_preview`    | Preview a creative (legacy `GET /dsp/creatives/{id}/preview`) |
-| `amazon_dsp_get_pacing_status` | Client-side pacing calculator (no API call)                   |
-| `amazon_dsp_search_tools`      | Search this server's tools by keyword                         |
+| Tool                           | Description                                                    |
+| ------------------------------ | -------------------------------------------------------------- |
+| `amazon_dsp_upload_video`      | Upload a video to the Creative Asset Library                   |
+| `amazon_dsp_get_ad_preview`    | Read an ad's creative definition (`POST /adsApi/v1/query/ads`) |
+| `amazon_dsp_get_pacing_status` | Client-side pacing calculator (no API call)                    |
+| `amazon_dsp_search_tools`      | Search this server's tools by keyword                          |
 
 ## Current Scope
 
-Entity management runs on the Amazon Ads **Unified API** (`POST /adsApi/v1/{create,update,query,delete}/{resource}`, #234), per Amazon's machine-readable Unified DSP spec and DSP migration guide ([amzn/ads-advanced-tools-docs](https://github.com/amzn/ads-advanced-tools-docs) @ `e25aace0`, `unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json` and `skills/unified-dsp-cm-migration`). **None of it has been exercised against Amazon yet.**
+Entity management runs on the Amazon Ads **Unified API** (`POST /adsApi/v1/{create,update,query,delete}/{resource}`, #234), per Amazon's machine-readable Unified DSP spec and DSP migration guide ([amzn/ads-advanced-tools-docs](https://github.com/amzn/ads-advanced-tools-docs) @ `e25aace0`, `unified-campaign-management-migration-skills/api-specs/unified-api-dsp.json` and `skills/unified-dsp-cm-migration`). Campaign and ad-group reads and writes have been exercised against Amazon (create, update, bulk, status, bids, duplicate); ads, targets and ad associations have not been written. Per-tool status is in [`verification.json`](verification.json) and [docs/verification-status.md](../../docs/verification-status.md).
 
 The entity tools keep the pre-Unified entity-type names (`entityType` accepts exactly these values — `campaign` / `adGroup` are **not** accepted); each maps onto one Unified resource:
 
-| `entityType`          | Unified resource | ID field          | get | create | update | remove                                     |
-| --------------------- | ---------------- | ----------------- | --- | ------ | ------ | ------------------------------------------ |
-| `order`               | `campaigns`      | `campaignId`      | ✅  | ✅     | ✅     | LEGACY archive (`PUT /dsp/orders/{id}`)    |
-| `lineItem`            | `adGroups`       | `adGroupId`       | ✅  | ✅     | ✅     | LEGACY archive (`PUT /dsp/lineItems/{id}`) |
-| `creative`            | `ads`            | `adId`            | ✅  | ✅     | ✅     | — (no Unified delete)                      |
-| `target`              | `targets`        | `targetId`        | —   | ✅     | —      | ✅ `delete/targets`                        |
-| `creativeAssociation` | `adAssociations` | `adAssociationId` | ✅  | ✅     | ✅     | ✅ `delete/adAssociations`                 |
+| `entityType`          | Unified resource | ID field          | get | create | update | remove                                  |
+| --------------------- | ---------------- | ----------------- | --- | ------ | ------ | --------------------------------------- |
+| `order`               | `campaigns`      | `campaignId`      | ✅  | ✅     | ✅     | — (no delete or archive; pause instead) |
+| `lineItem`            | `adGroups`       | `adGroupId`       | ✅  | ✅     | ✅     | — (no delete or archive; pause instead) |
+| `creative`            | `ads`            | `adId`            | ✅  | ✅     | ✅     | — (no delete or archive)                |
+| `target`              | `targets`        | `targetId`        | —   | ✅     | —      | ✅ `delete/targets`                     |
+| `creativeAssociation` | `adAssociations` | `adAssociationId` | ✅  | ✅     | ✅     | ✅ `delete/adAssociations`              |
 
 - Every entity tool takes `accountId` — the DSP advertiser ID (a `dspAdvertiserId` from an account's `alternateIds` in `amazon_dsp_list_advertisers`), sent as the `Amazon-Ads-AccountId` header. The advertiser is no longer a body field.
 - Payloads use Unified field names (`flights[]`, `budgets[]`, `optimizations`, `bid.baseBid`, `targetDetails`, `adType` + `creative`, …). `adProduct: "AMAZON_DSP"` is added for you. A few legacy names are mapped mechanically: `orderId` → `campaignId`, `lineItemId` → `adGroupId`, `creativeId` → `adId`, `country` → `countries[]`, a DAILY/LIFETIME `budget` → `budgets[]`; other legacy fields (`bidding`, order `startDateTime`, `creativeType`, `expression`, …) are refused with the Unified field to use.
 - Orders and line items can only be **created PAUSED** (the only create state Amazon accepts for DSP campaigns and ad groups); enable them with `amazon_dsp_bulk_update_status`.
-- `state` on update is `ENABLED` or `PAUSED` only — the Unified API has no ARCHIVED update state. Orders and line items are removed through the one legacy call this server still makes (`PUT /dsp/orders|lineItems/{id} { state: "ARCHIVED" }`, never verified live); creatives (ads) cannot be removed.
+- `state` on update is `ENABLED` or `PAUSED` only — the Unified API has no ARCHIVED update state. Orders, line items and creatives (ads) cannot be deleted or archived (the Unified spec has no delete for them, and Amazon no longer routes the legacy `/dsp/*` entity paths): pause them instead, and delete a creative association to take a creative out of a line item.
+- A line-item (ad group) create needs `advertisedProductCategoryIds` (ids from `amazon_dsp_list_product_categories`) and a LIFETIME budget, although the spec marks both optional; a create without them is refused before anything is sent.
 - Targets have no Unified read-by-ID and no update: list them with `filters.adGroupId`, delete and recreate to change them.
 - Lists paginate with `nextToken`.
 - `amazon_dsp_list_profiles` calls `GET /v2/profiles` with `Amazon-Advertising-API-ClientId` and no scope header, so it works before a profile is chosen. It lists the region of `AMAZON_DSP_API_BASE_URL` only, and not DSP advertiser accounts. It has not yet run against Amazon.
@@ -110,8 +111,10 @@ The `amazon_dsp_get_report`, `amazon_dsp_get_report_breakdowns`, and `amazon_dsp
 
 All upstream requests carry `Authorization: Bearer <access token>`. The rest depends on the API family:
 
-- **Unified API** (`/adsApi/v1/*` — entities, commitments, forecasts): `Amazon-Ads-ClientId` (spec `ClientIdHeader`) and, on every entity operation and the forecast, `Amazon-Ads-AccountId: <DSP advertiser id>` (spec `AccountIdHeader`). No `Amazon-Advertising-API-Scope`: the spec declares none and the DSP migration guide lists it as "Not used" (Amazon's generic Unified Postman collection does still send it).
+- **Unified API** (`/adsApi/v1/*` — entities, commitments, forecasts): `Amazon-Ads-ClientId` (spec `ClientIdHeader`) and, on every entity operation and the forecast, `Amazon-Ads-AccountId: <DSP advertiser id>` (spec `AccountIdHeader`). No `Amazon-Advertising-API-Scope`: the spec declares none and the DSP migration guide lists it as "Not used" (Amazon's generic Unified Postman collection does still send it). The exception is the commitment and commitment-spend paths, which Amazon refuses with 400 "profile ID required" without it, so those also send the profile scope header.
 - **Legacy** (`/dsp/*`, `/assets/*`, DSP reporting): `Amazon-Advertising-API-Scope: <profile id>` and `Amazon-Advertising-API-ClientId`.
+
+In HTTP mode a session opened without `Amazon-Advertising-API-Scope` is account-unbound: only `amazon_dsp_list_advertisers` and `amazon_dsp_search_tools` run, and every other tool is refused with `account_not_selected` until a new session names a profile.
 
 The MCP server does not inject profile IDs into request bodies — scope is conveyed through Amazon's required headers.
 

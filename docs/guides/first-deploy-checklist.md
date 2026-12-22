@@ -69,8 +69,10 @@ In `<env>.tfvars`, set at minimum:
 
 ### Invoker access (who may call the services)
 
-The examples default to `allow_unauthenticated = false` with no
-`authorized_invokers` — after the first deploy **nothing can invoke the
+The examples default to `allow_unauthenticated = false`. The prod example
+lists no `authorized_invokers`, and the dev example only a placeholder (the
+IAM grant fails at apply until it names a service account that exists).
+With no invoker, after the first deploy **nothing can invoke the
 services**, including the governance layer. Pick one:
 
 - `allow_unauthenticated = true` (simplest for dev; the servers still require

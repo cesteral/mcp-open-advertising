@@ -100,7 +100,7 @@ Intelligence layers governance and orchestration on top:
 | [msads-mcp](packages/msads-mcp)           | Microsoft Advertising API v13     | 28    | Access token + developer token  |
 | [dbm-mcp](packages/dbm-mcp)               | Bid Manager API v2                | 8     | Google OAuth2                   |
 
-Thirteen servers, 326 tools. Tool counts are the live registered total per
+Thirteen servers, 327 tools. Tool counts are the live registered total per
 server, including each server's `*_search_tools` discovery tool.
 
 Which tools have been run against a live ad account, and when, is listed in

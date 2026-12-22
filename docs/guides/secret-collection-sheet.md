@@ -53,13 +53,13 @@ No Secret Manager secrets. ttd-mcp authenticates with a pre-generated TTD API to
 
 ## TikTok
 
-| Secret Manager name             | Required | Value source        | Notes                  |
-| ------------------------------- | -------- | ------------------- | ---------------------- |
-| `cesteral-tiktok-access-token`  | Yes      | TikTok OAuth token  |                        |
-| `cesteral-tiktok-advertiser-id` | Yes      | TikTok Ads account  |                        |
-| `cesteral-tiktok-app-id`        | Optional | TikTok app settings | For refresh-token flow |
-| `cesteral-tiktok-app-secret`    | Optional | TikTok app settings | For refresh-token flow |
-| `cesteral-tiktok-refresh-token` | Optional | TikTok OAuth flow   | For refresh-token flow |
+| Secret Manager name             | Required | Value source        | Notes                                                                                           |
+| ------------------------------- | -------- | ------------------- | ----------------------------------------------------------------------------------------------- |
+| `cesteral-tiktok-access-token`  | Yes      | TikTok OAuth token  |                                                                                                 |
+| `cesteral-tiktok-advertiser-id` | Yes      | TikTok Ads account  |                                                                                                 |
+| `cesteral-tiktok-app-id`        | Optional | TikTok app settings | With the app secret, lets `tiktok_list_advertisers` list every advertiser the grant reaches     |
+| `cesteral-tiktok-app-secret`    | Optional | TikTok app settings | With the app id, as above                                                                       |
+| `cesteral-tiktok-refresh-token` | Optional | TikTok OAuth flow   | Leave blank: TikTok documents no refresh endpoint, so the server refuses the refresh-token flow |
 
 ## Pinterest
 

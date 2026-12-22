@@ -13,7 +13,9 @@
  * Falls back to static token if refresh credentials are not provided.
  *
  * Pinterest-specific: also extracts X-Pinterest-Advertiser-Id from headers, which is
- * required for all API calls and included in the credential fingerprint.
+ * required for every account-scoped call and included in the credential
+ * fingerprint. Without it the session opens account-unbound (#447) and only the
+ * account-listing tools run.
  */
 
 import type { Logger } from "pino";

@@ -14,8 +14,9 @@
  * Falls back to static token if refresh credentials are not provided.
  *
  * AmazonDsp-specific: also extracts the profile ID from the
- * Amazon-Advertising-API-Scope header, which is required for all API calls and
- * included in the credential fingerprint.
+ * Amazon-Advertising-API-Scope header, which is required for every
+ * profile-scoped call and included in the credential fingerprint. Without it the
+ * session opens account-unbound (#447) and only the account-listing tools run.
  */
 
 import type { Logger } from "pino";

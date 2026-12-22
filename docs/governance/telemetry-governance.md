@@ -15,6 +15,7 @@ This document defines the shared telemetry contract for MCP tool execution acros
   - `mcp.tool.execution.success`
   - `mcp.tool.execution.latency_ms` (on success)
   - `mcp.tool.error_class` (the JSON-RPC error code, on an `McpError` failure)
+  - `mcp.time_budget.ms` and `mcp.time_budget.reads_skipped` (when the call carried `cesteral/timeBudgetMs`, the second only when a read was skipped; see [CROSS_SERVER_CONTRACT.md](../CROSS_SERVER_CONTRACT.md#per-call-time-budget-cesteraltimebudgetms))
 
 A W3C `traceparent` (with `tracestate`) in a `tools/call` request's `_meta` parents the tool span; `baggage` is not read.
 

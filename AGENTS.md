@@ -5,8 +5,9 @@ Guidance for AI coding agents working in this repository lives in
 conventions, auth-mode rules, and the cross-cutting subsystems
 (session services, tool-failure logging, report-CSV spill).
 
-The public fleet overview — server list, ports, API versions, and
-tool counts — is in [README.md](README.md).
+The public fleet overview — server list, API versions, and tool
+counts — is in [README.md](README.md); ports, tool prefixes and
+per-server metadata are in [registry.json](registry.json).
 
 **This repo is public.** Name only the ad platforms. Never name an agency,
 holding company, client or employer, and never include details of real

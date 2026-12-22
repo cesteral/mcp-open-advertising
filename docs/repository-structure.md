@@ -28,7 +28,11 @@ mcp-open-advertising/
 │   ├── amazon-dsp-mcp/
 │   └── msads-mcp/
 ├── docs/                    # guides, architecture, governance, runbooks
-├── scripts/                 # deploy/bootstrap shell scripts, CI checks, generators
+├── scripts/                 # deploy/bootstrap/release scripts, new-server tooling
+│   ├── check/               # check-*.mjs guards that fail CI
+│   ├── generate/            # generators and sync scripts (manifests, registry data, configs)
+│   ├── scaffold/            # logic behind `pnpm new:server` / `pnpm promote:server`
+│   ├── __tests__/           # tests for the check scripts, ci-local and the release scripts
 │   └── lib/                 # shared script modules and repo-wide invariant tests (*.test.mjs)
 ├── evals/                   # tool-search ranking and cross-server routing evals
 ├── conformance/             # expected-failures baseline for the MCP conformance suite
@@ -85,7 +89,7 @@ Two small packages define the contract shared with the governance layer. They ar
 ## Docs, Scripts, Evals, and Infra
 
 - `docs/` contains architecture notes, governance docs, runbooks, and operational guides for the open-source connector layer. [docs/README.md](README.md) is the index.
-- `scripts/` contains project bootstrap, secret creation, build, and deployment helpers, the `check-*` scripts CI runs, and the generators for manifests and registry data. [scripts/README.md](../scripts/README.md) describes the deployment helpers.
+- `scripts/` contains project bootstrap, secret creation, build, release and deployment helpers, the `check-*` scripts CI runs (`scripts/check/`), and the generators for manifests and registry data (`scripts/generate/`). [scripts/README.md](../scripts/README.md) indexes every script.
 - `scripts/lib/` holds modules shared by those scripts and the repo-wide invariant tests (for example, that every write tool has a wire test), run with `pnpm test:scripts`.
 - `evals/` pins how each server's tool search ranks its own tools, and whether a client picks the right platform from the merged tool list.
 - `conformance/` holds the baseline of expected failures for `scripts/conformance-test.sh`.

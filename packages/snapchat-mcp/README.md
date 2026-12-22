@@ -21,7 +21,7 @@ per-session Bearer token authentication.
 
 ## Features
 
-- **Per-session auth** via `SnapchatBearerAuthStrategy`: a Bearer access token, or app credentials plus a refresh token with automatic refresh (`X-Snapchat-App-Id` / `X-Snapchat-App-Secret` / `X-Snapchat-Refresh-Token`), always with `X-Snapchat-Advertiser-Id` naming the ad account (`X-Snapchat-Org-Id` optional)
+- **Per-session auth** via `SnapchatBearerAuthStrategy`: a Bearer access token, or app credentials plus a refresh token with automatic refresh (`X-Snapchat-App-Id` / `X-Snapchat-App-Secret` / `X-Snapchat-Refresh-Token`), with `X-Snapchat-Advertiser-Id` naming the ad account (`X-Snapchat-Org-Id` optional). Without the advertiser header the session opens account-unbound: only `snapchat_list_ad_accounts` and `snapchat_search_tools` run, and every other tool is refused with `account_not_selected` until a new session names an account
 - **Streamable HTTP + stdio transports** via Hono + the MCP SDK's web-standard transport
 - **OpenTelemetry** instrumentation for traces and metrics
 - **Rate limiting** via shared `RateLimiter` class (`SNAPCHAT_RATE_LIMIT_PER_MINUTE`, default 10/min per Snap user per process; report calls have their own bucket of the same size)

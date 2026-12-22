@@ -69,8 +69,8 @@ Management server for DV360 campaign entities: CRUD, bulk operations, assigned t
 
 | Tool                    | Description                                                               |
 | ----------------------- | ------------------------------------------------------------------------- |
-| `dv360_upload_image`    | Upload an image asset to an advertiser from a URL                         |
-| `dv360_upload_video`    | Upload a video asset to an advertiser from a URL                          |
+| `dv360_upload_image`    | Upload an image asset to an advertiser from a URL or media-library asset  |
+| `dv360_upload_video`    | Upload a video asset to an advertiser from a URL or media-library asset   |
 | `dv360_attach_creative` | Create a hosted creative from an uploaded asset and add it to a line item |
 | `dv360_get_ad_preview`  | Details for previewing a creative (DV360 exposes no preview URL)          |
 
@@ -237,7 +237,7 @@ Schema generation (`pnpm run generate:schemas`) fetches the live Discovery docum
 
 ### Authentication errors
 
-At startup in stdio mode without credentials the server logs `No DV360 service account credentials found in env vars`. Check the credentials:
+At startup in stdio mode without credentials the server logs `No DV360 credentials found in env vars` and exits. Check the credentials:
 
 ```bash
 # File-based credentials

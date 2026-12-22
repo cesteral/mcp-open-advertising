@@ -19,8 +19,9 @@ src/
 │   ├── resources/definitions/    # filter-types, metric-types, report-types, compatibility-rules, query-examples
 │   └── prompts/definitions/      # four workflow prompts (the two cross-platform prompts come from @cesteral/shared)
 ├── services/
-│   ├── session-services.ts       # per-session BidManagerService
-│   └── bid-manager/              # BidManagerService, auth-bridge, report-parser, report-timing, retry-policy
+│   ├── session-services.ts       # per-session BidManagerService and DisplayVideoService
+│   ├── bid-manager/              # BidManagerService, auth-bridge, report-parser, report-timing, retry-policy
+│   └── display-video/            # DisplayVideoService: DV360 API v4 partners.list / advertisers.list
 └── utils/                        # date, math, metrics, platform (rate limiter), errors/
 data/                             # bid-manager-reference.json + schema: the source for generated/
 scripts/generate-types.ts         # data/ → src/generated/
@@ -28,7 +29,7 @@ scripts/generate-types.ts         # data/ → src/generated/
 
 ## Tools
 
-Six tools, all read-only: `dbm_get_campaign_delivery`, `dbm_get_performance_metrics`, `dbm_get_historical_metrics`, `dbm_get_pacing_status` (prebuilt reports), `dbm_run_custom_query` (any valid Bid Manager query), and the `dbm_search_tools` discovery tool.
+Eight tools, all read-only: `dbm_list_partners` and `dbm_list_advertisers` (account discovery through the DV360 API, which needs the `display-video` scope), `dbm_get_campaign_delivery`, `dbm_get_performance_metrics`, `dbm_get_historical_metrics`, `dbm_get_pacing_status` (prebuilt reports), `dbm_run_custom_query` (any valid Bid Manager query), and the `dbm_search_tools` discovery tool.
 
 ## How a report runs
 
