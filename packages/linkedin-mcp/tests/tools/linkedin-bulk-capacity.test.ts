@@ -184,12 +184,16 @@ describe("LinkedIn bulk capacity pre-check", () => {
       );
       expect(capacityError?.message).toContain("9 item(s) fit");
 
+      // A refused batch is not read.
+      expect(upstreamCalls()).toBe(0);
+
+      // One that fits is read, one GET per item (bulk create reads nothing).
       const fits = await run(3, true);
       expect(fits.dryRun.wouldSucceed).toBe(true);
       expect(fits.dryRun.validationErrors).toEqual([]);
 
       expect(mockElicit).not.toHaveBeenCalled();
-      expect(upstreamCalls()).toBe(0);
+      expect(upstreamCalls()).toBe(tool === "linkedin_bulk_create_entities" ? 0 : 3);
     });
   });
 

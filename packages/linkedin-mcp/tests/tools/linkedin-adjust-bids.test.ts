@@ -31,6 +31,7 @@ describe("linkedin_adjust_bids governance contract (effect class)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
+      getEntity: vi.fn().mockResolvedValue({ unitCost: { amount: "10.00", currencyCode: "USD" } }),
       adjustBids: vi.fn().mockResolvedValue({
         results: [{ campaignUrn: "urn:li:sponsoredCampaign:1", success: true, outcome: "applied" }],
       }),
@@ -39,7 +40,7 @@ describe("linkedin_adjust_bids governance contract (effect class)", () => {
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no API call or confirmation", async () => {
+  it("dry_run returns a symbolic effect preview, no write or confirmation", async () => {
     const result = await adjustBidsLogic(
       {
         adjustments: [

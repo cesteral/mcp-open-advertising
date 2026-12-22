@@ -29,6 +29,13 @@ import {
   withWriteFailureOutcome,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  buildWrittenValues,
+  payloadFieldPaths,
+  projectBulkRows,
+  formatProjectedRows,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -57,7 +64,8 @@ Updates are applied individually with concurrency (max 5 concurrent).
 - Every item must belong to the one ad account named by \`adAccountUrn\` (required for every type except adAccount).
 - A creative's status field is \`intendedStatus\`; \`status\` is refused for creatives.
 - Max 50 items per call.
-- Partial failures are allowed — check results for individual errors.`;
+- Partial failures are allowed — check results for individual errors.
+- Each applied row lists what it sent (\`changed\`: field and new value). Preview change reads each entity and lists the changes with previous values under \`projectedRows\`.`;
 
 const EFFECT_KIND = "entities_updated";
 
@@ -80,7 +88,7 @@ export const BulkUpdateEntitiesInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) without prompting for confirmation or calling the LinkedIn API. No entities are updated."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) and the per-item changes under `projectedRows`, without prompting for confirmation or writing. No entities are updated."
       ),
   })
   .superRefine(refineAdAccountUrn)
@@ -90,11 +98,22 @@ export const BulkUpdateEntitiesOutputSchema = z
   .object({
     confirmed: z.boolean(),
     declineReason: z.string().optional(),
-    results: z.array(
-      BulkOperationResultWithOutcomeSchema.extend({
-        entityUrn: z.string(),
-      })
-    ),
+    results: z
+      .array(
+        BulkOperationResultWithOutcomeSchema.omit({ entity: true }).extend({
+          entityUrn: z.string(),
+          ...rowChangedValuesShape,
+        })
+      )
+      .describe(
+        "Per-item results. An applied row lists each field it sent under `changed` (dot paths of `data`, `new` as sent: LinkedIn answers an update without the entity; no `previous`, because the entity is not read before the write: a dry run shows it); a failed or unconfirmed row has none."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a GET, new from `data`), or `error` when the item is invalid or could not be read."
+      ),
     successCount: z.number(),
     failureCount: z.number(),
     timestamp: z.string().datetime(),
@@ -151,15 +170,40 @@ async function runBulkUpdateEntities(
   // Symbolic dry-run: validate the batch and project the would-be effect. No
   // confirmation prompt, no API call.
   if (input.dry_run === true) {
-    const dryRun = withBulkCapacityError(
-      buildBulkEffectDryRun(input),
-      bulkCapacityDryRunError(TOOL_NAME, input.items.length, ONE_WRITE_PER_ITEM, "items")
+    const { linkedInService } = resolveSessionServices(sdkContext);
+    const capacityError = bulkCapacityDryRunError(
+      TOOL_NAME,
+      input.items.length,
+      ONE_WRITE_PER_ITEM,
+      "items"
     );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.items.map((item, i) => {
+        const errors = itemErrors(input.entityType, item, i);
+        return {
+          entityId: item.entityUrn,
+          invalid: errors.length ? errors.map((e) => e.message).join("; ") : undefined,
+          errorField: `items.${i}.entityUrn`,
+          read: async () => {
+            const current = await linkedInService.getEntity(
+              input.entityType as LinkedInEntityType,
+              item.entityUrn,
+              input.adAccountUrn,
+              context
+            );
+            return buildChangedValues(current, item.data, payloadFieldPaths(item.data));
+          },
+        };
+      }),
+      capacityError ? "not read: the batch exceeds the rate limiter's capacity" : undefined
+    );
+    const dryRun = withBulkCapacityError(buildBulkEffectDryRun(input, readErrors), capacityError);
     return {
       confirmed: true,
       results: [],
       successCount: 0,
       failureCount: 0,
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -239,7 +283,14 @@ async function runBulkUpdateEntities(
 
   return {
     confirmed: true,
-    results: result.results,
+    // A row reports the fields it sent, not the entity (#514). LinkedIn's
+    // answer carries none, so `new` is the value in the accepted request.
+    results: result.results.map((r, i) => ({
+      ...r,
+      ...(r.success && r.outcome === "applied"
+        ? buildWrittenValues(input.items[i]!.data, payloadFieldPaths(input.items[i]!.data))
+        : {}),
+    })),
     successCount,
     failureCount,
     timestamp: new Date().toISOString(),
@@ -249,36 +300,51 @@ async function runBulkUpdateEntities(
   };
 }
 
+/** What is structurally wrong with one item; such an item is not read. */
+function itemErrors(
+  entityType: string,
+  item: BulkUpdateEntitiesInput["items"][number],
+  i: number
+): DryRunValidationError[] {
+  const errors: DryRunValidationError[] = [];
+  const creativeStatusError = creativeStatusFieldError(
+    entityType,
+    item.data ?? {},
+    `items.${i}.data.status`
+  );
+  if (creativeStatusError) errors.push(creativeStatusError);
+  if (!item.entityUrn || item.entityUrn.trim().length === 0) {
+    errors.push({
+      code: "INVALID_ENTITY_URN",
+      message: `items[${i}].entityUrn must be a non-empty entity URN`,
+      field: `items.${i}.entityUrn`,
+    });
+  }
+  if (!item.data || typeof item.data !== "object" || Object.keys(item.data).length === 0) {
+    errors.push({
+      code: "EMPTY_UPDATE",
+      message: `items[${i}].data must contain at least one field to update`,
+      field: `items.${i}.data`,
+    });
+  }
+  return errors;
+}
+
 /**
  * Symbolic effect dry-run for `bulk_update_entities`. Validates the batch (every
  * item must target a non-empty entityUrn and carry a non-empty data payload) and
  * projects the would-be effect (an N-item update of one entity kind). LinkedIn
- * has no native bulk validate, so both axes are symbolic. Pure (no I/O).
+ * has no native bulk validate, so both axes are symbolic. Pure (no I/O):
+ * `readErrors` carries what the reads found.
  */
-function buildBulkEffectDryRun(input: BulkUpdateEntitiesInput): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [];
-  input.items.forEach((item, i) => {
-    const creativeStatusError = creativeStatusFieldError(
-      input.entityType,
-      item.data ?? {},
-      `items.${i}.data.status`
-    );
-    if (creativeStatusError) validationErrors.push(creativeStatusError);
-    if (!item.entityUrn || item.entityUrn.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_URN",
-        message: `items[${i}].entityUrn must be a non-empty entity URN`,
-        field: `items.${i}.entityUrn`,
-      });
-    }
-    if (!item.data || typeof item.data !== "object" || Object.keys(item.data).length === 0) {
-      validationErrors.push({
-        code: "EMPTY_UPDATE",
-        message: `items[${i}].data must contain at least one field to update`,
-        field: `items.${i}.data`,
-      });
-    }
-  });
+function buildBulkEffectDryRun(
+  input: BulkUpdateEntitiesInput,
+  readErrors: DryRunValidationError[]
+): EffectDryRunResult {
+  const validationErrors: DryRunValidationError[] = [
+    ...readErrors,
+    ...input.items.flatMap((item, i) => itemErrors(input.entityType, item, i)),
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -314,6 +380,7 @@ export function bulkUpdateEntitiesResponseFormatter(
         text:
           `Dry run: bulk-updating ${String(n)} ${String(kind)}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were updated.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -388,7 +455,7 @@ export const bulkUpdateEntitiesTool = {
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };
