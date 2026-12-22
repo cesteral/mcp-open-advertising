@@ -7,7 +7,9 @@
 // stubs include a terminal tool (management: delete_entity, beside the
 // destructive update_entity and bulk_update_status),
 // scripts/lib/irreversible-confirmation.test.mjs's case, until each stub
-// confirms its irreversible path, and scripts/lib/write-outcome-declaration.test.mjs's
+// confirms its irreversible path, scripts/lib/payload-targets.test.mjs's case for
+// a type with entity stubs, until each refuses a payload that names another
+// target, and scripts/lib/write-outcome-declaration.test.mjs's
 // case, until each stub declares `writeOutcomeVersion` (#444). The scaffold
 // smoke fails on any other failure, and on those if they stop naming exactly
 // the stubs.
@@ -31,6 +33,12 @@ export function expectedTodoFailures(key, { type = "management", writes = false 
       ? [
           "every destructive or terminal tool confirms its irreversible path " +
             `${pkg}: each candidate is covered or exempt, and only those are exempt`,
+        ]
+      : []),
+    ...(TEMPLATE_TYPES[type].entityWrites
+      ? [
+          "a write's payload cannot name another target than its arguments " +
+            `${pkg}: every write tool with a free-form payload is tested`,
         ]
       : []),
     "every governed write tool declares writeOutcomeVersion " +
