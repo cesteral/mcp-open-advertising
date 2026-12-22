@@ -100,7 +100,7 @@ Intelligence layers governance and orchestration on top:
 | [msads-mcp](packages/msads-mcp)           | Microsoft Advertising API v13     | 28    | Access token + developer token  |
 | [dbm-mcp](packages/dbm-mcp)               | Bid Manager API v2                | 8     | Google OAuth2                   |
 
-Thirteen servers, 326 tools. Tool counts are the live registered total per
+Thirteen servers, 328 tools. Tool counts are the live registered total per
 server, including each server's `*_search_tools` discovery tool.
 
 Which tools have been run against a live ad account, and when, is listed in
@@ -151,7 +151,7 @@ Beyond raw tool calls, every server ships:
   `/.well-known/mcp/server-card.json` (name, version, transports, auth modes,
   capabilities, operational envelope) on every server, in every auth mode,
   plus the final SEP-2127 Server Card (v1) at `/mcp/server-card`.
-- **OAuth resource discovery** — in `jwt` auth mode, the RFC 9728 endpoint at
+- **OAuth resource discovery** — in `jwt` and `oauth` auth modes, the RFC 9728 endpoint at
   `/.well-known/oauth-protected-resource`.
 - **Report CSV spill** — large report bodies spill to GCS behind a signed URL
   so responses stay bounded. On the six reporting-heavy servers: `ttd-mcp`,

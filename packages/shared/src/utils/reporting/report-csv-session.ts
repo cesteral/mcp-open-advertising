@@ -15,7 +15,7 @@ import type { SessionDeleteHook } from "../transport/session-store.js";
  * in-memory entries cleared. The sweep is belt-and-braces alongside the bucket's
  * 24-hour lifecycle rule (see docs/architecture/report-csv-spill.md).
  *
- * `spillPlatform` must be the slug the download tool passes to `spillCsvToGcs`
+ * `spillPlatform` must be the slug the download tool passes to `spillBodyToGcs`
  * (the `ReportingPlatform` value, e.g. `"amazon_dsp"`): it is the object-path
  * prefix the sweep deletes under. It is also the store's URI namespace
  * (`report-csv://amazon_dsp/{id}`): both are the server's tool-name prefix.

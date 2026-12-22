@@ -41,6 +41,18 @@ function checkReadme() {
     seen.set(pkg, Number(countStr));
   }
   comparePackageCounts("README.md", seen);
+
+  // The sentence under the table states the fleet total ("Thirteen servers,
+  // 327 tools."); the per-row check alone let it drift.
+  const expectedTotal = [...expectedCounts.values()].reduce((a, b) => a + b, 0);
+  const totalMatch = text.match(/^\w+ servers, (\d+) tools\./m);
+  if (!totalMatch) {
+    errors.push(`README.md: no "<N> servers, <M> tools." total sentence found`);
+  } else if (Number(totalMatch[1]) !== expectedTotal) {
+    errors.push(
+      `README.md: fleet total drift — doc says ${totalMatch[1]}, registry has ${expectedTotal}`
+    );
+  }
 }
 
 function comparePackageCounts(fileLabel, seen) {

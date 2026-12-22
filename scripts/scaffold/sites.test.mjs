@@ -166,6 +166,8 @@ describe("scaffold: fleet-list inserters", () => {
     expect(rows.size).toBe(
       new Map([...read("README.md").matchAll(lineRe)].map((m) => [m[1]])).size + 1
     );
+    const total = (text) => Number(text.match(/^\w+ servers, (\d+) tools\./m)[1]);
+    expect(total(out)).toBe(total(read("README.md")) + 9);
   });
 });
 

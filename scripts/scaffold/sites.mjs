@@ -269,10 +269,20 @@ export function insertIntoSites(readFile, s, { deploy = true, listing = true } =
   );
 }
 
-/** Append the new server's row to README.md's fleet table (read by check:doc-tool-counts). */
+/** Add `count` to the fleet total under README.md's table (read by check:doc-tool-counts). */
+export function addToReadmeTotal(text, count) {
+  const total = /^(\w+ servers, )(\d+)( tools\.)/m;
+  if (!total.test(text)) throw new Error('README.md: no "<N> servers, <M> tools." total sentence');
+  return text.replace(total, (_m, a, n, b) => `${a}${Number(n) + count}${b}`);
+}
+
+/**
+ * Append the new server's row to README.md's fleet table and add its tools to
+ * the fleet total (both read by check:doc-tool-counts).
+ */
 export function insertReadmeRow(text, s) {
   return insertTableRow(
-    text,
+    addToReadmeTotal(text, s.toolCount),
     "README.md",
     "the fleet table",
     "## The Full Fleet",

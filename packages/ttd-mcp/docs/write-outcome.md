@@ -1,8 +1,8 @@
 # Write outcome in ttd-mcp
 
-Every write tool in this package states what its write did (#422, #444): `applied`, `refused` (with `pre_dispatch` evidence), or `unknown`. The contract is `docs/architecture/write-outcome.md`. The 27 listed tools declare `annotations.cesteral.writeOutcomeVersion: 1`, and none is left in `scripts/lib/write-outcome-exceptions.json`.
+Every write tool in this package states what its write did (#422, #444): `applied`, `refused` (with `pre_dispatch` evidence), or `unknown`. The contract is `docs/architecture/write-outcome.md`. All 27 write tools declare `annotations.cesteral.writeOutcomeVersion: 1`, and none is left in `scripts/lib/write-outcome-exceptions.json`.
 
-## Definitive rejections: none
+## Definitive rejections: a TTD 429
 
 TTD's definitive-rejection set is one answer (#493): **an HTTP 429 answered, without a redirect, from a TTD API origin is `refused`** (`upstream_rejection` evidence). Code: `TTD_DEFINITIVE_REJECTION_STATUSES` and `isTtdDefinitiveRejection` in `src/services/ttd/write-outcome.ts`.
 
@@ -43,4 +43,4 @@ Besides the 429, `refused` appears for a check that ran before any request: vali
 
 ## Client retry behaviour (unchanged)
 
-`TtdHttpClient` uses the shared `executeWithRetry` (3 retries). A POST is never re-sent after a 5xx. PUT, PATCH and DELETE are re-sent after a 5xx, and the shared helper marks `earlierAttemptMayHaveApplied`, so a later failure is `unknown`. A 429 is retried only when the wait fits `maxBackoff`; TTD's documented 60 s wait does not, so a bare 429 surfaces once. Network errors and timeouts are not retried.
+`TtdHttpClient` uses the shared `executeWithRetry` (3 retries). A POST is never re-sent after a 5xx. PUT, PATCH and DELETE are re-sent after a 5xx, and the shared helper marks `earlierAttemptMayHaveApplied`, so a later failure is `unknown`. A 429 is retried only when the wait fits `maxBackoffMs` (10 s in `TTD_RETRY_CONFIG`); TTD's documented 60 s wait does not, so a bare 429 surfaces once. Network errors and timeouts are not retried.

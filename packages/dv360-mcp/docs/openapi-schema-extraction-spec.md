@@ -18,20 +18,20 @@ This document specifies a hybrid approach for dynamically extracting and generat
 
 ## Table of Contents
 
-1. [Objectives](#objectives)
-2. [Architecture](#architecture)
-3. [Configuration Schema](#configuration-schema)
-4. [Extraction Algorithm](#extraction-algorithm)
-5. [Dependency Resolution](#dependency-resolution)
-6. [Output Specification](#output-specification)
-7. [Build Pipeline Integration](#build-pipeline-integration)
-8. [Error Handling](#error-handling)
-9. [Testing Strategy](#testing-strategy)
-   - [Live Response Smoke Tests](#live-response-smoke-tests)
-10. [Examples](#examples)
-11. [Migration Path](#migration-path)
-12. [Performance Considerations](#performance-considerations)
-13. [Second Iteration Validation](#second-iteration-validation)
+1. [Objectives](#1-objectives)
+2. [Architecture](#2-architecture)
+3. [Configuration Schema](#3-configuration-schema)
+4. [Extraction Algorithm](#4-extraction-algorithm)
+5. [Dependency Resolution](#5-dependency-resolution)
+6. [Output Specification](#6-output-specification)
+7. [Build Pipeline Integration](#7-build-pipeline-integration)
+8. [Error Handling](#8-error-handling)
+9. [Testing Strategy](#9-testing-strategy)
+   - [Live Response Smoke Tests](#94-live-response-smoke-tests)
+10. [Examples](#10-examples)
+11. [Migration Path](#11-migration-path)
+12. [Performance Considerations](#12-performance-considerations)
+13. [Second Iteration Validation](#13-second-iteration-validation)
 
 ---
 
@@ -1481,6 +1481,51 @@ describe("Extraction Output Snapshots", () => {
 });
 ```
 
+### 9.4 Live Response Smoke Tests
+
+> **Not implemented.** This section is a proposal; no such tests exist in the repository. Generated schemas are checked by the codegen tests in `packages/dv360-mcp/tests/scripts/` and by the weekly drift check (§7.4).
+
+```typescript
+// __tests__/live/dv360-smoke.test.ts
+
+import { describe, it, expect, beforeAll } from "vitest";
+import { google } from "googleapis";
+import { InsertionOrderSchema } from "../../src/generated/schemas/zod";
+import { recordHttpInteractions } from "../utils/vcr";
+
+describe("DV360 live contract", () => {
+  beforeAll(async () => {
+    await recordHttpInteractions({
+      cassette: "dv360-insertion-orders",
+      scopes: ["https://www.googleapis.com/auth/display-video"],
+    });
+  });
+
+  it("validates list responses against generated schemas", async () => {
+    const auth = new google.auth.GoogleAuth({
+      scopes: ["https://www.googleapis.com/auth/display-video.readonly"],
+    });
+    const client = google.displayvideo({ version: "v4", auth: await auth.getClient() });
+
+    const response = await client.advertisers.insertionOrders.list({
+      advertiserId: process.env.TEST_ADVERTISER_ID!,
+      pageSize: 5,
+    });
+
+    const items = response.data.insertionOrders ?? [];
+    items.forEach((order) => {
+      const parsed = InsertionOrderSchema.safeParse(order);
+      if (!parsed.success) {
+        console.error(parsed.error.flatten());
+      }
+      expect(parsed.success).toBe(true);
+    });
+  }, 20_000);
+});
+```
+
+As proposed, these smoke tests would run against recorded HTTP fixtures (falling back to live DV360 when the cassette expires). They would ensure that any upstream shape changes surface immediately as validation failures, closing the feedback loop between schema generation and real-world payloads.
+
 ---
 
 ## 10. Examples
@@ -1626,53 +1671,6 @@ async function generateAllVersions() {
   await generateSchemas(SCHEMA_EXTRACTION_CONFIG_V4);
 }
 ```
-
----
-
-### 9.4 Live Response Smoke Tests
-
-> **Not implemented.** This section is a proposal; no such tests exist in the repository. Generated schemas are checked by the codegen tests in `packages/dv360-mcp/tests/scripts/` and by the weekly drift check (§7.4).
-
-```typescript
-// __tests__/live/dv360-smoke.test.ts
-
-import { describe, it, expect, beforeAll } from "vitest";
-import { google } from "googleapis";
-import { InsertionOrderSchema } from "../../src/generated/schemas/zod";
-import { recordHttpInteractions } from "../utils/vcr";
-
-describe("DV360 live contract", () => {
-  beforeAll(async () => {
-    await recordHttpInteractions({
-      cassette: "dv360-insertion-orders",
-      scopes: ["https://www.googleapis.com/auth/display-video"],
-    });
-  });
-
-  it("validates list responses against generated schemas", async () => {
-    const auth = new google.auth.GoogleAuth({
-      scopes: ["https://www.googleapis.com/auth/display-video.readonly"],
-    });
-    const client = google.displayvideo({ version: "v4", auth: await auth.getClient() });
-
-    const response = await client.advertisers.insertionOrders.list({
-      advertiserId: process.env.TEST_ADVERTISER_ID!,
-      pageSize: 5,
-    });
-
-    const items = response.data.insertionOrders ?? [];
-    items.forEach((order) => {
-      const parsed = InsertionOrderSchema.safeParse(order);
-      if (!parsed.success) {
-        console.error(parsed.error.flatten());
-      }
-      expect(parsed.success).toBe(true);
-    });
-  }, 20_000);
-});
-```
-
-As proposed, these smoke tests would run against recorded HTTP fixtures (falling back to live DV360 when the cassette expires). They would ensure that any upstream shape changes surface immediately as validation failures, closing the feedback loop between schema generation and real-world payloads.
 
 ---
 

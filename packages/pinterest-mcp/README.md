@@ -23,7 +23,7 @@ Request and response shapes follow Pinterest's published OpenAPI description
 
 ## Features
 
-- **Per-session auth** via `PinterestBearerAuthStrategy`: a Bearer access token, or app credentials plus a refresh token (`X-Pinterest-App-Id` / `X-Pinterest-App-Secret` / `X-Pinterest-Refresh-Token`), always with `X-Pinterest-Advertiser-Id` naming the ad account
+- **Per-session auth** via `PinterestBearerAuthStrategy`: a Bearer access token, or app credentials plus a refresh token (`X-Pinterest-App-Id` / `X-Pinterest-App-Secret` / `X-Pinterest-Refresh-Token`), with `X-Pinterest-Advertiser-Id` naming the ad account. Without that header the session opens account-unbound: only `pinterest_list_ad_accounts` and `pinterest_search_tools` run, and every other tool is refused with `account_not_selected` until a new session names an account
 - **Streamable HTTP + stdio transports** via Hono + the MCP SDK's web-standard transport
 - **OpenTelemetry** instrumentation for traces and metrics
 - **Rate limiting** via the shared `RateLimiter` (default 10/min per process; writes draw more than reads). Buckets are per Pinterest user (the token's `/v5/user_account` id): one for the ad account's calls (Pins and media included), one for reporting and one for the rest, so one tenant's traffic never queues another's

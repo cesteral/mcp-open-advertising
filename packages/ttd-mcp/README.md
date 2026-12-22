@@ -104,7 +104,7 @@ Management and reporting server for The Trade Desk. Provides CRUD operations on 
 | `ttd_create_report_schedule`   | Create a report schedule through the REST endpoint           |
 | `ttd_list_report_schedules`    | List existing report schedules                               |
 | `ttd_get_report_schedule`      | Get a specific report schedule                               |
-| `ttd_delete_report_schedule`   | Delete a report schedule                                     |
+| `ttd_delete_report_schedule`   | Delete a report schedule (TTD disables it and keeps it)      |
 
 ### Preview
 
@@ -136,7 +136,7 @@ TTD exposes a GraphQL API alongside REST at `POST https://desk.thetradedesk.com/
 
 ## Current Status
 
-All listed tools call TTD API v3 (REST) and GraphQL with a TTD API token. Request shapes are checked against TTD's documentation in wire-request tests, and every governed tool ships at `declared` verification (see `verification.json`).
+All listed tools call TTD API v3 (REST) and GraphQL with a TTD API token. Request shapes are checked against TTD's documentation in wire-request tests. How far each tool has been verified against the live API is recorded in `verification.json` and shown in [verification status](../../docs/verification-status.md#ttd-mcp).
 
 ## Development
 

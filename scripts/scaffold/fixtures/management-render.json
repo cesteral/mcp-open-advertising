@@ -1,7 +1,7 @@
 {
   "readOnly": {
     "CLAUDE.md": "eb8543b71a976d272480eb0c2094bcd5b43bba92bc0f11a1a10dcc88bc0c59e5",
-    "README.md": "d4165c33a3485941070049afceeb3abfc5c24f15186fc644374ba818dc7d9233",
+    "README.md": "9c18f33940d662bbeca87efcc3035170ccca3755eee21958bb31211820576939",
     "package.json": "a6fbf668b5bc5ba1e828a437372310aae06110dc2c4bd1ceb18bfee661a51f4d",
     "src/auth/foo_bar-auth-adapter.ts": "fb270676e4f6a89547897c45f12b45d9255d3ca6e9c7fe6dc293fab07384a5a6",
     "src/auth/foo_bar-auth-strategy.ts": "c22f718247502ad4052e10d2b0d85e6488cdefbc2a06488192be9a712bc20e84",
@@ -40,7 +40,7 @@
   },
   "writes": {
     "CLAUDE.md": "97f163385ff90c05413007599e98b7a88be3fd12d627bb99b8191257a8e117e6",
-    "README.md": "9b64b4b57e920ba7220c3bf38a1ecb17d1cf5569c576201f16c0b650c9ff9e29",
+    "README.md": "07c7cff5b53525750e9ea53382ba4d5a93d0bd77e0756d18cdf9b0281db8998b",
     "package.json": "a6fbf668b5bc5ba1e828a437372310aae06110dc2c4bd1ceb18bfee661a51f4d",
     "src/auth/foo_bar-auth-adapter.ts": "fb270676e4f6a89547897c45f12b45d9255d3ca6e9c7fe6dc293fab07384a5a6",
     "src/auth/foo_bar-auth-strategy.ts": "c22f718247502ad4052e10d2b0d85e6488cdefbc2a06488192be9a712bc20e84",

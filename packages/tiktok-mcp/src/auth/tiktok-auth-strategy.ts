@@ -17,7 +17,9 @@
  * Uses the static token when refresh headers are not provided.
  *
  * TikTok-specific: also extracts X-TikTok-Advertiser-Id from headers, which is
- * required for all API calls and included in the credential fingerprint.
+ * required for every account-scoped call and included in the credential
+ * fingerprint. Without it the session opens account-unbound (#447) and only the
+ * account-listing tools run.
  */
 
 import type { Logger } from "pino";

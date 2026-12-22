@@ -17,7 +17,7 @@ estimates and media uploads, with per-session Bearer token authentication.
 
 ## Features
 
-- **Per-session Bearer token auth** via `TikTokBearerAuthStrategy`: the token comes from `Authorization: Bearer`, the advertiser from the `X-TikTok-Advertiser-Id` header, and the token is validated against `GET user/info/` when the session is created
+- **Per-session Bearer token auth** via `TikTokBearerAuthStrategy`: the token comes from `Authorization: Bearer`, the advertiser from the `X-TikTok-Advertiser-Id` header (without it the session opens account-unbound and only `tiktok_list_advertisers` and `tiktok_search_tools` run), and the token is validated against `GET user/info/` when the session is created
 - **Streamable HTTP + stdio transports** via Hono + the MCP SDK's web-standard transport
 - **OpenTelemetry** instrumentation for traces and metrics
 - **Rate limiting** via shared `RateLimiter` class (10/min default, per TikTok access token per process; report calls have their own bucket of the same size)
@@ -108,8 +108,11 @@ Enable, pause or delete 1-20 entities via `/smart_plus/{campaign,adgroup,ad}/sta
 
 #### `tiktok_list_advertisers`
 
-Get account info for the session-bound advertiser (`advertiser/info/` with `advertiser_ids`).
-TikTok's `advertiser/info/` does not enumerate every advertiser a token can access. No parameters.
+With the TikTok app's credentials on the session (`X-TikTok-App-Id` + `X-TikTok-App-Secret`, or
+`TIKTOK_APP_ID` + `TIKTOK_APP_SECRET`), list every advertiser the token is authorized for
+(`oauth2/advertiser/get/`); this also works on a session opened without `X-TikTok-Advertiser-Id`.
+Otherwise get account info for the session-bound advertiser only (`advertiser/info/` with
+`advertiser_ids`). No parameters.
 
 ### Reporting
 
@@ -123,7 +126,7 @@ TikTok's `advertiser/info/` does not enumerate every advertiser a token can acce
 `tiktok_get_report`, `tiktok_get_report_breakdowns` and `tiktok_download_report` return rows through
 the shared bounded report view: `mode` (`summary` default: headers, counts and a preview; or `rows` for a
 page of rows), `columns`, `offset`, `maxRows` (default 10 for summary, 50 for rows; hard cap 200) and
-`groupBy`, plus `includeComputedMetrics` (CPA, ROAS, CPM, CTR, CPC derived from raw metrics).
+`aggregateBy` / `aggregateMetrics`, plus `includeComputedMetrics` (CPA, ROAS, CPM, CTR, CPC derived from raw metrics).
 
 #### `tiktok_get_report`
 
@@ -219,7 +222,7 @@ Smart+ copy task is not wrapped. Parameters: `entityType`, `advertiserId`, `enti
 #### `tiktok_get_audience_estimate`
 
 Estimated audience size for a targeting configuration (`ad/audience_size/estimate/`). Parameters:
-`advertiserId`, `targetingConfig` (object).
+`advertiserId`, `objectiveType`, `targetingConfig` (object), and optional `placements` and `promotionType`.
 
 #### `tiktok_get_ad_preview`
 

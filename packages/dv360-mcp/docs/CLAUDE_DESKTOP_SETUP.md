@@ -177,9 +177,9 @@ Try these prompts to test the integration:
 
 ### Authentication Errors
 
-**Warning: "No DV360 service account credentials found in env vars"**
+**Warning: "No DV360 credentials found in env vars"**
 
-The server started without `DV360_SERVICE_ACCOUNT_FILE` or `DV360_SERVICE_ACCOUNT_JSON`. Check the log:
+The server started without `DV360_SERVICE_ACCOUNT_FILE` or `DV360_SERVICE_ACCOUNT_JSON` (or the three `DV360_CLIENT_ID` / `DV360_CLIENT_SECRET` / `DV360_REFRESH_TOKEN` user-login variables), and stdio startup stops. Check the log:
 
 ```bash
 grep -i "service account" ~/Library/Logs/Claude/mcp-server-dv360-mcp-local.log

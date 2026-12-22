@@ -177,9 +177,9 @@ Copy a campaign (GAQL read + create; there is no native copy). The copy is alway
 
 #### 16. `gads_upload_image`
 
-Create an image asset from a public URL.
+Create an image asset from a public URL or a media-library asset.
 
-**Parameters:** `customerId`, `name`, `mediaUrl`
+**Parameters:** `customerId`, `name`, and exactly one of `mediaUrl` or `asset` (a media-library asset reference whose bytes are fetched only on a real execute; see [creative asset resolution](../../docs/architecture/creative-asset-resolution.md))
 
 #### 17. `gads_upload_video`
 

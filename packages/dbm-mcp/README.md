@@ -146,7 +146,7 @@ The server asks Google for two scopes: `https://www.googleapis.com/auth/doublecl
 
 - Reports are async: create query → run query → poll status → fetch results
 - Report results are CSV-formatted; the server parses them into structured JSON
-- `advertiserId` is required by every tool except `dbm_run_custom_query`, which filters through `filters`
+- `advertiserId` is required by every prebuilt reporting tool; `dbm_run_custom_query` filters through `filters`, and the listing tools and `dbm_search_tools` take none
 - Rate limits apply per Google Cloud project, not per advertiser
 - Read-only server — no entity mutation; use `dv360-mcp` for write operations
 

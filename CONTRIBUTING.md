@@ -135,7 +135,7 @@ pnpm run typecheck
 ./scripts/dev-server.sh ttd-mcp    # port 3003
 ./scripts/dev-server.sh gads-mcp   # port 3004
 ./scripts/dev-server.sh meta-mcp   # port 3005
-# ... plus 8 more — see the fleet table in README.md for all servers and ports
+# ... plus 8 more — see registry.json for all servers and ports
 ```
 
 When modifying `@cesteral/shared`, rebuild everything from the root:

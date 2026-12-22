@@ -23,7 +23,7 @@ export META_ACCESS_TOKEN="..."
 
 Servers with several credentials list a **preferred** group. For example, Snapchat and Amazon DSP prefer the refresh-token flow, because their access tokens last 60 minutes. A static Amazon DSP token also needs `AMAZON_DSP_CLIENT_ID`, or Amazon rejects it.
 
-Start with the narrowest credential you have. Every server exposes write tools (create, update, delete), and a token that can only read cannot spend money. For Meta, `ads_read` is enough for reporting.
+Start with the narrowest credential you have. Every server except dbm-mcp exposes write tools (create, update, delete; sa360-mcp writes only offline conversions), and a token that can only read cannot spend money. For Meta, `ads_read` is enough for reporting.
 
 ## 2. Add the server to your client
 

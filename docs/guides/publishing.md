@@ -62,7 +62,7 @@ Cleanup is enforced by two policies on the AR repo (declared in `terraform/main.
 
 ### IAM
 
-The `terraform-deployer` SA has `roles/artifactregistry.admin` (granted by `init-gcp-project.sh`) covering both pushes and repo management. Cloud Run service accounts get `roles/artifactregistry.reader` via Terraform. No further grants are needed for normal operation.
+The `terraform-deployer` SA has `roles/artifactregistry.admin` (granted by `init-gcp-project.sh`) covering both pushes and repo management. Terraform grants the Cloud Run runtime service accounts no Artifact Registry role: Cloud Run pulls images with its own service agent, which can read a repository in the same project. No further grants are needed for normal operation.
 
 ## Target 2: npm
 
@@ -97,7 +97,7 @@ npm whoami    # should print your npm username
 - Run `npm token revoke <id>` (find the id with `npm token list`) and strip `_authToken` lines from `~/.npmrc`, or
 - Delete the token via the npmjs.com dashboard.
 
-For CI, set `NPM_TOKEN` in the build environment with the same kind of token; the npm CLI picks it up automatically.
+For CI, store the same kind of token as the `NPM_TOKEN` repository secret: `release.yml` passes it to the publish steps as `NODE_AUTH_TOKEN`, which the `.npmrc` written by `actions/setup-node` (`registry-url`) reads.
 
 ### One-shot publish (all servers + shared)
 
@@ -139,12 +139,12 @@ Commit `package.json` + `server.json` together.
 
 ### CI prerequisites
 
-For automated npm publish from CI, set `NPM_TOKEN` in the build environment. The token must have **Automation** publish rights on the `@cesteral` org. Two-factor auth on the publishing account is required by npm policy.
+For automated npm publish from CI, set the `NPM_TOKEN` repository secret (`release.yml` passes it as `NODE_AUTH_TOKEN`). The token must have **Automation** publish rights on the `@cesteral` org. Two-factor auth on the publishing account is required by npm policy.
 
 ## Target 3: MCP Registry
 
 **Namespace:** `io.github.cesteral/*` (e.g. `io.github.cesteral/dv360-mcp`)
-**Verification:** GitHub OIDC via `mcp-publisher login github`. Each `package.json` carries an `mcpName` that must equal the `name` in its generated `server.json`, and must start with `io.github.cesteral/`.
+**Verification:** GitHub, via `mcp-publisher login github` by hand or `mcp-publisher login github-oidc` in `release.yml`. Each `package.json` carries an `mcpName` that must equal the `name` in its generated `server.json`, and must start with `io.github.cesteral/`.
 
 ### Where the metadata lives
 
@@ -201,7 +201,7 @@ These are non-obvious from the schema docs and have rejected real publishes — 
 
 ## Release flow (recommended ordering)
 
-The **routine release path is the tag-triggered `.github/workflows/release.yml`**: pushing a `vX.Y.Z` git tag runs build + gate + attestation-manifest generation, `./scripts/publish-all.sh --provenance --npm-only`, then `./scripts/publish-all.sh --registry-only` as a separate step, then `gh release create`. A `contract-vX.Y.Z` tag publishes only `@cesteral/contract-hash` and `@cesteral/contract-schema` (`--contracts-only`). For a routine cross-cutting release that touches multiple servers, the local steps are:
+The **routine release path is the tag-triggered `.github/workflows/release.yml`**: pushing a `vX.Y.Z` git tag runs build + gate + attestation-manifest generation, `./scripts/publish-all.sh --provenance --npm-only`, then (after one npm wait and `mcp-publisher login github-oidc`) `./scripts/publish-all.sh --registry-only --skip-npm-wait` as a separate step, then `gh release create`. A `contract-vX.Y.Z` tag publishes only `@cesteral/contract-hash` and `@cesteral/contract-schema` (`--contracts-only`). For a routine cross-cutting release that touches multiple servers, the local steps are:
 
 1. **Verify clean** — `pnpm run build && pnpm run typecheck && pnpm run test`
 2. **Bump versions** in affected `package.json` files
@@ -279,4 +279,4 @@ Cloud Run pins to the SHA-tagged image, not `:latest`. If a deploy looks stale, 
 
 ### Image not found at Cloud Run startup
 
-The Cloud Run service account needs `roles/artifactregistry.reader` on the `cesteral` repo. This is normally granted by Terraform; if you've manually created services outside Terraform, you'll need to add it.
+Check that the image tag exists in the `cesteral` repo and that the service is in the same project. Cloud Run pulls with its service agent, which reads a same-project repository without a grant (Terraform adds none); an image in another project needs `roles/artifactregistry.reader` for that agent on the repository.

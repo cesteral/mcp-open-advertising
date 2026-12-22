@@ -105,7 +105,7 @@ Get delivery metrics for LinkedIn Ads entities via `/rest/adAnalytics` (Rest.li 
 - `pivot` (enum, optional): Pivot dimension (default `CAMPAIGN`; e.g. `CREATIVE`). The geo pivots are `MEMBER_COUNTRY_V2` / `MEMBER_REGION_V2`
 - `timeGranularity` (enum, optional): `DAILY` (default), `MONTHLY`, `YEARLY` or `ALL`
 - `includeComputedMetrics` (boolean, optional): Append CTR, CPC, CPM, CPA and ROAS
-- `columns`, `offset`, `maxRows`, `aggregateBy` (optional): Shape the returned rows
+- `mode`, `columns`, `offset`, `maxRows`, `aggregateBy`, `aggregateMetrics` (optional): Shape the returned rows
 
 LinkedIn does not paginate this endpoint and returns at most 15,000 rows; a warning is added when that many come back.
 

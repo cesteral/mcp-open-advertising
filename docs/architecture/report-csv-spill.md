@@ -2,7 +2,7 @@
 
 Reference for this subsystem. [CLAUDE.md](../../CLAUDE.md) keeps a short summary and links here.
 
-Large report CSVs (TTD, TikTok, Snapchat, Amazon DSP, Pinterest, MSADS) can be spilled to GCS so the MCP response stays bounded while the full body is still fetchable via a signed URL. Controlled by `@cesteral/shared`'s `spillCsvToGcs` helper, wired into each server's `download_report` tool; the helper reads these envs at call time:
+Large report CSVs (TTD, TikTok, Snapchat, Amazon DSP, Pinterest, MSADS) can be spilled to GCS so the MCP response stays bounded while the full body is still fetchable via a signed URL. Controlled by `@cesteral/shared`'s `spillBodyToGcs` helper (`utils/reporting/report-spill.ts`), wired into each server's `download_report` tool; the helper reads these envs at call time:
 
 | Env                                   | Default            | Behavior                                                                                                                                                            |
 | ------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

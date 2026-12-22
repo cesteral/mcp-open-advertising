@@ -135,7 +135,7 @@ pnpm run test
 
 ### HTTP Mode Headers
 
-In `msads-bearer` mode each request carries `Authorization: Bearer <access token>`, `X-MSAds-Developer-Token`, `X-MSAds-Customer-Id` and `X-MSAds-Account-Id`. A missing ID or developer-token header is answered with HTTP 400; a missing or invalid access token with 401.
+In `msads-bearer` mode each request carries `Authorization: Bearer <access token>`, `X-MSAds-Developer-Token`, `X-MSAds-Customer-Id` and `X-MSAds-Account-Id`. A missing customer-ID or developer-token header is answered with HTTP 400; a missing or invalid access token with 401. Without `X-MSAds-Account-Id` the session opens account-unbound: only `msads_list_accounts` and `msads_search_tools` run, and every other tool is refused with `account_not_selected` until a new session names an account.
 
 ### Stdio Mode Credentials
 
@@ -169,7 +169,7 @@ When running in stdio transport mode (e.g., Claude Desktop), set these environme
 ### Key Gotchas
 
 - **Verb per operation** — adds and queries use POST (queries go to `/QueryBy*` endpoints), updates use PUT, and deletes use DELETE on the collection endpoint.
-- **4 auth headers required per upstream request** — Every JSON API call carries `Authorization: Bearer <token>`, `DeveloperToken`, `CustomerId`, and `CustomerAccountId`.
+- **4 auth headers required per upstream request** — Every JSON API call carries `Authorization: Bearer <token>`, `DeveloperToken`, `CustomerId`, and `CustomerAccountId` (`CustomerAccountId` is left out in an account-unbound session, where only account listing runs).
 - **Deletes are permanent** — Microsoft Advertising has no undelete. `msads_delete_entity`, and setting `Status: "Deleted"` through `msads_update_entity` or `msads_bulk_update_entities`, cannot be reversed; use `Paused` to stop delivery reversibly.
 - **Collection + query routing** — Mutations use collection endpoints such as `/Campaigns`, while reads use query endpoints such as `/Campaigns/QueryByAccountId` and `/Campaigns/QueryByIds`.
 - **Batch limits vary by entity type** — Ads have a limit of 50 per batch, while keywords and ad groups allow up to 1000.
