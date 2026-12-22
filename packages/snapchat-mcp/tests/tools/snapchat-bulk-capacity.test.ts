@@ -213,9 +213,13 @@ describe("snapchat bulk capacity pre-check (real default limiter: 10/min, 120s b
         field: "entityIds",
       });
       expect(refused.dryRun?.validationErrors[0]?.message).toContain("9 item(s) fit");
-      const fits = await bulkUpdateStatusLogic(input("campaign", 20, { dry_run: true }), ctx, sdk);
-      expect(fits.dryRun?.wouldSucceed).toBe(true);
       expectNoUpstreamOrPrompt();
+      // Small enough to read inside the window: a dry run reads one token per item.
+      const fits = await bulkUpdateStatusLogic(input("campaign", 8, { dry_run: true }), ctx, sdk);
+      expect(fits.dryRun?.wouldSucceed).toBe(true);
+      // A batch that fits is read (one GET each) and nothing is written.
+      expect(http.put).not.toHaveBeenCalled();
+      expect(mockElicitStatus).not.toHaveBeenCalled();
     });
   });
 

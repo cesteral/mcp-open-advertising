@@ -21,6 +21,12 @@ import {
   writeOutcomeSchema,
   bulkWriteOutcome,
   refusedBeforeDispatch,
+  rowChangedValuesShape,
+  BulkProjectedRowSchema,
+  buildChangedValues,
+  projectBulkRows,
+  formatProjectedRows,
+  formatRowChanges,
   BulkOperationResultWithOutcomeSchema,
 } from "@cesteral/shared";
 import { withSnapchatWriteOutcome } from "../../../services/snapchat/write-outcome.js";
@@ -46,7 +52,10 @@ const TOOL_DESCRIPTION = `Batch update the status of Snapchat Ads entities.
 
 Snapchat status updates are sent as full-object PUTs to the parent collection route. The parent is
 read from each entity, so \`campaignId\` / \`adSquadId\` are optional; a batch whose entities have
-different parents goes out as one PUT per parent.`;
+different parents goes out as one PUT per parent.
+
+Each applied row lists the status change (\`changed\`: previous and new). Preview change reads each
+entity and lists it under \`projectedRows\`.`;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -75,7 +84,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the Snapchat API. No statuses are changed."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation or writing. No statuses are changed."
       ),
   })
   .describe("Parameters for bulk status update of Snapchat Ads entities");
@@ -87,11 +96,22 @@ export const BulkUpdateStatusOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(
-      BulkOperationResultWithOutcomeSchema.extend({
-        entityId: z.string(),
-      })
-    ),
+    results: z
+      .array(
+        BulkOperationResultWithOutcomeSchema.omit({ entity: true }).extend({
+          entityId: z.string(),
+          ...rowChangedValuesShape,
+        })
+      )
+      .describe(
+        "Per-entity results. An applied row lists `status` under `changed` (previous from the read before the PUT, new from Snapchat's answer; `[]` when it already had the target value); a failed row has none."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, the status change (`[]` when it already has the target value), or `error` when its id is invalid or it could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No statuses were changed."
@@ -125,6 +145,7 @@ export async function bulkUpdateStatusLogic(
   context: RequestContext,
   sdkContext?: SdkContext
 ): Promise<BulkUpdateStatusOutput> {
+  if (input.dry_run === true) return runBulkUpdateStatus(input, context, sdkContext, () => 0);
   return withSnapchatWriteOutcome((markDispatched) =>
     runBulkUpdateStatus(input, context, sdkContext, markDispatched)
   );
@@ -149,28 +170,45 @@ async function runBulkUpdateStatus(
   // fails as the real call would.
   const session = resolveSessionServices(sdkContext);
 
-  // Symbolic dry-run: validate the batch and project the would-be effect. No
-  // confirmation prompt, no API call.
+  // Dry run: validate the batch, read each entity and project the would-be
+  // effect. No confirmation prompt, no write.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(
-      input,
-      snapchatBulkCapacityDryRunErrors(
-        TOOL_NAME,
-        input.entityIds.length,
-        snapchatBulkCost.bulkUpdate(
-          session.snapchatService,
-          input.entityType,
-          hasParentFilter(input)
-        ),
-        "entityIds"
-      )
+    assertAccountScope(input.adAccountId, session.boundAdAccountId, "adAccountId");
+    const capacityErrors = snapchatBulkCapacityDryRunErrors(
+      TOOL_NAME,
+      input.entityIds.length,
+      snapchatBulkCost.bulkUpdate(
+        session.snapchatService,
+        input.entityType,
+        hasParentFilter(input)
+      ),
+      "entityIds"
     );
+    const target = { status: input.operationStatus };
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.entityIds.map((entityId, i) => ({
+        entityId,
+        invalid: entityId.trim() ? undefined : `entityIds[${i}] must be a non-empty entity ID`,
+        errorField: `entityIds.${i}`,
+        read: async () => {
+          const current = await session.snapchatService.getEntity(
+            input.entityType as SnapchatEntityType,
+            entityId,
+            context
+          );
+          return buildChangedValues(current, target, ["status"]);
+        },
+      })),
+      capacityErrors.length ? "not read: the batch exceeds the rate limiter's capacity" : undefined
+    );
+    const dryRun = buildBulkEffectDryRun(input, [...capacityErrors, ...readErrors]);
     return {
       confirmed: true,
       totalRequested: 0,
       successCount: 0,
       failureCount: 0,
       results: [],
+      projectedRows,
       timestamp: new Date().toISOString(),
       dryRun,
       dispatchedCapability,
@@ -245,7 +283,11 @@ async function runBulkUpdateStatus(
     totalRequested: input.entityIds.length,
     successCount,
     failureCount,
-    results: result.results,
+    // A row reports the fields it changed, not the entity (#514).
+    results: result.results.map(({ previous, entity, ...r }) => ({
+      ...r,
+      ...(r.success ? buildChangedValues(previous, entity, ["status"]) : {}),
+    })),
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
@@ -261,9 +303,9 @@ async function runBulkUpdateStatus(
  */
 function buildBulkEffectDryRun(
   input: BulkUpdateStatusInput,
-  capacityErrors: DryRunValidationError[] = []
+  errors: DryRunValidationError[] = []
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...capacityErrors];
+  const validationErrors: DryRunValidationError[] = [...errors];
   input.entityIds.forEach((id, i) => {
     if (!id || id.trim().length === 0) {
       validationErrors.push({
@@ -312,6 +354,7 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -331,7 +374,7 @@ export function bulkUpdateStatusResponseFormatter(
 
   for (const r of result.results) {
     if (r.success) {
-      lines.push(`  ${r.entityId}: SUCCESS`);
+      lines.push(`  ${r.entityId}: SUCCESS ${formatRowChanges(r)}`.trimEnd());
     } else {
       lines.push(`  ${r.entityId}: FAILED - ${r.error}`);
     }
@@ -399,7 +442,7 @@ export const bulkUpdateStatusTool = {
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

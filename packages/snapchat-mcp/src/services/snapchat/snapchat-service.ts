@@ -5,6 +5,7 @@ import type { SnapchatHttpClient } from "./snapchat-http-client.js";
 import { consumeSnapchatQuota, snapchatQuotaKey } from "./rate-limit-keys.js";
 import type { BulkRowOutcome, RateLimiter } from "@cesteral/shared";
 import { type RequestContext, McpError, JsonRpcErrorCode, CurrencyCache } from "@cesteral/shared";
+import { buildChangedValues, type ChangedValue } from "@cesteral/shared";
 import {
   getEntityConfig,
   interpolatePath,
@@ -231,6 +232,9 @@ function unwrapBulkResults(
 /** One row of a bulk update answer. */
 type BulkUpdateRow = {
   entityId: string;
+  /** An applied row: the entity read before the PUT, and it as written. */
+  previous?: Record<string, unknown>;
+  entity?: Record<string, unknown>;
   success: boolean;
   error?: string;
   outcome: BulkRowOutcome;
@@ -381,7 +385,11 @@ export class SnapchatService {
     data: Record<string, unknown>,
     filters: Record<string, string>,
     context?: RequestContext
-  ): Promise<{ mergedItem: Record<string, unknown>; pathParams: Record<string, string> }> {
+  ): Promise<{
+    currentEntity: Record<string, unknown>;
+    mergedItem: Record<string, unknown>;
+    pathParams: Record<string, string>;
+  }> {
     const currentEntity = await this.getEntity(entityType, entityId, context);
     const pathParams = this.resolveUpdatePathParams(entityType, entityId, currentEntity, filters);
     const mergedItem: Record<string, unknown> = {
@@ -413,7 +421,11 @@ export class SnapchatService {
       );
     }
 
-    return { mergedItem, pathParams };
+    return {
+      currentEntity: currentEntity as unknown as Record<string, unknown>,
+      mergedItem,
+      pathParams,
+    };
   }
 
   /**
@@ -928,6 +940,7 @@ export class SnapchatService {
       success: boolean;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
       outcome: BulkRowOutcome;
     }>;
@@ -937,6 +950,7 @@ export class SnapchatService {
       success: boolean;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
       outcome: BulkRowOutcome;
     }> = [];
@@ -953,7 +967,7 @@ export class SnapchatService {
         // Update bid — convert currency to micros (Snapchat stores bids in micro-currency)
         const bidMicro = Math.round(adjustment.bidPrice * 1_000_000);
         updateSent = true;
-        await this.updateEntity(
+        const updated = await this.updateEntity(
           "adGroup",
           adjustment.adGroupId,
           {},
@@ -968,6 +982,10 @@ export class SnapchatService {
           success: true,
           previousBid,
           newBid: adjustment.bidPrice,
+          // From the read above and the PUT's answer (#514).
+          ...buildChangedValues(entity, { bid_micro: updated?.bid_micro ?? bidMicro }, [
+            "bid_micro",
+          ]),
           outcome: "applied",
         });
       } catch (error) {
@@ -1033,14 +1051,7 @@ export class SnapchatService {
     // so a parent mismatch refuses the whole batch with nothing sent.
     const mergedItems = await Promise.all(
       items.map(async (item) => {
-        const { mergedItem, pathParams } = await this.buildMergedUpdateItem(
-          entityType,
-          item.entityId,
-          item.data,
-          filters,
-          context
-        );
-        return { mergedItem, pathParams };
+        return this.buildMergedUpdateItem(entityType, item.entityId, item.data, filters, context);
       })
     );
 
@@ -1097,6 +1108,16 @@ export class SnapchatService {
           return {
             entityId: item.entityId,
             success: r.success,
+            ...(r.success
+              ? {
+                  previous: mergedItems[i]!.currentEntity,
+                  // A field the answer leaves out is the one the PUT sent.
+                  entity: {
+                    ...mergedItems[i]!.mergedItem,
+                    ...(r.entity as Record<string, unknown>),
+                  },
+                }
+              : {}),
             error: r.success ? undefined : r.error,
             outcome: r.outcome,
           };

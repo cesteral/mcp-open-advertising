@@ -762,8 +762,8 @@ describe("snapchat_bulk_update_status → reads, then ONE collection PUT", () =>
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing and asks nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run only reads, and lists each status change", async () => {
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         entityType: "campaign",
         adAccountId: ACCOUNT,
@@ -774,9 +774,17 @@ describe("snapchat_bulk_update_status → reads, then ONE collection PUT", () =>
       ctx,
       sdk
     );
-    expect(stub.requests).toHaveLength(0);
+    expect(trail()).toEqual([`GET /v1/campaigns/${CAMP}`]);
     expect(sdk.elicitInput).not.toHaveBeenCalled();
-    expect(remaining()).toBe(LIMIT);
+    expect(out.results).toEqual([]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: CAMP,
+        projected: true,
+        changed: [{ field: "status", previous: "ACTIVE", new: "PAUSED" }],
+      },
+    ]);
   });
 });
 
@@ -844,8 +852,24 @@ describe("snapchat_bulk_update_entities → reads, then ONE collection PUT", () 
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing and asks nothing", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("an applied row lists previous and new from the read before the PUT", async () => {
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "campaign",
+        adAccountId: ACCOUNT,
+        items: [{ entityId: CAMP, data: { name: "Autumn v2" } }],
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.results[0]!.changed).toEqual([
+      { field: "name", previous: "Autumn", new: "Autumn v2" },
+    ]);
+    expect(out.results[0]).not.toHaveProperty("entity");
+  });
+
+  it("dry_run only reads, and lists previous and new per item", async () => {
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         entityType: "campaign",
         adAccountId: ACCOUNT,
@@ -855,9 +879,11 @@ describe("snapchat_bulk_update_entities → reads, then ONE collection PUT", () 
       ctx,
       sdk
     );
-    expect(stub.requests).toHaveLength(0);
+    expect(trail()).toEqual([`GET /v1/campaigns/${CAMP}`]);
     expect(sdk.elicitInput).not.toHaveBeenCalled();
-    expect(remaining()).toBe(LIMIT);
+    expect(out.projectedRows![0]!.changed).toEqual([
+      { field: "daily_budget_micro", previous: 50_000_000, new: 1_000_000 },
+    ]);
   });
 });
 
@@ -979,7 +1005,14 @@ describe("snapchat_adjust_bids → read-modify-write of bid_micro per ad squad",
     expectSnapJson(req, { body: true });
     expect(req.body).toEqual({ adsquads: [merged(SQUAD, { bid_micro: 1_500_000 })] });
     expect(out.results).toEqual([
-      { adGroupId: SQUAD, success: true, previousBid: 1, newBid: 1.5, outcome: "applied" },
+      {
+        adGroupId: SQUAD,
+        success: true,
+        previousBid: 1,
+        newBid: 1.5,
+        changed: [{ field: "bid_micro", previous: 1_000_000, new: 1_500_000 }],
+        outcome: "applied",
+      },
     ]);
     expect(remaining()).toBe(LIMIT - 2 - 3 - 1);
   });
@@ -999,8 +1032,8 @@ describe("snapchat_adjust_bids → read-modify-write of bid_micro per ad squad",
     expect(remaining()).toBe(LIMIT);
   });
 
-  it("dry_run sends nothing and asks nothing", async () => {
-    await adjustBidsLogic(
+  it("dry_run only reads, and lists the bid change", async () => {
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({
         adAccountId: ACCOUNT,
         adjustments: [{ adGroupId: SQUAD, bidPrice: 2 }],
@@ -1009,9 +1042,11 @@ describe("snapchat_adjust_bids → read-modify-write of bid_micro per ad squad",
       ctx,
       sdk
     );
-    expect(stub.requests).toHaveLength(0);
+    expect(snapWrites()).toHaveLength(0);
     expect(sdk.elicitInput).not.toHaveBeenCalled();
-    expect(remaining()).toBe(LIMIT);
+    expect(out.projectedRows![0]!.changed).toEqual([
+      { field: "bid_micro", previous: 1_000_000, new: 2_000_000 },
+    ]);
   });
 });
 
