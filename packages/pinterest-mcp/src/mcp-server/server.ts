@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, NUMERIC_ID, OPAQUE_TOKEN } from "@cesteral/shared";
 import { reportCsvStore, sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -66,6 +66,11 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "pinterest-mcp",
     platform: "pinterest",
+    idForms: {
+      default: NUMERIC_ID,
+      // The report token, sent as a query parameter.
+      fields: { taskId: OPAQUE_TOKEN },
+    },
     version: packageJson.version,
     description:
       "Pinterest Ads campaign management and reporting via Pinterest Marketing API v5. Supports campaign, ad group, ad, creative, and audience workflows with reporting, targeting, delivery estimates, and previews.",

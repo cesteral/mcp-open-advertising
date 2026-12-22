@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, PLAIN_ID } from "@cesteral/shared";
 import { reportCsvStore, sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -71,6 +71,7 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "amazon-dsp-mcp",
     platform: "amazon_dsp",
+    idForms: { default: PLAIN_ID },
     version: packageJson.version,
     description:
       "Amazon DSP campaign management and reporting via the Amazon Advertising API. Supports campaign, ad group, creative, audience, profile-scoped auth, async reporting, targeting, and preview workflows.",

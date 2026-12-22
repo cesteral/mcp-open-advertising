@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, NUMERIC_ID, PLAIN_ID, idForm } from "@cesteral/shared";
 import { sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -43,6 +43,11 @@ export const gadsWorkflowIdByToolName: Record<string, string> = {
   gads_attach_creative: "mcp.execute.gads_entity_management",
 };
 
+const ENTITY_ID = idForm(
+  /(?:0|[1-9]\d*)(?:~(?:0|[1-9]\d*))*/,
+  "digits, or a composite id such as 123~456"
+);
+
 /**
  * Create and configure MCP server instance
  */
@@ -58,6 +63,15 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "gads-mcp",
     platform: "google_ads",
+    idForms: {
+      default: NUMERIC_ID,
+      fields: {
+        // An ad is `{adGroupId}~{adId}`, a keyword `{adGroupId}~{criterionId}`.
+        entityId: ENTITY_ID,
+        entityIds: ENTITY_ID,
+        youtubeVideoId: PLAIN_ID,
+      },
+    },
     version: packageJson.version,
     description:
       "Google Ads campaign management and reporting via Google Ads REST API v26. " +

@@ -6,7 +6,7 @@ import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { fieldRulesResource } from "./resources/definitions/field-rules.resource.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, OPAQUE_TOKEN, SAFE_INTEGER_ID } from "@cesteral/shared";
 import { reportCsvStore, sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -72,6 +72,12 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "msads-mcp",
     platform: "msads",
+    idForms: {
+      // The JSON API takes ids as numbers.
+      default: SAFE_INTEGER_ID,
+      // Handles of the reporting service, sent in a request body.
+      fields: { reportRequestId: OPAQUE_TOKEN, scheduleId: OPAQUE_TOKEN },
+    },
     version: packageJson.version,
     description:
       "Microsoft Advertising (Bing Ads) campaign management and reporting via Microsoft Advertising API v13 JSON endpoints. Supports campaigns, ad groups, ads, keywords, budgets, ad extensions, audiences, labels, and Google Ads import.",

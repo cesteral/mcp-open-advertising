@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, FREE_TEXT, NUMERIC_ID, OPAQUE_TOKEN } from "@cesteral/shared";
 import { sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -55,6 +55,15 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "sa360-mcp",
     platform: "sa360",
+    idForms: {
+      default: NUMERIC_ID,
+      fields: {
+        reportId: OPAQUE_TOKEN,
+        // The click id from the landing page and the advertiser's own order id.
+        clickId: FREE_TEXT,
+        conversionId: FREE_TEXT,
+      },
+    },
     version: packageJson.version,
     description:
       "Search Ads 360 reporting and conversion upload server. " +

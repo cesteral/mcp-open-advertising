@@ -76,6 +76,7 @@ import { logDecisionTokenVerdict } from "../../governance/audit.js";
 import { InMemoryJtiStore, type JtiStore } from "../../governance/jti-store.js";
 import { getGovernanceJtiStore } from "../../governance/runtime.js";
 import type { CesteralToolAnnotations } from "../../types/cesteral-annotations.js";
+import { assertIdForms, type IdForms } from "./id-form.js";
 import {
   fallbackWriteOutcome,
   installWriteOutcomeBackstop,
@@ -572,6 +573,11 @@ export interface RegisterToolsOptions {
   platform?: string;
   packageName?: string;
   /**
+   * The form of this platform's ids. An id argument in another form is refused
+   * before the tool's logic runs (`id-form.ts`). Defaults to `PLAIN_ID`.
+   */
+  idForms?: IdForms;
+  /**
    * Optional workflow id map to annotate executions by tool name.
    */
   workflowIdByToolName?: Record<string, string>;
@@ -758,6 +764,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
     platform,
     packageName,
     workflowIdByToolName = {},
+    idForms,
     interactionLogger,
     authContextResolver,
     responseCharacterLimit = RESPONSE_CHARACTER_LIMIT,
@@ -1046,6 +1053,7 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
             }
 
             const validatedInput = parseToolInput(tool.name, tool.inputSchema, args);
+            assertIdForms(tool.name, tool.inputSchema, validatedInput, idForms);
             setSpanAttribute("tool.input.validated", true);
 
             // ── Authorization check ──────────────────────────────────────

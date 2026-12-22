@@ -6,7 +6,12 @@ import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { fieldRulesResource } from "./resources/definitions/field-rules.resource.js";
 import { promptRegistry } from "./prompts/index.js";
-import { CROSS_PLATFORM_SKILL_FILES, createPlatformMcpServer } from "@cesteral/shared";
+import {
+  CROSS_PLATFORM_SKILL_FILES,
+  createPlatformMcpServer,
+  NUMERIC_ID,
+  idForm,
+} from "@cesteral/shared";
 import { mcpConfig } from "../config/index.js";
 import { sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
@@ -57,6 +62,8 @@ export const metaWorkflowIdByToolName: Record<string, string> = {
   meta_manage_budget_schedule: "mcp.execute.meta_entity_update",
 };
 
+const ACCOUNT_OR_NODE_ID = idForm(/(?:act_)?(?:0|[1-9]\d*)/, "digits, or act_ and digits");
+
 /**
  * Create and configure MCP server instance
  */
@@ -72,6 +79,11 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "meta-mcp",
     platform: "meta",
+    idForms: {
+      default: NUMERIC_ID,
+      // Insights and reads also take an ad account; `act_` is optional.
+      fields: { adAccountId: ACCOUNT_OR_NODE_ID, entityId: ACCOUNT_OR_NODE_ID },
+    },
     version: packageJson.version,
     description:
       "Meta Ads campaign management, reporting, and optimization via the configured Meta Graph API (default: v27.0). Supports 5 entity types (campaign, adSet, ad, adCreative, customAudience), insights with breakdowns, bulk operations, targeting search, entity duplication, delivery estimates, and ad previews.",

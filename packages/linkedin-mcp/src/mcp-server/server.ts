@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, idForm } from "@cesteral/shared";
 import { sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -48,6 +48,12 @@ export const linkedInWorkflowIdByToolName: Record<string, string> = {
   linkedin_get_pacing_status: "mcp.execute.linkedin_entity_read",
 };
 
+// `urn:li:sponsoredCampaign:123`, `urn:lla:llaPartnerConversion:123`, or the bare id.
+const URN_OR_ID = idForm(
+  /(?:urn:(?:li|lla):[A-Za-z]+:(?!0\d+$)[A-Za-z0-9_-]+|0|[1-9]\d*)/,
+  "a URN such as urn:li:sponsoredCampaign:123, or digits"
+);
+
 /**
  * Create and configure MCP server instance
  */
@@ -63,6 +69,7 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "linkedin-mcp",
     platform: "linkedin_ads",
+    idForms: { default: URN_OR_ID },
     version: packageJson.version,
     description:
       "LinkedIn Ads campaign management, analytics, and optimization via the versioned LinkedIn Marketing API. Supports 5 entity types (adAccount, campaignGroup, campaign, creative, conversionRule), analytics with pivot breakdowns, bulk operations, targeting search, delivery forecasts, and ad previews.",

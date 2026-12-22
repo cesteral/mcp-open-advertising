@@ -21,6 +21,7 @@ export * from "./mcp/terminal-values.js";
 export * from "./mcp/governed-dry-run.js";
 export * from "./mcp/pagination.js";
 export * from "./mcp/payload-target.js";
+export * from "./mcp/id-form.js";
 export * from "./mcp/prompt-handler-factory.js";
 export * from "./mcp/raw-tool-args.js";
 export * from "./mcp/pacing-tool-factory.js";

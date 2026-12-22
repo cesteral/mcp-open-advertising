@@ -159,11 +159,11 @@ describe("dv360-mcp e2e smoke tests", () => {
 
   beforeAll(() => {
     mockState.dv360Service.listEntities.mockResolvedValue({
-      entities: [{ campaignId: "cmp-001", displayName: "Campaign One" }],
+      entities: [{ campaignId: "9876543", displayName: "Campaign One" }],
       nextPageToken: undefined,
     });
     mockState.dv360Service.getEntity.mockResolvedValue({
-      campaignId: "cmp-001",
+      campaignId: "9876543",
       displayName: "Campaign One",
       entityStatus: "ENTITY_STATUS_ACTIVE",
     });
@@ -191,7 +191,7 @@ describe("dv360-mcp e2e smoke tests", () => {
         name: "dv360_list_entities",
         arguments: {
           entityType: "campaign",
-          advertiserId: "adv-123",
+          advertiserId: "1234567",
         },
       },
     });
@@ -215,8 +215,8 @@ describe("dv360-mcp e2e smoke tests", () => {
         name: "dv360_get_entity",
         arguments: {
           entityType: "campaign",
-          advertiserId: "adv-123",
-          campaignId: "cmp-001",
+          advertiserId: "1234567",
+          campaignId: "9876543",
         },
       },
     });
@@ -226,7 +226,7 @@ describe("dv360-mcp e2e smoke tests", () => {
 
     const content = result.json?.result?.content;
     expect(content).toBeDefined();
-    expect(content[0]?.text).toContain("cmp-001");
+    expect(content[0]?.text).toContain("9876543");
   });
 
   it("session reuse: second request with same session ID succeeds", async () => {
@@ -236,7 +236,7 @@ describe("dv360-mcp e2e smoke tests", () => {
       method: "tools/call",
       params: {
         name: "dv360_list_entities",
-        arguments: { entityType: "campaign", advertiserId: "adv-123" },
+        arguments: { entityType: "campaign", advertiserId: "1234567" },
       },
     });
     expect(first.response.status).toBe(200);
@@ -250,7 +250,7 @@ describe("dv360-mcp e2e smoke tests", () => {
         method: "tools/call",
         params: {
           name: "dv360_list_entities",
-          arguments: { entityType: "campaign", advertiserId: "adv-123" },
+          arguments: { entityType: "campaign", advertiserId: "1234567" },
         },
       },
       first.sessionId!
@@ -268,7 +268,7 @@ describe("dv360-mcp e2e smoke tests", () => {
         name: "dv360_get_entity",
         arguments: {
           // Missing required entityType and advertiserId
-          campaignId: "cmp-001",
+          campaignId: "9876543",
         },
       },
     });

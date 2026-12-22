@@ -126,10 +126,10 @@ function setupFetchMock() {
       });
     }
 
-    // GET — entity read (contains an entity ID like camp-001)
-    if (method === "GET" && urlStr.includes("camp-001")) {
+    // GET — entity read (contains an entity ID like 23456789012345)
+    if (method === "GET" && urlStr.includes("23456789012345")) {
       return new Response(
-        JSON.stringify({ id: "camp-001", name: "Test Campaign", status: "ACTIVE" }),
+        JSON.stringify({ id: "23456789012345", name: "Test Campaign", status: "ACTIVE" }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       );
     }
@@ -177,7 +177,7 @@ describe("meta-mcp e2e smoke", () => {
         name: "meta_get_entity",
         arguments: {
           entityType: "campaign",
-          entityId: "camp-001",
+          entityId: "23456789012345",
           fields: ["name", "status"],
         },
       },
@@ -188,7 +188,7 @@ describe("meta-mcp e2e smoke", () => {
     expect(result.sessionId).toBeDefined();
 
     const content = result.json?.result?.content?.[0]?.text ?? "";
-    expect(content).toContain("camp-001");
+    expect(content).toContain("23456789012345");
     expect(content).toContain("Test Campaign");
   });
 
@@ -228,7 +228,7 @@ describe("meta-mcp e2e smoke", () => {
       method: "tools/call",
       params: {
         name: "meta_get_entity",
-        arguments: { entityType: "campaign", entityId: "camp-001" },
+        arguments: { entityType: "campaign", entityId: "23456789012345" },
       },
     });
     expect(first.response.status).toBe(200);
@@ -243,7 +243,7 @@ describe("meta-mcp e2e smoke", () => {
         method: "tools/call",
         params: {
           name: "meta_get_entity",
-          arguments: { entityType: "campaign", entityId: "camp-001" },
+          arguments: { entityType: "campaign", entityId: "23456789012345" },
         },
       },
       first.sessionId

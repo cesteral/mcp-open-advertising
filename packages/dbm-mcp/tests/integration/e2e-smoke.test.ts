@@ -227,8 +227,8 @@ describe("dbm-mcp e2e smoke tests", () => {
       params: {
         name: "dbm_get_campaign_delivery",
         arguments: {
-          campaignId: "camp-001",
-          advertiserId: "adv-123",
+          campaignId: "9876543",
+          advertiserId: "1234567",
           startDate: "2026-01-01",
           endDate: "2026-01-31",
         },
@@ -240,7 +240,7 @@ describe("dbm-mcp e2e smoke tests", () => {
 
     const content = result.json?.result?.content;
     expect(content).toBeDefined();
-    expect(content[0]?.text).toContain("camp-001");
+    expect(content[0]?.text).toContain("9876543");
   });
 
   it("session reuse: second request with same session ID succeeds", async () => {

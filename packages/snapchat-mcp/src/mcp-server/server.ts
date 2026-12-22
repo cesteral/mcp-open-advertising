@@ -5,7 +5,7 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, OPAQUE_TOKEN, PLAIN_ID } from "@cesteral/shared";
 import { reportCsvStore, sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -67,6 +67,11 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "snapchat-mcp",
     platform: "snapchat",
+    idForms: {
+      default: PLAIN_ID,
+      // The report run, sent as a query parameter.
+      fields: { taskId: OPAQUE_TOKEN },
+    },
     version: packageJson.version,
     description:
       "Snapchat Ads campaign management and reporting via the Snap Marketing API. Supports campaign, ad squad, ad, creative, and audience workflows with reporting, targeting, bid adjustments, and previews.",

@@ -140,8 +140,8 @@ describe("dv360 transport error propagation", () => {
         name: "dv360_get_entity",
         arguments: {
           entityType: "campaign",
-          advertiserId: "adv-123",
-          campaignId: "cmp-001",
+          advertiserId: "1234567",
+          campaignId: "9876543",
         },
       },
     });
