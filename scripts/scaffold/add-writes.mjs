@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { names, terminalOperation } from "./entries.mjs";
 import { TEMPLATE_DIR, TEMPLATE_TOOLS, renderTemplate, templateType } from "./render.mjs";
 import { ScaffoldError, format } from "./scaffold.mjs";
+import { addToReadmeTotal } from "./sites.mjs";
 
 /** The variables the server was scaffolded with, read back from what the scaffold wrote. */
 function scaffoldVars(root, entry) {
@@ -141,7 +142,13 @@ export async function planAddWrites(root, key) {
   const top = await format(
     new Map([
       ["registry.json", replaceRegistryEntry(registryText, entry.package, governedEntry)],
-      ["README.md", readme.replace(row, (_m, a, n, b) => `${a}${Number(n) + added.length}${b}`)],
+      [
+        "README.md",
+        addToReadmeTotal(
+          readme.replace(row, (_m, a, n, b) => `${a}${Number(n) + added.length}${b}`),
+          added.length
+        ),
+      ],
     ])
   );
   for (const [path, text] of top) {
