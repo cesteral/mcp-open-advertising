@@ -57,21 +57,24 @@ pnpm run compare:behaviour --from-dir ../old --to-dir ../new --out /tmp/behaviou
   --comparison /tmp/comparison/release-comparison.json --reviews reviews.json --traces /tmp/traces
 ```
 
-Both checkouts must be installed, built and clean; they are not edited. The calls are those that either release's own tests make, plus the published examples of each tool. Each release also runs twice, so that what varies by itself is left out. All servers take well over ten minutes; `--traces` keeps the recorded calls, so a second report takes seconds. Delete that directory after changing the script.
+Both checkouts must be installed, clean, and built from the commit they are at, which the script does not check. No tracked file in them is edited. The calls are those that either release's own tests make, plus the published examples of each tool. Everything runs twice, so that what varies by itself is left out. All servers take about twenty minutes; `--traces` keeps the recorded calls, so a second report takes seconds.
 
 It writes `behaviour-comparison.json`, `behaviour-comparison.md` and `execution-behaviour.json`, a short file with one entry for each tool. Each tool gets one `verdict`:
 
-| `verdict`              | Meaning                                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `changed`              | A call was sent or answered differently, the definition moved, or the reviewer found a change.                |
-| `not_shown`            | No difference was recorded and nobody has read the change. That is not a statement that it behaves the same.  |
-| `same_behaviour_shown` | No difference was recorded in at least one call, the definition did not move, and a reviewer gave the reason. |
+| `verdict`              | Meaning                                                                                                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `changed`              | A call was sent or answered differently, the definition moved, or the reviewer found a change.                             |
+| `not_shown`            | No difference was recorded and nobody has read the change. That is not a statement that it behaves the same.               |
+| `same_behaviour_shown` | No difference was recorded in at least one call, the definition did not move, and a reviewer who is not the author agrees. |
 
 **Equal calls never show equal behaviour by themselves.** Someone has to read the change and say why it has no effect, in the reviews file:
 
 ```json
 {
-  "reviewer": "who read the code",
+  "from": "<commit of the older release>",
+  "to": "<commit of the newer release>",
+  "author": "who wrote these readings",
+  "reviewer": "who checked them",
   "tools": {
     "meta_get_entity": {
       "behaviour": "changed",
@@ -82,19 +85,20 @@ It writes `behaviour-comparison.json`, `behaviour-comparison.md` and `execution-
 }
 ```
 
-A review that says `same` does not outweigh a recorded difference or a moved definition; the report notes the contradiction.
+A reviews file for other commits is refused, and `same` counts only once somebody other than the author has checked it. It does not outweigh a recorded difference or a moved definition; the report notes the contradiction.
 
 `needsRenewedVerification` is false only when `priorEvidence` is `carries_over`:
 
-| `priorEvidence`       | Meaning                                                                                                    |
-| --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `carries_over`        | The older release had live evidence for this definition, and the same behaviour was shown.                 |
-| `void`                | It had live evidence, and the same behaviour was not shown.                                                |
-| `already_out_of_date` | The evidence was for another definition before this release.                                               |
-| `recorded_between`    | It was recorded on a build between the two releases. Find out on which side of the change before using it. |
-| `none`, `unknown`     | There was no live evidence, or no `--comparison` was given.                                                |
+| `priorEvidence`                | Meaning                                                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `carries_over`                 | The same behaviour was shown, and `sinceEvidence` in the review says why the tested build also behaves like the older release.                                     |
+| `recorded_on_an_earlier_build` | The same behaviour was shown between the two releases, but the live run was on an earlier build that was not compared. The ledger names a definition, not a build. |
+| `void`                         | It had live evidence, and the same behaviour was not shown.                                                                                                        |
+| `already_out_of_date`          | The evidence was for another definition before this release.                                                                                                       |
+| `recorded_between`             | It was recorded on a build between the two releases. Find out on which side of the change before using it.                                                         |
+| `none`, `unknown`              | There was no live evidence, or no `--comparison` was given.                                                                                                        |
 
-The limits are in the report. The main ones: only calls that a test or an example makes are compared, and the simulated platform answers as the test author expected. The output is not verification evidence and does not replace a live test.
+The limits are in the report. The main ones: only calls that a test or an example makes are compared, the simulated platform answers as the test author expected, and the HTTP transport and its authentication are not run. Read the notes too: they name test files that did not run and tools with no accepted call. The output is not verification evidence and does not replace a live test.
 
 ## How the code is traced
 

@@ -10,18 +10,19 @@
 //     [--reviews <file>]                        a person's or reviewer's reading of each change
 //     [--packages <a-mcp,b-mcp>]                only these servers
 //     [--traces <dir>]                          keep the recorded calls, and use those already
-//                                               there for the same commits (delete them after
-//                                               changing this tool)
+//                                               there for the same commits and the same script
 //
-// Both checkouts must be installed, built and clean. Nothing in them is edited:
-// the runs happen in copies of their packages under the temp directory.
+// Both checkouts must be installed, clean, and built from the commit they are at,
+// which is not checked. No tracked file in them is edited: the runs happen in copies
+// of their packages under the temp directory.
 // It needs no credentials and sends nothing.
 
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { ROOT } from "../lib/boot-server.mjs";
 import { buildEnv, existingCheckout, git, run } from "../lib/release-compare/checkout.mjs";
@@ -67,7 +68,27 @@ async function toolsOf(dir, pkg) {
   }));
 }
 
-async function runCorpus({ dir, pkg, testsFrom, examples, label, scratch, signal }) {
+/** What records the calls. A trace made by other code is not comparable. */
+const RECORDER = createHash("sha256")
+  .update(
+    [
+      fileURLToPath(import.meta.url),
+      ...["setup.mjs", "plugin.mjs", "examples.template.txt"].map((f) => join(HERE, f)),
+    ]
+      .map((f) => readFileSync(f, "utf8"))
+      .join("\0")
+  )
+  .digest("hex");
+
+/** Test files of which no test ran, by vitest's own report. */
+function notRun(report, at) {
+  if (!existsSync(report)) return ["every test file (the run gave no report)"];
+  return JSON.parse(readFileSync(report, "utf8"))
+    .testResults.filter((f) => f.assertionResults.length === 0)
+    .map((f) => relative(at, f.name));
+}
+
+async function runCorpus({ dir, pkg, testsFrom, examples, label, scratch, signal, note }) {
   const at = overlay(dir, pkg, testsFrom, join(scratch, `${pkg}-${label}`));
   const kit = ["tests/helpers/wire.ts", "tests/testkit/wire.ts"].find((f) =>
     existsSync(join(at, f))
@@ -84,7 +105,7 @@ async function runCorpus({ dir, pkg, testsFrom, examples, label, scratch, signal
       )
     );
     files.push("tests/behaviour/examples.test.ts");
-  }
+  } else note("it has no wire test kit, so its published examples were not called");
   const own = existsSync(join(at, "vitest.config.ts"))
     ? `import own from "./vitest.config.ts";`
     : "const own = {};";
@@ -102,16 +123,29 @@ export default mergeConfig(own, {
 });\n`
   );
   const out = join(scratch, `${pkg}-${label}.trace`);
+  const results = join(scratch, `${pkg}-${label}.results.json`);
   try {
-    await run(join(at, "node_modules/.bin/vitest"), ["run", "--config", "behaviour.config.mjs"], {
-      cwd: at,
-      env: { ...buildEnv({ PATH: process.env.PATH, HOME: scratch }), BEHAVIOUR_OUT: out },
-      signal,
-    });
+    await run(
+      join(at, "node_modules/.bin/vitest"),
+      [
+        "run",
+        "--config",
+        "behaviour.config.mjs",
+        "--reporter=default",
+        "--reporter=json",
+        `--outputFile.json=${results}`,
+      ],
+      {
+        cwd: at,
+        env: { ...buildEnv({ PATH: process.env.PATH, HOME: scratch }), BEHAVIOUR_OUT: out },
+        signal,
+      }
+    );
   } catch (error) {
     if (signal.aborted) throw error;
     // Expected: one release's tests assert behaviour the other does not have.
   }
+  for (const f of notRun(results, at)) note(`no test ran in ${f} (${label})`);
   const calls = readdirSync(scratch)
     .filter((f) => f.startsWith(`${pkg}-${label}.trace.`))
     .flatMap((f) => readFileSync(join(scratch, f), "utf8").split("\n").filter(Boolean))
@@ -169,6 +203,8 @@ async function main() {
           const old = read(kept);
           if (old.from !== from.sha || old.to !== to.sha)
             throw new Error(`${kept} is of other commits`);
+          if (old.recorder !== RECORDER)
+            throw new Error(`${kept} was recorded by another version of this script; delete it`);
           runs[pkg] = old.run;
           continue;
         }
@@ -176,6 +212,7 @@ async function main() {
         const listed = [...(await toolsOf(from.dir, pkg)), ...(await toolsOf(to.dir, pkg))];
         const examples = {};
         const tools = {};
+        const notes = new Set();
         for (const { name, logic, examples: own } of listed) {
           examples[name] = [
             ...new Set([...(examples[name] ?? []), ...own].map((e) => JSON.stringify(e))),
@@ -191,17 +228,25 @@ async function main() {
             label,
             scratch,
             signal,
+            note: (n) => notes.add(n),
           });
         runs[pkg] = {
           tools,
           fromTests: [await go(from, from, "old-old"), await go(to, from, "new-old")],
           toTests: [await go(from, to, "old-new"), await go(to, to, "new-new")],
-          // The same run twice: what differs here differs by itself.
-          repeat: [await go(from, from, "old-old-2"), await go(to, to, "new-new-2")],
+          // The same runs again: what differs between two of one release differs by itself.
+          repeat: {
+            fromTests: [await go(from, from, "old-old-2"), await go(to, from, "new-old-2")],
+            toTests: [await go(from, to, "old-new-2"), await go(to, to, "new-new-2")],
+          },
         };
+        runs[pkg].notes = [...notes];
         if (kept) {
           mkdirSync(resolve(values.traces), { recursive: true });
-          writeFileSync(kept, JSON.stringify({ from: from.sha, to: to.sha, run: runs[pkg] }));
+          writeFileSync(
+            kept,
+            JSON.stringify({ from: from.sha, to: to.sha, recorder: RECORDER, run: runs[pkg] })
+          );
         }
       }
     };

@@ -67,6 +67,8 @@ const FILE_KINDS = [
   ["test", /(^|\/)(tests?|__tests__|fixtures)\//],
   ["verification_evidence", /\/(routed-)?verification\.json$/],
   ["ci", /^\.github\//],
+  // Shipped in the package, though it is a text file.
+  ["published_metadata", /^packages\/[^/]+\/LICENSE/],
   // Before deployment: terraform/README.md builds nothing.
   ["documentation", /\.md$|^docs\//],
   [
@@ -79,7 +81,7 @@ const FILE_KINDS = [
   ],
   [
     "published_metadata",
-    /^registry\.json$|\/server\.json$|^platform-facts\.json$|^packages\/[^/]+\/(LICENSE|\.npmignore)/,
+    /^registry\.json$|\/server\.json$|^platform-facts\.json$|^packages\/[^/]+\/\.npmignore/,
   ],
   [
     "tooling",

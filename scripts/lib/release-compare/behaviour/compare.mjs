@@ -29,23 +29,43 @@ export const EFFECTS = Object.freeze([
   "answers_other_text",
 ]);
 
-const DAY = 86_400_000;
-const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
-const ISO = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)/g;
+const MINUTE = 60_000;
+const UUID = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
+const ISO = "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:?\\d\\d)";
+const MILLISECONDS = "\\d{13}";
+/** What a run can make up: a random id, or a moment taken from the clock. */
+const MADE_UP = new RegExp(`\\b(?:(${UUID})|(${ISO})|(${MILLISECONDS}))\\b`, "g");
+
+/** The ids and moments in a recorded call, as written. */
+export const madeUpIn = (call) => new Set(JSON.stringify(call).match(MADE_UP) ?? []);
 
 /**
- * Random ids and the moment of the run, by name. A date that is not near the run
- * stays, and so does an id in `fixed`: some platforms name entities by UUID.
+ * A moment as its distance from the call in steps of ten minutes, so "7 days ago"
+ * is not "28 days ago". The odd shift keeps whole and half minutes, which is what
+ * code adds to the clock, away from the edge of a step.
+ */
+function distance(ms, at) {
+  const [from] = [at].flat().sort((a, b) => Math.abs(ms - a) - Math.abs(ms - b));
+  const minutes = Math.round((ms - from + 103_000) / (10 * MINUTE)) * 10;
+  return minutes === 0 ? "<now>" : `<now${minutes > 0 ? "+" : ""}${minutes}min>`;
+}
+
+/**
+ * Random ids by a mark and moments by their distance from the call. What is in
+ * `fixed` stays: two runs of one release share it, so no run made it up. `at` is the
+ * time of the call, or several when the call had more than one clock.
  */
 export function withoutRunNoise(value, at, fixed = new Set()) {
-  // The recorder skips waits by moving the clock on, by days in a long suite.
-  const now = (ms) => Math.abs(ms - at) < 30 * DAY;
-  if (typeof value === "number") return value > 1e12 && now(value) ? "<now>" : value;
+  if (typeof value === "number")
+    return /^\d{13}$/.test(String(value)) && !fixed.has(String(value))
+      ? distance(value, at)
+      : value;
   if (typeof value === "string")
-    return value
-      .replace(UUID, (id) => (fixed.has(id) ? id : "<uuid>"))
-      .replace(ISO, (t) => (now(Date.parse(t)) ? "<now>" : t))
-      .replace(/\b\d{13}\b/g, (t) => (now(Number(t)) ? "<now>" : t));
+    return value.replace(MADE_UP, (text, id, iso) => {
+      if (fixed.has(text)) return text;
+      if (id) return "<uuid>";
+      return distance(iso ? Date.parse(iso) : Number(text), at);
+    });
   if (Array.isArray(value)) return value.map((v) => withoutRunNoise(v, at, fixed));
   if (value && typeof value === "object")
     return Object.fromEntries(
@@ -80,23 +100,27 @@ const same = (a, b) => differingPaths(a, b).length === 0;
 const isError = (c) => "error" in c || c.result?.isError === true;
 
 const OBSERVED = ["result", "error", "requests", "prompts"];
-const observed = (c, fixed) =>
-  withoutRunNoise(
-    sortedQueries(Object.fromEntries(OBSERVED.filter((k) => k in c).map((k) => [k, c[k]]))),
-    c.at,
-    fixed
-  );
-const uuidsOf = (c) => new Set(JSON.stringify(c).match(UUID) ?? []);
+const pick = (c) => Object.fromEntries(OBSERVED.filter((k) => k in c).map((k) => [k, c[k]]));
 
 /** A wait computed from the clock moves by milliseconds between runs. */
 const WAIT = /(wait|after)ms$/i;
+
+const nameOf = (pair) => pair.split("=")[0];
+/** Parameters by name. The values of one name keep their order, which can mean something. */
+const byName = (query) =>
+  query
+    .split("&")
+    .map((pair, i) => [nameOf(pair), i, pair])
+    .sort(([a, i], [b, j]) => (a < b ? -1 : a > b ? 1 : i - j))
+    .map(([, , pair]) => pair)
+    .join("&");
 
 /** Every URL in `value`, in its texts too, with its query in one order. */
 export function sortedQueries(value) {
   if (typeof value === "string")
     return value.replace(
       /(https?:\/\/[^\s"'<>\\?#]*)\?([^\s"'<>\\#]+)/g,
-      (_, url, query) => `${url}?${query.split("&").sort().join("&")}`
+      (_, url, query) => `${url}?${byName(query)}`
     );
   if (Array.isArray(value)) return value.map(sortedQueries);
   if (value && typeof value === "object")
@@ -168,48 +192,70 @@ export function effectsOf(x, y) {
   return { effects: EFFECTS.filter((e) => effects.has(e)), paths };
 }
 
-const queryNames = (c) =>
-  c.requests.map((r) => [...new URL(r.url).searchParams.keys()].join("&")).join("\n");
-const otherQueryOrder = (a, b) => queryNames(a) !== queryNames(b);
+/** Calls by place in their suite. A place can come twice: tests may share a name. */
+function byPlace(calls) {
+  const places = new Map();
+  for (const c of calls ?? []) {
+    let key = keyOf(c);
+    for (let n = 1; places.has(key); n++) key = `${keyOf(c)}\u0000${n}`;
+    places.set(key, c);
+  }
+  return places;
+}
 
-/** One suite of calls run on both releases, with a repeat of one side as control. */
-function compareSuite(tests, [older, newer], repeat, repeated) {
-  const at = (calls) => new Map((calls ?? []).map((c) => [keyOf(c), c]));
-  const [x, y, again] = [at(older), at(newer), at(repeat)];
-  const once = at(repeated);
+/** One suite of calls run on both releases, and once more on both as control. */
+function compareSuite(tests, runs, controls) {
+  const [x, y] = runs.map(byPlace);
+  const [x2, y2] = (controls ?? []).map(byPlace);
   const rows = [];
   for (const key of new Set([...x.keys(), ...y.keys()])) {
     const [a, b] = [x.get(key), y.get(key)];
     const any = a ?? b;
     const row = { tests, file: any.file, test: any.test, ordinal: any.ordinal, tool: any.tool };
-    if (!a || !b) rows.push({ ...row, only: a ? "older" : "newer" });
-    else if (!same(withoutRunNoise(a.input, a.at), withoutRunNoise(b.input, b.at)))
+    if (!a || !b) {
+      rows.push({ ...row, only: a ? "older" : "newer" });
+      continue;
+    }
+    // Per release: its call, what it made up, and what varies between its own two runs.
+    const [older, newer] = [
+      [a, x2?.get(key)],
+      [b, y2?.get(key)],
+    ].map(([c, again]) => {
+      const written = madeUpIn(c);
+      // Without a second run nothing is known to be made up, so all of it counts.
+      const other = again ? madeUpIn(again) : written;
+      const fixed = new Set([...written].filter((t) => other.has(t)));
+      const clean = (call) => withoutRunNoise(pick(call), call.at, fixed);
+      return {
+        input: withoutRunNoise(c.input, c.at, fixed),
+        clean: clean(c),
+        varies: again ? differingPaths(sortedQueries(clean(c)), sortedQueries(clean(again))) : [],
+      };
+    });
+    if (!same(older.input, newer.input)) {
       rows.push({ ...row, otherInput: true });
-    else {
-      const controls = once.has(key) && again.has(key) ? [once.get(key), again.get(key)] : null;
-      // A UUID that two runs of one release share is not random.
-      const [u, v] = (controls ?? [a, b]).map(uuidsOf);
-      const fixed = new Set([...u].filter((id) => v.has(id)));
-      const control = controls
-        ? differingPaths(observed(controls[0], fixed), observed(controls[1], fixed))
-        : [];
-      const [p, q] = [a, b].map((c) => without(observed(c, fixed), control));
-      const differs = effectsOf(p, q);
-      if (!differs.effects.some((e) => e.startsWith("sends_")) && otherQueryOrder(a, b)) {
+      continue;
+    }
+    const varies = [...new Set([...older.varies, ...newer.varies])];
+    const [p, q] = [older, newer].map((c) => without(sortedQueries(c.clean), varies));
+    const differs = effectsOf(p, q);
+    if (!differs.effects.some((e) => e.startsWith("sends_"))) {
+      const [r, s] = [older, newer].map((c) => without(structuredClone(c.clean), varies).requests);
+      if (!same(r, s)) {
         differs.effects.push("sends_query_in_another_order");
         differs.paths.push("$.requests");
       }
-      rows.push({
-        ...row,
-        ...differs,
-        unstable: control,
-        accepted: !isError(p),
-        sent: p.requests.length,
-        input: a.input,
-        older: p,
-        newer: q,
-      });
     }
+    rows.push({
+      ...row,
+      ...differs,
+      unstable: varies,
+      accepted: !isError(p),
+      sent: p.requests.length,
+      input: a.input,
+      older: p,
+      newer: q,
+    });
   }
   return rows;
 }
@@ -248,23 +294,28 @@ function examplesFor(rows) {
 
 /**
  * @param {object} input
- * @param {Record<string, { fromTests, toTests, repeat, tools }>} input.runs
- *   Per server: the older tests on both releases, the newer tests on both, one
- *   repeat of each release with its own tests, and `tools`, logic name -> tool names.
+ * @param {Record<string, { fromTests, toTests, repeat, tools, notes }>} input.runs
+ *   Per server: the older tests on both releases, the newer tests on both, the same
+ *   four runs again in `repeat`, `tools`, logic name -> tool names, and `notes`.
  * @param {object | null} input.comparison  release-comparison.json of the same commits.
  * @param {object | null} input.reviews  Who read each change, and what it does:
- *   { reviewer, tools: { name: { behaviour: "same" | "changed", reason, verify } } }
+ *   { from, to, author, reviewer, tools: { name: { behaviour: "same" | "changed",
+ *   reason, verify, sinceEvidence } } }. `from` and `to` are the two commits it is about.
  */
 export function compareBehaviour({ from, to, runs, comparison, reviews }) {
+  if (reviews && (reviews.from !== from.sha || reviews.to !== to.sha))
+    throw new Error("The reviews are of other commits than the two compared");
+  const reviewed = Boolean(reviews?.reviewer) && reviews.reviewer !== reviews.author;
   const listed = new Map((comparison?.tools ?? []).map((t) => [`${t.package}/${t.tool}`, t]));
   const unused = new Set(Object.keys(reviews?.tools ?? {}));
   const tools = [];
   const notes = [];
   for (const [pkg, run] of Object.entries(runs)) {
     const rows = [
-      ...compareSuite("older", run.fromTests, run.repeat[0], run.fromTests[0]),
-      ...compareSuite("newer", run.toTests, run.repeat[1], run.toTests[1]),
+      ...compareSuite("older", run.fromTests, run.repeat?.fromTests),
+      ...compareSuite("newer", run.toTests, run.repeat?.toTests),
     ];
+    notes.push(...(run.notes ?? []).map((n) => `${pkg}: ${n}`));
     const perTool = new Map();
     for (const r of rows) {
       const logic = r.tool.split("#")[1];
@@ -289,13 +340,19 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
       const verdict =
         differing.length > 0 || definitionMoved || review?.behaviour === "changed"
           ? "changed"
-          : review?.behaviour === "same" && reviews.reviewer && compared.length
+          : review?.behaviour === "same" && reviewed && compared.length
             ? "same_behaviour_shown"
             : "not_shown";
       if (review?.behaviour === "same" && verdict !== "same_behaviour_shown")
-        notes.push(`${tool}: the review says same behaviour, but the record does not support it`);
+        notes.push(
+          reviewed || differing.length || definitionMoved || !compared.length
+            ? `${tool}: the review says same behaviour, but the record does not support it`
+            : `${tool}: its author says same behaviour, and nobody else has reviewed that`
+        );
+      if (verdict === "same_behaviour_shown" && !compared.some((r) => r.accepted))
+        notes.push(`${tool}: shown the same, but no compared call was accepted`);
       const effects = tally(differing);
-      const priorEvidence = priorEvidenceOf(t?.evidence.finding, verdict);
+      const priorEvidence = priorEvidenceOf(t?.evidence.finding, verdict, review?.sinceEvidence);
       tools.push({
         package: pkg,
         tool,
@@ -314,6 +371,7 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
         reason:
           review?.reason ?? automaticReason(verdict, effects, compared.length, definitionMoved),
         ...(review?.verify ? { verify: review.verify } : {}),
+        ...(priorEvidence === "carries_over" ? { sinceEvidence: review.sinceEvidence } : {}),
         ...(review ? { reviewedBy: reviews.reviewer ?? null } : {}),
         calls: {
           compared: compared.length,
@@ -356,8 +414,12 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
       "Only calls that a release's tests or published examples make are compared. A difference in any other call is not seen.",
       "The simulated platform answers as the test author expected, which may not be how the platform answers.",
       "Requests are recorded where the code hands them to fetch. A client library with another transport is seen by its answer only.",
-      "The order of the keys in a JSON body is not compared.",
-      "Values that differ between two runs of the same release are left out of the comparison and counted as varyingByItself.",
+      "The published examples are answered with nothing, an error or a malformed page, never with real data.",
+      "The HTTP transport and its authentication are not run. A wait is seen only where an answer states it.",
+      "The order of the keys in a JSON body is not compared, nor is the order of query parameters inside an answer.",
+      "An id that a run makes up is replaced by a mark, and a moment by its distance from the call in steps of ten minutes, so a smaller shift in time is not seen.",
+      "What else differs between two runs of the same release is left out of the comparison and counted as varyingByItself. An upload body built around a random separator is one such value.",
+      "The live-evidence ledger names a definition, not the build that was tested. Evidence carries over only where a reviewer has also read what changed since the live run.",
     ],
     notes: [...new Set(notes)].sort(),
     tools,
@@ -365,10 +427,15 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
 }
 
 /** What the live evidence recorded for the older release is worth on the newer one. */
-function priorEvidenceOf(finding, verdict) {
+function priorEvidenceOf(finding, verdict, sinceEvidence) {
   if (finding === "no_live_evidence") return "none";
   const heldOnOlder = finding?.startsWith("same_definition_");
-  if (heldOnOlder) return verdict === "same_behaviour_shown" ? "carries_over" : "void";
+  if (heldOnOlder) {
+    if (verdict !== "same_behaviour_shown") return "void";
+    // The ledger ties a run to a definition, not to a build. The older release may
+    // itself behave differently from what was tested, and this did not compare that.
+    return sinceEvidence ? "carries_over" : "recorded_on_an_earlier_build";
+  }
   if (!finding) return "unknown";
   // On a build between the two: a person has to find out on which side of the change.
   if (finding.startsWith("recorded_between")) return "recorded_between";

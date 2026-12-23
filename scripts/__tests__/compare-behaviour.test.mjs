@@ -1,7 +1,15 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   compareBehaviour,
@@ -46,24 +54,35 @@ const listed = (extra = {}) => ({
   ...extra,
 });
 
-/** One tool: `older` and `newer` are its calls in the two releases. */
-function compare(older, newer, { tool = {}, review, reviewer = "R", repeat, ...extra } = {}) {
+const FROM = "a".repeat(40);
+const TO = "b".repeat(40);
+/** One tool: `older` and `newer` are its calls in the two releases, `repeat` those of the second run. */
+function compare(older, newer, { tool = {}, review, repeat, ...extra } = {}) {
+  const again = repeat ?? [older, newer];
   return compareBehaviour({
-    from: { ref: "old", sha: "a".repeat(40) },
-    to: { ref: "new", sha: "b".repeat(40) },
+    from: { ref: "old", sha: FROM },
+    to: { ref: "new", sha: TO },
     runs: {
       "alpha-mcp": {
         tools: { writeLogic: ["alpha_write"] },
         fromTests: [older, newer],
         toTests: [older, newer],
-        repeat: repeat ?? [older, newer],
+        repeat: { fromTests: again, toTests: again },
       },
     },
     comparison: { tools: [listed(tool)] },
-    reviews: review ? { reviewer, tools: { alpha_write: review } } : null,
+    reviews: review ? reviewsOf({ alpha_write: review }) : null,
     ...extra,
   });
 }
+const reviewsOf = (tools, extra = {}) => ({
+  from: FROM,
+  to: TO,
+  author: "A",
+  reviewer: "R",
+  tools,
+  ...extra,
+});
 const SAME = { behaviour: "same", reason: "read the change" };
 const only = (report) => report.tools[0];
 
@@ -78,17 +97,53 @@ describe("the verdict", () => {
     expect(tool.reason).toMatch(/does not show that the behaviour is the same/);
   });
 
-  it("needs both equal calls and a named reviewer to carry evidence over", () => {
+  it("needs equal calls and a reviewer who is not the author", () => {
     expect(only(compare([call()], [call()], { review: SAME }))).toMatchObject({
       verdict: "same_behaviour_shown",
-      needsRenewedVerification: false,
-      priorEvidence: "carries_over",
       reviewedBy: "R",
     });
-    expect(only(compare([call()], [call()], { review: SAME, reviewer: "" })).verdict).toBe(
-      "not_shown"
-    );
+    for (const reviewer of ["", undefined, "A"]) {
+      const reviews = reviewsOf({ alpha_write: SAME }, { reviewer });
+      const report = compare([call()], [call()], { reviews });
+      expect(only(report).verdict).toBe("not_shown");
+      expect(report.notes[0]).toMatch(/nobody else has reviewed that/);
+    }
     expect(only(compare([], [], { review: SAME })).verdict).toBe("not_shown");
+  });
+
+  it("does not let evidence from an unknown older build stand", () => {
+    // The ledger ties a live run to a definition; the older release may already
+    // behave differently from the build that was tested.
+    expect(only(compare([call()], [call()], { review: SAME }))).toMatchObject({
+      verdict: "same_behaviour_shown",
+      priorEvidence: "recorded_on_an_earlier_build",
+      needsRenewedVerification: true,
+    });
+    const review = { ...SAME, sinceEvidence: "run on this commit" };
+    expect(only(compare([call()], [call()], { review }))).toMatchObject({
+      priorEvidence: "carries_over",
+      needsRenewedVerification: false,
+      sinceEvidence: "run on this commit",
+    });
+    // And not against a difference.
+    expect(only(compare([call()], [call({ result: 1 })], { review }))).toMatchObject({
+      priorEvidence: "void",
+      needsRenewedVerification: true,
+    });
+  });
+
+  it("refuses reviews of other commits", () => {
+    for (const extra of [{ from: TO }, { to: FROM }, { from: undefined }])
+      expect(() =>
+        compare([call()], [call()], { reviews: reviewsOf({ alpha_write: SAME }, extra) })
+      ).toThrow(/other commits/);
+  });
+
+  it("says when what was shown the same was never accepted", () => {
+    const failed = [call({ result: undefined, error: { message: "no" } })];
+    expect(compare(failed, failed, { review: SAME }).notes).toEqual([
+      "alpha_write: shown the same, but no compared call was accepted",
+    ]);
   });
 
   it.each([
@@ -124,7 +179,7 @@ describe("the verdict", () => {
 
   it.each([
     ["no_live_evidence", "none", "none"],
-    ["same_definition_no_change_detected", "carries_over", "void"],
+    ["same_definition_no_change_detected", "recorded_on_an_earlier_build", "void"],
     ["already_out_of_date_before", "already_out_of_date", "already_out_of_date"],
     ["definition_no_longer_matches", "void", "void"],
     ["recorded_between_and_code_changed", "recorded_between", "recorded_between"],
@@ -143,7 +198,7 @@ describe("the verdict", () => {
   });
 
   it("names a review of a tool that was not compared", () => {
-    const reviews = { reviewer: "R", tools: { gone: SAME } };
+    const reviews = reviewsOf({ gone: SAME });
     expect(compare([call()], [call()], { reviews }).notes).toContain(
       "The review names gone, which was not compared"
     );
@@ -188,6 +243,13 @@ describe("which calls count", () => {
   it("counts a call through the server for the tool it names", () => {
     const served = call({ tool: "server#alpha_write" });
     expect(only(compare([served], [served])).calls.compared).toBe(2);
+  });
+});
+
+describe("calls at the same place", () => {
+  it("compares each, when two tests share a name", () => {
+    const twice = (n) => [call({ result: { n } }), call()];
+    expect(only(compare(twice(1), twice(2))).calls).toMatchObject({ compared: 4, differing: 2 });
   });
 });
 
@@ -244,6 +306,15 @@ describe("what differs", () => {
     expect(only(compare(get("a=1&b=2"), get("a=1&b=3"))).effects).toEqual({
       sends_other_content: 2,
     });
+    // The values of one name keep their order.
+    expect(only(compare(get("f=1&f=2"), get("f=2&f=1"))).effects).toEqual({
+      sends_other_content: 2,
+    });
+    const batch = (url) => [call({ requests: [request({ body: { url } })] })];
+    expect(
+      only(compare(batch("https://a.example/?a=1&b=2"), batch("https://a.example/?b=2&a=1")))
+        .effects
+    ).toEqual({ sends_query_in_another_order: 2 });
     expect(sortedQueries("GET https://a.example/x?b=2&a=1 failed")).toBe(
       "GET https://a.example/x?a=1&b=2 failed"
     );
@@ -252,29 +323,57 @@ describe("what differs", () => {
 
 describe("noise of the run", () => {
   const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
-  it("hides random ids and the moment of the run, and nothing else", () => {
+  const id = (n) => ID.replace("0f", `${n}f`);
+  const DAY = 86_400_000;
+  const answer = (result, at = NOW) => [call({ result, at })];
+
+  it("replaces random ids, and moments by their distance from the call", () => {
     expect(withoutRunNoise(`x ${ID}`, NOW)).toBe("x <uuid>");
-    expect(withoutRunNoise(ID, NOW, new Set([ID]))).toBe(ID);
     expect(withoutRunNoise([NOW + 5, "2026-01-10T00:00:01Z", String(NOW)], NOW)).toEqual([
       "<now>",
       "<now>",
       "<now>",
     ]);
-    const fixed = [5, "2020-01-01T00:00:00Z", "2026-01-10", "1234567890123"];
-    expect(withoutRunNoise(fixed, NOW)).toEqual(fixed);
+    expect(withoutRunNoise([NOW - 7 * DAY, "2026-01-10T00:30:00Z"], NOW)).toEqual([
+      "<now-10080min>",
+      "<now+30min>",
+    ]);
+    expect(withoutRunNoise([NOW, NOW - 7 * DAY], [NOW - 3 * DAY, NOW])).toEqual([
+      "<now>",
+      "<now-5760min>",
+    ]);
+    const fixed = [ID, "2020-01-01T00:00:00Z", String(NOW)];
+    expect(withoutRunNoise([...fixed, NOW], NOW, new Set(fixed))).toEqual([...fixed, NOW]);
+    expect(withoutRunNoise([5, "2026-01-10"], NOW)).toEqual([5, "2026-01-10"]);
     expect(withoutRunNoise({ waitMs: 59_990, limit: 59_990 }, NOW)).toEqual({
       waitMs: 60_000,
       limit: 59_990,
     });
   });
 
-  it("sees another entity id even when it is a UUID", () => {
-    const at = (id) => [call({ result: { id } })];
-    const next = ID.replace("0f", "1f");
-    expect(only(compare(at(ID), at(next))).calls.differing).toBe(2);
-    // Each run of one release makes a new one: random.
-    const repeat = [at(ID.replace("0f", "2f")), at(ID.replace("0f", "3f"))];
-    expect(only(compare(at(ID), at(next), { repeat })).calls.differing).toBe(0);
+  it("sees a period that starts at another distance, in runs at other times", () => {
+    const start = (days, at) => answer({ since: new Date(at - days * DAY).toISOString() }, at);
+    const repeat = (days) => [start(7, NOW + 5e6), start(days, NOW + 6e6)];
+    const calls = (days) =>
+      only(compare(start(7, NOW), start(days, NOW + 4e6), { repeat: repeat(days) })).calls;
+    expect(calls(7)).toMatchObject({ differing: 0, varyingByItself: 0 });
+    expect(calls(28).differing).toBe(2);
+  });
+
+  it("tells a random id from a constant one, by the second run of each release", () => {
+    const differing = (older, newer, older2, newer2) =>
+      only(compare(answer(older), answer(newer), { repeat: [answer(older2), answer(newer2)] }))
+        .calls.differing;
+    expect(differing(id(1), id(2), id(3), id(4))).toBe(0);
+    expect(differing(id(1), id(2), id(1), id(2))).toBe(2);
+    // Random before, constant now.
+    expect(differing(id(1), id(2), id(3), id(2))).toBe(2);
+  });
+
+  it("hides nothing when there is no second run", () => {
+    expect(only(compare(answer(id(1)), answer(id(2)), { repeat: [[], []] })).calls.differing).toBe(
+      2
+    );
   });
 });
 
@@ -361,6 +460,35 @@ describe("the recorder", () => {
         },
         { error: { error: "RangeError", message: "too much" }, requests: [] },
       ]);
+      const form = new globalThis.FormData();
+      form.append("name", "n");
+      form.append("file", new globalThis.File(["abc"], "a.png", { type: "image/png" }));
+      const upload = globalThis.__recordTool("v#vLogic", async () => {
+        await globalThis.fetch("https://c.example/", { method: "POST", body: form });
+        const body = new Uint8Array(1000);
+        await globalThis.fetch("https://c.example/", { method: "PUT", body, redirect: "manual" });
+        await globalThis.fetch(
+          new globalThis.Request("https://c.example/", { method: "POST", body: '{"c":1}' })
+        );
+      });
+      await upload({}, {}, {});
+      const sent = recorded().find((c) => c.tool === "v#vLogic").requests;
+      expect(sent[0].body).toEqual([
+        ["name", "n"],
+        [
+          "file",
+          {
+            "<file>": "a.png",
+            type: "image/png",
+            content: expect.stringMatching(/^<3 bytes, sha256 ba7816bf/),
+          },
+        ],
+      ]);
+      expect(sent[1]).toMatchObject({
+        body: expect.stringMatching(/^<1000 bytes, sha256 /),
+        options: { redirect: "manual" },
+      });
+      expect(sent[2]).toMatchObject({ method: "POST", body: { "<json>": { c: 1 } } });
       expect(plain({ a: undefined, b: 1n, c: new Map([[1, NaN]]), d: [undefined] })).toEqual({
         b: "<1n>",
         c: { "<map>": [[1, "<NaN>"]] },
@@ -378,13 +506,99 @@ describe("the command", () => {
     spawnSync(process.execPath, ["scripts/generate/compare-behaviour.mjs", ...args], {
       encoding: "utf8",
     });
+  const dir = mkdtempSync(join(tmpdir(), "compare-behaviour-test-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** A built checkout with one server and one tool, of which `answer` is what it does. */
+  function checkout(name, answer) {
+    const root = join(dir, name);
+    const write = (path, text) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    };
+    const git = (...args) =>
+      spawnSync(
+        "git",
+        [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@localhost",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd: root, encoding: "utf8" }
+      );
+    const P = "packages/alpha-mcp";
+    write(".gitignore", "node_modules\ndist\n");
+    write(
+      `${P}/src/mcp-server/tools/definitions/read.tool.ts`,
+      `export async function readLogic(input: { id: string }) { ${answer} }`
+    );
+    write(
+      `${P}/tests/read.test.ts`,
+      `import { expect, it, vi } from "vitest";
+       import { readLogic } from "../src/mcp-server/tools/definitions/read.tool.js";
+       it("reads", async () => {
+         vi.stubGlobal("fetch", async () => new Response("{}"));
+         await readLogic({ id: "1" });
+         expect(1).toBe(2);
+       });`
+    );
+    write(`${P}/tests/broken.test.ts`, `import { readLogic } from "./gone.js"; readLogic();`);
+    write(
+      `${P}/dist/mcp-server/tools/index.js`,
+      `export const allTools = [{ name: "alpha_read", logic: async function readLogic() {} }];`
+    );
+    write(`${P}/dist/package.json`, `{ "type": "module" }`);
+    symlinkSync(join(process.cwd(), "node_modules"), join(root, P, "node_modules"));
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "x");
+    return {
+      root,
+      sha: git("rev-parse", "HEAD").stdout.trim(),
+      status: () => git("status", "-s").stdout,
+    };
+  }
+
   it("fails without its arguments, and on something that is not a checkout", () => {
     expect(cli()).toMatchObject({ status: 1, stderr: expect.stringContaining("Usage") });
-    const dir = mkdtempSync(join(tmpdir(), "compare-behaviour-test-"));
-    try {
-      expect(cli("--from-dir", dir, "--to-dir", dir, "--out", dir).status).toBe(1);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(cli("--from-dir", dir, "--to-dir", dir, "--out", dir).status).toBe(1);
   });
+
+  it("records two checkouts, says what did not run, and refuses other traces and reviews", () => {
+    const send = (path) =>
+      `await fetch("https://api.example.com/${path}/" + input.id); return { id: input.id };`;
+    const [a, b] = [checkout("a", send("v1")), checkout("b", send("v2"))];
+    const [out, traces] = [join(dir, "out"), join(dir, "traces")];
+    const reviews = join(dir, "reviews.json");
+    const args = ["--from-dir", a.root, "--to-dir", b.root, "--out", out, "--traces", traces];
+    const first = cli(...args);
+    expect(first.stderr).toContain("Wrote");
+    const report = JSON.parse(readFileSync(join(out, "behaviour-comparison.json"), "utf8"));
+    expect(report.tools).toMatchObject([
+      {
+        tool: "alpha_read",
+        verdict: "changed",
+        calls: { compared: 2, differing: 2 },
+        effects: { sends_other_content: 2 },
+      },
+    ]);
+    expect(report.notes).toContain(
+      "alpha-mcp: it has no wire test kit, so its published examples were not called"
+    );
+    expect(report.notes).toContain("alpha-mcp: no test ran in tests/broken.test.ts (old-old)");
+    expect([a.status(), b.status()]).toEqual(["", ""]);
+
+    writeFileSync(reviews, JSON.stringify(reviewsOf({}, { from: a.sha, to: a.sha })));
+    expect(cli(...args, "--reviews", reviews).stderr).toMatch(/other commits/);
+    const kept = join(traces, "alpha-mcp.json");
+    const trace = JSON.parse(readFileSync(kept, "utf8"));
+    writeFileSync(kept, JSON.stringify({ ...trace, recorder: "older" }));
+    expect(cli(...args).stderr).toMatch(/another version of this script/);
+    writeFileSync(kept, JSON.stringify({ ...trace, from: b.sha }));
+    expect(cli(...args).stderr).toMatch(/other commits/);
+  }, 120_000);
 });

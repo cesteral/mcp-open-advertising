@@ -28,12 +28,26 @@ export function renderBehaviour(report) {
       `## ${title}`,
       "",
       markdownTable(
-        ["Tool", "Verdict", "Live evidence", "Calls compared", "Differing", "What differs", "Why"],
+        [
+          "Tool",
+          "Verdict",
+          "Live evidence",
+          "Calls compared",
+          "Accepted",
+          "Not comparable",
+          "Vary by themselves",
+          "Differing",
+          "What differs",
+          "Why",
+        ],
         tools.map((t) => [
           tick(t.tool),
           words(t.verdict),
-          words(t.liveEvidence ?? "unknown"),
+          words(t.priorEvidence),
           String(t.calls.compared),
+          String(t.calls.acceptedByOlder),
+          String(t.calls.inOneReleaseOnly + t.calls.withOtherInput),
+          String(t.calls.varyingByItself),
           String(t.calls.differing),
           Object.entries(t.effects)
             .map(([e, n]) => `${words(e)} (${n})`)

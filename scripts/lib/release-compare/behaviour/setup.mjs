@@ -7,6 +7,7 @@
 // stubbed is refused here.
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { Buffer } from "node:buffer";
 import { beforeEach, expect } from "vitest";
@@ -15,11 +16,16 @@ const out = process.env.BEHAVIOUR_OUT;
 const calls = new AsyncLocalStorage();
 
 const realFetch = globalThis.fetch;
-globalThis.fetch = async (input) => {
+globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" ? input : (input.url ?? input.href ?? input));
   // Some suites start a server on this machine.
-  if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return realFetch(input);
+  if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return realFetch(input, init);
   throw new TypeError("fetch failed: compare-behaviour allows no network");
+};
+
+const bytes = (value) => {
+  const data = Buffer.from(value);
+  return `<${data.length} bytes, sha256 ${createHash("sha256").update(data).digest("hex")}>`;
 };
 
 /** Plain, comparable data; what JSON cannot hold is named instead of dropped. */
@@ -30,8 +36,7 @@ export function plain(value, depth = 0, seen = new Set()) {
   if (typeof value === "bigint") return `<${value}n>`;
   if (typeof value === "function") return "<function>";
   if (typeof value === "symbol") return "<symbol>";
-  if (value instanceof Uint8Array || value instanceof ArrayBuffer)
-    return `<bytes ${Buffer.from(value).toString("base64").slice(0, 400)}>`;
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer) return bytes(value);
   if (value instanceof Date) return value.toISOString();
   if (seen.has(value) || depth > 40) return "<repeated>";
   const inside = new Set(seen).add(value);
@@ -51,18 +56,30 @@ export function plain(value, depth = 0, seen = new Set()) {
   );
 }
 
+/** A request body as data. A stream is named, not read: reading it would use it up. */
+async function bodyOf(body) {
+  if (body instanceof globalThis.ReadableStream) return "<stream>";
+  if (body instanceof globalThis.Blob)
+    return {
+      "<file>": body.name ?? null,
+      type: body.type,
+      content: bytes(await body.arrayBuffer()),
+    };
+  if (body instanceof globalThis.FormData)
+    return Promise.all([...body.entries()].map(async ([k, v]) => [k, await bodyOf(v)]));
+  if (body instanceof URLSearchParams) return String(body);
+  return body;
+}
+
 async function requestOf(input, init) {
   const isRequest = typeof input === "object" && "headers" in input;
   const headers = new globalThis.Headers(init?.headers ?? (isRequest ? input.headers : undefined));
-  let body = init?.body;
-  if (body instanceof globalThis.FormData)
-    body = await Promise.all(
-      [...body.entries()].map(async ([k, v]) => [
-        k,
-        typeof v === "string" ? v : new Uint8Array(await v.arrayBuffer()),
-      ])
-    );
-  else if (body instanceof URLSearchParams) body = String(body);
+  let body = await bodyOf(init?.body);
+  if (body === undefined && isRequest && input.body)
+    body = await input
+      .clone()
+      .text()
+      .catch(() => "<body already read>");
   if (typeof body === "string") {
     try {
       body = { "<json>": JSON.parse(body) };
@@ -70,11 +87,16 @@ async function requestOf(input, init) {
       // Kept as text.
     }
   }
+  const options = Object.fromEntries(
+    Object.entries(init ?? {}).filter(([k]) => !["method", "headers", "body", "signal"].includes(k))
+  );
+  if (isRequest) options.redirect ??= input.redirect;
   return plain({
     method: (init?.method ?? (isRequest ? input.method : "GET")).toUpperCase(),
     url: typeof input === "string" ? input : (input.url ?? input.href),
     headers: Object.fromEntries(headers.entries()),
     body,
+    ...(Object.keys(options).length ? { options } : {}),
   });
 }
 
@@ -122,7 +144,8 @@ export async function record({ tool, input, contexts = [] }, fn) {
     file: testPath.replace(/^.*\/tests\//, ""),
     test: currentTestName ?? "<outside a test>",
     ordinal: ordinal++,
-    at: Date.now(),
+    // The published examples move Date.now() on past waits, but not new Date().
+    at: [Date.now(), new Date().getTime()],
     tool,
     input: plain(input),
   };

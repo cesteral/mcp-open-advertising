@@ -1229,6 +1229,7 @@ describe("what the summary says in its later sections", () => {
   it("does not take a guide beside the deployment files for one of them", () => {
     expect(fileKind("terraform/README.md")).toBe("documentation");
     expect(fileKind("packages/alpha-mcp/tests/README.md")).toBe("test");
+    expect(fileKind("packages/alpha-mcp/LICENSE.md")).toBe("published_metadata");
   });
 });
 
