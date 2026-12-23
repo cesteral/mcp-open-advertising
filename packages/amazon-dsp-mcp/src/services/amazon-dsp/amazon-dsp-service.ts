@@ -89,6 +89,9 @@ export function extractAssetUploadUrl(response: Record<string, unknown>): string
   );
 }
 
+/** Pages {@link AmazonDspService.getEntitiesByIds} follows before it gives up. */
+const MAX_ID_QUERY_PAGES = 5;
+
 function throwIssues(op: string, issues: UnifiedPayloadIssue[]): void {
   if (issues.length === 0) return;
   throw new McpError(
@@ -354,9 +357,11 @@ export class AmazonDspService {
   }
 
   /**
-   * The current entities of many ids in ONE `query/{resource}`, keyed by id: the
-   * read behind a bulk dry run's `projectedRows` (#514). An id Amazon does not
-   * return is absent from the map. At most `unified.maxResults` ids.
+   * The current entities of many ids in one `query/{resource}`, keyed by id: the
+   * read behind a bulk dry run's `projectedRows` (#514). At most
+   * `unified.maxResults` ids. A page may be short or empty and still carry a
+   * `nextToken`, so the query is followed until every id is found or the pages
+   * end; only then is an id absent from the map one Amazon does not return.
    */
   async getEntitiesByIds(
     entityType: AmazonDspEntityType,
@@ -367,25 +372,36 @@ export class AmazonDspService {
     const contract = getEntityContract(entityType);
     const { resource, idField } = contract.unified;
     unsupported(contract.getUnsupportedReason, `Reading a ${entityType} by ID`);
-    const { item: body, issues } = buildQueryBody(
-      getCanonicalEntityType(entityType),
-      { ids: entityIds, maxResults: entityIds.length },
-      accountId
+    const found = new Map<string, AmazonDspUnifiedEntity>();
+    let nextToken: string | undefined;
+    for (let page = 0; page < MAX_ID_QUERY_PAGES; page++) {
+      const { item: body, issues } = buildQueryBody(
+        getCanonicalEntityType(entityType),
+        { ids: entityIds, maxResults: entityIds.length, nextToken },
+        accountId
+      );
+      throwIssues("query", issues);
+      await this.rateLimiter.consume("amazon_dsp:read");
+      const result = (await this.unifiedPost(
+        unifiedEntityPath("query", resource),
+        body,
+        accountId,
+        context,
+        // A query reads; it writes nothing.
+        { readOnly: true }
+      )) as Record<string, unknown> | undefined;
+      const list = Array.isArray(result?.[resource])
+        ? (result[resource] as AmazonDspUnifiedEntity[])
+        : [];
+      for (const e of list) found.set(String(e?.[idField]), e);
+      nextToken =
+        typeof result?.nextToken === "string" && result.nextToken ? result.nextToken : undefined;
+      if (!nextToken || entityIds.every((id) => found.has(id))) return found;
+    }
+    throw new McpError(
+      JsonRpcErrorCode.ServiceUnavailable,
+      `Amazon DSP did not finish answering the ${resource} query within ${MAX_ID_QUERY_PAGES} pages`
     );
-    throwIssues("query", issues);
-    await this.rateLimiter.consume("amazon_dsp:read");
-    const result = (await this.unifiedPost(
-      unifiedEntityPath("query", resource),
-      body,
-      accountId,
-      context,
-      // A query reads; it writes nothing.
-      { readOnly: true }
-    )) as Record<string, unknown> | undefined;
-    const list = Array.isArray(result?.[resource])
-      ? (result[resource] as AmazonDspUnifiedEntity[])
-      : [];
-    return new Map(list.map((e) => [String(e?.[idField]), e]));
   }
 
   // ─── Unified entity writes ──────────────────────────────────────

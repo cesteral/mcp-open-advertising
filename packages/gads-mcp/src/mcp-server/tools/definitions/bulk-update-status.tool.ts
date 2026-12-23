@@ -9,6 +9,7 @@ import {
   getStatusCapableEntityTypeEnum,
   type GAdsEntityType,
 } from "../utils/entity-mapping.js";
+import { isStatusEntityId } from "../../../services/gads/gads-service.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import {
   BulkProjectedRowSchema,
@@ -168,7 +169,7 @@ export async function bulkUpdateStatusLogic(
     const { gadsService } = resolveSessionServices(sdkContext);
     const entityType = input.entityType as GAdsEntityType;
     const read = batchedEntityReader({
-      ids: input.entityIds.filter((id) => id.trim()),
+      ids: input.entityIds.filter((id, i) => entityIdErrors(input.entityType, id, i).length === 0),
       size: MAX_ENTITIES,
       readChunk: (ids) => gadsService.readStatuses(entityType, input.customerId, ids, context),
       label: getEntityConfig(entityType).gaqlResource,
@@ -176,7 +177,7 @@ export async function bulkUpdateStatusLogic(
     const { projectedRows, readErrors } = await projectBulkRows(
       input.entityIds.map((id, i) => ({
         entityId: id,
-        invalid: entityIdErrors(id, i)[0]?.message,
+        invalid: entityIdErrors(input.entityType, id, i)[0]?.message,
         errorField: `entityIds.${i}`,
         read: async () =>
           buildReadChangedValues({ status: await read(id) }, { status: input.status }, ["status"]),
@@ -275,12 +276,12 @@ export async function bulkUpdateStatusLogic(
   });
 }
 
-function entityIdErrors(id: string, i: number): DryRunValidationError[] {
-  if (id && id.trim().length > 0) return [];
+function entityIdErrors(entityType: string, id: string, i: number): DryRunValidationError[] {
+  if (isStatusEntityId(entityType as GAdsEntityType, id)) return [];
   return [
     {
       code: "INVALID_ENTITY_ID",
-      message: `entityIds[${i}] must be a non-empty entity ID`,
+      message: `entityIds[${i}] is not a valid ${entityType} ID: "${id}"`,
       field: `entityIds.${i}`,
     },
   ];
@@ -288,7 +289,7 @@ function entityIdErrors(id: string, i: number): DryRunValidationError[] {
 
 /**
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
- * entity ID must be non-empty) and projects the would-be effect (an N-entity
+ * entity ID must have its type's form) and projects the would-be effect (an N-entity
  * status change to one target status). Google Ads has no native bulk validate
  * for this path, so both axes are symbolic. Pure (no I/O): `readErrors` carries
  * what the read found.
@@ -298,7 +299,7 @@ function buildBulkEffectDryRun(
   readErrors: DryRunValidationError[]
 ): EffectDryRunResult {
   const validationErrors: DryRunValidationError[] = [
-    ...input.entityIds.flatMap(entityIdErrors),
+    ...input.entityIds.flatMap((id, i) => entityIdErrors(input.entityType, id, i)),
     ...readErrors,
   ];
 

@@ -1203,6 +1203,40 @@ describe("gads_bulk_update_status → customers.<collection>.mutate", () => {
   });
 });
 
+describe("gads_bulk_update_status dry_run with a malformed id", () => {
+  it("fails that row only and still reads the others", async () => {
+    routeSearch([{ campaign: { id: "5", status: "ENABLED" } }]);
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        entityType: "campaign",
+        customerId: CID,
+        entityIds: ["5", "777~1"],
+        status: "PAUSED",
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    // basis: GAQL `campaign.id` and `campaign.status` are selectable
+    // (https://developers.google.com/google-ads/api/fields/v26/campaign).
+    expect(apiRequests().map((r) => (r.body as { query: string }).query)).toEqual([
+      "SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id IN (5)",
+    ]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "5",
+        projected: true,
+        changed: [{ field: "status", previous: "ENABLED", new: "PAUSED" }],
+      },
+      { index: 1, entityId: "777~1", projected: true, error: expect.stringContaining("777~1") },
+    ]);
+    expect(out.dryRun?.validationErrors).toEqual([
+      expect.objectContaining({ code: "INVALID_ENTITY_ID", field: "entityIds.1" }),
+    ]);
+  });
+});
+
 describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (update)", () => {
   it("writes only the changed bid field, masked by updateMask", async () => {
     routeSearch([{ adGroup: { id: "777", name: "AG", cpcBidMicros: "1000000" } }]);

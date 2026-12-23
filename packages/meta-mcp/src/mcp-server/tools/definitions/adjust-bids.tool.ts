@@ -49,7 +49,9 @@ const TOOL_TITLE = "Meta Ads Bid Adjustment";
 const TOOL_DESCRIPTION = `Batch adjust ad set bid amounts with safe read-modify-write.
 
 Reads current bids, applies new values, and reports previous/new amounts (each applied row's
-\`changed\`). Preview change reads them too and lists each change under \`projectedRows\`.
+\`changed\`). Preview change reads them too and lists each change under \`projectedRows\`:
+one read per ad set, on the same rate limit as the update, so a large batch can need a pause before it
+is applied.
 Amounts are in cents (100 = $1.00 USD).
 
 **Gotchas:**

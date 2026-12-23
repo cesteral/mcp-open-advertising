@@ -607,6 +607,37 @@ describe("meta_bulk_update_entities → POST /{id} per item", () => {
     expect(out.dryRun?.wouldSucceed).toBe(false);
   });
 
+  it("an item sent with validate_only changes nothing, on a dry run and a real call", async () => {
+    // basis: Marketing API `execution_options` — `validate_only` runs the
+    // validation rules and performs no mutation.
+    const input = {
+      entityType: "adSet",
+      items: [
+        {
+          entityId: "120200000000002",
+          data: { daily_budget: 4000, execution_options: ["validate_only"] },
+        },
+      ],
+    };
+    stub.route({
+      method: "GET",
+      path: /\/120200000000002$/,
+      response: { id: "120200000000002", daily_budget: "3000" },
+    });
+    const preview = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({ ...input, dry_run: true }),
+      ctx,
+      sdk
+    );
+    expect(preview.projectedRows?.[0]?.changed).toEqual([]);
+    const real = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse(input),
+      ctx,
+      sdk
+    );
+    expect(real.results[0]).toMatchObject({ success: true, changed: [] });
+  });
+
   it("dry_run with no entityType reads only name and status", async () => {
     stub.route({
       method: "GET",

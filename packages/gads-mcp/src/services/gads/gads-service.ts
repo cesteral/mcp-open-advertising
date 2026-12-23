@@ -225,6 +225,16 @@ export function decodeGaqlCursor(cursor: string | undefined): GaqlCursor {
  * Read operations use GAQL via POST /customers/{customerId}/googleAds:search
  * Write operations use POST /customers/{customerId}/{resources}:mutate
  */
+/** An ad or keyword is named by `{adGroupId}~{id}`: its own id is unique only in its ad group. */
+function hasCompositeId(entityType: GAdsEntityType): boolean {
+  return entityType === "ad" || entityType === "keyword";
+}
+
+/** Whether `id` has the form {@link GAdsService.readStatuses} takes for this entity type. */
+export function isStatusEntityId(entityType: GAdsEntityType, id: string): boolean {
+  return (hasCompositeId(entityType) ? /^\d+~\d+$/ : /^\d+$/).test(id);
+}
+
 export class GAdsService {
   constructor(
     private readonly logger: Logger,
@@ -740,11 +750,10 @@ export class GAdsService {
   ): Promise<Map<string, unknown>> {
     const { gaqlResource, idField, statusField } = getEntityConfig(entityType);
     if (!statusField) throw new Error(`readStatuses: ${entityType} has no status field`);
-    const composite = entityType === "ad" || entityType === "keyword";
-    const form = composite ? /^\d+~\d+$/ : /^\d+$/;
-    if (entityIds.some((id) => !form.test(id))) {
+    if (entityIds.some((id) => !isStatusEntityId(entityType, id))) {
       throw new Error("readStatuses: malformed entity id");
     }
+    const composite = hasCompositeId(entityType);
     const parts = entityIds.map((id) => id.split("~"));
     const list = (n: number) => [...new Set(parts.map((p) => p.at(n)!))].join(", ");
     const fields = [...(composite ? ["ad_group.id"] : []), idField, statusField];

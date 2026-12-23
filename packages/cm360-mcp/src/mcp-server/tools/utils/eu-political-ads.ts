@@ -10,14 +10,17 @@
  * "Optional". So a create without it is WARNED about, never refused, and the
  * value is never filled in: it is a declaration only the advertiser can make.
  *
- * The warning is text only. It never enters `validationErrors`, where a
- * governance consumer may read any entry as blocking.
+ * On a create's dry run the warning is in the response text only: it never enters
+ * `validationErrors`, where a governance consumer may read any entry as
+ * blocking. `cm360_validate_entity` lists it as an issue of severity `warning`.
  */
 
 const EU_POLITICAL_ADS_FIELD = "euPoliticalAdsDeclaration";
 
+const DECLARATIONS = ["CONTAINS_EU_POLITICAL_ADS", "DOES_NOT_CONTAIN_EU_POLITICAL_ADS"];
+
 const EU_POLITICAL_ADS_WARNING =
-  "`euPoliticalAdsDeclaration` is not set. Google's v5 release notes require it when a campaign is " +
+  "`euPoliticalAdsDeclaration` is not set to one of its two values. Google's v5 release notes require it when a campaign is " +
   "created, so Campaign Manager 360 may refuse this create. Ask the advertiser which applies and " +
   "send CONTAINS_EU_POLITICAL_ADS or DOES_NOT_CONTAIN_EU_POLITICAL_ADS; do not guess it.";
 
@@ -26,7 +29,8 @@ export function missingEuPoliticalAdsDeclaration(
   entityType: string,
   data: Record<string, unknown> | undefined
 ): { field: string; message: string } | undefined {
-  if (entityType !== "campaign" || data?.[EU_POLITICAL_ADS_FIELD]) return undefined;
+  if (entityType !== "campaign") return undefined;
+  if (DECLARATIONS.some((value) => value === data?.[EU_POLITICAL_ADS_FIELD])) return undefined;
   return { field: EU_POLITICAL_ADS_FIELD, message: EU_POLITICAL_ADS_WARNING };
 }
 

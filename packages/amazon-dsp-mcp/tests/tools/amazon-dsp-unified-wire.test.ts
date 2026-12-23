@@ -1015,6 +1015,59 @@ describe("bulk dry runs read the batch with one query (#514)", () => {
     expect(() => AdjustBidsOutputSchema.parse(out)).not.toThrow();
   });
 
+  it.each([
+    ["short", [{ campaignId: "c-1", state: "ENABLED" }]],
+    ["empty", []],
+  ])("follows nextToken past a %s page before calling an id missing", async (_l, first) => {
+    // basis: DSPQueryCampaignRequest.nextToken / DSPCampaignSuccessResponse.nextToken.
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: "/adsApi/v1/query/campaigns",
+      response: (req: WireRequest) =>
+        (req.body as { nextToken?: string }).nextToken === "page-2"
+          ? { campaigns: ["c-1", "c-2"].map((campaignId) => ({ campaignId, state: "ENABLED" })) }
+          : { campaigns: first, nextToken: "page-2" },
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        ...base,
+        entityType: "order",
+        entityIds: ["c-1", "c-2"],
+        operationStatus: "PAUSED",
+      }),
+      ctx,
+      sdk as any
+    );
+    expect(apiRequests().map((r) => (r.body as { nextToken?: string }).nextToken)).toEqual([
+      undefined,
+      "page-2",
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(true);
+    expect(out.projectedRows?.map((row) => row.changed?.length)).toEqual([1, 1]);
+  });
+
+  it("pages that never end are a failed read, not a missing entity", async () => {
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: "/adsApi/v1/query/campaigns",
+      response: { campaigns: [], nextToken: "again" },
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        ...base,
+        entityType: "order",
+        entityIds: ["c-1"],
+        operationStatus: "PAUSED",
+      }),
+      ctx,
+      sdk as any
+    );
+    expect(apiRequests()).toHaveLength(5);
+    expect(out.projectedRows?.[0]?.error).toContain("did not finish answering");
+  });
+
   it("a query Amazon refuses fails the dry run on every row, after one request", async () => {
     stub.route({
       method: "POST",

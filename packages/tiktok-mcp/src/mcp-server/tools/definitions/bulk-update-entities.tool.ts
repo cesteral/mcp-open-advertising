@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { adUpdateShapeErrors } from "../../../services/tiktok/tiktok-service.js";
 import {
   assertTikTokBulkCapacity,
   tiktokBulkBuckets,
@@ -172,7 +173,7 @@ function writtenFields(entityType: TikTokEntityType, data: unknown): string[] {
 }
 
 /** What is structurally wrong with one item; such an item is not read. */
-function itemErrors(item: BulkUpdateItem, i: number): DryRunValidationError[] {
+function itemErrors(entityType: string, item: BulkUpdateItem, i: number): DryRunValidationError[] {
   const errors: DryRunValidationError[] = [];
   if (!item.entityId || item.entityId.trim().length === 0) {
     errors.push({
@@ -187,6 +188,17 @@ function itemErrors(item: BulkUpdateItem, i: number): DryRunValidationError[] {
       message: `items[${i}].data must contain at least one field to update`,
       field: `items.${i}.data`,
     });
+    return errors;
+  }
+  // The write refuses the same shapes, row by row (`TikTokService.updateEntity`).
+  if (entityType === "ad") {
+    for (const e of adUpdateShapeErrors(item.entityId, item.data)) {
+      errors.push({
+        ...e,
+        message: `items[${i}]: ${e.message}`,
+        field: `items.${i}.${e.field ?? "data"}`,
+      });
+    }
   }
   return errors;
 }
@@ -239,7 +251,9 @@ async function runBulkUpdateEntities(
       "items"
     );
     const invalid = input.items.map((item, i) =>
-      [...itemErrors(item, i), ...itemConflicts(input, item, i)].map((e) => e.message).join("; ")
+      [...itemErrors(input.entityType, item, i), ...itemConflicts(input, item, i)]
+        .map((e) => e.message)
+        .join("; ")
     );
     const read = batchedEntityReader({
       ids: input.items.filter((_, i) => !invalid[i]).map((item) => item.entityId),
@@ -373,7 +387,7 @@ function buildBulkEffectDryRun(
 ): EffectDryRunResult {
   const validationErrors: DryRunValidationError[] = [
     ...foundErrors,
-    ...input.items.flatMap(itemErrors),
+    ...input.items.flatMap((item, i) => itemErrors(input.entityType, item, i)),
   ];
 
   const expectedEffect: EffectResult = {

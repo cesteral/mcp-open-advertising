@@ -21,9 +21,12 @@ const UNTYPED_FIELDS = ["name", "status"];
 /**
  * The fields an item changes: each top-level field it sends, whole (Graph
  * replaces a sent `targeting` or list), without the node's own id and the
- * request control `execution_options`.
+ * request control `execution_options`. With `validate_only` there, Graph checks
+ * the update and writes nothing, so the item changes no field.
  */
 export function metaWrittenFields(data: unknown): string[] {
+  const options = (data as Record<string, unknown> | null | undefined)?.execution_options;
+  if (options !== undefined && JSON.stringify(options).includes("validate_only")) return [];
   return payloadTopLevelFields(data, ["id", "execution_options"]);
 }
 

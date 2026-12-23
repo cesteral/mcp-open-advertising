@@ -1010,6 +1010,30 @@ describe("tiktok_bulk_update_entities → one {entity}/update/ per item", () => 
     expect(apiRequests()).toHaveLength(0);
   });
 
+  it("dry_run refuses an ad shape the update refuses, and does not read that ad", async () => {
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "ad",
+        advertiserId: ADV,
+        items: [
+          {
+            entityId: "1800000000000001",
+            data: { creatives: [{ ad_name: "A" }, { ad_name: "B" }] },
+          },
+        ],
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    expect(apiRequests()).toHaveLength(0);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationErrors).toEqual([
+      expect.objectContaining({ code: "INVALID_AD_CREATIVES", field: "items.0.data.creatives" }),
+    ]);
+    expect(out.projectedRows?.[0]?.error).toContain("exactly one creative");
+  });
+
   it("dry_run reads the batch in one GET and lists what each item would change", async () => {
     stub.route({
       method: "GET",
@@ -1161,6 +1185,21 @@ describe("tiktok_adjust_bids → adgroup/get/ then adgroup/update/ {bid_price} p
       ctx,
       sdk
     );
+    expect(apiRequests()).toHaveLength(0);
+  });
+
+  it("dry_run refuses another advertiser than the session's before it reads", async () => {
+    await expect(
+      adjustBidsLogic(
+        AdjustBidsInputSchema.parse({
+          advertiserId: "9999999999",
+          adjustments: [{ adGroupId: "1700000000000001", bidPrice: 1.5 }],
+          dry_run: true,
+        }),
+        ctx,
+        sdk
+      )
+    ).rejects.toThrow();
     expect(apiRequests()).toHaveLength(0);
   });
 

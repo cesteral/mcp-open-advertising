@@ -71,7 +71,8 @@ const TOOL_DESCRIPTION = `Batch update multiple entities with individual data pa
   without it, only the previous \`name\` and \`status\` are shown.
 
 Each applied row lists the fields it wrote (\`changed\`: field and new value). Preview change reads each
-entity and lists the changes with previous values under \`projectedRows\`.`;
+entity and lists the changes with previous values under \`projectedRows\`: one read per item, on the
+same rate limit as the update, so a large batch can need a pause before it is applied.`;
 
 const EFFECT_KIND = "entities_updated";
 
@@ -121,7 +122,7 @@ export const BulkUpdateEntitiesOutputSchema = z
       .array(BulkProjectedRowSchema)
       .optional()
       .describe(
-        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a read and left out when the read does not return the field, new from the item), or `error` when the item is invalid or could not be read."
+        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a read and left out when the read does not return the field, new from the item), or `error` when the item is invalid or could not be read. An object or list is compared whole, in the form Meta returns it, which can differ from the form sent (a `creative` sent as `{ creative_id }` reads as `{ id }`)."
       ),
     successCount: z.number(),
     failureCount: z.number(),

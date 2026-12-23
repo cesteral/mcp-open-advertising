@@ -60,7 +60,8 @@ const TOOL_DESCRIPTION = `Batch update status for multiple Meta Ads entities.
 - Each update consumes 3x rate limit tokens (write operation).
 
 Each applied row lists the status it wrote under \`changed\`. Preview change reads each entity and lists
-its current and new status under \`projectedRows\`.`;
+its current and new status under \`projectedRows\`: one read per entity, on the same rate limit as the
+update, so a large batch can need a pause before it is applied.`;
 
 const EFFECT_KIND = "entity_statuses_updated";
 

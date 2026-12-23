@@ -52,9 +52,16 @@ describe("campaign create without euPoliticalAdsDeclaration", () => {
     expect(result.dryRun).toMatchObject({ wouldSucceed: true, validationErrors: [] });
     const text = createEntityResponseFormatter(result, input)[0]!.text;
     expect(text).toContain("would succeed");
-    expect(text).toContain(`Warning: \`${FIELD}\` is not set`);
+    expect(text).toContain(`Warning: \`${FIELD}\` is not set to one`);
     // Text only: a consumer of the structured result sees no new entry.
     expect(JSON.stringify(result)).not.toContain(FIELD);
+  });
+
+  it("warns about a value that is not a declaration, such as the example's placeholder", async () => {
+    const input = createInput({ ...campaign, [FIELD]: "EU_POLITICAL_ADS_DECLARATION" });
+    const result = await createEntityLogic(input, ctx);
+    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(createEntityResponseFormatter(result, input)[0]!.text).toContain("Warning");
   });
 
   it("bulk create dry run: names the items it applies to", async () => {
@@ -62,7 +69,7 @@ describe("campaign create without euPoliticalAdsDeclaration", () => {
     const result = await bulkCreateEntitiesLogic(input, ctx);
     expect(result.dryRun).toMatchObject({ wouldSucceed: true, validationErrors: [] });
     expect(bulkCreateEntitiesResponseFormatter(result, input)[0]!.text).toContain(
-      `Warning (items 0, 2): \`${FIELD}\` is not set`
+      `Warning (items 0, 2): \`${FIELD}\` is not set to one`
     );
   });
 

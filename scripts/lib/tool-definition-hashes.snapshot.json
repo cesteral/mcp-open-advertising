@@ -142,11 +142,11 @@
     "linkedin_validate_entity": "1f69ec7a62a5db50cadd26ace637a41d77be82e9c252b9732772a3ae752100cc"
   },
   "meta-mcp": {
-    "meta_adjust_bids": "6e1c697f3085038538c1d300904624d1dfa6f93f32e5944b54585e29282b6a85",
+    "meta_adjust_bids": "8731e2fa3613cee61e1cafb9a9a502d80f28f4f02c0259cd094665f03bb209d9",
     "meta_attach_creative": "72db9ed8c6a745821e1bf0b3d9285d7749baea6c8865c3176795fc8cb7bc7295",
     "meta_bulk_create_entities": "d7461041d5671c55f33e0f9a7d9665457dc58f07624508db8e2eac8f7720c25f",
-    "meta_bulk_update_entities": "850cfb5ba7479a21c4d9f94ac4ccfbae23c85b1e14155da70660554d987c2d89",
-    "meta_bulk_update_status": "8b24ff344bfc3c71bd5803643012896d13f71f42ba099a1b4e61bebea875c293",
+    "meta_bulk_update_entities": "f9f36b708c792cb83b6eaafb6acf24a63e6b2f195cbbf74d269b176068461103",
+    "meta_bulk_update_status": "a31aa5054e608c76df60125682113abab4fd48f1556b1c260d51a7095736ef46",
     "meta_check_report_status": "dbb1788c371ec7169f3119b9b0f4595cb82ac4fbc856d84dcb812920b13f2731",
     "meta_create_entity": "4041457489930a74c82df47a3a926becf0a1ffb4ad44bc840274c685c98bc5de",
     "meta_delete_entity": "a8de1abc7503e2c74636ec2762d2a16a65cc7b859c5bf50b08603ef92fb8b579",
