@@ -1,9 +1,9 @@
 {
   "amazon-dsp-mcp": {
-    "amazon_dsp_adjust_bids": "4e41306d034198303ffa22b23a27ea64e0bc655cdcff1063508a8c5c86a7f0ad",
+    "amazon_dsp_adjust_bids": "31b8bb9ec6bf2522e17db0840615ddc9fa1bad279b9bdd56eebccbb6ddab8e3c",
     "amazon_dsp_bulk_create_entities": "fab939d1ba7775876c598016eee7c7cc31c4a0efe5949a9968ea948087bb4270",
-    "amazon_dsp_bulk_update_entities": "a04d3d9f0815a0674bdaafae923b4bc837533927e005ffbed8ff65ab9834ada4",
-    "amazon_dsp_bulk_update_status": "aba216f2365a77cdb51db696031d8014a2a3a44013d0a12fbc15ca2ce0d5e4c9",
+    "amazon_dsp_bulk_update_entities": "494d9380bb2390d8b2ba5c7fb8e0b764b27526788dff892613b7dd199afb5286",
+    "amazon_dsp_bulk_update_status": "63bc823a74a925dd918d3158df4d0c978fbbe2022121f5e55729ac32b8e94a68",
     "amazon_dsp_check_report_status": "e29e23d60d5dd11a490fd91b081ea167f6b00cb65af055fe9e1e3eeadbf1d4a8",
     "amazon_dsp_create_commitment": "28e73e7f97252d979260ad62a250fc4ac80196704eb520c56f5b5fecf6a645e3",
     "amazon_dsp_create_entity": "e069cd2fd045c8b9f1ead8a18ec29f9c6615ef1442bca88c88e87bdfd3904f9b",
@@ -95,11 +95,11 @@
     "dv360_validate_targeting_config": "587663df1fc9f9f528cdd2b862b2fec700039376adeb311f36fb87aa304cb5b5"
   },
   "gads-mcp": {
-    "gads_adjust_bids": "941c6a6557871c730a5200acdf0b1d7b0a21f13d792c6f05a2e4a98b11d36523",
+    "gads_adjust_bids": "b8c60675faff4cde77d3b200fdbffcb7587f2881d0686c0548ff6321c925634a",
     "gads_attach_creative": "7a4ace0422b29c03ae16bdb62ea8fcf2ed8a053dc1d02d01d1a43128b6a2374e",
     "gads_bulk_create_entities": "e5982997420de15e97dc88f5c77ae114fe6608c2bb7e6a10fb8be91337f64eec",
     "gads_bulk_mutate": "b6e08dbe2678d01181e70ad0a55cc32c1b70dc95e59de54779981d807e1aa4d9",
-    "gads_bulk_update_status": "69eb385686ef5fddce8a7566af41aefc5bafb0b877dea99239b6e45692cc16e6",
+    "gads_bulk_update_status": "ef7b641618fe557521642387a083a6f55d796afcc4c7f54f9dc9992d5397dba0",
     "gads_create_entity": "fcec014b008a93ca7281542bc6966d892bb1d69e3121fa45296d3eeedee30c09",
     "gads_duplicate_entity": "67cd6a30e05271ffa90f1e45ad695a100b3ad905d13a13268ff31eca1ea1d160",
     "gads_gaql_search": "1a4c6868d47d7c9a91b9d96013d545f01260ade65681c2232fb8417b901ef5ac",
@@ -142,11 +142,11 @@
     "linkedin_validate_entity": "1f69ec7a62a5db50cadd26ace637a41d77be82e9c252b9732772a3ae752100cc"
   },
   "meta-mcp": {
-    "meta_adjust_bids": "45751233d538dca897c1ad6053c04f3eb8b0edf665711a4bb59ff4ebd718a8a7",
+    "meta_adjust_bids": "6e1c697f3085038538c1d300904624d1dfa6f93f32e5944b54585e29282b6a85",
     "meta_attach_creative": "72db9ed8c6a745821e1bf0b3d9285d7749baea6c8865c3176795fc8cb7bc7295",
     "meta_bulk_create_entities": "d7461041d5671c55f33e0f9a7d9665457dc58f07624508db8e2eac8f7720c25f",
-    "meta_bulk_update_entities": "4ece1195b1e601f4bf9cac04a69b2cd77835ca368e5d1553f6dea12d8e60b36d",
-    "meta_bulk_update_status": "58151a4c9e11ef6fc5c01973c7a61398c0aff22ba9e981abee60baf36a35db97",
+    "meta_bulk_update_entities": "850cfb5ba7479a21c4d9f94ac4ccfbae23c85b1e14155da70660554d987c2d89",
+    "meta_bulk_update_status": "8b24ff344bfc3c71bd5803643012896d13f71f42ba099a1b4e61bebea875c293",
     "meta_check_report_status": "dbb1788c371ec7169f3119b9b0f4595cb82ac4fbc856d84dcb812920b13f2731",
     "meta_create_entity": "4041457489930a74c82df47a3a926becf0a1ffb4ad44bc840274c685c98bc5de",
     "meta_delete_entity": "a8de1abc7503e2c74636ec2762d2a16a65cc7b859c5bf50b08603ef92fb8b579",
@@ -275,10 +275,10 @@
     "snapchat_validate_entity": "f7a974ccf68787bf71a7f59ce75223cf771c6142c58e8e2af4261cb318278649"
   },
   "tiktok-mcp": {
-    "tiktok_adjust_bids": "13cb0ebfff6846bf066de15b592bbf3b5412d8a08345cd21d7e9ea73b34ec3d6",
+    "tiktok_adjust_bids": "e088e0257d902e26aca908a979e04615025082f8ce20d7cbac4eb94c42edcaa2",
     "tiktok_bulk_create_entities": "cd4341b7598b70b839e3aaf9591b3de37eb937a6b02c9c4168ae6bb3add77f12",
-    "tiktok_bulk_update_entities": "7819858304adff7ab7cba15913aa5e566e74a712a044ab98baf47aa1d83d7c76",
-    "tiktok_bulk_update_status": "c2519dfc16169ad079de0db8263e65e7bb55476170e402dacdc770bb907566f4",
+    "tiktok_bulk_update_entities": "70be3cf06efa38ef2a8e004e13f13785d1f8aba6c14f405a037b34a235234b73",
+    "tiktok_bulk_update_status": "85475c5fd30a9571c64f7642c034aa4c1f36bde740387b62dbc8896a604382d8",
     "tiktok_check_report_status": "87198fdf20307f5830a62834ac423464b3af2a594cef9858a4b85a5b9e130b7a",
     "tiktok_create_entity": "14f46f969aba69872a689bed8466beb6cf5c89b6ef57a3f845cf2c9ae6d03744",
     "tiktok_create_smart_plus_entity": "4e18d4b49a1b2871ed3fb5ec8ffb1eca97a68d587ec96dbf248f28356f8cc330",
