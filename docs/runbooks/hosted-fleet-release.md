@@ -29,71 +29,101 @@ git switch main && git pull --ff-only          # the tooling
 git fetch origin tag v1.23.0                   # the code to ship
 ```
 
-Which release to ship is an open owner decision. Hash movement from `v1.23.0` to `main`
-is 19 tool hashes, 12 of them governed write tools in four connectors:
+Which release to ship is an open owner decision. Hash movement from `v1.23.0` to
+connectors `main` (`b94e54ef`) is 19 tool hashes, 12 of them governed write tools in four
+connectors. Three options:
 
-|                              | `v1.23.0`                                                                    | next release (`v1.23.1` or later)                                                                                |
-| ---------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Matches the app's pinned set | Yes: all 163 admitted hashes equal the tag's                                 | No, until the app pins and re-bakes the new versions                                                             |
-| Includes later fixes         | No (id forms, payload targets, msads reads, per-row values, report clean-up) | Yes                                                                                                              |
-| Needs                        | Nothing published                                                            | Version bumps (none made yet), a release tag, npm publish, then the app's pin bump and `generate:blessed-hashes` |
-| Order if the app is behind   | n/a                                                                          | App first, connectors second. The other way round makes the 12 changed write tools read as `drifted` in the app  |
+|                               | A. `v1.23.0` (the tag)                                                                                                                                                                                                                                            | B. `main`'s commit, unpublished                             | C. a new `v1.23.1`                                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Matches the app's pinned set  | Yes: all 163 admitted hashes equal the tag's                                                                                                                                                                                                                      | No: 12 write tools read as `drifted` until the app re-bakes | No, until the app pins and re-bakes the new versions                                                        |
+| Provenance-signed npm release | Yes                                                                                                                                                                                                                                                               | **No**: images from a commit no release covers              | Yes, once published                                                                                         |
+| Fixes left out                | #587 (`msads_get_entity` could read an id from `additionalParams` and answer with a snapshot labelled for another entity) and #589 (the id-form check on **every** read tool: ids reach URL paths from model-supplied arguments), plus #588 and #590 (write-only) | None                                                        | None                                                                                                        |
+| Needs                         | Nothing published                                                                                                                                                                                                                                                 | Nothing published                                           | Version bumps (none made yet), a tag, an npm publish, then the app's pin bump and `generate:blessed-hashes` |
+| Order if the app is behind    | n/a                                                                                                                                                                                                                                                               | App first                                                   | App first, connectors second                                                                                |
 
-## 2. Preflight (changes nothing)
+Option A accepts #587 and #589 as open risk on the read path. "Writes are blocked" does
+not cover them, because both affect reads. Options B and C close them.
 
-Set the project for this shell only, then:
+## 2. Check the images, build them if absent, then preflight
+
+Three steps, with three different authorities. The first two are read-only; building is
+a registry write and needs its own go-ahead from the owner.
+
+**2a. Do the images exist? (read-only).** Cloud Build pushes `:<sha>` per service, but
+nobody has confirmed it did for the chosen commit:
+
+```bash
+SHA=$(git rev-parse --short=7 v1.23.0)
+REGISTRY=europe-west2-docker.pkg.dev/$GCP_PROJECT_DEV/cesteral
+for s in $(node scripts/fleet.mjs deployable); do
+  printf '%s ' "$s"; gcloud artifacts docker images describe "$REGISTRY/$s:$SHA" \
+    --project "$GCP_PROJECT_DEV" --format='value(image_summary.digest)' || echo MISSING
+done
+```
+
+**2b. If any are missing, build them (a registry write: owner's separate go-ahead).**
+This does not plan or deploy:
+
+```bash
+./scripts/deploy.sh dev --build-only --source-ref v1.23.0
+```
+
+It builds the tag in a temporary worktree, pushes `:<sha>` only (never `latest`),
+records the digests in `deploy-records/` and stops before Terraform.
+
+**2c. Preflight (changes nothing).**
 
 ```bash
 export GCP_PROJECT_DEV="<project id>"
 ./scripts/deploy.sh dev --plan-only --source-ref v1.23.0
 ```
 
-`--plan-only` is a preflight. It does not build or push an image, does not touch
-docker's config, does not change `gcloud`'s active project (the project is passed to
-this process only), does not import or modify Terraform state, takes no state lock
-(`-lock=false`), applies nothing, deploys no revision and modifies no secret. Tests in
-`scripts/lib/deploy-image-pin.test.mjs` pin each of those. Its only writes are the local
-deploy record and Terraform's local `.terraform` directory.
+`--plan-only` does not build or push an image, does not touch docker's config, does not
+change `gcloud`'s active project (the project is passed to this process only), does not
+import or modify Terraform state, takes no state lock (`-lock=false`), applies nothing,
+deploys no revision and modifies no secret. `scripts/lib/deploy-image-pin.test.mjs`
+holds this as an allow-list: a preflight may make only the read-only `gcloud`
+(`artifacts docker images describe`, `artifacts repositories describe`,
+`run services describe`, `run revisions describe`), `terraform` (`init`, `state list`,
+`plan -lock=false`) and `git rev-parse` calls, and no `docker` or `curl` call. Its only
+writes are the local deploy record and Terraform's local `.terraform` directory.
 
-What it needs and does:
-
-- The images must already exist under the source commit's 7-character SHA tag (or
-  `--image-tag`). It stops before Terraform, naming the services, if one is missing. On
-  a first deploy nothing exists yet, so run a plain `terraform plan` by hand.
+- It stops before Terraform, naming the services, if an image is missing.
 - It resolves every tag to a digest and pins the plan to the digests.
-- It reads what each service runs now, and writes both to
-  `deploy-records/dev-<tag>-preflight-<time>.json` (gitignored). Keep that file.
+- It reads what each service runs now, from the serving revision, and writes both to
+  `deploy-records/dev-<tag>-preflight-<time>.json` (gitignored).
 
-Read the plan. Expect each service's image to change. Anything else needs an
-explanation before an apply. The Terraform in the tooling checkout is newer than the
-tag's: it carries a Firestore quota store for TikTok (off unless
-`enable_tiktok_app_quota_store`) and the decision-token posture defaults (`enforce` plus
-a Firestore jti store). **`dev.tfvars` must pin `governance_token_mode`,
-`enable_governance_jti_store` and `enable_fleet_lb = false` to match the applied state,
-or the plan creates the load balancer and a jti store (78 creates in the dev drift
-check before it was pinned).** A plan that creates the load balancer contradicts the
-decision above. Stop and fix the tfvars.
+Read the plan. Expect each service's image to change. Anything else needs an explanation
+before an apply. The Terraform in the tooling checkout is newer than the tag's: it
+carries a Firestore quota store for TikTok (off unless `enable_tiktok_app_quota_store`)
+and the decision-token posture defaults (`enforce` plus a Firestore jti store).
+**`dev.tfvars` must pin `governance_token_mode`, `enable_governance_jti_store` and
+`enable_fleet_lb = false` to match the applied state, or the plan creates the load
+balancer and a jti store (78 creates in the dev drift check before it was pinned).** A
+plan that creates the load balancer contradicts the decision above. Stop and fix the
+tfvars.
 
-## 3. Build, push, deploy
+**Token mode is an open owner decision.** The dev example pins `warn` with no jti store
+(owner ruling of 19 Dec, #545), and this runbook keeps that so the plan matches applied
+state. The app's release checklist requires `enforce` on every serving revision. If
+Production calls this fleet, that needs `enforce` plus the Firestore jti store: a
+Terraform change this runbook does not make.
 
-Only when the owner has authorised the deploy. From the tooling checkout, with a clean
-tree:
+## 3. Deploy
 
-```bash
-./scripts/deploy.sh dev --source-ref v1.23.0
-```
-
-It checks `v1.23.0` out into a throwaway git worktree, builds `linux/amd64` there, tags
-each image with that commit's SHA only (never `latest`), pushes, resolves the digest of
-what was pushed, pins Terraform to digests, applies, health-checks every service and
-rolls a failing service back to its previous revision. The worktree is removed on exit.
-A production build from the checkout (no `--source-ref`) refuses a dirty tree.
-
-To redeploy images that are already pushed (a retry after a failed apply), name them:
+Only when the owner has authorised the deploy. From the tooling checkout, with the
+images already built (step 2) so the deploy pins exactly the digests the preflight
+showed:
 
 ```bash
 ./scripts/deploy.sh dev --skip-build --image-tag <sha>
 ```
+
+Do not pass `--source-ref` without `--skip-build` here: that rebuilds, and the new
+digests are not the ones that were preflighted. The script applies, health-checks every
+service and rolls a failing service back to its previous revision. The record of this
+run (`mode: deploy`) holds `previous`, read right before the apply, which is the
+rollback target. Keep it.
 
 Both refuse `latest` and `<env>-latest`. Why: Cloud Build pushes `:<sha>` and
 `:<env>-latest`, never `:latest`. `--skip-build` used to pin `:latest`, which only an
@@ -105,19 +135,23 @@ that build left there, and the fleet stayed on a 24 Nov image.
 Every run writes `deploy-records/<env>-<tag>-<mode>-<time>.json`:
 
 - `images`: the digest each service was pinned to.
-- `previous`: the image each service ran before, and its digest where it could be
-  resolved. A service whose previous image has no resolvable digest cannot be rolled
-  back by the script.
-- `status`: `planned`, `applied`, or `applied-health-check-failed`.
+- `previous`: for each service, the spec image, the **serving revision's name and
+  digest**, and a digest reference built from them. The digest is read from the
+  revision (`status.imageDigest`), never by resolving the spec's tag today: Cloud Run
+  fixes a tag to a digest when a revision is created, and Cloud Build moves
+  `<env>-latest` on every build, so a tag read now can name an image the service never
+  ran. A service whose revision reports no digest gets an empty `digestRef`, and the
+  script cannot roll it back. (The `status.imageDigest` field is the Cloud Run revision
+  status field; confirm it prints on your `gcloud` version in the first preflight.)
+- `status`: `planned`, `built`, `applied`, or `applied-health-check-failed`.
 
-Run the preflight before the deploy and keep its record: its `previous` block is the
-rollback target. Keep the deploy's record too.
-
-Roll back every service to the images in a record:
+Roll back every service to the images in the record of the deploy being undone. A
+preflight or build record is refused, because its `previous` is stale as soon as
+anything deploys after it:
 
 ```bash
-./scripts/deploy.sh dev --plan-only --rollback-from deploy-records/<preflight record>.json
-./scripts/deploy.sh dev --rollback-from deploy-records/<preflight record>.json
+./scripts/deploy.sh dev --plan-only --rollback-from deploy-records/<deploy record>.json
+./scripts/deploy.sh dev --rollback-from deploy-records/<deploy record>.json
 ```
 
 It stops if the record names no previous digest for a service, or if an image is no
@@ -125,7 +159,7 @@ longer in the registry. To move one service's traffic only:
 
 ```bash
 gcloud run services update-traffic <service> --region europe-west2 \
-  --to-revisions=<previous-revision>=100
+  --to-revisions=<previous revision from the record>=100
 ```
 
 Terraform reports that as drift on the next plan; redeploy afterwards so state and

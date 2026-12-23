@@ -88,11 +88,19 @@ ${missingCase}
   esac
   ref=$5
   printf 'sha256:%s' "$(printf '%s' "$ref" | sha256sum | cut -d' ' -f1)";;
+*"run services describe"*"latestReadyRevisionName"*) printf '%s-00007-abc' "$4";;
 *"run services describe"*) printf '${REGISTRY}/%s:old' "$4";;
+*"run revisions describe"*)
+  # the digest the revision runs: deliberately NOT the digest the :old tag resolves to today
+  name=\${4%-00007-abc}
+  printf '${REGISTRY}/%s@sha256:%s' "$name" "$(printf 'revision-%s' "$4" | sha256sum | cut -d' ' -f1)";;
 esac`
   );
   stub("docker", "");
   stub("curl", "");
+  // Logs every git call, then runs the real one: a preflight must not add a worktree.
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  stub("git", `exec ${realGit} "$@"`);
   stub(
     "terraform",
     `for a in "$@"; do case "$a" in -var-file=*mcp-images*) cp "\${a#-var-file=}" "${imagesCopy}";; esac; done
@@ -158,6 +166,39 @@ const withRepo = (opts, fn) => {
 const digestOf = (ref) =>
   `sha256:${execFileSync("sha256sum", { input: ref, encoding: "utf8" }).split(" ")[0]}`;
 
+/** What the stand-in revision says it runs: not what the service's tag resolves to now. */
+const revisionDigestOf = (server) =>
+  `sha256:${execFileSync("sha256sum", { input: `revision-${server}-00007-abc`, encoding: "utf8" }).split(" ")[0]}`;
+
+/**
+ * An allow-list, not a deny-list: every call a preflight makes must be one of
+ * these read-only ones. A new gcloud, terraform, docker, curl or git call (a tag
+ * add, an IAM binding, a refresh, a taint, a worktree) fails here.
+ */
+function expectOnlyReadOnlyCalls(calls) {
+  const allowed = {
+    gcloud: [
+      /^artifacts docker images describe /,
+      /^artifacts repositories describe /,
+      /^run services describe /,
+      /^run revisions describe /,
+    ],
+    terraform: [/^init /, /^state list$/, /^plan .*-lock=false/],
+    git: [/^(-C \S+ )?rev-parse /],
+    // `node` is not stubbed. No docker, curl or other command is allowed at all.
+  };
+  for (const line of calls.split("\n").filter(Boolean)) {
+    const m = line.match(/^(\S+) \[[^\]]*\] \[project=[^\]]*\] ?(.*)$/);
+    expect(m, `unparsed call: ${line}`).not.toBeNull();
+    const [, cmd, args] = m;
+    expect(allowed[cmd], `${cmd} is not allowed in a preflight: ${line}`).toBeDefined();
+    expect(
+      allowed[cmd].some((re) => re.test(args)),
+      `not an allowed read-only ${cmd} call: ${line}`
+    ).toBe(true);
+  }
+}
+
 describe("--plan-only is a preflight that changes nothing", () => {
   it("pins digests, records them, and mutates nothing", () =>
     withRepo({}, (repo) => {
@@ -201,11 +242,34 @@ describe("--plan-only is a preflight that changes nothing", () => {
       expect(rec.sourceSha).toBe(sha);
       for (const s of SERVERS) {
         expect(rec.images[s].digest).toBe(digestOf(`${REGISTRY}/${s}:${sha}`));
+        // The digest is the one the serving revision runs, not what the :old tag
+        // resolves to today (Cloud Build moves tags after a revision is created).
         expect(rec.previous[s].image).toBe(`${REGISTRY}/${s}:old`);
-        expect(rec.previous[s].digestRef).toBe(
-          `${REGISTRY}/${s}@${digestOf(`${REGISTRY}/${s}:old`)}`
-        );
+        expect(rec.previous[s].revision).toBe(`${s}-00007-abc`);
+        expect(rec.previous[s].digest).toBe(revisionDigestOf(s));
+        expect(rec.previous[s].digest).not.toBe(digestOf(`${REGISTRY}/${s}:old`));
+        expect(rec.previous[s].digestRef).toBe(`${REGISTRY}/${s}@${revisionDigestOf(s)}`);
       }
+      expectOnlyReadOnlyCalls(r.calls);
+    }));
+
+  it("with --source-ref: no worktree, no build, the ref's SHA, only read-only calls", () =>
+    withRepo({}, (repo) => {
+      const oldSha = repo.git("rev-parse", "--short=7", "HEAD");
+      repo.git("tag", "v-release");
+      writeFileSync(join(repo.root, "newer-tooling.txt"), "x\n");
+      repo.git("add", "-A");
+      repo.git("commit", "-q", "-m", "tooling moves on");
+      const r = run(repo, ["--plan-only", "--source-ref", "v-release"]);
+      expect(r.status, r.output).toBe(0);
+      expect(r.calls).not.toMatch(/worktree/);
+      expect(repo.git("worktree", "list").split("\n")).toHaveLength(1);
+      expect(r.record().sourceSha).toBe(oldSha);
+      expect(r.record().sourceRef).toBe("v-release");
+      expect(JSON.parse(r.images).mcp_images["zza-mcp"]).toBe(
+        `${REGISTRY}/zza-mcp@${digestOf(`${REGISTRY}/zza-mcp:${oldSha}`)}`
+      );
+      expectOnlyReadOnlyCalls(r.calls);
     }));
 
   it("stops before Terraform when an image is missing, naming the service", () =>
@@ -311,26 +375,98 @@ describe("--source-ref separates the build source from the tooling", () => {
 });
 
 describe("--rollback-from restores the recorded previous images", () => {
-  it("pins the previous digests and builds nothing", () =>
+  it("pins the serving revisions' digests from a deploy record, and builds nothing", () =>
     withRepo({}, (repo) => {
-      const pre = run(repo, ["--plan-only"]);
-      const record = join(repo.records, pre.recordFiles[0]);
-      const r = run(repo, ["--rollback-from", record]);
-      expect(r.status, r.output).toBe(0);
-      expect(r.calls).not.toMatch(/^docker /m);
-      const { mcp_images } = JSON.parse(r.images);
-      for (const s of SERVERS) {
-        expect(mcp_images[s]).toBe(`${REGISTRY}/${s}@${digestOf(`${REGISTRY}/${s}:old`)}`);
+      const deploy = run(repo, ["--skip-build", "--image-tag", "abc1234"]);
+      expect(deploy.status, deploy.output).toBe(0);
+      const record = join(repo.records, deploy.recordFiles[0]);
+      for (const flags of [["--plan-only"], []]) {
+        const r = run(repo, [...flags, "--rollback-from", record]);
+        expect(r.status, r.output).toBe(0);
+        expect(r.calls).not.toMatch(/^docker /m);
+        const { mcp_images } = JSON.parse(r.images);
+        for (const s of SERVERS) {
+          expect(mcp_images[s]).toBe(`${REGISTRY}/${s}@${revisionDigestOf(s)}`);
+        }
       }
+    }));
+
+  it("the preflight form makes only read-only calls", () =>
+    withRepo({}, (repo) => {
+      const deploy = run(repo, ["--skip-build", "--image-tag", "abc1234"]);
+      const record = join(repo.records, deploy.recordFiles[0]);
+      writeFileSync(repo.log, "");
+      const r = run(repo, ["--plan-only", "--rollback-from", record]);
+      expect(r.status, r.output).toBe(0);
+      expectOnlyReadOnlyCalls(r.calls);
+    }));
+
+  it("refuses a preflight record: its previous images go stale after any later deploy", () =>
+    withRepo({}, (repo) => {
+      const pre = run(repo, ["--plan-only", "--image-tag", "abc1234"]);
+      const r = run(repo, ["--rollback-from", join(repo.records, pre.recordFiles[0])]);
+      expect(r.status).toBe(1);
+      expect(r.output).toContain("is a 'preflight' record");
     }));
 
   it("stops when the record names no previous digest", () =>
     withRepo({}, (repo) => {
       const record = join(repo.root, "bad.json");
-      writeFileSync(record, JSON.stringify({ previous: { "zza-mcp": { digestRef: "" } } }));
+      writeFileSync(
+        record,
+        JSON.stringify({ mode: "deploy", previous: { "zza-mcp": { digestRef: "" } } })
+      );
       const r = run(repo, ["--rollback-from", record]);
       expect(r.status).toBe(1);
       expect(r.output).toContain("names no previous image by digest for: zza-mcp zzb-mcp");
       expect(r.calls).not.toMatch(/^terraform /m);
     }));
+
+  it("records no digest, never a guessed one, when the revision reports none", () =>
+    withRepo({}, (repo) => {
+      // a gcloud stand-in whose revision describe prints nothing
+      const gcloud = join(repo.root, "bin", "gcloud");
+      writeFileSync(
+        gcloud,
+        readFileSync(gcloud, "utf8").replace(
+          /\*"run revisions describe"\*\)[\s\S]*?\n(?=esac)/,
+          '*"run revisions describe"*) ;;\n'
+        )
+      );
+      const r = run(repo, ["--plan-only", "--image-tag", "abc1234"]);
+      expect(r.status, r.output).toBe(0);
+      for (const s of SERVERS) {
+        expect(r.record().previous[s].digestRef).toBe("");
+      }
+    }));
+});
+
+describe("--build-only is its own, separately authorised step", () => {
+  it("builds and pushes, records digests, and stops before Terraform", () =>
+    withRepo({}, (repo) => {
+      const sha = repo.git("rev-parse", "--short=7", "HEAD");
+      const r = run(repo, ["--build-only"]);
+      expect(r.status, r.output).toBe(0);
+      expect(
+        r.calls.split("\n").filter((l) => l.startsWith("docker ") && l.includes(" push "))
+      ).toHaveLength(SERVERS.length);
+      expect(r.calls).not.toMatch(/^terraform /m);
+      expect(r.record().mode).toBe("build");
+      expect(r.record().status).toBe("built");
+      expect(r.record().images["zza-mcp"].digest).toBe(digestOf(`${REGISTRY}/zza-mcp:${sha}`));
+    }));
+
+  it.each([
+    ["--plan-only"],
+    ["--skip-build"],
+    ["--rollback-from", "x"],
+    ["--image-tag", "abc1234"],
+  ])("is not combined with %s", (...flags) =>
+    withRepo({}, (repo) => {
+      const r = run(repo, ["--build-only", ...flags]);
+      expect(r.status).toBe(1);
+      expect(r.output).toContain("--build-only builds and pushes, then stops");
+      expect(r.calls).not.toMatch(/^(docker|terraform) /m);
+    })
+  );
 });

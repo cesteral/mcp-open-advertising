@@ -226,7 +226,8 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 - `--image-tag <tag>`: With `--skip-build`, the tag to pin every service to (a git SHA as Cloud Build pushes it)
 - `--plan-only` (alias `--preflight`): a preflight that changes nothing. It builds and pushes no image, never changes gcloud's active project (the project reaches gcloud through this process's environment), runs no `terraform import` and no apply, and plans with `-lock=false`. It needs the images to exist (the commit's SHA tag, or `--image-tag`) and stops if one is missing. Its only writes are the local deploy record and terraform's local `.terraform`
 - `--source-ref <ref>`: Build from that ref in a temporary git worktree. The tag is that commit's 7-character SHA. Lets the tooling (this script, `terraform/`) come from a newer commit than the code shipped
-- `--rollback-from <record>`: Redeploy the previous images, by digest, that a deploy record lists
+- `--build-only`: Build, push and record digests, then stop before Terraform. A registry write, so its own authorisation
+- `--rollback-from <record>`: Redeploy the previous images, by digest, that the record of a deploy lists (the digest is the serving revision's; a preflight or build record is refused)
 - Every service is pinned to an image digest, never a tag. Each run writes `deploy-records/<env>-<tag>-<mode>-<time>.json` (gitignored): the digest of every service, the image it replaces (with its digest), and the outcome
 
 ## Deployment Workflow

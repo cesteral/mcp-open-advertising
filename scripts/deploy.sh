@@ -2,7 +2,7 @@
 #
 # Build, pin and deploy the hosted connector fleet.
 #
-#   deploy.sh <dev|prod> [--plan-only] [--skip-build] [--image-tag <tag>]
+#   deploy.sh <dev|prod> [--plan-only | --build-only] [--skip-build] [--image-tag <tag>]
 #                        [--source-ref <git-ref>] [--rollback-from <record>]
 #
 # Every service is pinned to an image DIGEST, never a tag. The digest of each
@@ -18,6 +18,10 @@
 # already exist (the source commit's SHA tag, or --image-tag) and stops
 # if one is missing. Its only writes are the local deploy record and
 # terraform's local .terraform directory (terraform init).
+#
+# --build-only builds, pushes and records the digests, then stops before
+# Terraform. It writes to the registry (and docker's config), so it is its own
+# authorisation, apart from the preflight and the deploy.
 #
 # --source-ref builds from that ref in a temporary git worktree, so the deploy
 # tooling (this script, terraform/) can come from a newer commit than the code
@@ -36,7 +40,7 @@ print_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 print_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 print_step() { echo -e "${BLUE}[STEP]${NC} $1"; }
 
-USAGE="Usage: $0 <dev|prod> [--plan-only] [--skip-build] [--image-tag <tag>] [--source-ref <git-ref>] [--rollback-from <record>]"
+USAGE="Usage: $0 <dev|prod> [--plan-only | --build-only] [--skip-build] [--image-tag <tag>] [--source-ref <git-ref>] [--rollback-from <record>]"
 
 if [ -z "${1:-}" ]; then
   print_error "$USAGE"
@@ -46,6 +50,7 @@ fi
 ENVIRONMENT=$1
 SKIP_BUILD=false
 PLAN_ONLY=false
+BUILD_ONLY=false
 IMAGE_TAG_OVERRIDE=""
 SOURCE_REF=""
 ROLLBACK_FROM=""
@@ -55,6 +60,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --skip-build) SKIP_BUILD=true ;;
     --plan-only | --preflight) PLAN_ONLY=true ;;
+    --build-only) BUILD_ONLY=true ;;
     --image-tag | --source-ref | --rollback-from)
       FLAG="$1"
       VALUE="${2:-}"
@@ -76,6 +82,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+if [ "$BUILD_ONLY" = true ] && { [ "$PLAN_ONLY" = true ] || [ "$SKIP_BUILD" = true ] || [ -n "$ROLLBACK_FROM" ] || [ -n "$IMAGE_TAG_OVERRIDE" ]; }; then
+  print_error "--build-only builds and pushes, then stops. Do not combine it with --plan-only, --skip-build, --image-tag or --rollback-from."
+  exit 1
+fi
 
 # --plan-only never builds: it checks images that already exist.
 if [ "$PLAN_ONLY" = true ]; then
@@ -171,6 +182,7 @@ fi
 
 MODE="deploy"
 [ "$PLAN_ONLY" = true ] && MODE="preflight"
+[ "$BUILD_ONLY" = true ] && MODE="build"
 print_info "Mode: $MODE"
 print_info "Environment: $ENVIRONMENT"
 print_info "Project ID: $PROJECT_ID (this process only; gcloud's active project is not changed)"
@@ -190,6 +202,13 @@ valid_digest() {
 
 if [ -n "$ROLLBACK_FROM" ]; then
   [ -f "$ROLLBACK_FROM" ] || { print_error "No such deploy record: $ROLLBACK_FROM"; exit 1; }
+  # Only a deploy's own record: its `previous` was read right before the apply.
+  # A preflight's goes stale as soon as anything deploys after it.
+  RECORD_MODE="$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mode??""))}catch{}' "$ROLLBACK_FROM")"
+  if [ "$RECORD_MODE" != "deploy" ]; then
+    print_error "${ROLLBACK_FROM} is a '${RECORD_MODE:-unreadable}' record. Roll back from the record of the deploy being undone (mode deploy)."
+    exit 1
+  fi
   print_step "Reading the images to restore from ${ROLLBACK_FROM}..."
   MISSING="$(node -e '
     const fs = require("fs");
@@ -278,23 +297,34 @@ else
   fi
 fi
 
-# What each service runs now, for the record (read-only).
+# What each service runs now, for the record (read-only). The digest comes from
+# the revision that is serving, not from resolving the spec's tag today: Cloud
+# Run fixes a tag to a digest when the revision is created, and Cloud Build
+# moves `<env>-latest` on every build, so a tag read now can name an image the
+# service never ran. No digest read from the revision means no digestRef, and
+# --rollback-from then refuses that service.
+# Files in $TF_TMP/previous/<server>, one line each: spec image, revision name,
+# digest, digest reference.
 for SERVER in "${SERVERS[@]}"; do
   CURRENT="$(gcloud run services describe "$SERVER" --region "$REGION" --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
-  if [ -n "$CURRENT" ] && [[ "$CURRENT" != *@sha256:* ]]; then
-    CUR_DIGEST="$(resolve_digest "$CURRENT")"
-    if valid_digest "$CUR_DIGEST"; then
-      # the repo path without its tag, then the digest
-      CURRENT_DIGEST_REF="${CURRENT%:*}@${CUR_DIGEST}"
-    else
-      CURRENT_DIGEST_REF=""
+  REVISION="$(gcloud run services describe "$SERVER" --region "$REGION" --format='value(status.latestReadyRevisionName)' 2>/dev/null || true)"
+  REV_DIGEST=""
+  if [ -n "$REVISION" ]; then
+    RAW="$(gcloud run revisions describe "$REVISION" --region "$REGION" --format='value(status.imageDigest)' 2>/dev/null || true)"
+    if [ -z "$RAW" ]; then
+      RAW="$(gcloud run revisions describe "$REVISION" --region "$REGION" --format='value(status.containerStatuses[0].imageDigest)' 2>/dev/null || true)"
     fi
-  elif [ -n "$CURRENT" ]; then
-    CURRENT_DIGEST_REF="$CURRENT"
-  else
-    CURRENT_DIGEST_REF=""
+    if [[ "$RAW" =~ (sha256:[0-9a-f]{64}) ]]; then
+      REV_DIGEST="${BASH_REMATCH[1]}"
+    fi
   fi
-  printf '%s\n%s' "$CURRENT" "$CURRENT_DIGEST_REF" >"$TF_TMP/previous/$SERVER"
+  CURRENT_DIGEST_REF=""
+  if [ -n "$CURRENT" ] && [ -n "$REV_DIGEST" ]; then
+    REPO_PATH="${CURRENT%@*}"
+    REPO_PATH="${REPO_PATH%:*}"
+    CURRENT_DIGEST_REF="${REPO_PATH}@${REV_DIGEST}"
+  fi
+  printf '%s\n%s\n%s\n%s' "$CURRENT" "$REVISION" "$REV_DIGEST" "$CURRENT_DIGEST_REF" >"$TF_TMP/previous/$SERVER"
 done
 
 # Write the deploy record (local file). Status is updated after an apply.
@@ -310,8 +340,8 @@ write_record() {
     for (const s of servers) {
       const digestRef = read(`${tmp}/refs/${s}`);
       images[s] = { digestRef, digest: digestRef.split("@")[1] ?? "" };
-      const [current = "", currentDigestRef = ""] = read(`${tmp}/previous/${s}`).split("\n");
-      previous[s] = { image: current, digestRef: currentDigestRef };
+      const [image = "", revision = "", digest = "", prevRef = ""] = read(`${tmp}/previous/${s}`).split("\n");
+      previous[s] = { image, revision, digest, digestRef: prevRef };
     }
     fs.writeFileSync(file, JSON.stringify({
       environment: env, mode, status, tag, sourceSha: sha, sourceRef: ref || null,
@@ -321,6 +351,12 @@ write_record() {
 }
 write_record "planned"
 print_info "Deploy record: $RECORD_FILE"
+
+if [ "$BUILD_ONLY" = true ]; then
+  write_record "built"
+  print_info "Built and pushed ${IMAGE_TAG_REF}. Nothing was planned or deployed."
+  exit 0
+fi
 
 cd "$REPO_ROOT/terraform"
 
