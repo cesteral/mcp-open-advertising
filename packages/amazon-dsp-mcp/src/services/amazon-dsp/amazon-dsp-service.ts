@@ -10,6 +10,7 @@ import {
   McpError,
   JsonRpcErrorCode,
   readErrorBody,
+  buildReadChangedValues,
 } from "@cesteral/shared";
 import {
   getCanonicalEntityType,
@@ -36,7 +37,7 @@ import {
   outcomeOfRowError,
   runOutcomeRow,
 } from "./write-outcome.js";
-import type { BulkRowOutcome } from "@cesteral/shared";
+import type { BulkRowOutcome, ChangedValue } from "@cesteral/shared";
 import type {
   WriteHooks,
   AmazonAdsProfile,
@@ -352,6 +353,41 @@ export class AmazonDspService {
     return found;
   }
 
+  /**
+   * The current entities of many ids in ONE `query/{resource}`, keyed by id: the
+   * read behind a bulk dry run's `projectedRows` (#514). An id Amazon does not
+   * return is absent from the map. At most `unified.maxResults` ids.
+   */
+  async getEntitiesByIds(
+    entityType: AmazonDspEntityType,
+    accountId: string,
+    entityIds: string[],
+    context?: RequestContext
+  ): Promise<Map<string, AmazonDspUnifiedEntity>> {
+    const contract = getEntityContract(entityType);
+    const { resource, idField } = contract.unified;
+    unsupported(contract.getUnsupportedReason, `Reading a ${entityType} by ID`);
+    const { item: body, issues } = buildQueryBody(
+      getCanonicalEntityType(entityType),
+      { ids: entityIds, maxResults: entityIds.length },
+      accountId
+    );
+    throwIssues("query", issues);
+    await this.rateLimiter.consume("amazon_dsp:read");
+    const result = (await this.unifiedPost(
+      unifiedEntityPath("query", resource),
+      body,
+      accountId,
+      context,
+      // A query reads; it writes nothing.
+      { readOnly: true }
+    )) as Record<string, unknown> | undefined;
+    const list = Array.isArray(result?.[resource])
+      ? (result[resource] as AmazonDspUnifiedEntity[])
+      : [];
+    return new Map(list.map((e) => [String(e?.[idField]), e]));
+  }
+
   // ─── Unified entity writes ──────────────────────────────────────
 
   /** `POST /adsApi/v1/create/{resource}` with a one-item batch. */
@@ -608,6 +644,7 @@ export class AmazonDspService {
       outcome: BulkRowOutcome;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
     }>;
   }> {
@@ -617,6 +654,7 @@ export class AmazonDspService {
       outcome: BulkRowOutcome;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
     }> = [];
 
@@ -637,18 +675,32 @@ export class AmazonDspService {
             bid.maxAverageBid = currentBid.maxAverageBid;
           }
 
-          await this.updateEntity("lineItem", accountId, adjustment.lineItemId, { bid }, context, {
-            onDispatch: markDispatched,
-          });
-          return previousBid;
+          const answer = await this.updateEntity(
+            "lineItem",
+            accountId,
+            adjustment.lineItemId,
+            { bid },
+            context,
+            { onDispatch: markDispatched }
+          );
+          const answered = (answer.bid ?? {}) as Record<string, unknown>;
+          return {
+            previousBid,
+            ...buildReadChangedValues(
+              { bid: { baseBid: previousBid } },
+              { bid: { baseBid: answered.baseBid ?? adjustment.bidAmount } },
+              ["bid.baseBid"]
+            ),
+          };
         });
 
         results.push({
           lineItemId: adjustment.lineItemId,
           success: true,
           outcome: "applied",
-          previousBid: row,
+          previousBid: row.previousBid,
           newBid: adjustment.bidAmount,
+          changed: row.changed,
         });
       } catch (error) {
         results.push({
@@ -708,6 +760,8 @@ export class AmazonDspService {
     results: Array<{
       entityId: string;
       success: boolean;
+      /** Amazon's answer to an applied update. */
+      entity?: AmazonDspUnifiedEntity;
       outcome: BulkRowOutcome;
       error?: string;
     }>;
@@ -727,6 +781,7 @@ export class AmazonDspService {
       results: bulkResults.map((r, i) => ({
         entityId: items[i].entityId,
         success: r.success,
+        ...(r.success ? { entity: r.entity } : {}),
         outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
         error: r.error,
       })),
@@ -743,6 +798,8 @@ export class AmazonDspService {
     results: Array<{
       entityId: string;
       success: boolean;
+      /** Amazon's answer to an applied update. */
+      entity?: AmazonDspUnifiedEntity;
       outcome: BulkRowOutcome;
       error?: string;
     }>;
@@ -762,6 +819,7 @@ export class AmazonDspService {
       results: bulkResults.map((r, i) => ({
         entityId: entityIds[i],
         success: r.success,
+        ...(r.success ? { entity: r.entity } : {}),
         outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
         error: r.error,
       })),

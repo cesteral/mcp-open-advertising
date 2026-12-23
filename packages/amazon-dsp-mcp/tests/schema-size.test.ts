@@ -11,7 +11,10 @@ import { allTools } from "../src/mcp-server/tools/index.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = path.resolve(__dirname, "..");
 
-describeSchemaSizeGuard(allTools);
+// The per-row changed values (#514) add about 3 KB to each of the three bulk
+// tools' outputSchema, which took the aggregate over the 128 KB default (132 KB).
+// Per-tool limits are unchanged.
+describeSchemaSizeGuard(allTools, { totalOutputLimitBytes: 160 * 1024 });
 
 // Budget check on the generator output. A regression here usually means the
 // schema-extraction root-set in config/v1-schema-extraction.config.ts widened

@@ -16,6 +16,17 @@ import { assertAccountScope } from "@cesteral/shared";
 import { getUpdatableEntityTypeEnum, type AmazonDspEntityType } from "../utils/entity-mapping.js";
 import { AccountIdSchema } from "../utils/account-id.js";
 import {
+  amazonDspAcceptedValues,
+  amazonDspEntityReader,
+  skipReadReason,
+} from "../utils/preview-read.js";
+import {
+  BulkProjectedRowSchema,
+  buildReadChangedValues,
+  formatProjectedRows,
+  formatRowChanges,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBulkStatusChangeConfirmation,
   assertGovernedEffectDryRun,
   EffectResultSchema,
@@ -44,7 +55,10 @@ const TOOL_DESCRIPTION = `Batch update the status of Amazon DSP entities via the
 - **ENABLED** — Activate/resume entities
 - **PAUSED** — Pause entities
 
-ARCHIVED is not an update state on the Unified API, and Amazon has no way to delete or archive an order, line item or creative: pause it. \`amazon_dsp_delete_entity\` removes targets and creative associations only.`;
+ARCHIVED is not an update state on the Unified API, and Amazon has no way to delete or archive an order, line item or creative: pause it. \`amazon_dsp_delete_entity\` removes targets and creative associations only.
+
+Each applied row lists the state it wrote under \`changed\`. Preview change reads the entities (one query)
+and lists each one's current and new state under \`projectedRows\`.`;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -64,7 +78,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the Amazon DSP API. No statuses are changed."
+        "When true, validates the batch, reads the entities (one query, no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation. No statuses are changed."
       ),
   })
   .describe("Parameters for bulk status update of AmazonDsp Ads entities");
@@ -76,14 +90,25 @@ export const BulkUpdateStatusOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(
-      z.object({
-        entityId: z.string(),
-        success: z.boolean(),
-        error: z.string().optional(),
-        outcome: RowOutcomeField,
-      })
-    ),
+    results: z
+      .array(
+        z.object({
+          entityId: z.string(),
+          success: z.boolean(),
+          ...rowChangedValuesShape,
+          error: z.string().optional(),
+          outcome: RowOutcomeField,
+        })
+      )
+      .describe(
+        "Per-entity outcome, in request order. An applied row lists `state` under `changed` with its new value (no `previous`, because the entity is not read before the write: a dry run shows it)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, `state` with its current and new value (`changed`; `[]` when it already has the target state), or `error` when it could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No statuses were changed."
@@ -132,13 +157,37 @@ async function runBulkUpdateStatus(
     canonicalEntityKind: null,
   };
 
-  // Symbolic dry-run: validate the batch and project the would-be effect. No
-  // confirmation prompt, no API call.
+  const entityType = input.entityType as AmazonDspEntityType;
+
+  // Symbolic dry-run: validate the batch, read the entities and project the
+  // would-be effect. No confirmation prompt, no write.
   if (input.dry_run === true) {
-    const dryRun = withBulkCapacityError(
-      buildBulkEffectDryRun(input),
-      bulkCapacityDryRunError(TOOL_NAME, input.entityIds.length, ONE_WRITE_PER_ITEM, "entityIds")
+    const { amazonDspService, boundProfileId } = resolveSessionServices(sdkContext);
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
+    const capacityError = bulkCapacityDryRunError(
+      TOOL_NAME,
+      input.entityIds.length,
+      ONE_WRITE_PER_ITEM,
+      "entityIds"
     );
+    const read = amazonDspEntityReader(
+      amazonDspService,
+      entityType,
+      input.accountId,
+      input.entityIds,
+      context
+    );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.entityIds.map((id, i) => ({
+        entityId: id,
+        invalid: entityIdErrors(id, i)[0]?.message,
+        errorField: `entityIds.${i}`,
+        read: async () =>
+          buildReadChangedValues(await read(id), { state: input.operationStatus }, ["state"]),
+      })),
+      skipReadReason(capacityError)
+    );
+    const dryRun = withBulkCapacityError(buildBulkEffectDryRun(input, readErrors), capacityError);
     return {
       confirmed: true,
       totalRequested: 0,
@@ -147,6 +196,7 @@ async function runBulkUpdateStatus(
       results: [],
       timestamp: new Date().toISOString(),
       dryRun,
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -184,14 +234,26 @@ async function runBulkUpdateStatus(
   // The rows run from here; a failure of a row's own checks is that row's.
   markDispatched();
   const result = await amazonDspService.bulkUpdateStatus(
-    input.entityType as AmazonDspEntityType,
+    entityType,
     input.accountId,
     input.entityIds,
     input.operationStatus as string,
     context
   );
+  // An applied row reports the state it wrote (#514).
+  const results = result.results.map(({ entity, ...row }) =>
+    row.success
+      ? {
+          ...row,
+          ...amazonDspAcceptedValues(entity, {
+            item: { state: input.operationStatus },
+            fields: ["state"],
+          }),
+        }
+      : row
+  );
 
-  const successCount = result.results.filter((r) => r.success).length;
+  const successCount = results.filter((r) => r.success).length;
   const failureCount = input.entityIds.length - successCount;
 
   const effect: EffectResult = {
@@ -211,31 +273,39 @@ async function runBulkUpdateStatus(
     totalRequested: input.entityIds.length,
     successCount,
     failureCount,
-    results: result.results,
+    results,
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
-    writeOutcome: bulkWriteOutcome(result.results),
+    writeOutcome: bulkWriteOutcome(results),
   };
+}
+
+function entityIdErrors(id: string, i: number): DryRunValidationError[] {
+  if (id && id.trim().length > 0) return [];
+  return [
+    {
+      code: "INVALID_ENTITY_ID",
+      message: `entityIds[${i}] must be a non-empty entity ID`,
+      field: `entityIds.${i}`,
+    },
+  ];
 }
 
 /**
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
  * entity ID must be non-empty) and projects the would-be effect (an N-entity
  * status change to one target status). Amazon DSP has no native bulk validate,
- * so both axes are symbolic. Pure (no I/O).
+ * so both axes are symbolic. Pure (no I/O): `readErrors` carries what the reads found.
  */
-function buildBulkEffectDryRun(input: BulkUpdateStatusInput): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [];
-  input.entityIds.forEach((id, i) => {
-    if (!id || id.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] must be a non-empty entity ID`,
-        field: `entityIds.${i}`,
-      });
-    }
-  });
+function buildBulkEffectDryRun(
+  input: BulkUpdateStatusInput,
+  readErrors: DryRunValidationError[]
+): EffectDryRunResult {
+  const validationErrors: DryRunValidationError[] = [
+    ...input.entityIds.flatMap(entityIdErrors),
+    ...readErrors,
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -275,6 +345,7 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -294,7 +365,7 @@ export function bulkUpdateStatusResponseFormatter(
 
   for (const r of result.results) {
     if (r.success) {
-      lines.push(`  ${r.entityId}: SUCCESS`);
+      lines.push(`  ${r.entityId}: SUCCESS (${formatRowChanges(r)})`);
     } else {
       lines.push(`  ${r.entityId}: FAILED - ${r.error}`);
     }
@@ -364,8 +435,9 @@ export const bulkUpdateStatusTool = {
   ],
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
+  // A failed read's platform error text is in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };
