@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { BID_LIST_SELECTION_MESSAGE, isPlainFieldList } from "../utils/bid-list-selection.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import {
   assertGovernedEffectDryRun,
@@ -59,6 +60,9 @@ export const BidListBulkInputSchema = z
       .describe("Required for batch_update; each must be a complete BidListUpdateInput (max 50)"),
     selection: z
       .string()
+      // Written into the GraphQL document. A refinement is not part of the wire
+      // schema, so the definition hash does not move.
+      .refine(isPlainFieldList, { message: BID_LIST_SELECTION_MESSAGE })
       .optional()
       .describe('GraphQL selection set on returned BidList. Default: "id name"'),
     dry_run: z
