@@ -54,6 +54,7 @@ import {
 } from "./resource-handler-factory.js";
 import { registerToolsFromDefinitions } from "./tool-handler-factory.js";
 import type { RegisterToolsOptions, ToolDefinitionForFactory } from "./tool-handler-factory.js";
+import type { IdForms } from "./id-form.js";
 import { extractZodShape } from "./zod-helpers.js";
 
 /**
@@ -99,6 +100,11 @@ export interface PlatformMcpServerOptions<TServer extends PlatformMcpServerLike>
    * and metrics, so changing a server's value is an observable change.
    */
   platform: string;
+  /**
+   * The form of the platform's ids; an id argument in another form is refused
+   * before any request (`id-form.ts`). Defaults to `PLAIN_ID`.
+   */
+  idForms?: IdForms;
   version: string;
   description: string;
   instructions: string;
@@ -289,6 +295,7 @@ export async function createPlatformMcpServer<TServer extends PlatformMcpServerL
     defaultTextFormat: "compact",
     packageName,
     platform: opts.platform,
+    idForms: opts.idForms,
     workflowIdByToolName: opts.workflowIdByToolName,
     interactionLogger,
     authContextResolver: sessionId

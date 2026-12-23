@@ -1,8 +1,9 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { idFormOf, isIdFieldName, McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
+import { DV360_ID_FORMS } from "./id-forms.js";
 
 interface EnsureFieldValueOptions {
   fieldName: string;
@@ -15,7 +16,14 @@ interface EnsureFieldValueOptions {
 }
 
 /**
- * Ensure a required identifier exists, using MCP elicitation when available.
+ * Ensure a required value exists, using MCP elicitation when available.
+ *
+ * An id given at the prompt is held to the same form as one given in the
+ * arguments: the tool factory checked those before this ran, and never sees
+ * this one.
+ *
+ * A call with a verified decision token is not prompted. The approval covers
+ * the arguments, so a value asked for now is one nobody approved.
  */
 export async function ensureRequiredFieldValue({
   fieldName,
@@ -44,6 +52,14 @@ export async function ensureRequiredFieldValue({
   }
 
   const title = fieldLabel ?? fieldName;
+  if (sdkContext.idempotencyKey !== undefined) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidParams,
+      `${title} is missing from the approved call for ${operation}. Request a new approval that includes it.`,
+      { reason: "approved_call_incomplete", fieldName, entityType, operation }
+    );
+  }
+
   const result = await sdkContext.elicitInput({
     message: `Provide the ${title} to continue ${operation}.`,
     requestedSchema: {
@@ -84,6 +100,17 @@ export async function ensureRequiredFieldValue({
         operation,
       }
     );
+  }
+
+  if (isIdFieldName(fieldName)) {
+    const form = idFormOf({ fieldPath: fieldName, name: fieldName }, DV360_ID_FORMS);
+    if (!form.matches(value)) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `${title} is not a valid id (expected ${form.expected}) for ${operation}.`,
+        { reason: "malformed_id", fieldName, entityType, operation }
+      );
+    }
   }
 
   return value;

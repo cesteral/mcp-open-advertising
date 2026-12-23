@@ -307,7 +307,7 @@ export function buildTargetingApiPath(
 
   // Append option ID for get/delete operations
   if (assignedTargetingOptionId) {
-    path = `${path}/${assignedTargetingOptionId}`;
+    path = `${path}/${encodeURIComponent(assignedTargetingOptionId)}`;
   }
 
   return path;

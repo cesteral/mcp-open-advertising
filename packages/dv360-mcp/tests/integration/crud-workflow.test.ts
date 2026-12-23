@@ -152,12 +152,12 @@ describe("dv360 transport integration workflow", () => {
 
   beforeAll(() => {
     mockState.dv360Service.listEntities.mockResolvedValue({
-      entities: [{ campaignId: "cmp-001", displayName: "Campaign 1" }],
+      entities: [{ campaignId: "9876543", displayName: "Campaign 1" }],
       nextPageToken: undefined,
     });
     // DV360 only deletes an archived campaign, so the fixture is archived.
     mockState.dv360Service.getEntity.mockResolvedValue({
-      campaignId: "cmp-001",
+      campaignId: "9876543",
       displayName: "Campaign 1",
       entityStatus: "ENTITY_STATUS_ARCHIVED",
     });
@@ -181,7 +181,7 @@ describe("dv360 transport integration workflow", () => {
         name: "dv360_list_entities",
         arguments: {
           entityType: "campaign",
-          advertiserId: "adv-123",
+          advertiserId: "1234567",
         },
       },
     });
@@ -196,8 +196,8 @@ describe("dv360 transport integration workflow", () => {
         name: "dv360_get_entity",
         arguments: {
           entityType: "campaign",
-          advertiserId: "adv-123",
-          campaignId: "cmp-001",
+          advertiserId: "1234567",
+          campaignId: "9876543",
         },
       },
     });
@@ -212,8 +212,8 @@ describe("dv360 transport integration workflow", () => {
         name: "dv360_delete_entity",
         arguments: {
           entityType: "campaign",
-          advertiserId: "adv-123",
-          campaignId: "cmp-001",
+          advertiserId: "1234567",
+          campaignId: "9876543",
         },
       },
     });

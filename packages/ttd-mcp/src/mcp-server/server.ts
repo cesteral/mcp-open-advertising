@@ -6,7 +6,7 @@ import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { fieldRulesResource } from "./resources/definitions/field-rules.resource.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer } from "@cesteral/shared";
+import { createPlatformMcpServer, OPAQUE_TOKEN, PLAIN_ID } from "@cesteral/shared";
 import { reportCsvStore, sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -86,6 +86,15 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "ttd-mcp",
     platform: "ttd",
+    idForms: {
+      default: PLAIN_ID,
+      // GraphQL variables, never part of a path.
+      fields: {
+        executionId: OPAQUE_TOKEN,
+        jobId: OPAQUE_TOKEN,
+        templateId: OPAQUE_TOKEN,
+      },
+    },
     version: packageJson.version,
     description:
       "The Trade Desk campaign management, reporting, and optimization via TTD's documented Platform API (REST v3 + GraphQL). Supports first-class CRUD entities, GraphQL bulk operations for >100-record writes, and async report generation.",

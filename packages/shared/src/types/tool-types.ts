@@ -30,6 +30,8 @@ export interface SdkContext {
   requestId?: string;
   sessionId?: string;
   elicitInput?: (params: Record<string, unknown>) => Promise<ElicitResultLike>;
+  /** The decision token's `jti`; set only when the factory verified one for this call. */
+  idempotencyKey?: string;
   [key: string]: unknown;
 }
 

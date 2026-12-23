@@ -817,4 +817,26 @@ describe("tool-handler-factory governance verification", () => {
     expect(jtiStore.consumeOnce).not.toHaveBeenCalled();
     expect(writeTool.logic).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    "a malformed id is refused before jti consume and before the logic (dry_run: %s)",
+    async (dry_run) => {
+      const jtiStore = { consumeOnce: vi.fn(async () => "fresh" as const) };
+      register({
+        env: { GOVERNANCE_TOKEN_MODE: "enforce", GOVERNANCE_DECISION_TOKEN_SECRET: SECRET },
+        jtiStore,
+        server,
+        logger,
+      });
+      const args = { entityId: "not an id", dry_run };
+      const res = (await callWithToken(server, args, await mintToken(args))) as {
+        isError?: boolean;
+        content: { text: string }[];
+      };
+      expect(res.isError).toBe(true);
+      expect(res.content[0]?.text).toContain("entityId: not a valid id");
+      expect(jtiStore.consumeOnce).not.toHaveBeenCalled();
+      expect(writeTool.logic).not.toHaveBeenCalled();
+    }
+  );
 });

@@ -282,6 +282,13 @@ describe("SnapchatService", () => {
     expect(result.results).toEqual([{ id: "SLC_1", name: "Adventure Seekers" }]);
   });
 
+  it.each(["usa", "u/", "..", "u?"])("refuses the country code %j", async (countryCode) => {
+    await expect(service.getTargetingOptions("geo_region", countryCode)).rejects.toThrow(
+      /two-letter/
+    );
+    expect(mockHttpClient.get).not.toHaveBeenCalled();
+  });
+
   it("returns the next_link cursor from a targeting page", async () => {
     mockHttpClient.get.mockResolvedValueOnce({
       request_status: "SUCCESS",

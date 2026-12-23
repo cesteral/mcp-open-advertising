@@ -94,14 +94,14 @@ describe("dv360_adjust_line_item_bids: handler re-run", () => {
       ],
     } as any;
     const r = round({
-      [promptFor("Line Item ID", 1, 2)]: { action: "accept", content: { lineItemId: "L-first" } },
-      [promptFor("Line Item ID", 2, 2)]: { action: "accept", content: { lineItemId: "L-second" } },
+      [promptFor("Line Item ID", 1, 2)]: { action: "accept", content: { lineItemId: "101" } },
+      [promptFor("Line Item ID", 2, 2)]: { action: "accept", content: { lineItemId: "102" } },
     });
     const result = await adjustLineItemBidsLogic(two, context, r.sdkContext);
     expect(result.successCount).toBe(2);
     expect(service.updateEntity.mock.calls.map((c: any[]) => c[1].lineItemId)).toEqual([
-      "L-first",
-      "L-second",
+      "101",
+      "102",
     ]);
   });
 
@@ -120,7 +120,7 @@ describe("dv360_adjust_line_item_bids: handler re-run", () => {
     );
     expect(r.asked.at(-1)).toBe(promptFor("Line Item ID", 1, 2));
     // Round 2: item 1 answered -> asks about item 2; still nothing written.
-    answers[promptFor("Line Item ID", 1, 2)] = { action: "accept", content: { lineItemId: "L1" } };
+    answers[promptFor("Line Item ID", 1, 2)] = { action: "accept", content: { lineItemId: "101" } };
     r = round(answers);
     await expect(adjustLineItemBidsLogic(three, context, r.sdkContext)).rejects.toBeInstanceOf(
       ConfirmationRequired
@@ -128,7 +128,7 @@ describe("dv360_adjust_line_item_bids: handler re-run", () => {
     expect(r.asked.at(-1)).toBe(promptFor("Line Item ID", 2, 2));
     expect(service.updateEntity).not.toHaveBeenCalled();
     // Round 3: all answered -> writes each exactly once.
-    answers[promptFor("Line Item ID", 2, 2)] = { action: "accept", content: { lineItemId: "L2" } };
+    answers[promptFor("Line Item ID", 2, 2)] = { action: "accept", content: { lineItemId: "102" } };
     r = round(answers);
     const result = await adjustLineItemBidsLogic(three, context, r.sdkContext);
     expect(result.successCount).toBe(2);

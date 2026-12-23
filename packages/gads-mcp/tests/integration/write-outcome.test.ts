@@ -1207,13 +1207,13 @@ describe("Google Ads write tools state their write outcome (#444)", () => {
         expect(outcomeOf(result).state).toBe("unknown");
       });
 
-      it("a non-numeric ad group id is a refused row, before any request", async () => {
+      it("a non-numeric ad group id refuses the call before any request", async () => {
         const result = await call(app, "gads_adjust_bids", {
           customerId: CID,
           adjustments: [{ adGroupId: "abc", cpcBidMicros: "1500000" }],
         });
         expect(writes(stub)).toHaveLength(0);
-        expect(result.structuredContent?.results[0].outcome).toBe("refused");
+        expect(outcomeOf(result).state).toBe("refused");
       });
 
       it("a missing required argument is refused before any request", async () => {
