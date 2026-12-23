@@ -49,6 +49,9 @@ export function renderComparison(report) {
     ...c.linkageChanges.map((l) => `Changed in ${l}.`),
     ...c.sourceNotRead.map((f) => `${tick(f)} changed and is not code this program can read.`),
     ...c.buildInputsChanged.map((f) => `${tick(f)} changed, which can alter every tool.`),
+    ...c.deploymentChanged.map(
+      (f) => `${tick(f)} changed, which can alter how every server is built or configured.`
+    ),
     ...c.unclassifiedFiles.map((f) => `${tick(f)} changed and is of no known kind.`),
     ...c.toolsWithoutTracedCode.map((t) => `No code found for ${tick(t)}.`),
     ...c.hashDisagreements,
@@ -95,7 +98,7 @@ export function renderComparison(report) {
           `#${p.number}`,
           String(p.readTools.length),
           String(p.writeTools.length),
-          p.allToolsOfServers.length ? `${p.allToolsOfServers.length} servers` : "",
+          p.allToolsOfServers.length ? `${p.allToolsOfServers.length} server(s)` : "",
         ])
       )
     );
@@ -169,7 +172,7 @@ export function renderComparison(report) {
   if (guidance.length)
     section(
       "Changed code behind prompts and resources only",
-      "It shapes what an assistant is told, not what a tool does.",
+      "No tool was found to use it. It shapes what an assistant is told.",
       "",
       ...list(
         guidance.map(
@@ -212,6 +215,29 @@ export function renderComparison(report) {
       : [])
   );
 
+  const recorded = (status) => /^routed-/.test(status ?? "");
+  const gateway = report.tools.filter(({ evidence: { throughGateway: g } }) =>
+    [g.from, g.to].some(recorded)
+  );
+  if (gateway.length)
+    section(
+      "Evidence through the gateway",
+      "Matched by definition hash, like live evidence: `still matches` says nothing about code that changed under the same hash.",
+      "",
+      markdownTable(
+        ["Tool", "Record", "Recorded", "Change to the tool"],
+        gateway.map((t) => {
+          const { from, to, recordedAt } = t.evidence.throughGateway;
+          const state = !recorded(to)
+            ? "no longer applies"
+            : from === to
+              ? `still matches (${to})`
+              : `${from} before, ${to} now`;
+          return [tick(t.tool), state, recordedAt ?? "", words(t.change)];
+        })
+      )
+    );
+
   section(
     "Application admission",
     markdownTable(
@@ -241,7 +267,7 @@ export function renderComparison(report) {
     ),
     ...list(
       report.files
-        .filter((f) => ["deployment", "build_inputs", "source_data"].includes(f.kind))
+        .filter((f) => ["build_inputs", "source_data"].includes(f.kind))
         .map(
           (f) =>
             `${tick(f.path)} (${words(f.kind)}${f.pullRequests.length ? `, ${prs(f.pullRequests)}` : ""})`

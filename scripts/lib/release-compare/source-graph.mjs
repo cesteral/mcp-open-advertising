@@ -74,7 +74,9 @@ export function tokensOf(node, sourceFile) {
     if (children.length === 0) {
       const text = n.getText(sourceFile);
       if (text === "") return;
-      if (/^[)\]}]$/.test(text) && tokens.at(-1) === ",") tokens.pop();
+      // Not in `[,]`, where the comma is an element.
+      if (/^[)\]}]$/.test(text) && tokens.at(-1) === "," && !/^[[,]$/.test(tokens.at(-2)))
+        tokens.pop();
       tokens.push(text);
     } else children.forEach(visit);
   };
@@ -84,6 +86,22 @@ export function tokensOf(node, sourceFile) {
 
 const isTypeOnly = (node) => ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node);
 const isFunctionLike = (n) => ts.isArrowFunction(n) || ts.isFunctionExpression(n);
+
+const bindsNames = (st) =>
+  Boolean(
+    st.importClause?.name ||
+      (st.importClause?.namedBindings &&
+        (ts.isNamespaceImport(st.importClause.namedBindings) ||
+          st.importClause.namedBindings.elements.length > 0))
+  );
+
+/** Does this import or export load the module it names, as far as its syntax says? */
+function loads(st) {
+  if (!st.moduleSpecifier || st.isTypeOnly || st.importClause?.isTypeOnly) return false;
+  const named = st.importClause?.name ? null : (st.importClause?.namedBindings ?? st.exportClause);
+  const elements = named?.elements ?? [];
+  return elements.length === 0 || elements.some((e) => !e.isTypeOnly);
+}
 
 /** `read`, `"read"` and `["read"]` are one member; `[Symbol.iterator]` keeps its brackets. */
 function memberName(name) {
@@ -112,8 +130,9 @@ function isCalled(node) {
  *   decls: Array<{ key: string, file: string, name: string, typeOnly: boolean,
  *                  tokens: string, targets: string[], refs: string[], blind: number }>,
  *   roots: Record<string, string[]>,   tool name -> the declarations that define it
- *   files: Record<string, { links: string, order: string[] }>,
- *          each file read: its import/export statements, and the order of what it runs on load
+ *   files: Record<string, { links: string, exports: string[], order: string[] }>,
+ *          each file read: its import/export statements, what each name it exports
+ *          leads to, and the order of the modules it loads and of what it runs on load
  * }} plain JSON, so a child process can hand it over (one checkout takes about 3 GB)
  */
 export function buildSourceGraph(root) {
@@ -137,6 +156,8 @@ export function buildSourceGraph(root) {
     .getSourceFiles()
     .filter((sf) => sf.fileName.startsWith(own) && !sf.fileName.includes("/node_modules/"))
     .filter((sf) => /\/src\//.test(sf.fileName) && !NOT_RUNTIME.test(sf.fileName));
+
+  const ownFiles = new Set(sources);
 
   const decls = new Map();
   const nodeKey = new Map(); // AST declaration -> key
@@ -178,13 +199,16 @@ export function buildSourceGraph(root) {
     const file = relative(root, sf.fileName).split(sep).join("/");
     const links = [];
     const order = [];
-    files[file] = { links: "", order };
+    files[file] = { links: "", exports: [], order };
     for (const st of sf.statements) {
-      // `import "./x.js"` runs x for its side effects; the others only bind names.
-      const binds = ts.isImportDeclaration(st) && st.importClause;
-      if (binds || ts.isExportDeclaration(st)) {
-        links.push(tokensOf(st, sf).join(" "));
-        continue;
+      if (ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) {
+        const load = `load ${st.moduleSpecifier?.text}`;
+        if (loads(st) && !order.includes(load)) order.push(load);
+        // `import "./x.js"` runs x for its side effects; the others only bind names.
+        if (ts.isExportDeclaration(st) || bindsNames(st)) {
+          links.push(tokensOf(st, sf).join(" "));
+          continue;
+        }
       }
       if (ts.isClassDeclaration(st)) {
         const name = st.name?.text ?? "default";
@@ -210,18 +234,19 @@ export function buildSourceGraph(root) {
           if (m.name && ts.isPropertyDeclaration(m)) addMember(memberName(m.name), key, st);
       } else if (ts.isVariableStatement(st)) {
         for (const d of st.declarationList.declarations) {
-          const key = add(file, d.name.getText(sf), [d], sf);
+          add(file, d.name.getText(sf), [d], sf);
           order.push(d.name.getText(sf));
         }
       } else if (st.name && ts.isIdentifier(st.name)) {
         add(file, st.name.text, [st], sf, isTypeOnly(st));
+        if (ts.isEnumDeclaration(st)) order.push(st.name.text);
       } else {
         // Runs when the module loads: `register(...)`, `export default ...`.
         add(file, "<module>", [st], sf);
         order.push(`<module> ${tokensOf(st, sf).join(" ")}`);
       }
     }
-    files[file].links = links.sort().join("\n");
+    files[file].links = links.join("\n");
   }
 
   const enclosing = (declaration) => {
@@ -350,20 +375,63 @@ export function buildSourceGraph(root) {
       }
     }
   };
+  /** The package, or the module an ambient `declare module "x"` names, a declaration is from. */
+  const originOf = (d) => {
+    for (let n = d; n; n = n.parent)
+      if (ts.isModuleDeclaration(n) && ts.isStringLiteral(n.name)) return n.name.text;
+    const inside = d.getSourceFile().fileName.split("/node_modules/").at(-1).split("/");
+    return inside.slice(0, inside[0].startsWith("@") ? 2 : 1).join("/");
+  };
+  /**
+   * Where a name from outside this repository's sources comes from, through every
+   * re-export on the way: a barrel can switch it without its users changing.
+   */
+  const externalTarget = (symbol) => {
+    const end = resolved(symbol)?.declarations ?? [];
+    if (end.some((d) => enclosing(d) || ownFiles.has(d.getSourceFile()))) return undefined;
+    let last;
+    for (let s = symbol; s && s.flags & ts.SymbolFlags.Alias; ) {
+      const d = s.declarations?.find((x) => ownFiles.has(x.getSourceFile()));
+      let st = d;
+      while (st && !ts.isImportDeclaration(st) && !ts.isExportDeclaration(st)) st = st.parent;
+      if (!st || d.isTypeOnly || st.isTypeOnly || st.importClause?.isTypeOnly) break;
+      const imported =
+        ts.isImportSpecifier(d) || ts.isExportSpecifier(d)
+          ? (d.propertyName ?? d.name).text
+          : ts.isImportClause(d)
+            ? "default"
+            : "*";
+      if (st.moduleSpecifier) last = `${st.moduleSpecifier.text}:${imported}`;
+      s = checker.getImmediateAliasedSymbol(s);
+    }
+    return last && (end[0] ? `${last} (${originOf(end[0])})` : last);
+  };
   /** What an import binds, for a target outside this repository's sources. */
   const linkImport = (decl, symbol, name) => {
-    for (const d of symbol.declarations ?? []) {
-      let statement = d;
-      while (statement && !ts.isImportDeclaration(statement)) statement = statement.parent;
-      if (!statement || statement.importClause?.isTypeOnly || d.isTypeOnly) continue;
-      if ((resolved(symbol)?.declarations ?? []).some((x) => enclosing(x))) continue;
-      const imported = ts.isImportSpecifier(d)
-        ? (d.propertyName ?? d.name).text
-        : ts.isNamespaceImport(d)
-          ? "*"
-          : "default";
-      decl.targets.add(`${name} -> ${statement.moduleSpecifier.text}:${imported}`);
+    const target = externalTarget(symbol);
+    if (target) decl.targets.add(`${name} -> ${target}`);
+  };
+  const isModule = (symbol) => Boolean(symbol && symbol.flags & ts.SymbolFlags.ValueModule);
+  /** A module used as a value, `Object.values(ns)`: any of its exports may be read. */
+  const linkModule = (decl, module) => {
+    for (const e of checker.getExportsOfModule(module)) {
+      if (!(resolved(e)?.flags & ts.SymbolFlags.Value)) continue;
+      linkSymbol(decl, e, e.name);
+      linkImport(decl, e, e.name);
     }
+  };
+  /** `ns.name`, `ns["name"]` and `{ name } = ns` say which export they read. */
+  const namesItsExport = (n) => {
+    const p = n.parent;
+    return (
+      (ts.isPropertyAccessExpression(p) && p.expression === n) ||
+      ts.isQualifiedName(p) ||
+      (ts.isElementAccessExpression(p) &&
+        p.expression === n &&
+        checker.getTypeAtLocation(p.argumentExpression).isStringLiteral()) ||
+      (ts.isVariableDeclaration(p) && p.initializer === n && ts.isObjectBindingPattern(p.name)) ||
+      ts.isTypeQueryNode(p)
+    );
   };
   /** `value.name`, `value["name"]` or `{ name } = value`: the member, or an admission. */
   const linkMember = (decl, type, name, called) => {
@@ -388,6 +456,7 @@ export function buildSourceGraph(root) {
         if (symbol) {
           linkSymbol(decl, symbol, n.text);
           if (symbol.flags & ts.SymbolFlags.Alias) linkImport(decl, symbol, n.text);
+          if (isModule(resolved(symbol)) && !namesItsExport(n)) linkModule(decl, resolved(symbol));
         } else if (ts.isPropertyAccessExpression(parent) && parent.name === n) {
           if (linkByName(decl, n.text) || isCalled(parent)) decl.blind += 1;
         }
@@ -413,15 +482,37 @@ export function buildSourceGraph(root) {
         const argument = checker.getTypeAtLocation(n.argumentExpression);
         const type = checker.getTypeAtLocation(n.expression);
         if (argument.isStringLiteral()) linkMember(decl, type, argument.value, isCalled(n));
-        else if (isCalled(n)) decl.blind += 1; // table[name](): known only at run time
+        // table[name](), or keeping it to call later: known only at run time.
+        else if (isCalled(n) || checker.getTypeAtLocation(n).getCallSignatures().length > 0)
+          decl.blind += 1;
       } else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        if (!(n.arguments[0] && ts.isStringLiteralLike(n.arguments[0]))) decl.blind += 1;
-        else if (!checker.getSymbolAtLocation(n.arguments[0])) decl.blind += 1;
+        const module =
+          n.arguments[0] &&
+          ts.isStringLiteralLike(n.arguments[0]) &&
+          checker.getSymbolAtLocation(n.arguments[0]);
+        let value = n;
+        while (ts.isAwaitExpression(value.parent) || ts.isParenthesizedExpression(value.parent))
+          value = value.parent;
+        if (!module) decl.blind += 1;
+        else if (!namesItsExport(value)) linkModule(decl, module);
       }
       ts.forEachChild(n, visit);
     };
     nodes.forEach(visit);
     decl.refs.delete(key);
+  }
+
+  for (const sf of sources) {
+    const module = checker.getSymbolAtLocation(sf);
+    if (!module) continue;
+    files[relative(root, sf.fileName).split(sep).join("/")].exports = checker
+      .getExportsOfModule(module)
+      .filter((e) => (resolved(e)?.flags ?? 0) & ts.SymbolFlags.Value || !resolved(e)?.declarations)
+      .map((e) => {
+        const key = (resolved(e)?.declarations ?? []).map(enclosing).find(Boolean);
+        return `${e.name} -> ${key ?? externalTarget(e) ?? "unknown"}`;
+      })
+      .sort();
   }
 
   // Tool name -> the declaration that defines it.

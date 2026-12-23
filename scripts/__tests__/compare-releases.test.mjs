@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -16,6 +16,13 @@ import {
   fileKind,
   pullRequestOf,
 } from "../lib/release-compare/classify.mjs";
+import {
+  buildEnv,
+  changedFiles,
+  existingCheckout,
+  git,
+  runIsolated,
+} from "../lib/release-compare/checkout.mjs";
 import { renderComparison } from "../lib/release-compare/render.mjs";
 import { diffSchema } from "../lib/release-compare/schema-diff.mjs";
 import { buildSourceGraph, TOKEN_SEPARATOR } from "../lib/release-compare/source-graph.mjs";
@@ -569,6 +576,15 @@ describe("ways a change can hide", () => {
     ],
     plain_js: [`return plain();`, `import { plain } from "../../../plain.js";`],
     asi: [`return asi(1);`, `import { asi } from "../../../patterns.js";`],
+    behind_barrel: [
+      `return same(a, b);`,
+      `import { same } from "../../../barrel.js"; declare const a: any, b: any;`,
+    ],
+    as_list: [
+      `return Object.values(all).map((f) => f(1));`,
+      `import * as all from "../../../v1.js";`,
+    ],
+    lazy_list: [`const all = await import("../../../jwt.js"); return Object.values(all);`, ``],
     unpacked: [`return unpacks;`, `import { unpacks } from "../../../patterns.js";`],
     merged: [`return Merged.merges;`, `import { Merged } from "../../../patterns.js";`],
     computed: [`return table[input.id]!();`, `declare const table: Record<string, () => unknown>;`],
@@ -579,7 +595,8 @@ describe("ways a change can hide", () => {
     [`${P}/money.ts`]: `export const gross = (n: number) => n; export const net = (n: number) => n - 1;`,
     [`${P}/v1.ts`]: `export const helper = (n: number) => n; export const starred = (n: number) => n;`,
     [`${P}/v2.ts`]: `export const helper = (n: number) => -n; export const starred = (n: number) => -n;`,
-    [`${P}/barrel.ts`]: `export { helper } from "./v1.js";\nexport * from "./v1.js";`,
+    [`${P}/barrel.ts`]: `export { helper } from "./v1.js";\nexport * from "./v1.js";
+      export { timingSafeEqual as same } from "node:crypto";`,
     [`${P}/jwt.ts`]: `export function verify() { return ["exp"]; }`,
     [`${P}/plain.js`]: `export function plain() { return 1; }`,
     [`${P}/patterns.ts`]: `
@@ -663,6 +680,15 @@ describe("ways a change can hide", () => {
     ["initialised", "patterns.ts", "value = 80", "value = 82"],
     ["initialised", "patterns.ts", "+= 81", "+= 82"],
     ["plain_js", "plain.js", "return 1", "return 2"],
+    [
+      "behind_barrel",
+      "barrel.ts",
+      `timingSafeEqual as same } from "node:crypto"`,
+      `isDeepStrictEqual as same } from "node:util"`,
+    ],
+    ["as_list", "v1.ts", "helper = (n: number) => n", "helper = (n: number) => n + 1"],
+    ["as_list", "v1.ts", "export const starred", "export const extra = 1; export const starred"],
+    ["lazy_list", "jwt.ts", `["exp"]`, `[]`],
     ["unpacked", "patterns.ts", "unpacks: 1", "unpacks: 2"],
     ["merged", "patterns.ts", "merges: 1", "merges: 2"],
     ["asi", "patterns.ts", "{ return x; }", "{ return\n x; }"],
@@ -692,6 +718,7 @@ describe("ways a change can hide", () => {
     ["ctx.nobodyDefinesThis()", 1],
     [`ctx["nobodyDefinesThis"]()`, 1],
     ["ctx[ctx.key]()", 1],
+    ["const g = table[key]; return g()", 1],
     ["const { [key]: x } = ctx; return x", 1],
     ["return import(key)", 1],
     [`return import("./nowhere.js")`, 1],
@@ -701,6 +728,7 @@ describe("ways a change can hide", () => {
     const { decls } = graphOf({
       "packages/a-mcp/package.json": `{ "name": "a" }`,
       "packages/a-mcp/src/a.ts": `declare const ctx: any; declare const key: string;
+        declare const table: Record<string, () => void>;
         export async function f() { ${body}; }`,
     });
     expect(decls.find((d) => d.name === "f").blind).toBe(blind);
@@ -720,6 +748,34 @@ describe("ways a change can hide", () => {
       promptsAndResourcesOfServers: ["alpha-mcp"],
     });
     expect(renderComparison(report)).toContain("Changed code behind prompts and resources only");
+  });
+
+  it("reads the names of a switched import for its keyword hints", () => {
+    const report = after(definition("imported"), "gross as amount", "netBudget as amount");
+    expect(report.declarations[0].signals).toContain("financial_execution");
+  });
+
+  it.each([
+    [
+      `import "./plain.js"; import { verify } from "./jwt.js";`,
+      `import { verify } from "./jwt.js"; import "./plain.js";`,
+    ],
+    [
+      `import { helper } from "./v1.js"; import { verify } from "./jwt.js";`,
+      `import { verify } from "./jwt.js"; import { helper } from "./v1.js";`,
+    ],
+    [`enum A { x = 1 } const b = 2;`, `const b = 2; enum A { x = 1 }`],
+    [`class A { static x = 1 } const b = 2;`, `const b = 2; class A { static x = 1 }`],
+  ])("reports a changed load order: %s", (from, to) => {
+    const path = `${P}/loader.ts`;
+    const [x, y] = [from, to].map((t) => graphOf({ ...TREE, [path]: t }));
+    const report = compareReleases(release("old", x, { wire }), release("new", y, { wire }), {
+      files: [{ path, status: "modified" }],
+    });
+    expect(report.cannotDetermine.linkageChanges).toEqual([
+      `${path}: the order in which it runs on load`,
+    ]);
+    expect(report.files[0].note).toBeUndefined();
   });
 
   it("reports a changed order of what runs on load", () => {
@@ -854,21 +910,42 @@ describe("gaps are a doubt about every tool", () => {
     ["sourceNotRead", "packages/alpha-mcp/src/not-in-the-graph.ts"],
     ["buildInputsChanged", "tsconfig.json"],
     ["buildInputsChanged", "patches/zod.patch"],
-    ["buildInputsChanged", "Dockerfile"],
+    ["deploymentChanged", "Dockerfile"],
+    ["deploymentChanged", "terraform/main.tf"],
     ["unclassifiedFiles", "odd.bin"],
   ])("%s: %s", (list, path) => {
     const report = change({}, files(path));
     expect(report.cannotDetermine[list]).toEqual([path]);
+    // A file of one server is a doubt about that server only.
     for (const t of report.tools)
-      expect(t.personMustReview).toEqual(["release_has_changes_not_tied_to_a_tool"]);
+      expect(t.personMustReview).toEqual([
+        path.startsWith("packages/") && t.package !== "alpha-mcp"
+          ? "nothing_found_is_not_a_clearance"
+          : "release_has_changes_not_tied_to_a_tool",
+      ]);
     expect(renderComparison(report)).toContain(path);
   });
 
-  it("names a file whose re-exports changed, for users outside this repository", () => {
+  it("names an export that leads elsewhere, whatever else changed in the file", () => {
+    const path = "packages/shared/src/index.ts";
+    const text = (from, extra) => `${BASE[path]}
+      export { trace } from "${from}"; export const note = ${extra};`;
+    const [before, after] = [text("one", 1), text("two", 2)].map((t) =>
+      graphOf({ ...BASE, [path]: t })
+    );
+    const report = compareReleases(release("old", before), release("new", after), {
+      files: [{ path, status: "modified" }],
+    });
+    expect(report.cannotDetermine.linkageChanges).toContain(
+      `${path}: what its exports lead to (trace)`
+    );
+  });
+
+  it("does not call a changed import list a comment", () => {
     const path = "packages/shared/src/index.ts";
     const report = change({ [path]: `${BASE[path]} export * from "./register.js";` });
     expect(changes(report)).toEqual(NOTHING);
-    expect(report.cannotDetermine.linkageChanges).toEqual([`${path}: its imports or re-exports`]);
+    expect(report.files[0].note).toBe("Only its import and export statements changed.");
   });
 
   it("does not take a version bump for a build change, but does take the rest", () => {
@@ -893,7 +970,17 @@ describe("gaps are a doubt about every tool", () => {
 describe("evidence and admission that moved between the releases", () => {
   const hash = hashOf("alpha_read");
   const entry = (h, extra) => ({ "alpha-mcp": { alpha_read: live(h, extra) } });
-  const of = (sides, edits = {}) => change(edits, sides).tools.find((t) => t.tool === "alpha_read");
+  const of = (sides, edits = {}) => {
+    const report = change(edits, sides);
+    const row = report.tools.find((t) => t.tool === "alpha_read");
+    // Every finding must also survive being written out.
+    const written = renderComparison(report);
+    if (row.evidence.finding !== "no_live_evidence")
+      expect(written.replace(/ +/g, " ")).toContain(
+        `| \`alpha_read\` | ${row.evidence.finding.replaceAll("_", " ")} |`
+      );
+    return row;
+  };
   const wireWith = (extra) => ({
     ...WIRE,
     "alpha-mcp": server([
@@ -926,12 +1013,82 @@ describe("evidence and admission that moved between the releases", () => {
       },
     });
     const gateway = (h) => of({ to: { routed: routed(h) } }).evidence.throughGateway;
-    expect(gateway(hash)).toBe("routed-verified");
-    expect(gateway("0".repeat(64))).toBe("not-run");
+    expect(gateway(hash)).toMatchObject({ from: "not-run", to: "routed-verified" });
+    expect(gateway("0".repeat(64)).to).toBe("not-run");
+    // Lost with a moved definition: said, not left to a missing line.
+    const sides = {
+      from: { routed: routed(hash) },
+      to: { routed: routed(hash), wire: wireWith({ description: "changed" }) },
+    };
+    expect(of(sides).evidence.throughGateway).toMatchObject({
+      from: "routed-verified",
+      to: "not-run",
+    });
+    expect(renderComparison(change({}, sides))).toMatch(/alpha_read.*no longer applies/);
   });
 
   it("reports a live record that was removed", () => {
-    expect(of({ from: { ledgers: entry(hash) } }).evidence.finding).toBe("live_record_removed");
+    expect(of({ from: { ledgers: entry(hash) } }).evidence).toMatchObject({
+      finding: "live_record_removed",
+      recordedAgainstHash: hash,
+    });
+  });
+
+  it("reports a record that applies again because the definition went back", () => {
+    const ledgers = entry(hash);
+    const row = of({ from: { ledgers, wire: wireWith({ description: "x" }) }, to: { ledgers } });
+    expect(row.evidence).toMatchObject({
+      finding: "definition_matches_the_record_again",
+      changedBetweenReleases: { definition: true, code: false },
+    });
+  });
+
+  it("says that the tool is gone, not that its record is out of date", () => {
+    const wire = { ...WIRE, "alpha-mcp": server([wireTool("alpha_write")]) };
+    const ledgers = entry(hash);
+    expect(of({ from: { ledgers }, to: { ledgers, wire } })).toMatchObject({
+      change: "removed",
+      evidence: { finding: "tool_removed" },
+      admission: { effect: "tool_removed" },
+    });
+  });
+
+  it("holds shared runtime and third-party changes against evidence and admission too", () => {
+    const ledgers = entry(hash);
+    const path = "packages/shared/src/register.ts";
+    const runtime = of(
+      { from: { ledgers }, to: { ledgers } },
+      { [path]: BASE[path].replace("tools.length", "tools.length + 1") }
+    );
+    expect(runtime).toMatchObject({
+      evidence: {
+        finding: "same_definition_shared_runtime_changed",
+        changedBetweenReleases: { sharedRuntime: true, code: false },
+      },
+      admission: { effect: "same_hash_hides_a_code_change" },
+    });
+    const lock = (v) => `importers:
+
+  packages/alpha-mcp:
+    dependencies:
+      dep:
+        specifier: ^1.0.0
+        version: ${v}
+
+packages:
+
+  dep@${v}:
+    resolution: {integrity: x}
+
+snapshots:
+
+  dep@${v}: {}
+`;
+    const installed = of({
+      from: { ledgers, lockfile: lock("1.0.0") },
+      to: { ledgers, lockfile: lock("1.0.1") },
+    });
+    expect(installed.evidence.finding).toBe("same_definition_dependencies_changed");
   });
 
   it("reports a new hash that is in the given list, and governance that was dropped", () => {
@@ -946,6 +1103,58 @@ describe("evidence and admission that moved between the releases", () => {
     ]);
     const free = change({}).tools.find((t) => t.tool === "beta_read");
     expect(free.admission.effect).toBe("not_governed");
+  });
+});
+
+describe("the older release counts as much as the newer one", () => {
+  const setup = "packages/alpha-mcp/src/setup.ts";
+  const prompt = "packages/alpha-mcp/src/mcp-server/prompts/a.ts";
+  const fromOlder = (graph, wire = WIRE) =>
+    compareReleases(release("old", graph, { wire }), release("new", base), { files: [] });
+
+  it("reports removed shared runtime and prompt code", () => {
+    const older = graphOf({
+      ...BASE,
+      [setup]: `${BASE[setup]} audit(); function audit() { return 1; }`,
+      [prompt]: `export const text = () => "a";`,
+    });
+    const rows = Object.fromEntries(fromOlder(older).declarations.map((d) => [d.declaration, d]));
+    expect(rows[`${setup}#audit`]).toMatchObject({
+      change: "removed",
+      allToolsOfServers: ["alpha-mcp"],
+    });
+    expect(rows[`${prompt}#text`]).toMatchObject({
+      change: "removed",
+      promptsAndResourcesOfServers: ["alpha-mcp"],
+    });
+  });
+
+  it("lists a removed tool whose code it never found, and a removed library", () => {
+    const wire = { ...WIRE, "beta-mcp": server([wireTool("beta_read"), wireTool("beta_old")]) };
+    expect(fromOlder(base, wire).cannotDetermine.toolsWithoutTracedCode).toEqual([
+      "beta-mcp/beta_old",
+    ]);
+    const report = change({}, { from: { manifests: { lib: { version: "2.0.0" } } } });
+    expect(report.libraries).toEqual([{ package: "lib", version: { from: "2.0.0", to: null } }]);
+  });
+});
+
+describe("what the summary must not leave out", () => {
+  it("names untraced tools, hash disagreements and newly required inputs", () => {
+    const required = wireTool("beta_read", {
+      inputSchema: { type: "object", properties: { id: {}, account: {} }, required: ["account"] },
+    });
+    const next = { ...WIRE, "beta-mcp": server([required, wireTool("beta_new")]) };
+    const text = renderComparison(change({}, { to: { wire: next, snapshot: {} } }));
+    expect(text).toContain("No code found for `beta-mcp/beta_new`");
+    expect(text).toContain("beta-mcp/beta_read: new commits no hash");
+    expect(text).toContain("`beta_read` input: `$.account` added (required)");
+  });
+
+  it("says when a field differs that the hash does not cover", () => {
+    const next = { ...WIRE, "beta-mcp": server([wireTool("beta_read", { icons: [1] })]) };
+    const text = renderComparison(change({}, { to: { wire: next } }));
+    expect(text).toContain("beta-mcp/beta_read: a field differs but the hash did not move");
   });
 });
 
@@ -989,6 +1198,84 @@ describe("the rest of what a server advertises", () => {
   it("gives a keyword hint from the changed code only", () => {
     const report = change(editService("{ id, ...extra }", "{ ...extra, accountId: id }"));
     expect(report.tools.find((t) => t.tool === "alpha_read").signals).toContain("account_scope");
+  });
+});
+
+describe("what a build and a server may see of the caller", () => {
+  const temp = () => {
+    const dir = mkdtempSync(join(tmpdir(), "compare-releases-test-"));
+    dirs.push(dir);
+    return dir;
+  };
+
+  it("runs a server in an empty directory with an empty environment", async () => {
+    const dir = temp();
+    const script = join(dir, "probe.mjs");
+    writeFileSync(
+      script,
+      `import { readdirSync, writeFileSync } from "node:fs";
+       const seen = { env: Object.keys(process.env), files: readdirSync(".") };
+       writeFileSync(process.argv[2], JSON.stringify(seen));`
+    );
+    process.env.COMPARE_RELEASES_SECRET = "x";
+    try {
+      await runIsolated([script, join(dir, "out.json")], dir);
+    } finally {
+      delete process.env.COMPARE_RELEASES_SECRET;
+    }
+    const seen = JSON.parse(readFileSync(join(dir, "out.json"), "utf8"));
+    expect(seen.files).toEqual([]);
+    expect(seen.env.filter((k) => !/^(PATH|HOME|TMPDIR|__CF.*)$/.test(k))).toEqual([]);
+  });
+
+  it("gives a build what pnpm needs and nothing else", () => {
+    const env = buildEnv({
+      PATH: "p",
+      https_proxy: "h",
+      META_ACCESS_TOKEN: "t",
+      NODE_OPTIONS: "o",
+    });
+    expect(env).toEqual({ PATH: "p", https_proxy: "h", TURBO_TELEMETRY_DISABLED: "1" });
+  });
+
+  it("stops what it started when it is interrupted, and passes errors on", async () => {
+    const dir = temp();
+    const stop = new AbortController();
+    const running = runIsolated(["-e", "setInterval(() => {}, 1000)"], dir, stop.signal);
+    stop.abort();
+    await expect(running).rejects.toThrow(/abort/i);
+    const failing = runIsolated(["-e", "console.error('why'); process.exit(3)"], dir);
+    await expect(failing).rejects.toThrow("why");
+  });
+
+  it("accepts a checkout only at the exact commit, without edits or stray source", () => {
+    const dir = temp();
+    const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    const commit = () =>
+      git([...identity, "-c", "commit.gpgsign=false", "commit", "-qam", "x"], dir);
+    const write = (path, text) => writeFileSync(join(dir, path), text);
+    git(["init", "-q"], dir);
+    mkdirSync(join(dir, "packages/a"), { recursive: true });
+    write("packages/a/a.ts", "one\ntwo\nthree\n");
+    git(["add", "."], dir);
+    commit();
+    const first = git(["rev-parse", "HEAD"], dir).trim();
+    write("notes.txt", "");
+    expect(existingCheckout(dir, "r", first)).toBe(dir);
+    write("packages/a/stray.ts", "");
+    expect(() => existingCheckout(dir, "r", first)).toThrow(/untracked/);
+    rmSync(join(dir, "packages/a/stray.ts"));
+    write("packages/a/a.ts", "edited");
+    expect(() => existingCheckout(dir, "r", first)).toThrow(/uncommitted/);
+    git(["checkout", "-q", "."], dir);
+    git(["mv", "packages/a/a.ts", "packages/a/b.ts"], dir);
+    commit();
+    expect(() => existingCheckout(dir, "r", first)).toThrow(/not r/);
+    // A rename is both: the old path had code that is gone.
+    expect(changedFiles(first, "HEAD", dir)).toEqual([
+      { path: "packages/a/a.ts", status: "removed" },
+      { path: "packages/a/b.ts", status: "added" },
+    ]);
   });
 });
 

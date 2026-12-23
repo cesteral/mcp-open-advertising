@@ -15,14 +15,21 @@
 // runs the code of both refs. Needs about 4 GB of free memory and no
 // credentials: the servers are booted without any.
 
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { ROOT } from "../lib/boot-server.mjs";
 import { parseLedger } from "../lib/verification-ledger.mjs";
 import { parseRoutedLedger } from "../lib/routed-verification-ledger.mjs";
+import {
+  buildEnv,
+  changedFiles,
+  existingCheckout,
+  git as gitIn,
+  run,
+  runIsolated,
+} from "../lib/release-compare/checkout.mjs";
 import { pullRequestOf } from "../lib/release-compare/classify.mjs";
 import { compareReleases } from "../lib/release-compare/compare.mjs";
 import { renderComparison } from "../lib/release-compare/render.mjs";
@@ -30,14 +37,7 @@ import { renderComparison } from "../lib/release-compare/render.mjs";
 const SNAPSHOT = "scripts/lib/tool-definition-hashes.snapshot.json";
 const CAPTURE = join(ROOT, "scripts", "lib", "release-compare", "capture.mjs");
 
-function git(args, cwd = ROOT) {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
+const git = (args) => gitIn(args, ROOT);
 
 /** A file at a ref, or null where that ref has no such file. Any other failure is one. */
 function show(ref, path) {
@@ -45,65 +45,31 @@ function show(ref, path) {
   return git(["show", `${ref}:${path}`]);
 }
 
-/** What pnpm needs to install and build, and none of the caller's other settings. */
-const BUILD_ENV =
-  /^(PATH|HOME|TMPDIR|LANG|PNPM_HOME|COREPACK_\w+|XDG_\w+|npm_config_(registry|cafile|store_dir)|(https?|no|all)_proxy|NODE_EXTRA_CA_CERTS|SSL_CERT_(FILE|DIR))$/i;
-
 const log = (message) => console.error(message);
 
-function checkout(ref, sha, dir) {
+async function checkout(ref, sha, dir, signal) {
   log(`Checking out and building ${ref} ...`);
   git(["worktree", "add", "--quiet", "--detach", dir, sha]);
-  const run = (args) =>
-    execFileSync("pnpm", args, {
-      cwd: dir,
-      stdio: ["ignore", "ignore", "inherit"],
-      env: {
-        ...Object.fromEntries(Object.entries(process.env).filter(([k]) => BUILD_ENV.test(k))),
-        TURBO_TELEMETRY_DISABLED: "1",
-      },
-    });
-  run(["install", "--frozen-lockfile", "--prefer-offline"]);
-  run(["run", "build"]);
+  const pnpm = (args) => run("pnpm", args, { cwd: dir, env: buildEnv(), signal, showErrors: true });
+  await pnpm(["install", "--frozen-lockfile", "--prefer-offline"]);
+  await pnpm(["run", "build"]);
   return dir;
 }
 
-/** An existing checkout must be exactly the ref, or the report describes another tree. */
-function existing(dir, ref, sha) {
-  const head = git(["rev-parse", "HEAD"], dir).trim();
-  if (head !== sha) throw new Error(`${dir} is at ${head.slice(0, 8)}, not ${ref}`);
-  // Untracked files under packages/ count: the source is read from disk.
-  const changed = git(["status", "--porcelain", "--untracked-files=no"], dir).trim();
-  const untracked = git(["ls-files", "--others", "--exclude-standard", "packages"], dir).trim();
-  if (changed || untracked)
-    throw new Error(`${dir} has uncommitted or untracked changes, so it is not ${ref}`);
-  return resolve(dir);
-}
-
-function capture(mode, dir, out) {
-  // No inherited settings and no .env, which the servers read from the working
-  // directory: a tool list must not depend on who runs this, or load a secret.
-  const home = mkdtempSync(join(dirname(out), "empty-"));
+async function capture(mode, dir, out, signal) {
+  const args = ["--max-old-space-size=6144", CAPTURE, mode, dir, out];
   try {
-    execFileSync(process.execPath, ["--max-old-space-size=6144", CAPTURE, mode, dir, out], {
-      stdio: ["ignore", "ignore", "pipe"],
-      maxBuffer: 64 * 1024 * 1024,
-      cwd: home,
-      env: { PATH: process.env.PATH, HOME: home, TMPDIR: home },
-    });
+    await runIsolated(args, dirname(out), signal);
   } catch (error) {
-    // Kept back otherwise: every booted server warns that it has no .env file.
-    throw new Error(`Could not read ${dir} (${mode}): ${error.stderr || error.message}`, {
-      cause: error,
-    });
+    throw new Error(`Could not read ${dir} (${mode}): ${error.message}`, { cause: error });
   }
   return JSON.parse(readFileSync(out, "utf8"));
 }
 
-function release(ref, sha, dir, scratch, label) {
+async function release(ref, sha, dir, scratch, label, signal) {
   log(`Reading ${ref} ...`);
-  const wire = capture("wire", dir, join(scratch, `${label}-wire.json`));
-  const graph = capture("graph", dir, join(scratch, `${label}-graph.json`));
+  const wire = await capture("wire", dir, join(scratch, `${label}-wire.json`), signal);
+  const graph = await capture("graph", dir, join(scratch, `${label}-graph.json`), signal);
   const json = (path) => {
     const text = show(sha, path);
     return text === null ? null : JSON.parse(text);
@@ -143,16 +109,6 @@ function pullRequestsByFile(from, to) {
   return out;
 }
 
-function changedFiles(from, to) {
-  return git(["diff", "--name-status", "--no-renames", from, to])
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [status, path] = line.split("\t");
-      return { path, status: { A: "added", D: "removed" }[status] ?? "modified" };
-    });
-}
-
 /** The hash snapshot at every release tag that has one, oldest first. */
 function taggedSnapshots() {
   return git(["tag", "--list", "v*", "--sort=version:refname"])
@@ -169,7 +125,7 @@ function admittedHashes(path) {
   return [...new Set(hashes)];
 }
 
-function main() {
+async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -190,25 +146,26 @@ function main() {
   const admitted = values.admitted ? admittedHashes(values.admitted) : null;
 
   // Without a handler an interrupt ends the process before `finally` can clean up.
-  // The running child gets the signal too, so its call throws.
-  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => {});
+  const stop = new AbortController();
+  for (const name of ["SIGINT", "SIGTERM"]) process.on(name, () => stop.abort());
+  const { signal } = stop;
   const scratch = mkdtempSync(join(tmpdir(), "compare-releases-"));
   const made = [];
   try {
-    const dirFor = (label, ref, sha) => {
+    const dirFor = async (label, ref, sha) => {
       const given = values[`${label}-dir`];
-      if (given) return existing(given, ref, sha);
+      if (given) return existingCheckout(given, ref, sha);
       const dir = join(scratch, label);
       made.push(dir);
-      return checkout(ref, sha, dir);
+      return checkout(ref, sha, dir, signal);
     };
-    const fromDir = dirFor("from", fromRef, fromSha);
-    const toDir = dirFor("to", toRef, toSha);
+    const fromDir = await dirFor("from", fromRef, fromSha);
+    const toDir = await dirFor("to", toRef, toSha);
     const report = compareReleases(
-      release(fromRef, fromSha, fromDir, scratch, "from"),
-      release(toRef, toSha, toDir, scratch, "to"),
+      await release(fromRef, fromSha, fromDir, scratch, "from", signal),
+      await release(toRef, toSha, toDir, scratch, "to", signal),
       {
-        files: changedFiles(fromSha, toSha),
+        files: changedFiles(fromSha, toSha, ROOT),
         pullRequests: pullRequestsByFile(fromSha, toSha),
         tags: taggedSnapshots(),
         admittedHashes: admitted,
@@ -237,7 +194,7 @@ function main() {
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
   console.error(`ERROR: ${error.message}`);
   process.exit(1);

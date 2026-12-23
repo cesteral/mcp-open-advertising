@@ -32,8 +32,10 @@ export const CHANGES = Object.freeze([
 export const EVIDENCE_FINDINGS = Object.freeze([
   "no_live_evidence",
   "live_record_removed",
+  "tool_removed",
   "definition_no_longer_matches",
   "already_out_of_date_before",
+  "definition_matches_the_record_again",
   "recorded_between_on_another_definition",
   "recorded_between_these_releases",
   "recorded_between_and_code_changed",
@@ -59,7 +61,7 @@ export const LIMITS = Object.freeze([
   "A platform changing its API, or behaving differently from its documentation, is not visible in either release.",
   "Servers are booted with default settings. A tool, limit or default that only an environment variable turns on is compared as source code, not as an advertised definition.",
   "Third-party dependencies are compared by locked version and integrity. What changed inside them is not read.",
-  "The container's base image and Node version are compared only as changed files.",
+  "The container's base image, Node version and deployment settings are compared only as changed files.",
   "Signals are keyword matches on the changed code. A missing signal does not mean that the area is unaffected.",
   "Live evidence is matched by definition hash. When it was recorded against older code with the same hash, only changes between these two releases are visible here.",
   "Whether a deployed service runs either release is not checked.",
@@ -88,6 +90,12 @@ export function reach(decls, starts, stop = () => false) {
   return via;
 }
 
+/** Exports of both releases that lead elsewhere now, and removed ones. */
+function switchedExports(from, to) {
+  const nameOf = (e) => e.split(" -> ")[0];
+  return from.filter((e) => !to.includes(e)).map(nameOf);
+}
+
 const chain = (via, key) => {
   const out = [key];
   for (let k = via.get(key); k; k = via.get(k)) out.unshift(k);
@@ -110,6 +118,10 @@ function changedDeclarations(from, to) {
     const y = b.get(key);
     // Same tokens, other targets: an import or a type now leads somewhere else.
     const retargeted = x && y && x.targets.join() !== y.targets.join();
+    const targets = retargeted && {
+      from: x.targets.filter((t) => !y.targets.includes(t)),
+      to: y.targets.filter((t) => !x.targets.includes(t)),
+    };
     if (x && y && x.tokens === y.tokens && !retargeted) continue;
     const { file, name } = y ?? x;
     changed.set(key, {
@@ -117,17 +129,16 @@ function changedDeclarations(from, to) {
       file,
       name,
       change: !x ? "added" : !y ? "removed" : x.tokens === y.tokens ? "retargeted" : "modified",
-      ...(retargeted
-        ? {
-            targets: {
-              from: x.targets.filter((t) => !y.targets.includes(t)),
-              to: y.targets.filter((t) => !x.targets.includes(t)),
-            },
-          }
-        : {}),
+      ...(targets ? { targets } : {}),
       // Types are erased at build, so a type alone cannot change what runs.
       typeOnly: (x?.typeOnly ?? true) && (y?.typeOnly ?? true),
-      signals: signalsOf({ file, name, before: x?.tokens, after: y?.tokens }),
+      signals: signalsOf({
+        file,
+        name,
+        before: x?.tokens,
+        after: y?.tokens,
+        targets: targets ? [...targets.from, ...targets.to] : [],
+      }),
     });
   }
   return changed;
@@ -237,6 +248,7 @@ export function compareReleases(from, to, context) {
     linkageChanges: [],
     sourceNotRead: [],
     buildInputsChanged: [],
+    deploymentChanged: [],
     hashDisagreements: [],
     untraceableCalls: [],
     unclassifiedFiles: [],
@@ -346,7 +358,8 @@ export function compareReleases(from, to, context) {
       const evidence = evidenceOf({
         fromEntry: from.ledgers[pkg]?.[name],
         toEntry: to.ledgers[pkg]?.[name],
-        routedEntry: to.routed[pkg]?.[name],
+        fromRouted: from.routed[pkg]?.[name],
+        toRouted: to.routed[pkg]?.[name],
         oldHash,
         newHash,
         codeChanged: own.size > 0,
@@ -464,32 +477,41 @@ export function compareReleases(from, to, context) {
         cannot.sourceNotRead.push(path);
       else if (x && y) {
         const common = (p, q) => p.order.filter((o) => q.order.includes(o)).join("\n");
-        if (common(x, y) !== common(y, x))
-          cannot.linkageChanges.push(`${path}: the order in which it runs on load`);
-        // Seen by its users where they are in this repository; an outside
-        // importer of the package is not.
-        if (x.links !== y.links && !row.changedDeclarations)
-          cannot.linkageChanges.push(`${path}: its imports or re-exports`);
-        if (x.links === y.links && !row.changedDeclarations)
-          row.note = "No code change found: only comments or formatting.";
+        const reordered = common(x, y) !== common(y, x);
+        if (reordered) cannot.linkageChanges.push(`${path}: the order in which it runs on load`);
+        // Its users in this repository are reported where they are; one outside
+        // it, or one that reads the exports as a list, is not. A new export is a
+        // change to neither.
+        const switched = switchedExports(x.exports, y.exports);
+        if (switched.length)
+          cannot.linkageChanges.push(`${path}: what its exports lead to (${switched.join(", ")})`);
+        if (!row.changedDeclarations && !reordered && !switched.length)
+          row.note =
+            x.links === y.links
+              ? "No code change found: only comments or formatting."
+              : "Only its import and export statements changed.";
       }
     }
     if (kind === "source_data") cannot.sourceNotRead.push(path);
     if (kind === "build_inputs" && !(path.endsWith("package.json") && onlyVersion(from, to, path)))
       cannot.buildInputsChanged.push(path);
-    if (/^Dockerfile/.test(path)) cannot.buildInputsChanged.push(path);
+    if (kind === "deployment") cannot.deploymentChanged.push(path);
     return row;
   });
 
-  // A gap that no tool could be tied to is a doubt about every tool.
-  const open =
-    cannot.changedCodeNotTraced.length +
-    cannot.linkageChanges.length +
-    cannot.sourceNotRead.length +
-    cannot.buildInputsChanged.length +
-    cannot.unclassifiedFiles.length;
+  // A gap that no tool could be tied to is a doubt about every tool that could
+  // run the file: those of its server, or all of them.
+  const open = [
+    ...cannot.changedCodeNotTraced,
+    ...cannot.linkageChanges,
+    ...cannot.sourceNotRead,
+    ...cannot.buildInputsChanged,
+    ...cannot.deploymentChanged,
+    ...cannot.unclassifiedFiles,
+  ].map((path) => /^packages\/([^/]+-mcp)\//.exec(path)?.[1] ?? "every");
   for (const t of tools) {
-    if (open > 0) t.personMustReview.push("release_has_changes_not_tied_to_a_tool");
+    if (open.includes("every") || open.includes(t.package))
+      t.personMustReview.push("release_has_changes_not_tied_to_a_tool");
     if (t.personMustReview.length === 0)
       t.personMustReview.push("nothing_found_is_not_a_clearance");
   }
@@ -514,12 +536,12 @@ export function compareReleases(from, to, context) {
     cannotDetermine: cannot,
     limits: [...LIMITS],
     packages: packageRows,
-    libraries: Object.keys(to.manifests)
+    libraries: [...new Set([...Object.keys(from.manifests), ...Object.keys(to.manifests)])]
       .filter((p) => !packages.includes(p))
       .sort()
       .map((p) => ({
         package: p,
-        version: { from: from.manifests[p]?.version ?? null, to: to.manifests[p].version },
+        version: { from: from.manifests[p]?.version ?? null, to: to.manifests[p]?.version ?? null },
       })),
     tools,
     declarations,
@@ -530,7 +552,8 @@ export function compareReleases(from, to, context) {
 }
 
 function evidenceOf(input) {
-  const { fromEntry, toEntry, routedEntry, oldHash, newHash, releases } = input;
+  const { fromEntry, toEntry, fromRouted, toRouted, oldHash, newHash, releases } = input;
+  const former = fromEntry?.status === "live-verified" ? fromEntry : null;
   const live = toEntry?.status === "live-verified" ? toEntry : null;
   const out = {
     finding: "no_live_evidence",
@@ -538,22 +561,29 @@ function evidenceOf(input) {
       from: oldHash ? resolveVerification(fromEntry, oldHash).status : null,
       to: newHash ? resolveVerification(toEntry, newHash).status : null,
     },
-    throughGateway: newHash ? resolveRouted(routedEntry, newHash).status : null,
+    throughGateway: {
+      from: oldHash ? resolveRouted(fromRouted, oldHash).status : null,
+      to: newHash ? resolveRouted(toRouted, newHash).status : null,
+      recordedAt: (toRouted ?? fromRouted)?.verifiedAt ?? null,
+    },
   };
-  if (!live) {
-    if (fromEntry?.status === "live-verified") out.finding = "live_record_removed";
+  const record = live ?? former;
+  if (!record) return out;
+  out.recordedAt = record.verifiedAt ?? null;
+  out.recordedAgainstHash = record.verifiedDefinitionHash;
+  // The definition matches there; whether the code did is not recorded anywhere.
+  out.releasesWithThatDefinition = releases(record.verifiedDefinitionHash);
+  if (!live || !newHash) {
+    out.finding = newHash ? "live_record_removed" : "tool_removed";
     return out;
   }
-  out.recordedAt = live.verifiedAt ?? null;
-  out.recordedAgainstHash = live.verifiedDefinitionHash;
-  // The definition matches there; whether the code did is not recorded anywhere.
-  out.releasesWithThatDefinition = releases(live.verifiedDefinitionHash);
   const sameRun = ["status", "verifiedAt", "verifiedDefinitionHash"].every(
     (k) => fromEntry?.[k] === toEntry[k]
   );
   const { codeChanged, runtimeChanged, dependenciesChanged } = input;
   out.recordTextEdited = sameRun && stable(fromEntry) !== stable(toEntry);
   out.changedBetweenReleases = {
+    definition: oldHash !== newHash,
     code: codeChanged,
     sharedRuntime: runtimeChanged,
     dependencies: dependenciesChanged,
@@ -570,6 +600,7 @@ function evidenceOf(input) {
       codeChanged || runtimeChanged || dependenciesChanged
         ? "recorded_between_and_code_changed"
         : "recorded_between_these_releases";
+  else if (oldHash !== newHash) out.finding = "definition_matches_the_record_again";
   else if (codeChanged) out.finding = "same_definition_code_changed";
   else if (runtimeChanged) out.finding = "same_definition_shared_runtime_changed";
   else if (dependenciesChanged) out.finding = "same_definition_dependencies_changed";

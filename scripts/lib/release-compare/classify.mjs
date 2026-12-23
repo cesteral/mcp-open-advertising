@@ -50,8 +50,10 @@ export function changedWindow(before, after, context = 8) {
   return [...cut(a), ...cut(b)];
 }
 
-export function signalsOf({ file, name, before, after }) {
-  const text = [name, ...changedWindow(before, after)].join(" ");
+export function signalsOf({ file, name, before, after, targets = [] }) {
+  // With the same tokens only the targets differ, so the window would be noise.
+  const window = before === after ? [] : changedWindow(before, after);
+  const text = [name, ...targets, ...window].join(" ");
   return Object.entries(SIGNALS)
     .filter(([, rule]) => rule.file.test(file) || rule.code.test(text))
     .map(([signal]) => signal);

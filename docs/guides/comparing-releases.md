@@ -31,7 +31,7 @@ Each tool gets one `change`, the most specific that applies:
 | `dependencies_changed`   | Only third-party code the server installs at run time changed.                                                                    |
 | `no_change_detected`     | The script found nothing. That is a statement about the script, not about the tool.                                               |
 
-`evidence.finding` compares the tool's entry in `verification.json` with both releases, and `releasesWithThatDefinition` names the tags that shipped the definition the live run used. `admission.effect` says what an application that admits tools by hash would do. `same_hash_hides_a_code_change` is the one to look for: the admission stays in force, and nothing else will point out that the code changed.
+`evidence.finding` compares the tool's entry in `verification.json` with both releases, and `releasesWithThatDefinition` names the tags that shipped the definition the live run used. `throughGateway` does the same for `routed-verification.json`. `admission.effect` says what an application that admits tools by hash would do. `same_hash_hides_a_code_change` is the one to look for: the admission stays in force, and nothing else will point out that the code changed.
 
 `signals` (`authentication`, `account_scope`, `financial_execution`, `verification_sensitive`) are keyword matches on the changed code. They order the reading. A change with no signal still has to be read.
 
@@ -39,7 +39,7 @@ Each tool gets one `change`, the most specific that applies:
 
 It has no result that means a change is acceptable, and it exits 0 whenever a report was written. It never edits a verification ledger, admits a tool or replaces the owner's review.
 
-`cannotDetermine` lists what the script knows it could not work out: changed code whose users it did not find, changed imports, load order and build inputs it could not tie to a tool, files it cannot read, tools whose code it did not find, and disagreements between a built server and its committed hash. While any change is not tied to a tool, every tool's `personMustReview` says so. That list is never empty. The report's `limits` list the rest. The main ones:
+`cannotDetermine` lists what the script knows it could not work out: changed code whose users it did not find, exports that now lead elsewhere, load order, build inputs and deployment files it could not tie to a tool, files it cannot read, tools whose code it did not find, and disagreements between a built server and its committed hash. While such a change exists, `personMustReview` says so on every tool it could reach: those of one server for a file of that server, otherwise all. That list is never empty. The report's `limits` list the rest. The main ones:
 
 - A call through an untyped value or a computed name is linked by name where possible and counted, not followed exactly.
 - A change on the ad platform's side is in neither release.
