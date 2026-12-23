@@ -34,7 +34,7 @@ build → npm publish → MCP Registry publish     ← discoverable stdio instal
 **Provisioned by:** initial creation in `./scripts/init-gcp-project.sh <dev|prod>` (idempotent); steady-state managed by `google_artifact_registry_repository.container_repo` in `terraform/main.tf` (cleanup policies, labels).
 **Image tags:**
 
-- `deploy.sh` (and Cloud Build): `{server}:{git-sha}` + `{server}:latest`. Cloud Run revisions pin to the SHA; `:latest` is for humans inspecting recent builds.
+- `deploy.sh`: `{server}:{git-sha}` only. Cloud Build (`cloudbuild.yaml`): `{server}:{git-sha}` + `{server}:{env}-latest`. Cloud Run revisions pin to the SHA (or a digest); no deploy path uses a rolling tag, and `deploy.sh --skip-build` refuses one.
 - `cloudbuild-manual.yaml`: `{server}:{env}-latest` (env-scoped rolling tag). Used only for the standalone image-build flow.
 
 ### Routine publish

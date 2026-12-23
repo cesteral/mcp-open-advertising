@@ -98,7 +98,8 @@ terraform plan -var-file=prod.tfvars ...
 # Full build + deploy
 ./scripts/deploy.sh dev
 
-# Skip Docker build (use existing images)
+# Skip Docker build (deploy images already tagged with this commit's SHA,
+# or name them with --image-tag <sha>)
 ./scripts/deploy.sh dev --skip-build
 
 # Plan only (no apply)

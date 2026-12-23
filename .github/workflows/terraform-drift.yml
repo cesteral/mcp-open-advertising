@@ -129,10 +129,14 @@ jobs:
           # store (#556). tfvars that leave either unset plan that posture
           # against an environment applied at another one, which reads as
           # drift and would move it on the next apply (#545). Pin both.
+          # Name every missing variable at once: stopping at the first sent
+          # the owner round the secret one variable per daily run (#545).
+          missing=""
           for var in governance_token_mode enable_governance_jti_store; do
             grep -Eq "^[[:space:]]*${var}[[:space:]]*=" "terraform/${ENVIRONMENT}.tfvars" \
-              || fail_setup "Secret ${{ matrix.vars_secret }} must set ${var} explicitly to match the applied state; its default (enforce + Firestore jti store) would otherwise be planned. Update the secret from the tfvars that was last applied."
+              || missing="${missing:+$missing, }${var}"
           done
+          [ -z "$missing" ] || fail_setup "Secret ${{ matrix.vars_secret }} must set ${missing} explicitly to match the applied state; the defaults (enforce + Firestore jti store) would otherwise be planned. Refresh the secret from the tfvars that was last applied: gh secret set ${{ matrix.vars_secret }} < terraform/${ENVIRONMENT}.tfvars (docs/runbooks/hosted-fleet-release.md#refresh-the-drift-check-secret)."
 
       - name: Check for Terraform state drift
         id: drift

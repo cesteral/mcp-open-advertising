@@ -14,19 +14,28 @@ print_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 print_step() { echo -e "${BLUE}[STEP]${NC} $1"; }
 
 if [ -z "${1:-}" ]; then
-  print_error "Usage: $0 <environment> [--skip-build] [--plan-only]"
+  print_error "Usage: $0 <environment> [--skip-build [--image-tag <tag>]] [--plan-only]"
   exit 1
 fi
 
 ENVIRONMENT=$1
 SKIP_BUILD=false
 PLAN_ONLY=false
+IMAGE_TAG_OVERRIDE=""
 shift
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-build) SKIP_BUILD=true ;;
     --plan-only) PLAN_ONLY=true ;;
+    --image-tag)
+      IMAGE_TAG_OVERRIDE="${2:-}"
+      if [ -z "$IMAGE_TAG_OVERRIDE" ]; then
+        print_error "--image-tag needs a value"
+        exit 1
+      fi
+      shift
+      ;;
     *)
       print_error "Unknown option: $1"
       exit 1
@@ -34,6 +43,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+if [ -n "$IMAGE_TAG_OVERRIDE" ] && [ "$SKIP_BUILD" = false ]; then
+  print_error "--image-tag only applies with --skip-build. A build is always tagged with the git SHA it was built from."
+  exit 1
+fi
 
 case "$ENVIRONMENT" in
   dev) PROJECT_ID="${GCP_PROJECT_DEV:?Set GCP_PROJECT_DEV to your dev GCP project ID}" ;;
@@ -55,44 +69,80 @@ SERVER_LIST="$(node "$REPO_ROOT/scripts/fleet.mjs" deployable)"
 # shellcheck disable=SC2206 # package names contain no spaces or globs
 SERVERS=($SERVER_LIST)
 
+# The tag every service is pinned to. A build tags what it built with the git
+# SHA. --skip-build deploys images that already exist, so it must name them:
+# the tag defaults to the current commit's SHA, or is given with --image-tag.
+# Never a mutable tag: the registry's `latest` and Cloud Build's
+# `<env>-latest` follow whichever push was last, and a deploy pinned to one
+# can silently redeploy an old build (the fleet stayed on a 24 Nov image
+# that way).
+IMAGE_TAG_REF="${IMAGE_TAG_OVERRIDE:-$GIT_SHA}"
+case "$IMAGE_TAG_REF" in
+  latest | *-latest)
+    print_error "Refusing to pin services to the mutable tag '${IMAGE_TAG_REF}'. Pass --image-tag <git-sha> naming the build to deploy."
+    exit 1
+    ;;
+esac
+if [ "$SKIP_BUILD" = true ] && [ "$IMAGE_TAG_REF" = "local" ]; then
+  print_error "--skip-build needs a tag to deploy, and this is not a git checkout. Pass --image-tag <git-sha>."
+  exit 1
+fi
+
 print_info "Environment: $ENVIRONMENT"
 print_info "Project ID: $PROJECT_ID"
 print_info "Servers: ${SERVERS[*]}"
+print_info "Image tag: $IMAGE_TAG_REF"
 
 print_step "Setting active GCP project..."
 gcloud config set project "$PROJECT_ID"
 
 if [ "$SKIP_BUILD" = false ]; then
+  # The SHA tag claims "this is the code at that commit"; a dirty tree makes it
+  # a lie that a later --skip-build or rollback would trust.
+  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    if [ "$ENVIRONMENT" = "prod" ]; then
+      print_error "The working tree has uncommitted changes, so a ${GIT_SHA} image would not match that commit. Commit or stash first."
+      exit 1
+    fi
+    print_warn "The working tree has uncommitted changes; the ${GIT_SHA} image will not match that commit."
+  fi
   print_step "Configuring Docker for Artifact Registry..."
   gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
   for SERVER in "${SERVERS[@]}"; do
     IMAGE_TAG="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVER}:${GIT_SHA}"
-    IMAGE_LATEST="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVER}:latest"
     print_step "Building and pushing ${SERVER}..."
     # --platform linux/amd64 is REQUIRED: Cloud Run runs amd64, and `docker build`
     # defaults to the host arch — on an Apple Silicon (arm64) machine an
     # unqualified build produces arm64 images that fail on Cloud Run with
     # "exec format error". On arm64 hosts this builds under emulation (slower).
-    docker build --platform linux/amd64 -t "$IMAGE_TAG" -t "$IMAGE_LATEST" --build-arg "SERVER_NAME=${SERVER}" -f Dockerfile .
+    docker build --platform linux/amd64 -t "$IMAGE_TAG" --build-arg "SERVER_NAME=${SERVER}" -f Dockerfile .
     docker push "$IMAGE_TAG"
-    docker push "$IMAGE_LATEST"
   done
 else
-  print_warn "Skipping Docker build"
+  print_warn "Skipping Docker build: deploying existing images tagged ${IMAGE_TAG_REF}"
+  # Every image must already be in the registry under that tag. Terraform would
+  # otherwise plan happily and Cloud Run would fail the revision on apply.
+  MISSING=""
+  for SERVER in "${SERVERS[@]}"; do
+    IMAGE_REF="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVER}:${IMAGE_TAG_REF}"
+    DIGEST="$(gcloud artifacts docker images describe "$IMAGE_REF" --format='value(image_summary.digest)' 2>/dev/null || true)"
+    if [ -z "$DIGEST" ]; then
+      MISSING="$MISSING $SERVER"
+    else
+      print_info "${SERVER}:${IMAGE_TAG_REF} -> ${DIGEST}"
+    fi
+  done
+  if [ -n "$MISSING" ]; then
+    print_error "No image tagged ${IMAGE_TAG_REF} for:${MISSING}. Build and push them first (run without --skip-build from that commit)."
+    exit 1
+  fi
 fi
 
 cd terraform
 
 print_step "Initializing Terraform..."
 terraform init -backend-config="backend-${ENVIRONMENT}.conf" -reconfigure
-
-# Image tag: fresh builds deploy the SHA-tagged images pushed above;
-# --skip-build pins to whatever :latest currently is in the registry.
-IMAGE_TAG_REF="$GIT_SHA"
-if [ "$SKIP_BUILD" = true ]; then
-  IMAGE_TAG_REF="latest"
-fi
 
 TF_ARGS=(
   # Pin the repo name to the one this script (and init-gcp-project.sh)

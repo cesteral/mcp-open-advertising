@@ -27,12 +27,12 @@ See [adding-a-new-server.md](../docs/guides/adding-a-new-server.md).
 
 ### Deploy and operate (GCP)
 
-| Script                | Run it as                                                | What it does                                                                  |
-| --------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `init-gcp-project.sh` | `./scripts/init-gcp-project.sh <env>`                    | One-time bootstrap of a GCP project. [Details](#1-init-gcp-projectsh).        |
-| `create-secrets.sh`   | `./scripts/create-secrets.sh <env>`                      | Creates the Secret Manager entries. [Details](#2-create-secretssh).           |
-| `deploy.sh`           | `./scripts/deploy.sh <env> [--skip-build] [--plan-only]` | Builds and pushes the images, then applies Terraform. [Details](#3-deploysh). |
-| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`                    | For each stable server, checks `/health` and an MCP `ping` on `/mcp`.         |
+| Script                | Run it as                                                                    | What it does                                                                  |
+| --------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `init-gcp-project.sh` | `./scripts/init-gcp-project.sh <env>`                                        | One-time bootstrap of a GCP project. [Details](#1-init-gcp-projectsh).        |
+| `create-secrets.sh`   | `./scripts/create-secrets.sh <env>`                                          | Creates the Secret Manager entries. [Details](#2-create-secretssh).           |
+| `deploy.sh`           | `./scripts/deploy.sh <env> [--skip-build [--image-tag <sha>]] [--plan-only]` | Builds and pushes the images, then applies Terraform. [Details](#3-deploysh). |
+| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`                                        | For each stable server, checks `/health` and an MCP `ping` on `/mcp`.         |
 
 Each takes `dev` or `prod` and reads the project ID from `GCP_PROJECT_DEV` or `GCP_PROJECT_PROD`.
 
@@ -185,7 +185,7 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 **Usage:**
 
 ```bash
-./scripts/deploy.sh <environment> [--skip-build] [--plan-only]
+./scripts/deploy.sh <environment> [--skip-build [--image-tag <sha>]] [--plan-only]
 ```
 
 **Examples:**
@@ -194,8 +194,10 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 # Full deployment (build + deploy)
 ./scripts/deploy.sh dev
 
-# Deploy with existing image (skip build)
+# Deploy images already in the registry: the current commit's SHA tag,
+# or a named one (the run stops if any service lacks that tag)
 ./scripts/deploy.sh dev --skip-build
+./scripts/deploy.sh dev --skip-build --image-tag 3ec83c7
 
 # Only run Terraform plan (no apply)
 ./scripts/deploy.sh dev --plan-only
@@ -206,7 +208,7 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 
 **What it does:**
 
-- Builds `linux/amd64` Docker images for every stable server in `registry.json` (`node scripts/fleet.mjs deployable`) and pushes them to Artifact Registry, tagged with the git SHA and `latest`
+- Builds `linux/amd64` Docker images for every stable server in `registry.json` (`node scripts/fleet.mjs deployable`) and pushes them to Artifact Registry, tagged with the git SHA only (a production build refuses an uncommitted tree)
 - Initializes Terraform with `backend-<env>.conf` and runs a plan with `<env>.tfvars`; a tfvars entry for an undeclared variable fails the run
 - Applies the plan (on `prod`, only after you confirm it)
 - Checks each service's `/health`, rolls a failing service back to its previous revision, and prints the deployment summary
@@ -220,12 +222,13 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 
 **Flags:**
 
-- `--skip-build`: Skip Docker build and push; deploy the images currently tagged `latest`
+- `--skip-build`: Skip Docker build and push; deploy the images already in the registry under the current commit's SHA, or under `--image-tag`. Every service must have that tag or the run stops before Terraform. `latest` and `<env>-latest` are refused: they follow whichever push came last
+- `--image-tag <tag>`: With `--skip-build`, the tag to pin every service to (a git SHA as Cloud Build pushes it)
 - `--plan-only`: Only run `terraform plan`, don't apply changes
 
 ## Deployment Workflow
 
-One-time per environment: `init-gcp-project.sh`, then `create-secrets.sh`, then `deploy.sh`. After that, run `deploy.sh` for each change (`--skip-build` if the images have not changed). For production, run `./scripts/deploy.sh prod --plan-only` first, review the plan, then `./scripts/deploy.sh prod`, which asks for confirmation before applying.
+One-time per environment: `init-gcp-project.sh`, then `create-secrets.sh`, then `deploy.sh`. After that, run `deploy.sh` for each change (`--skip-build --image-tag <sha>` if the images already exist). For production, run `./scripts/deploy.sh prod --plan-only` first, review the plan, then `./scripts/deploy.sh prod`, which asks for confirmation before applying.
 
 ## Alternative: Cloud Build
 

@@ -81,19 +81,20 @@ The decision-token and `requestState` secrets are not created by this script; se
 ## Step 4: Build & Deploy
 
 ```bash
-./scripts/deploy.sh <dev|prod> [--skip-build] [--plan-only]
+./scripts/deploy.sh <dev|prod> [--skip-build [--image-tag <sha>]] [--plan-only]
 ```
 
 **Flags:**
 
-| Flag           | Effect                                                             |
-| -------------- | ------------------------------------------------------------------ |
-| `--skip-build` | Skip Docker build/push, deploy with existing `:latest` images      |
-| `--plan-only`  | Run Terraform plan only — shows what would change without applying |
+| Flag           | Effect                                                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--skip-build` | Skip Docker build/push; deploy existing images tagged with the current commit SHA (or `--image-tag <sha>`). Stops if any service lacks that tag; never uses `latest` |
+| `--image-tag`  | With `--skip-build`: the tag to pin every service to                                                                                                                 |
+| `--plan-only`  | Run Terraform plan only — shows what would change without applying                                                                                                   |
 
 **What it does:**
 
-1. Builds each deployable server's Docker image in turn for `linux/amd64` (tagged with the git SHA and `latest`)
+1. Builds each deployable server's Docker image in turn for `linux/amd64` (tagged with the git SHA)
 2. Pushes images to Artifact Registry (`europe-west2-docker.pkg.dev`)
 3. Initializes Terraform with the environment backend config (importing the Artifact Registry repo on a fresh state)
 4. Runs `terraform plan`, pinning every service to the SHA-tagged image

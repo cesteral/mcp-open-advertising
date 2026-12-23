@@ -59,7 +59,8 @@ In `<env>.tfvars`, set at minimum:
   again), so no previous-key slot exists.
 - The `mcp_images` entries in the example are placeholders. Both deploy
   paths override the whole map on every run: `deploy.sh` with the SHA tags it
-  just built (`:latest` under `--skip-build`), `cloudbuild.yaml` with the
+  just built (the existing images under `--skip-build`, by `--image-tag`
+  or the current SHA, checked to exist first), `cloudbuild.yaml` with the
   digests it just pushed. Both pass their image file after `-var-file`,
   because Terraform lets the last value on the command line win. Keep the
   entries anyway: `mcp_images` has no default, and the daily drift check
