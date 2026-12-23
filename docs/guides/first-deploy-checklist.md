@@ -122,5 +122,8 @@ before staging any contract to enforce.
 - Set the prod secret value first
   (`gcloud secrets versions add <name> --data-file=-`), then uncomment
   `governance_token_secret_name` in `prod.tfvars`.
+- Production provisions only the connectors named in `connector_selection` in `prod.tfvars`; the example
+  file sets `[]`, which provisions none. Selecting the first connector also needs
+  `enable_governance_jti_store = true` (the plan refuses it otherwise).
 - `deploy.sh prod` shows the full plan and asks for interactive confirmation
   before applying.

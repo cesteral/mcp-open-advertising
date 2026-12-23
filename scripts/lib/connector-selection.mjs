@@ -39,10 +39,12 @@ function scan(text) {
       line += src.slice(i, j + 1);
       i = j;
     } else if (c === "<" && src.startsWith("<<", i)) {
-      const m = src.slice(i).match(/^<<-?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\n/);
+      const m = src.slice(i).match(/^<<-?([^\s"<>]+)[ \t]*\n/);
       if (m) {
         // Skip the heredoc body up to its closing marker line.
-        const closing = new RegExp(`\\n[ \\t]*${m[1]}[ \\t]*(?=\\n|$)`);
+        const closing = new RegExp(
+          `\\n[ \\t]*${m[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[ \\t]*(?=\\n|$)`
+        );
         const rest = src.slice(i + m[0].length - 1);
         const end = rest.search(closing);
         i =

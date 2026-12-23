@@ -41,7 +41,7 @@ project should be read for one extra `terraform_data` and no change to any servi
 **Cold start.** Measured locally (a local development machine, `node dist/index.js`, no OTel exporters, no network): 0.5-0.75 s from process
 start to a healthy `/health` for twelve connectors, 1.2 s for `dbm-mcp` (the `googleapis` bundles). On Cloud Run add image pull,
 sandbox start, Firestore client construction under `enforce`, OTel exporter setup and, on the first request, the upstream
-`validate()` call. Expect low single-digit seconds; this is an **estimate, not a measurement**. Measure it on dev with
+`validate()` call. The process itself starts in about a second locally, but the service's startup probe (`initial_delay_seconds = 10`, `period_seconds = 10` in `terraform/modules/mcp-service/main.tf`) probably holds the first request for at least 10 s whatever the boot time, and `startup_cpu_boost` does not shorten that. Treat roughly 10-20 s as the planning figure; this is an **estimate, not a measurement**, and shortening the probe delay is a separate change. Measure it on dev with
 the commands in [Checks you run](#checks-you-run). A caller's timeout must exceed a cold start; a person watching sees it.
 
 **Session recovery.** Two eras share one endpoint ([stateless-serving.md](stateless-serving.md)).
@@ -68,7 +68,7 @@ The in-process rate limiter resets at each cold start; upstream quota protection
 **Do probes or scheduled requests prevent scale to zero?** Container probes (startup 10 s, liveness 30 s) are run by the platform on a running
 instance and are not requests; the design assumes they do not hold an instance open. The uptime checks request `/health` anonymously and, with
 `allow_unauthenticated = false`, are answered 403 by IAM before the container (the page for Cloud Run billing says IAM-denied requests are not billed). **That an
-IAM-denied request starts no instance is expected but not documented where I could read it** . If anyone sets `allow_unauthenticated = true`, a 200 check every 15 minutes
+IAM-denied request starts no instance is expected but not documented where I could read it**. If anyone sets `allow_unauthenticated = true`, a 200 check every 15 minutes
 from six regions would keep every connector awake and the monitoring module would then expect 200: the production example pins false. `deploy.sh`'s health gate and any smoke test do wake services; that is intended.
 Verify with the instance-count check below.
 

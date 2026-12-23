@@ -97,7 +97,7 @@ The decision-token and `requestState` secrets are not created by this script; se
 
 **What it does:**
 
-1. Builds each deployable server's Docker image in turn for `linux/amd64` (tagged with the git SHA)
+1. Builds the Docker image of each selected server (`connector_selection`; every deployable server in dev when unset) in turn for `linux/amd64` (tagged with the git SHA)
 2. Pushes images to Artifact Registry (`europe-west2-docker.pkg.dev`)
 3. Initializes Terraform with the environment backend config (importing the Artifact Registry repo on a fresh state)
 4. Runs `terraform plan`, pinning every service to the SHA-tagged image

@@ -78,17 +78,18 @@ Navigation index for the `docs/` directory. Every file under `docs/` is reachabl
 
 ### Deployment & operations
 
-| Document                                                                             | Description                                                                            |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| [`guides/publishing.md`](guides/publishing.md)                                       | Publishing to Artifact Registry, npm and the MCP Registry                              |
-| [`guides/deployment-instructions.md`](guides/deployment-instructions.md)             | Self-hosting deployment guide                                                          |
-| [`guides/first-deploy-checklist.md`](guides/first-deploy-checklist.md)               | One-time bootstrap of a fresh GCP project                                              |
-| [`guides/secret-collection-sheet.md`](guides/secret-collection-sheet.md)             | Secret Manager values reference                                                        |
-| [`runbooks/load-balancer-recovery.md`](runbooks/load-balancer-recovery.md)           | Recovering the fleet load balancer, and the Terraform drift check                      |
-| [`runbooks/re-record-live-verification.md`](runbooks/re-record-live-verification.md) | Re-recording live verification after a tool definition changes                         |
-| [`runbooks/hosted-fleet-release.md`](runbooks/hosted-fleet-release.md)               | Rolling the hosted Cloud Run fleet to a release tag, and fixing the drift check secret |
-| [`../ROADMAP.md`](../ROADMAP.md)                                                     | Roadmap                                                                                |
-| [`../terraform/README.md`](../terraform/README.md)                                   | Terraform for the Cloud Run fleet                                                      |
+| Document                                                                             | Description                                                                                |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| [`guides/publishing.md`](guides/publishing.md)                                       | Publishing to Artifact Registry, npm and the MCP Registry                                  |
+| [`guides/deployment-instructions.md`](guides/deployment-instructions.md)             | Self-hosting deployment guide                                                              |
+| [`guides/first-deploy-checklist.md`](guides/first-deploy-checklist.md)               | One-time bootstrap of a fresh GCP project                                                  |
+| [`guides/secret-collection-sheet.md`](guides/secret-collection-sheet.md)             | Secret Manager values reference                                                            |
+| [`runbooks/load-balancer-recovery.md`](runbooks/load-balancer-recovery.md)           | Recovering the fleet load balancer, and the Terraform drift check                          |
+| [`runbooks/re-record-live-verification.md`](runbooks/re-record-live-verification.md) | Re-recording live verification after a tool definition changes                             |
+| [`runbooks/hosted-fleet-release.md`](runbooks/hosted-fleet-release.md)               | Rolling the hosted Cloud Run fleet to a release tag, and fixing the drift check secret     |
+| [`architecture/on-demand-production.md`](architecture/on-demand-production.md)       | Connector selection, scale-to-zero defaults and what to check before activating production |
+| [`../ROADMAP.md`](../ROADMAP.md)                                                     | Roadmap                                                                                    |
+| [`../terraform/README.md`](../terraform/README.md)                                   | Terraform for the Cloud Run fleet                                                          |
 
 ### Per-package docs
 
