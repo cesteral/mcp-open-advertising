@@ -44,8 +44,15 @@ without a valid decision token, so it is never silently ungoverned; a hosted
 `enforce` also needs the signing secret and the Firestore jti store
 ([governance-runtime.md](../architecture/governance-runtime.md)). Any explicit tier,
 including `GOVERNANCE_TOKEN_MODE=off`, still wins. This repo's Terraform keeps an
-explicit `governance_token_mode = "warn"` pin so merging the code default changes
-nothing deployed: **flipping the fleet is setting that variable to `""` or
+explicit `governance_token_mode` pin so merging the code default changes nothing
+deployed. **Owner ruling, 23 Dec 2026: an operational hosted deployment runs
+`enforce` with the Firestore jti store.** It supersedes the 19 Dec 2026 ruling that
+pinned dev to `warn` (#545), which was a time-limited exception while no one used the
+fleet; `terraform/dev.tfvars.example` now pins `enforce` and the jti store, as the prod
+example already did. An integration that depends on the fleet stays unavailable until
+enforcement, identity and replay protection are verified (the runbook
+[hosted-fleet-release.md](../runbooks/hosted-fleet-release.md) lists the checks).
+**Flipping a fleet still at `warn` is setting that variable to `""` or
 `"enforce"`**, and a connector that is not ready is held back with
 `governance_token_mode_overrides = { "<package>" = "warn" }`. Set
 `enable_governance_jti_store = true` first: it wires `GOVERNANCE_JTI_STORE=firestore` and

@@ -97,17 +97,21 @@ Read the plan. Expect each service's image to change. Anything else needs an exp
 before an apply. The Terraform in the tooling checkout is newer than the tag's: it
 carries a Firestore quota store for TikTok (off unless `enable_tiktok_app_quota_store`)
 and the decision-token posture defaults (`enforce` plus a Firestore jti store).
-**`dev.tfvars` must pin `governance_token_mode`, `enable_governance_jti_store` and
-`enable_fleet_lb = false` to match the applied state, or the plan creates the load
-balancer and a jti store (78 creates in the dev drift check before it was pinned).** A
-plan that creates the load balancer contradicts the decision above. Stop and fix the
+**`dev.tfvars` must pin `governance_token_mode = "enforce"`,
+`enable_governance_jti_store = true` and `enable_fleet_lb = false`.** A plan that
+creates the load balancer contradicts the Cloud Run decision above. Stop and fix the
 tfvars.
 
-**Token mode is an open owner decision.** The dev example pins `warn` with no jti store
-(owner ruling of 19 Dec, #545), and this runbook keeps that so the plan matches applied
-state. The app's release checklist requires `enforce` on every serving revision. If
-Production calls this fleet, that needs `enforce` plus the Firestore jti store: a
-Terraform change this runbook does not make.
+**Decision tokens: enforce with the jti store (owner ruling, 23 Dec 2026).** An
+operational hosted deployment runs `enforce` with the Firestore jti store. That
+supersedes the 19 Dec pin to `warn` (#545). If the applied state is still `warn`, the
+plan will show a Firestore database (its location is immutable), the runtime service
+accounts' `roles/datastore.user`, `GOVERNANCE_JTI_STORE=firestore` and
+`GOVERNANCE_TOKEN_MODE=enforce` on every service. Read that as the intended change,
+not as drift, and do not apply it without the owner. `enforce` also needs the
+decision-token secret to hold a version before the apply, or the revisions fail to
+deploy. Keep every integration that depends on the fleet unavailable until the checks
+in section 5 pass: enforcement, identity and replay protection are all verified.
 
 ## 3. Deploy
 
@@ -135,14 +139,21 @@ that build left there, and the fleet stayed on a 24 Nov image.
 Every run writes `deploy-records/<env>-<tag>-<mode>-<time>.json`:
 
 - `images`: the digest each service was pinned to.
-- `previous`: for each service, the spec image, the **serving revision's name and
-  digest**, and a digest reference built from them. The digest is read from the
-  revision (`status.imageDigest`), never by resolving the spec's tag today: Cloud Run
-  fixes a tag to a digest when a revision is created, and Cloud Build moves
-  `<env>-latest` on every build, so a tag read now can name an image the service never
-  ran. A service whose revision reports no digest gets an empty `digestRef`, and the
-  script cannot roll it back. (The `status.imageDigest` field is the Cloud Run revision
-  status field; confirm it prints on your `gcloud` version in the first preflight.)
+- `previous`: for each service, what it serves now, built from its **traffic
+  allocation**, not from the latest ready revision (the newest ready revision is not
+  always the one serving). It holds `serving` (each revision taking traffic, its
+  percentage and tags, its image, its **digest** and its decision-token posture,
+  `GOVERNANCE_TOKEN_MODE` and `GOVERNANCE_JTI_STORE`), `latestReadyRevision`,
+  `latestCreatedRevision`, `latestReadyIsServing`, and, only when exactly one revision
+  serves 100% of traffic and reports a digest, `digestRef`. The digest is read from
+  the revision, never by resolving the spec's tag today: Cloud Run fixes a tag to a
+  digest when a revision is created, and Cloud Build moves `<env>-latest` on every
+  build. A split, no serving revision or a missing digest leaves `digestRef` empty
+  with a `note`, and the script cannot roll that service back. The preflight prints
+  the same as lines: the traffic split, each digest, and a warning when the latest
+  ready revision is not serving. (The revision `status.imageDigest` field and the
+  service `status.traffic` list are Cloud Run's; confirm they print on your `gcloud`
+  version in the first preflight.)
 - `status`: `planned`, `built`, `applied`, or `applied-health-check-failed`.
 
 Roll back every service to the images in the record of the deploy being undone. A
@@ -170,17 +181,18 @@ reality agree. The registry deletes untagged images after a week and keeps tagge
 These are read-only. They prove the path the app uses after the switch: IAM-locked
 `run.app` URLs, called with a Google ID token whose audience is that URL.
 
-| Check                      | How                                                                                                                     | Pass when                                                                                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Image is what was recorded | `gcloud run services describe <svc> --region europe-west2 --format='value(spec.template.spec.containers[0].image)'`     | equals `images.<svc>.digestRef` in the deploy record                                                                                                                   |
-| IAM authentication         | anonymous `curl -s -o /dev/null -w '%{http_code}' $URL/health`                                                          | `403` (the lock holds; `200` means `allow_unauthenticated` is on)                                                                                                      |
-| Authenticated health       | the same with `-H "Authorization: Bearer $(gcloud auth print-identity-token)"` (your account needs `roles/run.invoker`) | `200`                                                                                                                                                                  |
-| Invoker list               | `gcloud run services get-iam-policy <svc> --region europe-west2`                                                        | only the app's invoker service account (and the people who deploy) hold `roles/run.invoker`; no `allUsers`                                                             |
-| Audience                   | the app mints the ID token with `aud` = the origin it calls; a direct `run.app` URL is its own audience                 | `custom_audiences` is empty while the load balancer is off (`enable_fleet_lb = false`), so no custom audience is needed                                                |
-| Allowed origins            | the app's `FLEET_INVOKER_ALLOWED_ORIGINS` lists every `run.app` origin it calls                                         | each URL from `gcloud run services describe <svc> --format='value(status.url)'` is listed; an unlisted origin gets no token and Cloud Run answers `403`                |
-| Deployment identity        | read `GET $URL/.well-known/mcp/server-card.json` with the ID token and look for a `deployment` block                    | see below                                                                                                                                                              |
-| Environment separation     | the project in each URL's service, against the project the app's Production override should call                        | every URL the override names belongs to the intended project. The fleet runs in the project named by `GCP_PROJECT_DEV`; confirm that is the one Production should call |
-| Governed read              | through the app on the deployed build: a manual tools refresh, then one governed read (a campaign or account list)      | returns data. Writes stay blocked                                                                                                                                      |
+| Check                      | How                                                                                                                                                                                                                 | Pass when                                                                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image is what was recorded | `gcloud run services describe <svc> --region europe-west2 --format='value(spec.template.spec.containers[0].image)'`                                                                                                 | equals `images.<svc>.digestRef` in the deploy record                                                                                                                                                           |
+| IAM authentication         | anonymous `curl -s -o /dev/null -w '%{http_code}' $URL/health`                                                                                                                                                      | `403` (the lock holds; `200` means `allow_unauthenticated` is on)                                                                                                                                              |
+| Authenticated health       | the same with `-H "Authorization: Bearer $(gcloud auth print-identity-token)"` (your account needs `roles/run.invoker`)                                                                                             | `200`                                                                                                                                                                                                          |
+| Invoker list               | `gcloud run services get-iam-policy <svc> --region europe-west2`                                                                                                                                                    | only the app's invoker service account (and the people who deploy) hold `roles/run.invoker`; no `allUsers`                                                                                                     |
+| Audience                   | the app mints the ID token with `aud` = the origin it calls; a direct `run.app` URL is its own audience                                                                                                             | `custom_audiences` is empty while the load balancer is off (`enable_fleet_lb = false`), so no custom audience is needed                                                                                        |
+| Allowed origins            | the app's `FLEET_INVOKER_ALLOWED_ORIGINS` lists every `run.app` origin it calls                                                                                                                                     | each URL from `gcloud run services describe <svc> --format='value(status.url)'` is listed; an unlisted origin gets no token and Cloud Run answers `403`                                                        |
+| Deployment identity        | read `GET $URL/.well-known/mcp/server-card.json` with the ID token and look for a `deployment` block                                                                                                                | see below                                                                                                                                                                                                      |
+| Environment separation     | the project in each URL's service, against the project the app's Production override should call                                                                                                                    | every URL the override names belongs to the intended project. The fleet runs in the project named by `GCP_PROJECT_DEV`; confirm that is the one Production should call                                         |
+| Decision tokens            | the preflight's serving-revision lines (`token mode enforce, jti store firestore`), or `gcloud run revisions describe <serving revision> --format=json` and read `GOVERNANCE_TOKEN_MODE` and `GOVERNANCE_JTI_STORE` | every serving revision shows `enforce` and `firestore`. Replay protection in practice (a reused decision token is refused on a second instance) needs app-side evidence and stays unverified until it is shown |
+| Governed read              | through the app on the deployed build: a manual tools refresh, then one governed read (a campaign or account list)                                                                                                  | returns data. Writes stay blocked                                                                                                                                                                              |
 
 **Deployment identity.** A connector serves a `deployment` block (a Google-signed
 identity token, its service account, revision and image digest) only when

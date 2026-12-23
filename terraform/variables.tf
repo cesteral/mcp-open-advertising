@@ -181,7 +181,7 @@ variable "log_level" {
 }
 
 variable "governance_token_mode" {
-  description = "Fleet-wide decision-token enforcement mode (GOVERNANCE_TOKEN_MODE) for the Cesteral-operated deployment: off | warn | enforce. Defaults to 'enforce', matching the in-code hosted default (HOSTED_DEFAULT_TOKEN_MODE), and is pinned explicitly so a change to that default never moves the fleet silently. Enforce needs enable_governance_jti_store and governance_token_secret_name (the plan refuses it without them); 'warn' is a recorded, time-limited owner exception. Weaken one connector with governance_token_mode_overrides instead of the whole fleet. Off-hosted the code default stays 'off'."
+  description = "Fleet-wide decision-token enforcement mode (GOVERNANCE_TOKEN_MODE) for the Cesteral-operated deployment: off | warn | enforce. Defaults to 'enforce', matching the in-code hosted default (HOSTED_DEFAULT_TOKEN_MODE), and is pinned explicitly so a change to that default never moves the fleet silently. Enforce needs enable_governance_jti_store and governance_token_secret_name (the plan refuses it without them); 'warn' was a time-limited owner exception (19 Dec 2026) that the 23 Dec 2026 ruling supersedes for operational hosted deployments. Weaken one connector with governance_token_mode_overrides instead of the whole fleet. Off-hosted the code default stays 'off'."
   type        = string
   default     = "enforce"
   validation {

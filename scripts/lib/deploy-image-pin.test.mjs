@@ -43,11 +43,18 @@ const GIT_ENV = {
 };
 
 /**
- * @param {{ missing?: string[] }} [opts] servers whose tagged image the registry lacks
+ * @param {{ missing?: string[], split?: boolean, noRevisionDigest?: boolean }} [opts]
+ *   missing: servers whose tagged image the registry lacks; split: a 90/10 traffic
+ *   split; noRevisionDigest: revisions that report no image digest
  */
-function fixtureRepo({ missing = [] } = {}) {
+function fixtureRepo({ missing = [], split = false, noRevisionDigest = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "deploy-pin-"));
-  for (const file of ["scripts/deploy.sh", "scripts/fleet.mjs", "scripts/lib/server-status.mjs"]) {
+  for (const file of [
+    "scripts/deploy.sh",
+    "scripts/fleet.mjs",
+    "scripts/lib/server-status.mjs",
+    "scripts/lib/serving-revisions.mjs",
+  ]) {
     mkdirSync(join(root, file, ".."), { recursive: true });
     cpSync(join(ROOT, file), join(root, file));
   }
@@ -75,6 +82,10 @@ function fixtureRepo({ missing = [] } = {}) {
     );
     chmodSync(path, 0o755);
   };
+  const traffic = split
+    ? '{"revisionName":"@NAME@-00007-abc","percent":90},{"revisionName":"@NAME@-00008-new","percent":10}'
+    : '{"revisionName":"@NAME@-00007-abc","percent":100}';
+  const digestField = noRevisionDigest ? '"x":1' : `"imageDigest":"${REGISTRY}/%s@sha256:%s"`;
   const missingCase = missing.map((m) => `*"/${m}:"*) exit 1;;`).join("\n");
   stub(
     "gcloud",
@@ -88,12 +99,14 @@ ${missingCase}
   esac
   ref=$5
   printf 'sha256:%s' "$(printf '%s' "$ref" | sha256sum | cut -d' ' -f1)";;
-*"run services describe"*"latestReadyRevisionName"*) printf '%s-00007-abc' "$4";;
-*"run services describe"*) printf '${REGISTRY}/%s:old' "$4";;
+*"run services describe"*)
+  # The newest revision (00008-new) is ready but NOT the one serving: 00007-abc keeps the traffic.
+  printf '{"spec":{"template":{"spec":{"containers":[{"image":"${REGISTRY}/%s:old"}]}}},"status":{"latestReadyRevisionName":"%s-00008-new","latestCreatedRevisionName":"%s-00008-new","traffic":[${traffic}]}}' "$4" "$4" "$4" | sed "s/@NAME@/$4/g";;
 *"run revisions describe"*)
   # the digest the revision runs: deliberately NOT the digest the :old tag resolves to today
-  name=\${4%-00007-abc}
-  printf '${REGISTRY}/%s@sha256:%s' "$name" "$(printf 'revision-%s' "$4" | sha256sum | cut -d' ' -f1)";;
+  rev=$4
+  name=\${rev%-0000?-*}
+  printf '{"spec":{"containers":[{"image":"${REGISTRY}/%s:old","env":[{"name":"GOVERNANCE_TOKEN_MODE","value":"warn"},{"name":"X","valueFrom":{}}]}]},"status":{${digestField}}}' "$name" "$name" "$(printf 'revision-%s' "$rev" | sha256sum | cut -d' ' -f1)" | sed "s/@@//";;
 esac`
   );
   stub("docker", "");
@@ -246,11 +259,41 @@ describe("--plan-only is a preflight that changes nothing", () => {
         // resolves to today (Cloud Build moves tags after a revision is created).
         expect(rec.previous[s].image).toBe(`${REGISTRY}/${s}:old`);
         expect(rec.previous[s].revision).toBe(`${s}-00007-abc`);
+        // The newest ready revision is recorded but is not the one serving.
+        expect(rec.previous[s].latestReadyRevision).toBe(`${s}-00008-new`);
+        expect(rec.previous[s].latestReadyIsServing).toBe(false);
+        expect(rec.previous[s].serving).toEqual([
+          expect.objectContaining({ revision: `${s}-00007-abc`, percent: 100 }),
+        ]);
         expect(rec.previous[s].digest).toBe(revisionDigestOf(s));
         expect(rec.previous[s].digest).not.toBe(digestOf(`${REGISTRY}/${s}:old`));
         expect(rec.previous[s].digestRef).toBe(`${REGISTRY}/${s}@${revisionDigestOf(s)}`);
       }
       expectOnlyReadOnlyCalls(r.calls);
+      // The operator sees the traffic split and that the latest ready revision is not serving.
+      expect(r.output).toContain("zza-mcp: 100% zza-mcp-00007-abc");
+      // The serving revision's decision-token posture is shown: here still warn, no jti store.
+      expect(r.output).toContain("token mode warn, jti store unset");
+      expect(rec.previous["zza-mcp"].serving[0].governance).toEqual({
+        GOVERNANCE_TOKEN_MODE: "warn",
+        GOVERNANCE_JTI_STORE: "",
+      });
+      expect(r.output).toContain("latest ready revision zza-mcp-00008-new is NOT serving");
+    }));
+
+  it("records a traffic split, and leaves the digest reference empty", () =>
+    withRepo({ split: true }, (repo) => {
+      const r = run(repo, ["--plan-only", "--image-tag", "abc1234"]);
+      expect(r.status, r.output).toBe(0);
+      const prev = r.record().previous["zza-mcp"];
+      expect(prev.serving.map((x) => [x.revision, x.percent])).toEqual([
+        ["zza-mcp-00007-abc", 90],
+        ["zza-mcp-00008-new", 10],
+      ]);
+      expect(prev.latestReadyIsServing).toBe(true);
+      expect(prev.digestRef).toBe("");
+      expect(prev.note).toContain("traffic is split");
+      expect(r.output).toContain("zza-mcp: 10% zza-mcp-00008-new");
     }));
 
   it("with --source-ref: no worktree, no build, the ref's SHA, only read-only calls", () =>
@@ -423,21 +466,21 @@ describe("--rollback-from restores the recorded previous images", () => {
     }));
 
   it("records no digest, never a guessed one, when the revision reports none", () =>
-    withRepo({}, (repo) => {
-      // a gcloud stand-in whose revision describe prints nothing
-      const gcloud = join(repo.root, "bin", "gcloud");
-      writeFileSync(
-        gcloud,
-        readFileSync(gcloud, "utf8").replace(
-          /\*"run revisions describe"\*\)[\s\S]*?\n(?=esac)/,
-          '*"run revisions describe"*) ;;\n'
-        )
-      );
+    withRepo({ noRevisionDigest: true }, (repo) => {
       const r = run(repo, ["--plan-only", "--image-tag", "abc1234"]);
       expect(r.status, r.output).toBe(0);
       for (const s of SERVERS) {
         expect(r.record().previous[s].digestRef).toBe("");
+        expect(r.record().previous[s].note).toContain("no image digest");
       }
+    }));
+
+  it("refuses to roll back a service that was split across revisions", () =>
+    withRepo({ split: true }, (repo) => {
+      const deploy = run(repo, ["--skip-build", "--image-tag", "abc1234"]);
+      const r = run(repo, ["--rollback-from", join(repo.records, deploy.recordFiles[0])]);
+      expect(r.status).toBe(1);
+      expect(r.output).toContain("names no previous image by digest for: zza-mcp zzb-mcp");
     }));
 });
 
