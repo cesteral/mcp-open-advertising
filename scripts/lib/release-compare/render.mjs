@@ -43,12 +43,15 @@ export function renderComparison(report) {
   );
 
   const gaps = [
+    ...c.changedCodeNotTraced.map(
+      (d) => `${tick(d)} changed. What uses it was not found; it may still run for any tool.`
+    ),
+    ...c.linkageChanges.map((l) => `Changed in ${l}.`),
+    ...c.sourceNotRead.map((f) => `${tick(f)} changed and is not code this program can read.`),
+    ...c.buildInputsChanged.map((f) => `${tick(f)} changed, which can alter every tool.`),
+    ...c.unclassifiedFiles.map((f) => `${tick(f)} changed and is of no known kind.`),
     ...c.toolsWithoutTracedCode.map((t) => `No code found for ${tick(t)}.`),
     ...c.hashDisagreements,
-    ...c.changedCodeNotTraced.map(
-      (d) => `${tick(d)} changed, but no tool or server was seen to use it.`
-    ),
-    ...c.unclassifiedFiles.map((f) => `${tick(f)} changed and is of no known kind.`),
     ...c.toolsDefinedButNotAdvertised.map(
       (t) => `${t} is defined in the code but not advertised with default settings.`
     ),
@@ -56,9 +59,10 @@ export function renderComparison(report) {
   ];
   section(
     "Could not be determined, needs a person",
-    ...(gaps.length ? list(gaps) : ["Nothing beyond the limits listed at the end."]),
+    // Never cut: a gap nobody sees is a gap nobody checks.
+    ...(gaps.length ? list(gaps, Infinity) : ["Nothing beyond the limits listed at the end."]),
     "",
-    `${c.untraceableCalls.reduce((n, u) => n + u.calls, 0)} calls in the newer release could not be followed exactly; they are in the JSON report.`
+    `${c.untraceableCalls.reduce((n, u) => n + u.calls, 0)} references in the newer release could not be followed exactly; they are in the JSON report, and each tool that reaches one says so.`
   );
 
   const narrowed = report.tools.flatMap((t) =>
@@ -155,6 +159,39 @@ export function renderComparison(report) {
       )
     );
 
+  const guidance = report.declarations.filter(
+    (d) =>
+      !d.typeOnly &&
+      d.promptsAndResourcesOfServers.length > 0 &&
+      !d.tools.length &&
+      !d.allToolsOfServers.length
+  );
+  if (guidance.length)
+    section(
+      "Changed code behind prompts and resources only",
+      "It shapes what an assistant is told, not what a tool does.",
+      "",
+      ...list(
+        guidance.map(
+          (d) => `${tick(d.declaration)} (${d.promptsAndResourcesOfServers.join(", ")})`
+        ),
+        Infinity
+      )
+    );
+
+  const updated = report.packages.filter((p) => p.runtimeDependencyChanges.length > 0);
+  if (updated.length || report.dependencies.settings.length)
+    section(
+      "Changed third-party code",
+      "Installed at run time, so it can alter every tool of the server.",
+      "",
+      ...list(
+        updated.map((p) => `${p.package}: ${p.runtimeDependencyChanges.join(", ")}`),
+        Infinity
+      ),
+      ...list(report.dependencies.settings.map((k) => `Lockfile section ${tick(k)} changed`))
+    );
+
   const live = report.tools.filter((t) => t.evidence.finding !== "no_live_evidence");
   section(
     "Existing live evidence",
@@ -197,8 +234,9 @@ export function renderComparison(report) {
       report.packages.flatMap((p) => p.otherAdvertisedChanges.map((o) => `${p.package}: ${o}`))
     ),
     ...list(
-      report.dependencies.map(
-        (d) => `${d.name}: ${d.from.join(", ") || "none"} → ${d.to.join(", ") || "none"}`
+      report.dependencies.packages.map(
+        (d) =>
+          `${d.name}: ${d.from.join(", ") || "none"} → ${d.to.join(", ") || "none"}${d.sameVersionOtherContent ? " (same version, other content)" : ""}`
       )
     ),
     ...list(

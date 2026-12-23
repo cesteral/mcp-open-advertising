@@ -58,10 +58,12 @@ export function signalsOf({ file, name, before, after }) {
 }
 
 const FILE_KINDS = [
-  ["test", /(^|\/)(tests?|__tests__|testkit|fixtures)\/|\.test\.(ts|mjs)$|^vitest\.config/],
-  ["verification_evidence", /\/(routed-)?verification\.json$/],
-  ["source", /^packages\/[^/]+\/src\/.*\.ts$/],
+  ["test", /^packages\/[^/]+\/src\/testkit\/|\.test\.[a-z]+$|^vitest\.config/],
+  // Before the test folders: anything else under src ships, whatever it is called.
+  ["source", /^packages\/[^/]+\/src\/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/],
   ["source_data", /^packages\/[^/]+\/src\//],
+  ["test", /(^|\/)(tests?|__tests__|fixtures)\//],
+  ["verification_evidence", /\/(routed-)?verification\.json$/],
   ["ci", /^\.github\//],
   [
     "deployment",
@@ -69,7 +71,7 @@ const FILE_KINDS = [
   ],
   [
     "build_inputs",
-    /(^|\/)package\.json$|^pnpm-(lock|workspace)\.yaml$|(^|\/)tsconfig[^/]*\.json$|^turbo\.json$|(^|\/)\.npmrc$/,
+    /(^|\/)package\.json$|^pnpm-(lock|workspace)\.yaml$|(^|\/)tsconfig[^/]*\.json$|^turbo\.json$|(^|\/)\.npmrc$|^patches\//,
   ],
   [
     "published_metadata",
@@ -87,28 +89,108 @@ export function fileKind(path) {
   return FILE_KINDS.find(([, rule]) => rule.test(path))?.[0] ?? "unclassified";
 }
 
-/** Every `name -> versions` in a pnpm lockfile's `packages:` section. */
-function lockedVersions(lockfile) {
-  const out = new Map();
-  const section = /^packages:\n([\s\S]*?)(?=^snapshots:|$(?![\s\S]))/m.exec(lockfile ?? "")?.[1];
-  for (const [, id] of (section ?? "").matchAll(/^ {2}'?(@?[^'\s@][^'\s]*@[^'\s]+?)'?:$/gm)) {
-    const at = id.lastIndexOf("@");
-    const name = id.slice(0, at);
-    if (!out.has(name)) out.set(name, []);
-    out.get(name).push(id.slice(at + 1));
+/** The subset of YAML a pnpm lockfile uses: nested maps, scalars, `{...}` kept as text. */
+function parseLockfile(text) {
+  const root = {};
+  const stack = [{ indent: -1, node: root }];
+  for (const line of (text ?? "").split(/\r?\n/)) {
+    const entry = /^( *)(?:'((?:[^']|'')*)'|([^'\s][^:]*(?::[^\s:][^:]*)*)):(?: (.*))?$/.exec(line);
+    if (!entry) continue;
+    const indent = entry[1].length;
+    while (stack.at(-1).indent >= indent) stack.pop();
+    const key = entry[2] ?? entry[3];
+    const value = entry[4]?.replace(/^'(.*)'$/, "$1");
+    if (value === undefined || value === "{}") {
+      const node = {};
+      stack.at(-1).node[key] = node;
+      stack.push({ indent, node });
+    } else stack.at(-1).node[key] = value;
   }
+  return root;
+}
+
+const withoutPeers = (id) => id.replace(/\(.*$/, "");
+
+/** Everything installed for `packages/<pkg>` at run time, as `id -> resolution`. */
+function runtimeClosure(lock, pkg) {
+  const out = new Map();
+  const seen = new Set();
+  const visit = (id) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.set(id, JSON.stringify(lock.packages?.[withoutPeers(id)] ?? "not in the lockfile"));
+    const { dependencies = {}, optionalDependencies = {} } = lock.snapshots?.[id] ?? {};
+    for (const [name, version] of Object.entries({ ...dependencies, ...optionalDependencies }))
+      visit(lock.snapshots?.[version] ? version : `${name}@${version}`);
+  };
+  const importer = (path) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const { dependencies = {}, optionalDependencies = {} } = lock.importers?.[path] ?? {};
+    for (const [name, d] of Object.entries({ ...dependencies, ...optionalDependencies })) {
+      const linked = /^link:(?:\.\.\/)*(?:packages\/)?(.+)$/.exec(d.version);
+      if (linked) importer(`packages/${linked[1]}`);
+      else visit(lock.snapshots?.[d.version] ? d.version : `${name}@${d.version}`);
+    }
+  };
+  importer(`packages/${pkg}`);
   return out;
 }
 
-export function diffDependencies(fromLock, toLock) {
-  const a = lockedVersions(fromLock);
-  const b = lockedVersions(toLock);
-  return [...new Set([...a.keys(), ...b.keys()])]
+/**
+ * Third-party changes: every locked package whose versions or integrity differ,
+ * the lockfile sections that steer resolution, and per server what of it is
+ * installed at run time.
+ */
+export function diffDependencies(fromText, toText, servers = []) {
+  const a = parseLockfile(fromText);
+  const b = parseLockfile(toText);
+  const group = (lock) => {
+    const out = new Map();
+    for (const [id, entry] of Object.entries(lock.packages ?? {})) {
+      const at = id.lastIndexOf("@");
+      const name = id.slice(0, at);
+      if (!out.has(name)) out.set(name, new Map());
+      out.get(name).set(id.slice(at + 1), JSON.stringify(entry));
+    }
+    return out;
+  };
+  const x = group(a);
+  const y = group(b);
+  const text = (m) => JSON.stringify([...(m ?? [])].sort());
+  const packages = [...new Set([...x.keys(), ...y.keys()])]
     .sort()
-    .map((name) => ({
-      name,
-      from: (a.get(name) ?? []).sort(),
-      to: (b.get(name) ?? []).sort(),
-    }))
-    .filter((d) => d.from.join() !== d.to.join());
+    .filter((name) => text(x.get(name)) !== text(y.get(name)))
+    .map((name) => {
+      const from = [...(x.get(name)?.keys() ?? [])].sort();
+      const to = [...(y.get(name)?.keys() ?? [])].sort();
+      return { name, from, to, sameVersionOtherContent: from.join() === to.join() };
+    });
+  const settings = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    .filter((k) => !["packages", "snapshots", "importers"].includes(k))
+    .filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  const byServer = {};
+  for (const pkg of servers) {
+    const p = runtimeClosure(a, pkg);
+    const q = runtimeClosure(b, pkg);
+    const patched = settings.includes("patchedDependencies") ? ["patchedDependencies"] : [];
+    byServer[pkg] = [
+      ...new Set(
+        [...p.keys(), ...q.keys()].filter((id) => p.get(id) !== q.get(id)).map(withoutPeers)
+      ),
+      ...patched,
+    ].sort();
+  }
+  return { packages, settings, byServer };
+}
+
+/**
+ * The pull request a commit subject names. A squash merge ends in `(#N)`, but so
+ * does a commit inside a branch that mentions an issue, so that form counts only
+ * on the first-parent line.
+ */
+export function pullRequestOf(subject, onFirstParentLine) {
+  const merge = /^Merge pull request #(\d+)/.exec(subject);
+  const squash = onFirstParentLine && /\(#(\d+)\)$/.exec(subject);
+  return merge || squash ? Number((merge || squash)[1]) : null;
 }

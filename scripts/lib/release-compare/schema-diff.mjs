@@ -50,7 +50,10 @@ function flatten(schema, path = "$", required = false, out = new Map()) {
   for (const key of NESTED_MAPS) {
     if (!isObject(schema[key])) continue;
     for (const [name, child] of Object.entries(schema[key])) {
-      const at = key === "properties" ? `${path}.${name}` : `${path}.${key}[${name}]`;
+      const at =
+        key === "properties"
+          ? `${path}${/^[\w$-]+$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`}`
+          : `${path}.${key}[${name}]`;
       const isRequired = key === "properties" && (schema.required ?? []).includes(name);
       flatten(child, at, isRequired, out);
     }

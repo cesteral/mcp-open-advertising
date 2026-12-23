@@ -24,34 +24,42 @@ export const CHANGES = Object.freeze([
   "definition_changed",
   "code_changed",
   "shared_runtime_changed",
+  "dependencies_changed",
   "no_change_detected",
 ]);
 
 /** Every value `tools[].evidence.finding` can take. */
 export const EVIDENCE_FINDINGS = Object.freeze([
   "no_live_evidence",
+  "live_record_removed",
   "definition_no_longer_matches",
   "already_out_of_date_before",
+  "recorded_between_on_another_definition",
   "recorded_between_these_releases",
+  "recorded_between_and_code_changed",
   "same_definition_code_changed",
   "same_definition_shared_runtime_changed",
+  "same_definition_dependencies_changed",
   "same_definition_no_change_detected",
 ]);
 
 /** Every value `tools[].admission.effect` can take. */
 export const ADMISSION_EFFECTS = Object.freeze([
   "not_governed",
+  "governance_removed",
   "tool_removed",
   "new_hash_not_yet_admitted",
+  "new_hash_in_admitted_list",
   "same_hash_hides_a_code_change",
   "same_hash",
 ]);
 
 export const LIMITS = Object.freeze([
-  "Code is traced statically. Calls through a value whose type is unknown, or through a name computed at run time, are linked by name where possible and counted under cannotDetermine.untraceableCalls.",
+  "Code is traced statically. Calls through a value whose type is unknown, or through a name computed at run time, are linked by name where possible and counted under cannotDetermine.untraceableCalls. Code run by eval, a child process or a library calling back by convention is not followed.",
   "A platform changing its API, or behaving differently from its documentation, is not visible in either release.",
   "Servers are booted with default settings. A tool, limit or default that only an environment variable turns on is compared as source code, not as an advertised definition.",
-  "Third-party dependencies are compared by version. What changed inside them is not read.",
+  "Third-party dependencies are compared by locked version and integrity. What changed inside them is not read.",
+  "The container's base image and Node version are compared only as changed files.",
   "Signals are keyword matches on the changed code. A missing signal does not mean that the area is unaffected.",
   "Live evidence is matched by definition hash. When it was recorded against older code with the same hash, only changes between these two releases are visible here.",
   "Whether a deployed service runs either release is not checked.",
@@ -86,6 +94,13 @@ const chain = (via, key) => {
   return out.map((k) => k.split("#")[1]);
 };
 
+/** Did a package.json change in nothing but its own version? */
+function onlyVersion(from, to, path) {
+  const pkg = path.split("/")[1];
+  const rest = (side) => stable({ ...side.manifests[pkg], version: null });
+  return from.manifests[pkg] && to.manifests[pkg] ? rest(from) === rest(to) : false;
+}
+
 function changedDeclarations(from, to) {
   const a = byKey(from);
   const b = byKey(to);
@@ -93,13 +108,23 @@ function changedDeclarations(from, to) {
   for (const key of [...new Set([...a.keys(), ...b.keys()])].sort()) {
     const x = a.get(key);
     const y = b.get(key);
-    if (x && y && x.tokens === y.tokens) continue;
+    // Same tokens, other targets: an import or a type now leads somewhere else.
+    const retargeted = x && y && x.targets.join() !== y.targets.join();
+    if (x && y && x.tokens === y.tokens && !retargeted) continue;
     const { file, name } = y ?? x;
     changed.set(key, {
       key,
       file,
       name,
-      change: !x ? "added" : !y ? "removed" : "modified",
+      change: !x ? "added" : !y ? "removed" : x.tokens === y.tokens ? "retargeted" : "modified",
+      ...(retargeted
+        ? {
+            targets: {
+              from: x.targets.filter((t) => !y.targets.includes(t)),
+              to: y.targets.filter((t) => !x.targets.includes(t)),
+            },
+          }
+        : {}),
       // Types are erased at build, so a type alone cannot change what runs.
       typeOnly: (x?.typeOnly ?? true) && (y?.typeOnly ?? true),
       signals: signalsOf({ file, name, before: x?.tokens, after: y?.tokens }),
@@ -107,6 +132,10 @@ function changedDeclarations(from, to) {
   }
   return changed;
 }
+
+/** Calls each tool; reported for every tool of a server, so a tool's own trace ends here. */
+const REGISTRATION =
+  "packages/shared/src/utils/mcp/tool-handler-factory.ts#registerToolsFromDefinitions";
 
 /** What one release's code can reach, per tool and per server. */
 function reachability(graph, toolsByPackage) {
@@ -119,9 +148,10 @@ function reachability(graph, toolsByPackage) {
     // A server process holds its own package and the libraries, never another
     // server, so shared code cannot lead a tool into one.
     const foreign = (k) => pkgOf(k) !== pkg && pkgOf(k).endsWith("-mcp");
+    const own = (k) => foreign(k) || k === REGISTRATION;
     for (const tool of tools) {
       const roots = graph.roots[tool] ?? [];
-      perTool.set(`${pkg}/${tool}`, { roots, via: reach(decls, roots, foreign) });
+      perTool.set(`${pkg}/${tool}`, { roots, via: reach(decls, roots, own) });
     }
     // What runs for every call: the entry point down to, but not into, the tools.
     const modules = [...decls.keys()].filter(
@@ -196,12 +226,18 @@ export function compareReleases(from, to, context) {
   const b = reachability(to.graph, listed(to));
   const packages = [...new Set([...Object.keys(from.wire), ...Object.keys(to.wire)])].sort();
 
+  const dependencies = diffDependencies(from.lockfile, to.lockfile, packages);
   const attributed = new Set();
-  const affects = new Map([...changed.keys()].map((k) => [k, { tools: [], servers: [] }]));
+  const affects = new Map(
+    [...changed.keys()].map((k) => [k, { tools: [], servers: [], guidance: [] }])
+  );
   const cannot = {
     toolsWithoutTracedCode: [],
-    hashDisagreements: [],
     changedCodeNotTraced: [],
+    linkageChanges: [],
+    sourceNotRead: [],
+    buildInputsChanged: [],
+    hashDisagreements: [],
     untraceableCalls: [],
     unclassifiedFiles: [],
     toolsDefinedButNotAdvertised: [],
@@ -220,8 +256,12 @@ export function compareReleases(from, to, context) {
       attributed.add(key);
       affects.get(key).servers.push(pkg);
     }
-    for (const side of [a, b])
-      for (const key of side.guidance.get(pkg)?.keys() ?? []) attributed.add(key);
+    const guidance = hits(changed, [a.guidance.get(pkg), b.guidance.get(pkg)]);
+    for (const key of guidance.keys()) {
+      attributed.add(key);
+      affects.get(key).guidance.push(pkg);
+    }
+    const dependencyChanges = dependencies.byServer[pkg] ?? [];
 
     packageRows.push({
       package: pkg,
@@ -230,6 +270,8 @@ export function compareReleases(from, to, context) {
         to: to.manifests[pkg]?.version ?? null,
       },
       sharedRuntimeChanges: [...runtime.keys()].sort(),
+      promptAndResourceCodeChanges: [...guidance.keys()].sort(),
+      runtimeDependencyChanges: dependencyChanges,
       otherAdvertisedChanges: surfaceDiff(from.wire[pkg], to.wire[pkg]),
     });
 
@@ -276,6 +318,7 @@ export function compareReleases(from, to, context) {
 
       const definition = y ?? x;
       const governed = Boolean(definition.annotations?.cesteral);
+      const wasGoverned = Boolean(x?.annotations?.cesteral);
       const write = definition.annotations?.readOnlyHint !== true;
       const change = !x
         ? "added"
@@ -287,7 +330,9 @@ export function compareReleases(from, to, context) {
               ? "code_changed"
               : runtime.size > 0
                 ? "shared_runtime_changed"
-                : "no_change_detected";
+                : dependencyChanges.length > 0
+                  ? "dependencies_changed"
+                  : "no_change_detected";
 
       const code = [...own]
         .map(([key, path]) => ({
@@ -306,17 +351,24 @@ export function compareReleases(from, to, context) {
         newHash,
         codeChanged: own.size > 0,
         runtimeChanged: runtime.size > 0,
+        dependenciesChanged: dependencyChanges.length > 0,
         releases: (hash) => tags.filter((t) => t.snapshot[pkg]?.[name] === hash).map((t) => t.tag),
       });
 
       const admission = {
-        effect: !governed
-          ? "not_governed"
-          : !y
+        effect: !y
+          ? wasGoverned
             ? "tool_removed"
+            : "not_governed"
+          : !governed
+            ? wasGoverned
+              ? "governance_removed"
+              : "not_governed"
             : !x || moved
-              ? "new_hash_not_yet_admitted"
-              : own.size > 0 || runtime.size > 0
+              ? admitted?.has(newHash)
+                ? "new_hash_in_admitted_list"
+                : "new_hash_not_yet_admitted"
+              : own.size > 0 || runtime.size > 0 || dependencyChanges.length > 0
                 ? "same_hash_hides_a_code_change"
                 : "same_hash",
         fromHashInAdmittedList: admitted && oldHash ? admitted.has(oldHash) : null,
@@ -328,7 +380,10 @@ export function compareReleases(from, to, context) {
       if (code.length > 0 && change !== "code_changed") reasons.push("code_changed");
       if (runtime.size > 0 && change !== "shared_runtime_changed")
         reasons.push("shared_runtime_changed");
+      if (dependencyChanges.length > 0 && change !== "dependencies_changed")
+        reasons.push("dependencies_changed");
       if (untraced) reasons.push("code_not_traced");
+      if (blind > 0) reasons.push("calls_not_followed");
 
       tools.push({
         package: pkg,
@@ -358,11 +413,13 @@ export function compareReleases(from, to, context) {
   const declarations = [...changed.values()].map((c) => ({
     declaration: c.key,
     change: c.change,
+    ...(c.targets ? { targets: c.targets } : {}),
     typeOnly: c.typeOnly,
     signals: c.signals,
     pullRequests: pullRequests[c.file] ?? [],
     tools: affects.get(c.key).tools,
     allToolsOfServers: affects.get(c.key).servers,
+    promptsAndResourcesOfServers: affects.get(c.key).guidance,
   }));
   for (const c of changed.values())
     if (!c.typeOnly && !attributed.has(c.key)) cannot.changedCodeNotTraced.push(c.key);
@@ -401,11 +458,41 @@ export function compareReleases(from, to, context) {
     // Said rather than dropped: a re-export is part of the package's interface.
     if (kind === "source") {
       row.changedDeclarations = perFile[path] ?? 0;
-      if (!row.changedDeclarations)
-        row.note = "Only comments, formatting, imports or re-exports changed.";
+      const x = from.graph.files[path];
+      const y = to.graph.files[path];
+      if ((!x && !y) || (status !== "added" && !x) || (status !== "removed" && !y))
+        cannot.sourceNotRead.push(path);
+      else if (x && y) {
+        const common = (p, q) => p.order.filter((o) => q.order.includes(o)).join("\n");
+        if (common(x, y) !== common(y, x))
+          cannot.linkageChanges.push(`${path}: the order in which it runs on load`);
+        // Seen by its users where they are in this repository; an outside
+        // importer of the package is not.
+        if (x.links !== y.links && !row.changedDeclarations)
+          cannot.linkageChanges.push(`${path}: its imports or re-exports`);
+        if (x.links === y.links && !row.changedDeclarations)
+          row.note = "No code change found: only comments or formatting.";
+      }
     }
+    if (kind === "source_data") cannot.sourceNotRead.push(path);
+    if (kind === "build_inputs" && !(path.endsWith("package.json") && onlyVersion(from, to, path)))
+      cannot.buildInputsChanged.push(path);
+    if (/^Dockerfile/.test(path)) cannot.buildInputsChanged.push(path);
     return row;
   });
+
+  // A gap that no tool could be tied to is a doubt about every tool.
+  const open =
+    cannot.changedCodeNotTraced.length +
+    cannot.linkageChanges.length +
+    cannot.sourceNotRead.length +
+    cannot.buildInputsChanged.length +
+    cannot.unclassifiedFiles.length;
+  for (const t of tools) {
+    if (open > 0) t.personMustReview.push("release_has_changes_not_tied_to_a_tool");
+    if (t.personMustReview.length === 0)
+      t.personMustReview.push("nothing_found_is_not_a_clearance");
+  }
 
   const count = (list, of) =>
     Object.fromEntries(list.map((v) => [v, tools.filter((t) => of(t) === v).length]));
@@ -437,7 +524,7 @@ export function compareReleases(from, to, context) {
     tools,
     declarations,
     pullRequests: pullRequestRows,
-    dependencies: diffDependencies(from.lockfile, to.lockfile),
+    dependencies: { packages: dependencies.packages, settings: dependencies.settings },
     files: fileRows,
   };
 }
@@ -453,23 +540,39 @@ function evidenceOf(input) {
     },
     throughGateway: newHash ? resolveRouted(routedEntry, newHash).status : null,
   };
-  if (!live) return out;
+  if (!live) {
+    if (fromEntry?.status === "live-verified") out.finding = "live_record_removed";
+    return out;
+  }
   out.recordedAt = live.verifiedAt ?? null;
   out.recordedAgainstHash = live.verifiedDefinitionHash;
+  // The definition matches there; whether the code did is not recorded anywhere.
+  out.releasesWithThatDefinition = releases(live.verifiedDefinitionHash);
   const sameRun = ["status", "verifiedAt", "verifiedDefinitionHash"].every(
     (k) => fromEntry?.[k] === toEntry[k]
   );
+  const { codeChanged, runtimeChanged, dependenciesChanged } = input;
   out.recordTextEdited = sameRun && stable(fromEntry) !== stable(toEntry);
-  // The definition matches there; whether the code did is not recorded anywhere.
-  out.releasesWithThatDefinition = releases(live.verifiedDefinitionHash);
+  out.changedBetweenReleases = {
+    code: codeChanged,
+    sharedRuntime: runtimeChanged,
+    dependencies: dependenciesChanged,
+  };
   if (live.verifiedDefinitionHash !== newHash)
-    out.finding =
-      out.shippedStatus.from === "live-verified"
+    out.finding = !sameRun
+      ? "recorded_between_on_another_definition"
+      : out.shippedStatus.from === "live-verified"
         ? "definition_no_longer_matches"
         : "already_out_of_date_before";
-  else if (!sameRun) out.finding = "recorded_between_these_releases";
-  else if (input.codeChanged) out.finding = "same_definition_code_changed";
-  else if (input.runtimeChanged) out.finding = "same_definition_shared_runtime_changed";
+  else if (!sameRun)
+    // Whether the run came before or after the change is for a person to find out.
+    out.finding =
+      codeChanged || runtimeChanged || dependenciesChanged
+        ? "recorded_between_and_code_changed"
+        : "recorded_between_these_releases";
+  else if (codeChanged) out.finding = "same_definition_code_changed";
+  else if (runtimeChanged) out.finding = "same_definition_shared_runtime_changed";
+  else if (dependenciesChanged) out.finding = "same_definition_dependencies_changed";
   else out.finding = "same_definition_no_change_detected";
   return out;
 }

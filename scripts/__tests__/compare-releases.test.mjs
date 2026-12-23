@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -9,7 +10,12 @@ import {
   compareReleases,
   EVIDENCE_FINDINGS,
 } from "../lib/release-compare/compare.mjs";
-import { changedWindow, diffDependencies, fileKind } from "../lib/release-compare/classify.mjs";
+import {
+  changedWindow,
+  diffDependencies,
+  fileKind,
+  pullRequestOf,
+} from "../lib/release-compare/classify.mjs";
 import { renderComparison } from "../lib/release-compare/render.mjs";
 import { diffSchema } from "../lib/release-compare/schema-diff.mjs";
 import { buildSourceGraph, TOKEN_SEPARATOR } from "../lib/release-compare/source-graph.mjs";
@@ -242,7 +248,7 @@ describe("a change that moves no hash", () => {
     const report = change({ [SERVICE]: `// note\n${BASE[SERVICE].replaceAll("; ", ";\n")}` });
     expect(changes(report)).toEqual(NOTHING);
     expect(report.files[0]).toMatchObject({ changedDeclarations: 0 });
-    expect(report.files[0].note).toMatch(/Only comments/);
+    expect(report.files[0].note).toMatch(/only comments/);
   });
 });
 
@@ -250,7 +256,7 @@ describe("what it could not determine", () => {
   it("lists changed code that no tool was seen to use", () => {
     const report = change(editService("unused() { return 1", "unused() { return 2"));
     expect(report.cannotDetermine.changedCodeNotTraced).toEqual([`${SERVICE}#Service.unused`]);
-    expect(renderComparison(report)).toContain("no tool or server was seen to use it");
+    expect(renderComparison(report)).toContain("What uses it was not found");
   });
 
   it("lists a tool whose code it cannot find, and sends it to a person", () => {
@@ -415,11 +421,592 @@ describe("sorting changes", () => {
     ["something-new", "unclassified"],
   ])("%s is %s", (path, kind) => expect(fileKind(path)).toBe(kind));
 
-  it("compares locked versions, scoped names included", () => {
-    const lock = (v) =>
-      `lockfileVersion: '9.0'\n\npackages:\n\n  '@s/a@${v}':\n    resolution: {}\n\n  b@1.0.0:\n    resolution: {}\n\nsnapshots:\n\n  c@9.9.9: {}\n`;
-    expect(diffDependencies(lock("1.0.0"), lock("1.1.0"))).toEqual([
-      { name: "@s/a", from: ["1.0.0"], to: ["1.1.0"] },
+  it.each([
+    ["packages/x-mcp/src/fixtures/a.ts", "source"],
+    ["packages/x-mcp/src/test/a.ts", "source"],
+    ["packages/x-mcp/src/a.js", "source"],
+    ["packages/x-mcp/src/a.json", "source_data"],
+    ["packages/x-mcp/tests/fixtures/a.json", "test"],
+    ["patches/a.patch", "build_inputs"],
+  ])("%s is %s, because it ships", (path, kind) => expect(fileKind(path)).toBe(kind));
+
+  it("takes (#N) for a pull request only where a squash merge would put it", () => {
+    expect(pullRequestOf("Merge pull request #12 from a/b", false)).toBe(12);
+    expect(pullRequestOf("feat: x (#13)", true)).toBe(13);
+    expect(pullRequestOf("feat: x (#14)", false)).toBeNull();
+  });
+});
+
+describe("third-party code", () => {
+  const lock = ({
+    version = "1.0.0",
+    deep = "2.0.0",
+    hash = "h",
+    extra = "",
+  } = {}) => `lockfileVersion: '9.0'
+${extra}
+importers:
+
+  packages/alpha-mcp:
+    dependencies:
+      '@cesteral/shared':
+        specifier: workspace:*
+        version: link:../shared
+
+  packages/beta-mcp:
+    devDependencies:
+      '@s/direct':
+        specifier: ^1.0.0
+        version: ${version}(peer@1.0.0)
+
+  packages/shared:
+    optionalDependencies:
+      '@s/direct':
+        specifier: ^1.0.0
+        version: ${version}(peer@1.0.0)
+
+packages:
+
+  '@s/direct@1.0.0':
+    resolution: {integrity: ${hash}}
+
+  '@s/direct@1.1.0':
+    resolution: {integrity: ${hash}}
+
+  deep@2.0.0:
+    resolution: {integrity: d}
+
+  deep@2.1.0:
+    resolution: {integrity: d}
+
+snapshots:
+
+  '@s/direct@1.0.0(peer@1.0.0)':
+    optionalDependencies:
+      deep: ${deep}
+
+  '@s/direct@1.1.0(peer@1.0.0)': {}
+
+  deep@2.0.0: {}
+
+  deep@2.1.0: {}
+`;
+  const servers = ["alpha-mcp", "beta-mcp"];
+  const byServer = (a, b) => diffDependencies(a, b, servers).byServer;
+
+  it("follows a workspace link and a dependency's dependency, and leaves development ones out", () => {
+    expect(byServer(lock(), lock({ version: "1.1.0" }))).toEqual({
+      "alpha-mcp": ["@s/direct@1.0.0", "@s/direct@1.1.0", "deep@2.0.0"],
+      "beta-mcp": [],
+    });
+    expect(byServer(lock(), lock({ deep: "2.1.0" }))["alpha-mcp"]).toEqual([
+      "deep@2.0.0",
+      "deep@2.1.0",
     ]);
+  });
+
+  it("sees other content under the same version, a patch, and through CRLF", () => {
+    const diff = diffDependencies(lock(), lock({ hash: "other" }), servers);
+    expect(diff.packages).toMatchObject([{ name: "@s/direct", sameVersionOtherContent: true }]);
+    expect(diff.byServer["alpha-mcp"]).toEqual(["@s/direct@1.0.0"]);
+    const patched = lock({ extra: "\npatchedDependencies:\n  deep@2.0.0: abc\n" });
+    expect(diffDependencies(lock(), patched, servers).settings).toEqual(["patchedDependencies"]);
+    expect(byServer(lock(), patched)["alpha-mcp"]).toEqual(["patchedDependencies"]);
+    const crlf = (t) => t.replaceAll("\n", "\r\n");
+    expect(byServer(crlf(lock()), crlf(lock({ deep: "2.1.0" })))["alpha-mcp"]).toHaveLength(2);
+  });
+
+  it("marks the tools of the servers that install it", () => {
+    const report = change(
+      {},
+      { from: { lockfile: lock() }, to: { lockfile: lock({ version: "1.1.0" }) } }
+    );
+    expect(changes(report)).toMatchObject({
+      alpha_read: "dependencies_changed",
+      beta_read: "no_change_detected",
+    });
+    const read = report.tools.find((t) => t.tool === "alpha_read");
+    expect(read.admission.effect).toBe("same_hash_hides_a_code_change");
+    expect(renderComparison(report)).toContain("Changed third-party code");
+  });
+});
+
+/**
+ * One tool per way of reaching code. Each case changes what the tool does and
+ * names the tool that must be marked, or the list that must own up to the gap.
+ */
+describe("ways a change can hide", () => {
+  const P = "packages/alpha-mcp/src";
+  const tools = {
+    imported: [`return amount(1);`, `import { gross as amount } from "../../../money.js";`],
+    reexported: [`return helper(1);`, `import { helper } from "../../../barrel.js";`],
+    starred: [`return starred(1);`, `import { starred } from "../../../barrel.js";`],
+    library: [
+      `return same(a, b);`,
+      `import { timingSafeEqual as same } from "node:crypto"; declare const a: any, b: any;`,
+    ],
+    dynamic: [`const { verify } = await import("../../../jwt.js"); return verify();`, ``],
+    parameter: [
+      `return take({ read: () => 1 } as any);`,
+      `import { take } from "../../../patterns.js";`,
+    ],
+    untyped: [`const { onlyHere } = ctx; return onlyHere();`, `declare const ctx: any;`],
+    literal_object: [`return api().run();`, `import { api } from "../../../patterns.js";`],
+    class_expression: [
+      `return expressed().go();`,
+      `import { expressed } from "../../../patterns.js";`,
+    ],
+    quoted: [`return new Quoted()["say"]();`, `import { Quoted } from "../../../patterns.js";`],
+    any_call: [`return (ctx.uniqueCall)(1);`, `declare const ctx: any;`],
+    json: [
+      `return JSON.stringify(new Quoted());`,
+      `import { Quoted } from "../../../patterns.js";`,
+    ],
+    decorated: [`return new Decorated();`, `import { Decorated } from "../../../patterns.js";`],
+    initialised: [
+      `return new Initialised();`,
+      `import { Initialised } from "../../../patterns.js";`,
+    ],
+    plain_js: [`return plain();`, `import { plain } from "../../../plain.js";`],
+    asi: [`return asi(1);`, `import { asi } from "../../../patterns.js";`],
+    unpacked: [`return unpacks;`, `import { unpacks } from "../../../patterns.js";`],
+    merged: [`return Merged.merges;`, `import { Merged } from "../../../patterns.js";`],
+    computed: [`return table[input.id]!();`, `declare const table: Record<string, () => unknown>;`],
+  };
+  const TREE = {
+    ...Object.fromEntries(Object.entries(BASE).filter(([p]) => !p.startsWith(P))),
+    "packages/alpha-mcp/package.json": BASE["packages/alpha-mcp/package.json"],
+    [`${P}/money.ts`]: `export const gross = (n: number) => n; export const net = (n: number) => n - 1;`,
+    [`${P}/v1.ts`]: `export const helper = (n: number) => n; export const starred = (n: number) => n;`,
+    [`${P}/v2.ts`]: `export const helper = (n: number) => -n; export const starred = (n: number) => -n;`,
+    [`${P}/barrel.ts`]: `export { helper } from "./v1.js";\nexport * from "./v1.js";`,
+    [`${P}/jwt.ts`]: `export function verify() { return ["exp"]; }`,
+    [`${P}/plain.js`]: `export function plain() { return 1; }`,
+    [`${P}/patterns.ts`]: `
+      interface Api { read(): number; }
+      interface Runner { run(): number; }
+      interface Goer { go(): number; }
+      const mark = (n: number) => (c: unknown) => c;
+      export class Reader implements Api { read() { return 10; } }
+      export function take({ read }: Api) { return read(); }
+      export function hidden() { return { onlyHere() { return 20; }, uniqueCall() { return 21; } }; }
+      export function makeRunner(): Runner { return { run() { return 30; } }; }
+      export function api(): Runner { return registry[0]!; }
+      const registry: Runner[] = [];
+      export const Expressed = class implements Goer { go() { return 40; } };
+      export function expressed(): Goer { return pool[0]!; }
+      const pool: Goer[] = [];
+      export class Quoted { "say"() { return 50; } toJSON() { return 60; } }
+      @mark(70) export class Decorated {}
+      export class Initialised { value = 80; constructor() { this.value += 81; } }
+      export function asi(x: number) { return x; }
+      export const { unpacks } = { unpacks: 1 };
+      export type Merged = { merges: number };
+      export const Merged = { merges: 1 };
+      let n = 1;
+      n = n + 1;
+      export const loaded = n;
+    `,
+    [`${P}/mcp-server/resources/text.ts`]: `import { shape } from "../../shape.js"; export const text = shape();`,
+    [`${P}/shape.ts`]: `export function shape() { return "a"; }`,
+    [`${P}/mcp-server/server.ts`]: BASE["packages/alpha-mcp/src/mcp-server/server.ts"].replace(
+      `import "../setup.js";`,
+      ""
+    ),
+    [`${P}/mcp-server/tools/definitions/index.ts`]: `${Object.keys(tools)
+      .map((t) => `import { tool as ${t} } from "./${t}.tool.js";`)
+      .join("\n")}\nexport const tools = [${Object.keys(tools).join(", ")}];`,
+    ...Object.fromEntries(
+      Object.entries(tools).map(([t, [body, imports]]) => [
+        `${P}/mcp-server/tools/definitions/${t}.tool.ts`,
+        toolFile(`alpha_${t}`, body, `${imports}\ntype Api = unknown;`),
+      ])
+    ),
+  };
+  const wire = {
+    "alpha-mcp": server(Object.keys(tools).map((t) => wireTool(`alpha_${t}`))),
+    "beta-mcp": WIRE["beta-mcp"],
+  };
+  let before;
+  beforeAll(() => {
+    before = graphOf(TREE);
+  });
+  const after = (file, from, to) => {
+    const path = file.startsWith("packages/") ? file : `${P}/${file}`;
+    expect(TREE[path]).toContain(from);
+    const edited = graphOf({ ...TREE, [path]: TREE[path].replace(from, to) });
+    return compareReleases(release("old", before, { wire }), release("new", edited, { wire }), {
+      files: [{ path, status: "modified" }],
+    });
+  };
+  const definition = (t) => `mcp-server/tools/definitions/${t}.tool.ts`;
+
+  it.each([
+    ["imported", definition("imported"), "gross as amount", "net as amount"],
+    ["reexported", "barrel.ts", `{ helper } from "./v1.js"`, `{ helper } from "./v2.js"`],
+    ["starred", "barrel.ts", `* from "./v1.js"`, `* from "./v2.js"`],
+    [
+      "library",
+      definition("library"),
+      `{ timingSafeEqual as same } from "node:crypto"`,
+      `{ isDeepStrictEqual as same } from "node:util"`,
+    ],
+    ["dynamic", "jwt.ts", `["exp"]`, `[]`],
+    ["parameter", "patterns.ts", "return 10", "return 11"],
+    ["untyped", "patterns.ts", "return 20", "return 22"],
+    ["any_call", "patterns.ts", "return 21", "return 22"],
+    ["literal_object", "patterns.ts", "return 30", "return 31"],
+    ["class_expression", "patterns.ts", "return 40", "return 41"],
+    ["quoted", "patterns.ts", "return 50", "return 51"],
+    ["json", "patterns.ts", "return 60", "return 61"],
+    ["decorated", "patterns.ts", "@mark(70)", "@mark(71)"],
+    ["initialised", "patterns.ts", "value = 80", "value = 82"],
+    ["initialised", "patterns.ts", "+= 81", "+= 82"],
+    ["plain_js", "plain.js", "return 1", "return 2"],
+    ["unpacked", "patterns.ts", "unpacks: 1", "unpacks: 2"],
+    ["merged", "patterns.ts", "merges: 1", "merges: 2"],
+    ["asi", "patterns.ts", "{ return x; }", "{ return\n x; }"],
+  ])("marks %s when %s changes", (tool, file, from, to) => {
+    const report = after(file, from, to);
+    const row = report.tools.find((t) => t.tool === `alpha_${tool}`);
+    expect(row.change).toBe("code_changed");
+    expect(row.personMustReview).toContain("code_changed");
+    // Not by marking everything.
+    expect(changes(report).beta_read).toBe("no_change_detected");
+    expect(changes(report).alpha_computed).toBe("no_change_detected");
+  });
+
+  it("names both targets of a switched import", () => {
+    const report = after(definition("imported"), "gross as amount", "net as amount");
+    expect(report.declarations).toHaveLength(1);
+    expect(report.declarations[0]).toMatchObject({
+      change: "retargeted",
+      targets: {
+        from: [`amount -> ${P}/money.ts#gross`],
+        to: [`amount -> ${P}/money.ts#net`],
+      },
+    });
+  });
+
+  it.each([
+    ["ctx.nobodyDefinesThis()", 1],
+    [`ctx["nobodyDefinesThis"]()`, 1],
+    ["ctx[ctx.key]()", 1],
+    ["const { [key]: x } = ctx; return x", 1],
+    ["return import(key)", 1],
+    [`return import("./nowhere.js")`, 1],
+    ["return ctx.onlyAField", 0],
+    [`return "text".trim()`, 0],
+  ])("counts %s as %i not followed", (body, blind) => {
+    const { decls } = graphOf({
+      "packages/a-mcp/package.json": `{ "name": "a" }`,
+      "packages/a-mcp/src/a.ts": `declare const ctx: any; declare const key: string;
+        export async function f() { ${body}; }`,
+    });
+    expect(decls.find((d) => d.name === "f").blind).toBe(blind);
+  });
+
+  it("counts a call it cannot follow, and says so on the tool", () => {
+    const report = after("shape.ts", `"a"`, `"b"`);
+    const row = report.tools.find((t) => t.tool === "alpha_computed");
+    expect(row.untraceableCalls).toBe(1);
+    expect(row.personMustReview).toContain("calls_not_followed");
+  });
+
+  it("reports code used only by prompts and resources, and never as a tool change", () => {
+    const report = after("shape.ts", `"a"`, `"b"`);
+    expect(report.declarations[0]).toMatchObject({
+      tools: [],
+      promptsAndResourcesOfServers: ["alpha-mcp"],
+    });
+    expect(renderComparison(report)).toContain("Changed code behind prompts and resources only");
+  });
+
+  it("reports a changed order of what runs on load", () => {
+    const report = after(
+      "patterns.ts",
+      "n = n + 1;\n      export const loaded = n;",
+      "export const loaded = n;\n      n = n + 1;"
+    );
+    expect(report.cannotDetermine.linkageChanges).toEqual([
+      `${P}/patterns.ts: the order in which it runs on load`,
+    ]);
+  });
+});
+
+describe("where a trace starts and ends", () => {
+  const P = "packages/alpha-mcp/src";
+  const FACTORY = "packages/shared/src/utils/mcp/tool-handler-factory.ts";
+  const TREE = {
+    ...BASE,
+    "packages/shared/src/index.ts": `
+      export { register } from "./register.js";
+      export { Base } from "./base.js";
+      export { parseWith, type Adapter, makeTool, createToolSearchTool } from "./factories.js";
+      export { registerToolsFromDefinitions } from "./utils/mcp/tool-handler-factory.js";
+    `,
+    "packages/shared/src/factories.ts": `
+      export interface Adapter { parse(): unknown; }
+      export function parseWith(adapter: Adapter) { return adapter.parse(); }
+      export function makeTool(o: { toolName: string }) { return { ...o, made: 1 }; }
+      export function createToolSearchTool(o: { platform: string }) { return { ...o, ranked: 1 }; }
+    `,
+    [FACTORY]: `export function registerToolsFromDefinitions() { return 1; }`,
+    [`${P}/adapter.ts`]: `
+      import type { Adapter } from "@cesteral/shared";
+      export class AlphaAdapter implements Adapter {
+        limit = 5;
+        parse() { return "alpha"; }
+      }
+      export const unrelated = { read(id: number) { return 90 + id; } };
+    `,
+    "packages/beta-mcp/src/adapter.ts": `
+      import type { Adapter } from "@cesteral/shared";
+      export class BetaAdapter implements Adapter { parse() { return "beta"; } }
+      export function other() { return { onlyInBeta() { return 1; } }; }
+    `,
+    [`${P}/mcp-server/tools/definitions/index.ts`]: `
+      import { createToolSearchTool, makeTool } from "@cesteral/shared";
+      import { tool as read } from "./read.tool.js";
+      import { tool as parse } from "./parse.tool.js";
+      const made = makeTool({ toolName: "alpha_made" });
+      const search = createToolSearchTool({ platform: "alpha" });
+      export const tools = [read, parse, made, search];
+    `,
+    [`${P}/mcp-server/tools/definitions/parse.tool.ts`]: toolFile(
+      "alpha_parse",
+      "registerToolsFromDefinitions(); ctx.onlyInBeta(); return parseWith(adapter);",
+      `import { parseWith, registerToolsFromDefinitions, type Adapter } from "@cesteral/shared";
+       type Api = unknown; declare const ctx: any; declare const adapter: Adapter;`
+    ),
+  };
+  delete TREE[`${P}/mcp-server/tools/definitions/write.tool.ts`];
+  delete TREE[`${P}/mcp-server/tools/definitions/local.tool.ts`];
+  const names = ["alpha_read", "alpha_parse", "alpha_made", "alpha_search_tools"];
+  const wire = { "alpha-mcp": server(names.map((n) => wireTool(n))), "beta-mcp": WIRE["beta-mcp"] };
+  let before;
+  beforeAll(() => {
+    before = graphOf(TREE);
+  });
+  const after = (path, from, to, context = {}) => {
+    expect(TREE[path]).toContain(from);
+    const edited = graphOf({ ...TREE, [path]: TREE[path].replace(from, to) });
+    return compareReleases(release("old", before, { wire }), release("new", edited, { wire }), {
+      files: [{ path, status: "modified" }],
+      ...context,
+    });
+  };
+  const own = (report) => report.tools.filter((t) => t.code.length > 0).map((t) => t.tool);
+
+  it("finds the code of a tool made by a factory, and of the generated search tool", () => {
+    const report = after("packages/shared/src/factories.ts", "ranked: 1", "ranked: 2");
+    expect(report.cannotDetermine.toolsWithoutTracedCode).toEqual([]);
+    expect(own(report)).toEqual(["alpha_search_tools"]);
+  });
+
+  it("does not lead a tool into another server, by an interface or by a name", () => {
+    expect(own(after("packages/beta-mcp/src/adapter.ts", `"beta"`, `"b"`))).toEqual([]);
+    expect(own(after(`${P}/adapter.ts`, `"alpha"`, `"a"`))).toEqual(["alpha_parse"]);
+    const parse = before.decls.find((d) => d.key.endsWith("parse.tool.ts#logic"));
+    expect(parse.refs.filter((r) => r.includes("beta-mcp"))).toEqual([]);
+  });
+
+  it("follows a method to the fields and constructor of its class", () => {
+    expect(own(after(`${P}/adapter.ts`, "limit = 5", "limit = 6"))).toEqual(["alpha_parse"]);
+  });
+
+  it("does not take an object that cannot be the interface for one that is", () => {
+    const report = after(`${P}/adapter.ts`, "90 + id", "91 + id");
+    expect(own(report)).toEqual([]);
+    expect(report.cannotDetermine.changedCodeNotTraced).toEqual([`${P}/adapter.ts#unrelated`]);
+  });
+
+  it("reports the registration of tools for the servers, not for a tool that names it", () => {
+    const report = after(FACTORY, "return 1", "return 2");
+    expect(own(report)).toEqual([]);
+    expect(report.cannotDetermine.changedCodeNotTraced).toHaveLength(1);
+  });
+
+  it("keeps a changed type apart, because it cannot change what runs", () => {
+    const path = "packages/shared/src/factories.ts";
+    const report = after(path, "parse(): unknown; }", "parse(): unknown; extra?: 1 }");
+    expect(report.declarations).toEqual([
+      expect.objectContaining({ declaration: `${path}#Adapter`, typeOnly: true }),
+    ]);
+    expect(own(report)).toEqual([]);
+  });
+
+  it("names the servers when a pull request touches what every tool runs", () => {
+    const path = "packages/shared/src/register.ts";
+    const report = after(path, "tools.length", "tools.length + 1", {
+      pullRequests: { [path]: [8] },
+    });
+    expect(report.pullRequests).toEqual([
+      { number: 8, readTools: [], writeTools: [], allToolsOfServers: ["alpha-mcp", "beta-mcp"] },
+    ]);
+  });
+});
+
+describe("gaps are a doubt about every tool", () => {
+  const files = (path) => ({ context: { files: [{ path, status: "modified" }] } });
+  it.each([
+    ["sourceNotRead", "packages/alpha-mcp/src/table.json"],
+    ["sourceNotRead", "packages/alpha-mcp/src/not-in-the-graph.ts"],
+    ["buildInputsChanged", "tsconfig.json"],
+    ["buildInputsChanged", "patches/zod.patch"],
+    ["buildInputsChanged", "Dockerfile"],
+    ["unclassifiedFiles", "odd.bin"],
+  ])("%s: %s", (list, path) => {
+    const report = change({}, files(path));
+    expect(report.cannotDetermine[list]).toEqual([path]);
+    for (const t of report.tools)
+      expect(t.personMustReview).toEqual(["release_has_changes_not_tied_to_a_tool"]);
+    expect(renderComparison(report)).toContain(path);
+  });
+
+  it("names a file whose re-exports changed, for users outside this repository", () => {
+    const path = "packages/shared/src/index.ts";
+    const report = change({ [path]: `${BASE[path]} export * from "./register.js";` });
+    expect(changes(report)).toEqual(NOTHING);
+    expect(report.cannotDetermine.linkageChanges).toEqual([`${path}: its imports or re-exports`]);
+  });
+
+  it("does not take a version bump for a build change, but does take the rest", () => {
+    const path = "packages/alpha-mcp/package.json";
+    const manifest = (extra) => ({
+      manifests: { "alpha-mcp": { version: "1.0.1", ...extra }, "beta-mcp": { version: "1.0.0" } },
+    });
+    const bump = change({}, { ...files(path), to: manifest({}) });
+    expect(bump.cannotDetermine.buildInputsChanged).toEqual([]);
+    const more = change({}, { ...files(path), to: manifest({ type: "module" }) });
+    expect(more.cannotDetermine.buildInputsChanged).toEqual([path]);
+  });
+
+  it("never cuts the list, and never leaves a tool without a line for a person", () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ path: `odd-${i}.bin`, status: "added" }));
+    expect(renderComparison(change({}, { context: { files: many } }))).toContain("odd-59.bin");
+    for (const t of change({}).tools)
+      expect(t.personMustReview).toEqual(["nothing_found_is_not_a_clearance"]);
+  });
+});
+
+describe("evidence and admission that moved between the releases", () => {
+  const hash = hashOf("alpha_read");
+  const entry = (h, extra) => ({ "alpha-mcp": { alpha_read: live(h, extra) } });
+  const of = (sides, edits = {}) => change(edits, sides).tools.find((t) => t.tool === "alpha_read");
+  const wireWith = (extra) => ({
+    ...WIRE,
+    "alpha-mcp": server([
+      wireTool("alpha_read", extra),
+      wireTool("alpha_write"),
+      wireTool("alpha_local"),
+    ]),
+  });
+
+  it("does not call a run on an intermediate definition out of date before", () => {
+    const row = of({ to: { ledgers: entry("0".repeat(64)) } });
+    expect(row.evidence.finding).toBe("recorded_between_on_another_definition");
+  });
+
+  it("says that the code changed too when the run is new", () => {
+    const row = of(
+      { to: { ledgers: entry(hash) } },
+      editService("{ id, ...extra }", "{ ...extra, id }")
+    );
+    expect(row.evidence).toMatchObject({
+      finding: "recorded_between_and_code_changed",
+      changedBetweenReleases: { code: true },
+    });
+  });
+
+  it("says whether it was run through the gateway on the newer definition", () => {
+    const routed = (verifiedDefinitionHash) => ({
+      "alpha-mcp": {
+        alpha_read: { status: "routed-verified", verifiedDefinitionHash, checks: ["read"] },
+      },
+    });
+    const gateway = (h) => of({ to: { routed: routed(h) } }).evidence.throughGateway;
+    expect(gateway(hash)).toBe("routed-verified");
+    expect(gateway("0".repeat(64))).toBe("not-run");
+  });
+
+  it("reports a live record that was removed", () => {
+    expect(of({ from: { ledgers: entry(hash) } }).evidence.finding).toBe("live_record_removed");
+  });
+
+  it("reports a new hash that is in the given list, and governance that was dropped", () => {
+    const changed = wireWith({ description: "changed" });
+    const newHash = computeDefinitionHash(changed["alpha-mcp"].tools[0]);
+    const listed = of({ to: { wire: changed }, context: { admittedHashes: [newHash] } });
+    expect(listed.admission.effect).toBe("new_hash_in_admitted_list");
+    const dropped = of({ to: { wire: wireWith({ annotations: { readOnlyHint: true } }) } });
+    expect(dropped.admission.effect).toBe("governance_removed");
+    expect(dropped.definitionDiff.annotations).toEqual([
+      expect.objectContaining({ path: "$.cesteral" }),
+    ]);
+    const free = change({}).tools.find((t) => t.tool === "beta_read");
+    expect(free.admission.effect).toBe("not_governed");
+  });
+});
+
+describe("the rest of what a server advertises", () => {
+  it("reports prompts, resources and instructions", () => {
+    const next = {
+      ...WIRE,
+      "beta-mcp": {
+        ...WIRE["beta-mcp"],
+        instructions: "new",
+        prompts: [{ prompt: { name: "p" }, renders: [] }],
+        resources: [{ uri: "x://y", text: "" }],
+      },
+    };
+    const beta = change({}, { to: { wire: next } }).packages.find((p) => p.package === "beta-mcp");
+    expect(beta.otherAdvertisedChanges).toEqual([
+      "instructions",
+      "prompt p added",
+      "resource x://y added",
+    ]);
+  });
+
+  it("lists a tool that exists in the code but is not advertised", () => {
+    const less = { ...WIRE, "beta-mcp": server([]) };
+    const report = change({}, { from: { wire: less }, to: { wire: less } });
+    expect(report.cannotDetermine.toolsDefinedButNotAdvertised).toEqual([
+      "beta_read (old)",
+      "beta_read (new)",
+    ]);
+  });
+
+  it("ties a pull request to the tools its files reach", () => {
+    const report = change(editService("{ id, ...extra }", "{ ...extra, id }"), {
+      context: { files: [{ path: SERVICE, status: "modified" }], pullRequests: { [SERVICE]: [7] } },
+    });
+    expect(report.pullRequests).toEqual([
+      { number: 7, readTools: ["alpha-mcp/alpha_read"], writeTools: [], allToolsOfServers: [] },
+    ]);
+  });
+
+  it("gives a keyword hint from the changed code only", () => {
+    const report = change(editService("{ id, ...extra }", "{ ...extra, accountId: id }"));
+    expect(report.tools.find((t) => t.tool === "alpha_read").signals).toContain("account_scope");
+  });
+});
+
+describe("the command", () => {
+  const run = (...args) =>
+    spawnSync(process.execPath, ["scripts/generate/compare-releases.mjs", ...args], {
+      encoding: "utf8",
+    });
+  it("refuses missing arguments, an unknown ref and a file with no hash", () => {
+    const out = join(tmpdir(), "compare-releases-never-written");
+    for (const [args, message] of [
+      [["HEAD", "HEAD"], "Usage"],
+      [["no-such-ref", "HEAD", "--out", out], "no-such-ref"],
+      [["HEAD", "HEAD", "--out", out, "--admitted", "LICENSE.md"], "no definition hash"],
+    ]) {
+      const result = run(...args);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(message);
+    }
   });
 });
