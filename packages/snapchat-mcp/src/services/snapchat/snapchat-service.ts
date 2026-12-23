@@ -1239,6 +1239,13 @@ export class SnapchatService {
         `Targeting type ${targetingType} requires countryCode`
       );
     }
+    // It goes into the request path.
+    if (countryCode && !/^[a-z]{2}$/i.test(countryCode)) {
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        "countryCode must be a two-letter ISO country code"
+      );
+    }
 
     const path = interpolatePath(config.path, {
       countryCode: countryCode?.toLowerCase() ?? "",

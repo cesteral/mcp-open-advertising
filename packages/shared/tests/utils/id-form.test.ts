@@ -56,6 +56,12 @@ describe("id forms", () => {
     expect(OPAQUE_TOKEN.matches("ab\r\ncd")).toBe(false);
   });
 
+  it("OPAQUE_TOKEN refuses a dot segment, which encoding leaves as it is", () => {
+    expect(OPAQUE_TOKEN.matches(".")).toBe(false);
+    expect(OPAQUE_TOKEN.matches("..")).toBe(false);
+    expect(OPAQUE_TOKEN.matches("..a")).toBe(true);
+  });
+
   it("idForm matches the whole value, every alternative and every call", () => {
     const form = idForm(/a|b/g, "a or b");
     expect([form.matches("a"), form.matches("a"), form.matches("ax"), form.matches("xb")]).toEqual([

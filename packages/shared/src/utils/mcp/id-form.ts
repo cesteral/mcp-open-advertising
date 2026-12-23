@@ -48,10 +48,14 @@ export const PLAIN_ID = idForm(
 
 /**
  * An opaque handle the platform issued (a report task, a job). Only for a value
- * the client sends in a request body or as an encoded query parameter, never
- * for one it writes into a path.
+ * the client encodes in the URL or sends in a request body, never for one it
+ * writes into a path as it is. `.` and `..` are refused because encoding does
+ * not change them, and a path resolves them.
  */
-export const OPAQUE_TOKEN = idForm(/[\x21-\x7e]+/, "printable characters without spaces");
+export const OPAQUE_TOKEN = idForm(
+  /(?!\.{1,2}$)[\x21-\x7e]+/,
+  "printable characters without spaces"
+);
 
 /** A field that is named like an id but holds the caller's own text. */
 export const FREE_TEXT: IdForm = { matches: () => true, expected: "any text" };

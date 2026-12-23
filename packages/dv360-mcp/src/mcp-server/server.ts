@@ -5,7 +5,8 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources, allTemplatedResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer, NUMERIC_ID, idForm } from "@cesteral/shared";
+import { createPlatformMcpServer } from "@cesteral/shared";
+import { DV360_ID_FORMS } from "./tools/utils/id-forms.js";
 import { sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -54,12 +55,6 @@ export const dv360WorkflowIdByToolName: Record<string, string> = {
   dv360_get_pacing_status: "mcp.execute.dv360_entity_read",
 };
 
-// The API documents this id only as one path segment (`assignedTargetingOptions/[^/]+`).
-const ASSIGNED_TARGETING_OPTION_ID = idForm(
-  /(?!\.{1,2}$)[^\s\p{Cc}/?#%\\]+/u,
-  "one id without spaces or the characters / ? # % \\"
-);
-
 /**
  * Create and configure MCP server instance
  */
@@ -75,10 +70,7 @@ export async function createMcpServer(
     gcsBucket,
     packageName: "dv360-mcp",
     platform: "dv360",
-    idForms: {
-      default: NUMERIC_ID,
-      fields: { assignedTargetingOptionId: ASSIGNED_TARGETING_OPTION_ID },
-    },
+    idForms: DV360_ID_FORMS,
     version: packageJson.version,
     description:
       "DV360 campaign entity management via Display & Video 360 API. Supports CRUD operations on campaigns, insertion orders, line items, and targeting.",

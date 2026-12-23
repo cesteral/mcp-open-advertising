@@ -20,10 +20,13 @@ import { toolsOf } from "./fleet-snapshot-inject.mjs";
 const NEVER_AN_ID = "not an id";
 /** Reserved in a URL path: only a field that never reaches a path may take it. */
 const NOT_ONE_SEGMENT = "a/b";
+/** A dot segment: percent-encoding leaves it as it is, so no id may be one. */
+const DOT_SEGMENT = "..";
 
 /**
  * Id arguments that accept more than one path segment, with where the value
- * goes. A field added here must not be written into a request path unencoded.
+ * goes. A field added here must not be written into a request path unencoded,
+ * and still refuses `.` and `..`, which encoding does not change.
  */
 const LOOSE = {
   "msads-mcp reportRequestId": "opaque handle, sent in the body",
@@ -162,9 +165,11 @@ describe("an id argument is in its platform's id form", () => {
             };
             if ((await refusals(NOT_ONE_SEGMENT)).includes(false)) loose.add(key);
             if (FREE_TEXT.has(key)) continue;
-            const bad = await refusals(NEVER_AN_ID);
-            if (bad.length === 0) notExercised.add(field);
-            if (bad.includes(false)) accepted.add(field);
+            for (const value of [NEVER_AN_ID, DOT_SEGMENT]) {
+              const bad = await refusals(value);
+              if (bad.length === 0) notExercised.add(field);
+              if (bad.includes(false)) accepted.add(`${field} ${value}`);
+            }
           }
         }
       }
