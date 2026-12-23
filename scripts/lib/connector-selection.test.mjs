@@ -45,6 +45,11 @@ describe("parseConnectorSelection", () => {
       kind: "unset",
     });
   });
+  it("recognises a hyphenated heredoc marker", () => {
+    const text =
+      'doc = <<END-X\nconnector_selection = ["a-mcp"]\nEND-X\nconnector_selection = ["b-mcp"]\n';
+    expect(parseConnectorSelection(text)).toEqual({ kind: "list", names: ["b-mcp"] });
+  });
   it("refuses an expression that merely starts like null or a list, and a double assignment", () => {
     expect(() => parseConnectorSelection("connector_selection = null == null ? [] : []")).toThrow(
       /literal list/

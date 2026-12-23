@@ -75,7 +75,7 @@ Verify with the instance-count check below.
 **Can connectors become stateless?** For modern-era clients they already are. Remaining state: (1) 2025-era sessions, (2) report-CSV handles, (3) the rate limiter, (4) upstream OAuth tokens cached in memory
 (re-fetched after a cold start, one extra upstream call). Lifting `max_instances = 1` needs (1) and (2) solved or every client on the modern era and spill on; that is #243's exit condition and is not changed here.
 
-**Warm instances.** Warm a connector (`min_instances = 1` in `service_resource_overrides`) only where measured first-call latency justifies it, and say why in the tfvars comment. `startup_cpu_boost` is the cheaper first step. A warm connector with CPU always allocated is billed for every second of the month, which is why that is no longer the default.
+**Warm instances.** Warm a connector (`min_instances = 1` in `service_resource_overrides`) only where measured first-call latency justifies it, and say why in the tfvars comment. `startup_cpu_boost` is cheap but only speeds the process start, not the startup probe wait, so it is not a substitute. A warm connector with CPU always allocated is billed for every second of the month, which is why that is no longer the default.
 
 **Defaults I would not force.** Request-based CPU is safe for every connector _as written_. Two things argue for a per-connector override rather than a fleet default:
 `dbm-mcp` (idle 200 MB, large report downloads: give it `memory_limit = "1Gi"` if its measured peak needs it) and any connector a customer drives with

@@ -64,7 +64,7 @@ max_instances         = 1     # Pinned to 1 (sessions are per instance) until st
 cpu_limit             = "1"   # per-connector sizing goes in service_resource_overrides
 memory_limit          = "512Mi"
 cpu_always_allocated  = false # request-based CPU: billed only while a request runs
-startup_cpu_boost     = true  # extra CPU while an instance starts, which shortens a cold start
+startup_cpu_boost     = true  # extra CPU while an instance starts (speeds the process start, not the startup probe wait)
 allow_unauthenticated = false # also keeps the uptime checks (403 at IAM) from waking an instance
 
 # MCP Server configuration

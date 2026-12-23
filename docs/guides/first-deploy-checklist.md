@@ -46,8 +46,8 @@ In `<env>.tfvars`, set at minimum:
 - `governance_token_secret_name` — must match the Secret Manager container
   that actually holds the decision-token signing secret, and that container
   must already have a **version** (a `secret_key_ref` to an empty secret
-  fails revision deploys). Dev-first: leave this commented in prod until the
-  prod value is set.
+  fails revision deploys). Set it in prod once that value exists
+  (the production example sets it).
 - `request_state_secret_name` — the shared key that seals the destructive-op
   confirmation `requestState` (`MCP_REQUEST_STATE_SECRET`, at least 32
   characters, the same on every instance). Same rule as the decision-token
@@ -120,7 +120,7 @@ before staging any contract to enforce.
 ## Prod differences
 
 - Set the prod secret value first
-  (`gcloud secrets versions add <name> --data-file=-`), then uncomment
+  (`gcloud secrets versions add <name> --data-file=-`), then confirm
   `governance_token_secret_name` in `prod.tfvars`.
 - Production provisions only the connectors named in `connector_selection` in `prod.tfvars`; the example
   file sets `[]`, which provisions none. Selecting the first connector also needs

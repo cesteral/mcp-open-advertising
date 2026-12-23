@@ -91,7 +91,7 @@ variable "cpu_always_allocated" {
 }
 
 variable "startup_cpu_boost" {
-  description = "Boost CPU while an instance starts (shortens a cold start)"
+  description = "Boost CPU while an instance starts (speeds the process start, not the startup probe wait)"
   type        = bool
   default     = false
 }

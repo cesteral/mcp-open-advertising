@@ -20,7 +20,7 @@ Cesteral MCP Servers are stateless connectors. They never persist platform crede
 
 MCP servers run behind a control plane such as Cesteral Intelligence, which stores the platform credentials, onboards users and relays credentials on each request.
 
-**What you need in Secret Manager:** `cesteral-jwt-secret-key` (MCP ingress authentication between the control plane and the servers), plus the shared decision-token and `requestState` secrets described in the [first-deploy checklist](./first-deploy-checklist.md).
+**What you need in Secret Manager:** `cesteral-jwt-secret-key` (MCP ingress authentication between the control plane and the servers), plus the shared decision-token and `requestState` secrets described in the [first-deploy checklist](./first-deploy-checklist.md), plus every secret the default map mounts for each connector you select (a mounted secret with no version fails that connector's first revision).
 
 **How credentials flow:**
 
@@ -70,7 +70,7 @@ Run the one-time project setup script. This is idempotent — safe to re-run.
 
 This script interactively prompts for each secret. It checks if each secret already exists and offers to update or skip.
 
-**Behind a governance layer:** Only `cesteral-jwt-secret-key` is required from this script. Skip all platform-specific secrets.
+**Behind a governance layer:** Only `cesteral-jwt-secret-key` is needed by the script itself, but every secret a selected connector maps (see `terraform/README.md`, "First activation order") must hold a version before its first revision, or that revision fails. Skip only the platform secrets of connectors you have not selected.
 
 **Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (46 in all) and where each value comes from.
 

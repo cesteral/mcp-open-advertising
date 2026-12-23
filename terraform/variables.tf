@@ -170,7 +170,7 @@ variable "service_resource_overrides" {
 }
 
 variable "startup_cpu_boost" {
-  description = "Cloud Run startup CPU boost: extra CPU while an instance starts, which shortens a cold start. Off by default so an existing deployment plans no change; the production example turns it on."
+  description = "Cloud Run startup CPU boost: extra CPU while an instance starts (speeds the process start, not the startup probe wait). Off by default so an existing deployment plans no change; the production example turns it on."
   type        = bool
   default     = false
 }
