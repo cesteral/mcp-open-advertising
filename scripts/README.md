@@ -27,12 +27,12 @@ See [adding-a-new-server.md](../docs/guides/adding-a-new-server.md).
 
 ### Deploy and operate (GCP)
 
-| Script                | Run it as                                                                                                                    | What it does                                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `init-gcp-project.sh` | `./scripts/init-gcp-project.sh <env>`                                                                                        | One-time bootstrap of a GCP project. [Details](#1-init-gcp-projectsh).                             |
-| `create-secrets.sh`   | `./scripts/create-secrets.sh <env>`                                                                                          | Creates the Secret Manager entries. [Details](#2-create-secretssh).                                |
-| `deploy.sh`           | `./scripts/deploy.sh <env> [--plan-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]` | Builds and pushes the images, pins them by digest, then applies Terraform. [Details](#3-deploysh). |
-| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`                                                                                        | For each stable server, checks `/health` and an MCP `ping` on `/mcp`.                              |
+| Script                | Run it as                               | What it does                                                                                      |
+| --------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `init-gcp-project.sh` | `./scripts/init-gcp-project.sh <env>`   | One-time bootstrap of a GCP project. [Details](#1-init-gcp-projectsh).                            |
+| `create-secrets.sh`   | `./scripts/create-secrets.sh <env>`     | Creates the Secret Manager entries. [Details](#2-create-secretssh).                               |
+| `deploy.sh`           | `./scripts/deploy.sh <env> [--plan-only | --build-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]` | Builds and pushes the images, pins them by digest, then applies Terraform. [Details](#3-deploysh). |
+| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`   | For each stable server, checks `/health` and an MCP `ping` on `/mcp`.                             |
 
 Each takes `dev` or `prod` and reads the project ID from `GCP_PROJECT_DEV` or `GCP_PROJECT_PROD`.
 
@@ -185,7 +185,7 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 **Usage:**
 
 ```bash
-./scripts/deploy.sh <environment> [--plan-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]
+./scripts/deploy.sh <environment> [--plan-only | --build-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]
 ```
 
 **Examples:**

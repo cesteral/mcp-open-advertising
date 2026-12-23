@@ -81,7 +81,7 @@ The decision-token and `requestState` secrets are not created by this script; se
 ## Step 4: Build & Deploy
 
 ```bash
-./scripts/deploy.sh <dev|prod> [--plan-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]
+./scripts/deploy.sh <dev|prod> [--plan-only | --build-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]
 ```
 
 **Flags:**
@@ -92,7 +92,8 @@ The decision-token and `requestState` secrets are not created by this script; se
 | `--image-tag`     | With `--skip-build`: the tag to pin every service to                                                                                                                    |
 | `--plan-only`     | Preflight: checks the images exist, plans, and changes nothing (no build or push, no import, no apply, no state lock, no gcloud project switch). Writes a deploy record |
 | `--source-ref`    | Build from that git ref in a temporary worktree, so the tooling can be newer than the code shipped                                                                      |
-| `--rollback-from` | Redeploy the previous images named in a deploy record                                                                                                                   |
+| `--build-only`    | Build, push and record digests, then stop before Terraform                                                                                                              |
+| `--rollback-from` | Redeploy the previous images (by digest) named in the record of a deploy                                                                                                |
 
 **What it does:**
 
