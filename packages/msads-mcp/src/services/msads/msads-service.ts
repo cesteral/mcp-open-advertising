@@ -292,10 +292,12 @@ export class MsAdsService {
 
     await this.consumeQuota("read");
 
+    // The IDs go last: `params` is caller-supplied, and must not change which
+    // entities are read while the answer is labelled with the ones asked for.
     const body: Record<string, unknown> = {
-      [config.idsField]: entityIds.map(Number),
       ...config.defaultReadFields,
       ...params,
+      [config.idsField]: entityIds.map(Number),
     };
     this.assertRequiredFields(config.requiredGetByIdsFields, body, entityType, "getEntity");
 

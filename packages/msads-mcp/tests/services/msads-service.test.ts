@@ -370,6 +370,20 @@ describe("MsAdsService", () => {
     });
   });
 
+  describe("getEntity with caller-supplied params", () => {
+    it("reads the IDs asked for, whatever params name", async () => {
+      (httpClient.post as ReturnType<typeof vi.fn>).mockResolvedValue({ Campaigns: [] });
+
+      await service.getEntity("campaign", ["55"], { AccountId: 9, CampaignIds: [77] });
+
+      expect(httpClient.post).toHaveBeenCalledWith(
+        "/Campaigns/QueryByIds",
+        expect.objectContaining({ AccountId: 9, CampaignIds: [55] }),
+        undefined
+      );
+    });
+  });
+
   describe("getAccountCurrency", () => {
     it("reads Account.CurrencyCode via GetAccount once per session", async () => {
       const customerClient = createMockHttpClient();

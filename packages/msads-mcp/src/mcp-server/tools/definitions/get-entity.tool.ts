@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { assertAccountScope } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { assertMsAdsPayloadAccountScope } from "../utils/account-scope.js";
 import {
   entityContextReadParams,
   getEntityTypeEnum,
@@ -93,6 +94,7 @@ export async function getEntityLogic(
     resolveSessionServices(sdkContext).boundAccountId,
     "accountId"
   );
+  assertMsAdsPayloadAccountScope(sdkContext, input.additionalParams, "additionalParams");
   const { msadsService } = resolveSessionServices(sdkContext);
 
   const entityType = input.entityType as MsAdsEntityType;

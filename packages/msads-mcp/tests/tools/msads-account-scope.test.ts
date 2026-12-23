@@ -61,6 +61,17 @@ afterEach(() => {
 const MISMATCHED: Record<string, () => Promise<unknown>> = {
   msads_get_entity: () =>
     getEntityLogic({ entityType: "campaign", entityId: "1", accountId: OTHER } as any, ctx, sdk),
+  "msads_get_entity additionalParams": () =>
+    getEntityLogic(
+      {
+        entityType: "adGroup",
+        entityId: "1",
+        campaignId: "2",
+        additionalParams: { AccountId: OTHER },
+      } as any,
+      ctx,
+      sdk
+    ),
   msads_list_entities: () =>
     listEntitiesLogic({ entityType: "campaign", accountId: OTHER } as any, ctx, sdk),
   msads_update_entity: () =>
