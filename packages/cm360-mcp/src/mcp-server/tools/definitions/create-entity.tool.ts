@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { targetConflictsOf, Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { formatEuPoliticalAdsWarning } from "../utils/eu-political-ads.js";
 import { getEntityTypeEnum, type CM360EntityType } from "../utils/entity-mapping.js";
 import {
   runCm360CreateDryRun,
@@ -176,17 +177,21 @@ async function runCreateEntity(
   };
 }
 
-export function createEntityResponseFormatter(result: CreateEntityOutput): McpTextContent[] {
+export function createEntityResponseFormatter(
+  result: CreateEntityOutput,
+  input?: Pick<CreateEntityInput, "entityType" | "data">
+): McpTextContent[] {
   if (result.dryRun) {
     const { wouldSucceed, validationErrors, validationSource, expectedStateSource } = result.dryRun;
     const verdict = wouldSucceed ? "would succeed" : "would FAIL";
     const errorLines = validationErrors.length
       ? "\n" + validationErrors.map((e) => `  - [${e.code}] ${e.message}`).join("\n")
       : "";
+    const warning = input ? formatEuPoliticalAdsWarning(input.entityType, [input.data]) : "";
     return [
       {
         type: "text" as const,
-        text: `Dry run: creating ${result.entityType} ${verdict} (validation: ${validationSource}, expected-state: ${expectedStateSource}). No entity was created.${errorLines}\n\nTimestamp: ${result.timestamp}`,
+        text: `Dry run: creating ${result.entityType} ${verdict} (validation: ${validationSource}, expected-state: ${expectedStateSource}). No entity was created.${errorLines}${warning}\n\nTimestamp: ${result.timestamp}`,
       },
     ];
   }
