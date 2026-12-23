@@ -1,7 +1,12 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
-import { JsonRpcErrorCode, McpError } from "@cesteral/shared";
+import {
+  JsonRpcErrorCode,
+  McpError,
+  payloadTargetConflicts,
+  type DryRunValidationError,
+} from "@cesteral/shared";
 
 /**
  * Google Ads Entity Mapping
@@ -191,4 +196,45 @@ export function buildResourceName(
 export function buildMutateUrl(entityType: GAdsEntityType, customerId: string): string {
   const config = getEntityConfig(entityType);
   return `/customers/${customerId}/${config.mutateEndpoint}:mutate`;
+}
+
+/**
+ * A payload whose `resourceName` or `id` names another entity than `entityId`,
+ * or, where the call names no entity (a create), another customer than
+ * `customerId`.
+ */
+export function entityTargetConflicts(
+  input: { entityType: string; customerId: string; entityId?: string },
+  data: unknown,
+  path = "data"
+): DryRunValidationError[] {
+  const { customerId, entityId } = input;
+  if (entityId === undefined) {
+    return payloadTargetConflicts(
+      data,
+      [
+        {
+          argument: "customerId",
+          value: customerId,
+          fields: ["resourceName"],
+          normalize: customerOfResourceName,
+        },
+      ],
+      path
+    );
+  }
+  const resourceName = buildResourceName(input.entityType as GAdsEntityType, customerId, entityId);
+  return payloadTargetConflicts(
+    data,
+    [
+      { argument: "entityId", value: entityId, fields: ["id"] },
+      { argument: "entityId", value: resourceName, fields: ["resourceName"] },
+    ],
+    path
+  );
+}
+
+/** `customers/123/campaigns/55` is of customer `123`; anything else is itself. */
+export function customerOfResourceName(name: string): string {
+  return /^customers\/([^/]+)\//.exec(name)?.[1] ?? name;
 }

@@ -25,6 +25,9 @@ import {
   writeOutcomeSchema,
   attachWriteFailureOutcome,
   markUpstreamRecords,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   outcomeOfCreateData,
@@ -102,6 +105,13 @@ export const CreateEntityOutputSchema = z
 type CreateEntityInput = z.infer<typeof CreateEntityInputSchema>;
 type CreateEntityOutput = z.infer<typeof CreateEntityOutputSchema>;
 
+/** Ids in the payload that name another target than the call does. */
+function targetConflicts(input: CreateEntityInput) {
+  return payloadTargetConflicts(input.data, [
+    { argument: "advertiserId", value: input.advertiserId, fields: ["advertiser_id"] },
+  ]);
+}
+
 export async function createEntityLogic(
   input: CreateEntityInput,
   context: RequestContext,
@@ -120,7 +130,7 @@ export async function createEntityLogic(
       entity: {},
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -132,6 +142,8 @@ export async function createEntityLogic(
   let dispatched = false;
   let writeStart = 0;
   try {
+    assertNoTargetConflicts(targetConflicts(input));
+
     // Fail fast on a mismatched account — but only on the real-execution path, so a
     // dry-run preview with a different id is allowed (matches the other write tools).
     assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");

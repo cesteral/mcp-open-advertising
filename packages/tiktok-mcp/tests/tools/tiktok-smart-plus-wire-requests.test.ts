@@ -398,7 +398,7 @@ describe("tiktok_update_smart_plus_entity → /smart_plus/{campaign,adgroup,ad}/
     expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS * 3 - TIKTOK_WRITE_TOKENS);
   });
 
-  it("ad → POST smart_plus/ad/update/ with smart_plus_ad_id, id applied last", async () => {
+  it("ad → POST smart_plus/ad/update/ with smart_plus_ad_id", async () => {
     stub.route({
       method: "GET",
       path: `${V}/smart_plus/ad/get/`,
@@ -410,7 +410,7 @@ describe("tiktok_update_smart_plus_entity → /smart_plus/{campaign,adgroup,ad}/
         entityType: "ad",
         advertiserId: ADV,
         entityId: "1900000000000001",
-        data: { ad_name: "Spot v2", smart_plus_ad_id: "someone-elses-ad" },
+        data: { ad_name: "Spot v2" },
       }),
       ctx,
       sdk

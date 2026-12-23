@@ -455,8 +455,8 @@ export class MsAdsService {
       const offset = chunkIndex * config.batchLimit;
       await this.consumeQuota("write", 3);
       const body: Record<string, unknown> = {
-        [config.idsField]: chunk.map(Number),
         ...params,
+        [config.idsField]: chunk.map(Number),
       };
       this.logger.info({ entityType, entityIds: chunk, batchIndex: offset }, "Deleting entities");
       try {
@@ -721,8 +721,8 @@ export class MsAdsService {
         }
         submittedFrom.push(adjIndex);
         const patch: Record<string, unknown> = {
-          Id: Number(adj.entityId),
           [adj.bidField]: { Amount: adj.newBid },
+          Id: Number(adj.entityId),
         };
         return patch;
       })

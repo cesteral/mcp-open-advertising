@@ -451,7 +451,7 @@ describe("snapchat_create_entity → one POST to the parent collection", () => {
         ctx,
         sdk
       )
-    ).rejects.toThrow(/does not match/);
+    ).rejects.toThrow(/data\.campaign_id .*differs from campaignId/);
     expect(stub.requests).toHaveLength(0);
     expect(remaining()).toBe(LIMIT);
   });

@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
+import { McpError, JsonRpcErrorCode, payloadTargetConflicts } from "@cesteral/shared";
 import { assertMsAdsAccountScope } from "../utils/account-scope.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
@@ -11,7 +11,12 @@ import {
   withBulkCapacityError,
 } from "../utils/bulk-capacity.js";
 import { getEntityTypeEnum, type MsAdsEntityType } from "../utils/entity-mapping.js";
-import { parentIdInputFields, resolveParentId, validateParentId } from "../utils/parent-ids.js";
+import {
+  parentIdInputFields,
+  parentTargets,
+  resolveParentId,
+  validateParentId,
+} from "../utils/parent-ids.js";
 import {
   assertGovernedEffectDryRun,
   EffectResultSchema,
@@ -232,6 +237,7 @@ function buildBulkEffectDryRun(input: BulkCreateEntitiesInput): EffectDryRunResu
         field: `items.${i}`,
       });
     }
+    validationErrors.push(...payloadTargetConflicts(item, parentTargets(input), `items.${i}`));
   });
 
   const expectedEffect: EffectResult = {

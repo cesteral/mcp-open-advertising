@@ -13,6 +13,9 @@ import {
   writeOutcomeSchema,
   withWriteFailureOutcome,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
@@ -138,6 +141,19 @@ export const SubmitReportOutputSchema = z
 type SubmitReportInput = z.infer<typeof SubmitReportInputSchema>;
 type SubmitReportOutput = z.infer<typeof SubmitReportOutputSchema>;
 
+/** `additionalConfig` adds report settings; it does not replace the arguments. */
+function targetConflicts(input: SubmitReportInput) {
+  return payloadTargetConflicts(
+    input.additionalConfig,
+    [
+      { argument: "advertiserIds", value: input.advertiserIds, fields: ["AdvertiserFilters"] },
+      { argument: "reportTemplateId", value: input.reportTemplateId, fields: ["ReportTemplateId"] },
+      { argument: "reportName", value: input.reportName, fields: ["ReportScheduleName"] },
+    ],
+    "additionalConfig"
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the TTD request is a refusal with
  * evidence; a request that was sent is classified by what TTD answered
@@ -173,7 +189,7 @@ async function runSubmitReport(
     const dryRun = buildSubmitReportEffectDryRun(input);
     return {
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -202,6 +218,7 @@ async function runSubmitReport(
   // Refuse before anything is created: a schedule with no advertiser filters
   // (e.g. `additionalConfig` overriding them) cannot be polled afterwards.
   assertPollableReportConfig(reportConfig);
+  assertNoTargetConflicts(targetConflicts(input));
 
   markDispatched();
   const result = await ttdReportingService.createReportSchedule(reportConfig, context);

@@ -2,7 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
+import { targetConflictsOf, Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type CM360EntityType } from "../utils/entity-mapping.js";
 import {
@@ -21,6 +21,8 @@ import {
   writeOutcomeApplied,
   writeOutcomeUnknown,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { cm360WriteOutcomeOptions, hasEntityId } from "../../../services/cm360/write-outcome.js";
 import type {
@@ -115,10 +117,12 @@ async function runCreateEntity(
       entity: {},
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflictsOf(input, input.data)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflictsOf(input, input.data));
 
   // Fail fast on an empty or invalid create payload before hitting the API,
   // applying the same symbolic validation the dry-run path uses (finding 6.20).

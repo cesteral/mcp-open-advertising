@@ -15,6 +15,9 @@ import {
   writeOutcomeApplied,
   writeOutcomeUnknown,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
@@ -207,6 +210,15 @@ export const ManageSeedOutputSchema = z.object({
 type ManageSeedInput = z.infer<typeof ManageSeedInputSchema>;
 type ManageSeedOutput = z.infer<typeof ManageSeedOutputSchema>;
 
+/** The seed, advertiser and campaign are the arguments'; `data` never replaces them. */
+function targetConflicts(input: ManageSeedInput) {
+  return payloadTargetConflicts(input.data, [
+    { argument: "seedId", value: input.seedId, fields: ["id", "seedId"] },
+    { argument: "advertiserId", value: input.advertiserId, fields: ["advertiserId"] },
+    { argument: "campaignId", value: input.campaignId, fields: ["campaignId"] },
+  ]);
+}
+
 function throwIfUserErrors(userErrors: unknown[], defaultMessage: string): void {
   if (userErrors.length === 0) return;
   const messages = userErrors.map((e: any) => e.message ?? JSON.stringify(e)).join("; ");
@@ -256,10 +268,12 @@ async function runManageSeed(
       operation: input.operation,
       seedId: input.seedId,
       timestamp,
-      dryRun: buildSeedEffectDryRun(input.operation),
+      dryRun: withTargetConflicts(buildSeedEffectDryRun(input.operation), targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  if (input.operation !== "get") assertNoTargetConflicts(targetConflicts(input));
 
   const { ttdService } = resolveSessionServices(sdkContext);
 
@@ -271,7 +285,7 @@ async function runManageSeed(
       markDispatched();
       const result = (await ttdService.graphqlQuery(
         SEED_CREATE_MUTATION,
-        { input: { advertiserId: input.advertiserId, ...input.data } },
+        { input: { ...input.data, advertiserId: input.advertiserId } },
         context
       )) as Record<string, any>;
 
@@ -290,7 +304,7 @@ async function runManageSeed(
       markDispatched();
       const result = (await ttdService.graphqlQuery(
         SEED_UPDATE_MUTATION,
-        { input: { id: input.seedId, ...input.data } },
+        { input: { ...input.data, id: input.seedId } },
         context
       )) as Record<string, any>;
 

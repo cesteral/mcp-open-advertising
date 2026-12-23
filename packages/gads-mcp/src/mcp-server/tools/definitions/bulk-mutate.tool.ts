@@ -4,7 +4,11 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  customerOfResourceName,
+  getEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import {
   assertGovernedEffectDryRun,
@@ -20,6 +24,9 @@ import {
   bulkWriteOutcome,
   bulkRowOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   gadsWriteOutcomeOptions,
@@ -139,6 +146,25 @@ export const BulkMutateOutputSchema = z
 type BulkMutateInput = z.infer<typeof BulkMutateInputSchema>;
 type BulkMutateOutput = z.infer<typeof BulkMutateOutputSchema>;
 
+/** Every entity an operation names belongs to the call's `customerId`. */
+function targetConflicts(input: BulkMutateInput) {
+  const customer = {
+    argument: "customerId",
+    value: input.customerId,
+    normalize: customerOfResourceName,
+  };
+  return input.operations.flatMap((op, i) => [
+    ...payloadTargetConflicts(op, [{ ...customer, fields: ["remove"] }], `operations.${i}`),
+    ...["create", "update"].flatMap((verb) =>
+      payloadTargetConflicts(
+        op?.[verb],
+        [{ ...customer, fields: ["resourceName"] }],
+        `operations.${i}.${verb}`
+      )
+    ),
+  ]);
+}
+
 export async function bulkMutateLogic(
   input: BulkMutateInput,
   context: RequestContext,
@@ -162,7 +188,7 @@ export async function bulkMutateLogic(
       successCount: 0,
       failureCount: 0,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -175,6 +201,8 @@ export async function bulkMutateLogic(
   return withWriteFailureOutcome(
     (since) => gadsWriteOutcomeOptions(since, input.partialFailure === true),
     async (markDispatched) => {
+      assertNoTargetConflicts(targetConflicts(input));
+
       const { gadsService } = resolveSessionServices(sdkContext);
 
       // A `remove`, or an `update` whose mask sets status REMOVED, cannot be undone.

@@ -407,26 +407,22 @@ describe("pinterest_update_entity", () => {
     expectAccountTokensPerCall();
   });
 
-  it("an `id` inside data cannot redirect the PATCH to another entity", async () => {
-    stub.route({
-      method: "GET",
-      path: `/v5/ad_accounts/${AD}/campaigns/${CAMPAIGN.id}`,
-      response: CAMPAIGN,
-    });
-    stub.route({ method: "PATCH", path: `/v5/ad_accounts/${AD}/campaigns`, response: batchEcho() });
-    await updateEntityLogic(
-      UpdateEntityInputSchema.parse({
-        entityType: "campaign",
-        adAccountId: AD,
-        entityId: CAMPAIGN.id,
-        data: { id: "999", status: "PAUSED" },
-      }),
-      ctx,
-      sdk
-    );
+  it("an `id` inside data that names another entity is refused, not sent", async () => {
     // basis: `campaigns/update` — `CampaignBatchUpdateItem.id` ("required")
     // names the campaign the item updates.
-    expect(onlyWrite().body).toEqual([{ id: CAMPAIGN.id, status: "PAUSED" }]);
+    await expect(
+      updateEntityLogic(
+        UpdateEntityInputSchema.parse({
+          entityType: "campaign",
+          adAccountId: AD,
+          entityId: CAMPAIGN.id,
+          data: { id: "999", status: "PAUSED" },
+        }),
+        ctx,
+        sdk
+      )
+    ).rejects.toThrow(/data\.id .*differs from entityId/);
+    expect(apiRequests()).toHaveLength(0);
   });
 
   it("creative (Pin) → PATCH /pins/{pin_id} with a flat PinUpdate object", async () => {

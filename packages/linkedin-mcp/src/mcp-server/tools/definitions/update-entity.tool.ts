@@ -1,6 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { urnConflicts } from "../utils/payload-targets.js";
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type LinkedInEntityType } from "../utils/entity-mapping.js";
@@ -24,6 +25,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   linkedinWriteOutcomeOptions,
@@ -143,10 +146,12 @@ async function runUpdateEntity(
       entityUrn: input.entityUrn,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, urnConflicts(input, input.data)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(urnConflicts(input, input.data));
 
   // Fail fast on an empty or invalid update payload before hitting the API,
   // applying the same symbolic validation the dry-run path uses (finding M3) so

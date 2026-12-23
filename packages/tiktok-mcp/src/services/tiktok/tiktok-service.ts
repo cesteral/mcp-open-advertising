@@ -414,8 +414,9 @@ export class TikTokService {
     if (entityType === "ad") {
       body = await this.adUpdateBody(entityId, data, context, options?.adgroupId);
     } else {
-      // TikTok uses POST for updates, with entity ID in body
-      body = { [config.idField]: entityId, ...data };
+      // TikTok uses POST for updates, with entity ID in body. It is applied last
+      // so `data` cannot redirect the update to another entity.
+      body = { ...data, [config.idField]: entityId };
     }
 
     await consumeTikTokQuota(this.rateLimiter, this.httpClient, TIKTOK_WRITE_TOKENS);

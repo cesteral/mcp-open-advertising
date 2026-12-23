@@ -12,6 +12,9 @@ import {
   writeOutcomeSchema,
   withWriteFailureOutcome,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
@@ -153,6 +156,20 @@ export const CreateReportScheduleOutputSchema = z
 type CreateReportScheduleInput = z.infer<typeof CreateReportScheduleInputSchema>;
 type CreateReportScheduleOutput = z.infer<typeof CreateReportScheduleOutputSchema>;
 
+/** `additionalConfig` adds report settings; it does not replace the arguments. */
+function targetConflicts(input: CreateReportScheduleInput) {
+  return payloadTargetConflicts(
+    input.additionalConfig,
+    [
+      { argument: "advertiserIds", value: input.advertiserIds, fields: ["AdvertiserFilters"] },
+      { argument: "reportTemplateId", value: input.reportTemplateId, fields: ["ReportTemplateId"] },
+      { argument: "reportName", value: input.reportName, fields: ["ReportScheduleName"] },
+      { argument: "scheduleType", value: input.scheduleType, fields: ["ReportFrequency"] },
+    ],
+    "additionalConfig"
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the TTD request is a refusal with
  * evidence; a request that was sent is classified by what TTD answered
@@ -188,10 +205,12 @@ async function runCreateReportSchedule(
     const dryRun = buildEffectDryRun(input);
     return {
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   const { ttdReportingService } = resolveSessionServices(sdkContext);
 

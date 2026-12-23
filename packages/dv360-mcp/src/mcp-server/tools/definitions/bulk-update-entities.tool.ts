@@ -29,6 +29,9 @@ import {
   BulkProjectedRowSchema,
   buildChangedValues,
   updateMaskFields,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   dv360WriteOutcomeOptions,
@@ -152,6 +155,22 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkUpdateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    payloadTargetConflicts(
+      item.data,
+      [
+        { argument: "entityId", value: item.entityId, fields: [`${input.entityType}Id`] },
+        // For an advertiser, `advertiserId` is the entity itself.
+        ...(input.entityType === "advertiser"
+          ? []
+          : [{ argument: "advertiserId", value: input.advertiserId, fields: ["advertiserId"] }]),
+      ],
+      `items.${i}.data`
+    )
+  );
+}
+
 /**
  * Bulk update entities tool logic
  */
@@ -214,10 +233,12 @@ async function runBulkUpdateEntities(
       results: [],
       projectedRows,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit in time — before the
   // confirmation prompt and before any upstream call.

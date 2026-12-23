@@ -519,7 +519,7 @@ describe("tiktok_update_entity → {campaign,adgroup,ad}/update/", () => {
         ctx,
         sdk
       )
-    ).rejects.toThrow(/different ad than entityId/);
+    ).rejects.toThrow(/data\.ad_id .*differs from entityId/);
     expect(apiRequests()).toHaveLength(0);
   });
 

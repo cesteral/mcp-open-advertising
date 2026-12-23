@@ -13,6 +13,9 @@ import {
   writeOutcomeSchema,
   bulkWriteOutcome,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { ttdWriteOutcomeOptions } from "../../../services/ttd/write-outcome.js";
 import type {
@@ -117,6 +120,23 @@ export const BidListBulkOutputSchema = z
 type BidListBulkInput = z.infer<typeof BidListBulkInputSchema>;
 type BidListBulkOutput = z.infer<typeof BidListBulkOutputSchema>;
 
+/** With `bidListIds` given, an update may only name bid lists on that list. */
+function targetConflicts(input: BidListBulkInput) {
+  const { bidListIds, items } = input;
+  if (input.operation !== "batch_update" || !bidListIds?.length) return [];
+  return (items ?? []).flatMap((item, i) =>
+    payloadTargetConflicts(
+      item,
+      ["id", "bidListId"].map((field) => ({
+        argument: "bidListIds",
+        value: bidListIds.find((id) => id === String(item[field]).trim()) ?? bidListIds.join(", "),
+        fields: [field],
+      })),
+      `items.${i}`
+    )
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the TTD requests (capacity,
  * validation, a declined or unanswerable confirmation) is a refusal with
@@ -166,14 +186,19 @@ async function runBidListBulk(
       failureCount: 0,
       results: [],
       timestamp: ts,
-      dryRun: buildBidListBulkEffectDryRun(
-        input.operation,
-        requested,
-        bulkCapacityDryRunErrors([capacityCheck])
+      dryRun: withTargetConflicts(
+        buildBidListBulkEffectDryRun(
+          input.operation,
+          requested,
+          bulkCapacityDryRunErrors([capacityCheck])
+        ),
+        targetConflicts(input)
       ),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit in time — before any upstream call.
   assertBulkCapacityAll([capacityCheck]);

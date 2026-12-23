@@ -22,6 +22,9 @@ import {
   markUpstreamRecords,
   sanitizeOperationId,
   writeOutcomeOf,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
@@ -117,6 +120,18 @@ export const DuplicateEntityOutputSchema = z
 type DuplicateEntityInput = z.infer<typeof DuplicateEntityInputSchema>;
 type DuplicateEntityOutput = z.infer<typeof DuplicateEntityOutputSchema>;
 
+/** Ids in the payload that name another target than the call does. */
+function targetConflicts(input: DuplicateEntityInput) {
+  return payloadTargetConflicts(
+    input.options,
+    [
+      { argument: "entityId", value: input.entityId, fields: ["campaign_id"] },
+      { argument: "advertiserId", value: input.advertiserId, fields: ["advertiser_id"] },
+    ],
+    "options"
+  );
+}
+
 export async function duplicateEntityLogic(
   input: DuplicateEntityInput,
   context: RequestContext,
@@ -145,7 +160,7 @@ export async function duplicateEntityLogic(
       sourceEntityId: input.entityId,
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -158,6 +173,8 @@ export async function duplicateEntityLogic(
   let dispatched = false;
   let writeStart = 0;
   try {
+    assertNoTargetConflicts(targetConflicts(input));
+
     refuseUnsupportedType();
 
     // Only on the real-execution path, so a dry-run preview with a different id is allowed.

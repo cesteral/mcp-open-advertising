@@ -9,7 +9,11 @@ import {
   tiktokBulkCapacityDryRunErrors,
 } from "../utils/bulk-capacity.js";
 import { assertAccountScope } from "@cesteral/shared";
-import { getEntityTypeEnum, type TikTokEntityType } from "../utils/entity-mapping.js";
+import {
+  getEntityConfig,
+  getEntityTypeEnum,
+  type TikTokEntityType,
+} from "../utils/entity-mapping.js";
 import {
   BulkOperationResultWithOutcomeSchema,
   elicitBulkMutationConfirmation,
@@ -23,6 +27,9 @@ import {
   bulkWriteOutcome,
   refusedBeforeDispatch,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { tiktokWriteOutcomeOptions } from "../../../services/tiktok/write-outcome.js";
 import type {
@@ -111,6 +118,21 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+/** Ids in the payload that name another target than the call does. */
+function targetConflicts(input: BulkUpdateEntitiesInput) {
+  const { idField } = getEntityConfig(input.entityType as TikTokEntityType);
+  return input.items.flatMap((item, i) =>
+    payloadTargetConflicts(
+      item.data,
+      [
+        { argument: `items.${i}.entityId`, value: item.entityId, fields: [idField] },
+        { argument: "advertiserId", value: input.advertiserId, fields: ["advertiser_id"] },
+      ],
+      `items.${i}.data`
+    )
+  );
+}
+
 /**
  * The write outcome (#422): a failure before the TikTok requests (validation,
  * capacity, a declined or unanswerable confirmation) is a refusal with evidence;
@@ -166,10 +188,12 @@ async function runBulkUpdateEntities(
       failureCount: 0,
       results: [],
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Refuse a batch the rate limiter cannot admit within its queue budget
   // BEFORE the confirmation prompt and the first write.

@@ -16,6 +16,9 @@ import {
   writeOutcomeUnknown,
   attachWriteFailureOutcome,
   markUpstreamRecords,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -100,6 +103,13 @@ export const CreateSmartPlusEntityOutputSchema = z
 type CreateSmartPlusEntityInput = z.infer<typeof CreateSmartPlusEntityInputSchema>;
 type CreateSmartPlusEntityOutput = z.infer<typeof CreateSmartPlusEntityOutputSchema>;
 
+/** Ids in the payload that name another target than the call does. */
+function targetConflicts(input: CreateSmartPlusEntityInput) {
+  return payloadTargetConflicts(input.data, [
+    { argument: "advertiserId", value: input.advertiserId, fields: ["advertiser_id"] },
+  ]);
+}
+
 export async function createSmartPlusEntityLogic(
   input: CreateSmartPlusEntityInput,
   context: RequestContext,
@@ -120,7 +130,7 @@ export async function createSmartPlusEntityLogic(
       entity: {},
       entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -134,6 +144,8 @@ export async function createSmartPlusEntityLogic(
   let dispatched = false;
   let writeStart = 0;
   try {
+    assertNoTargetConflicts(targetConflicts(input));
+
     assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
     const errors = smartPlusCreateErrors(entityType, input.data);

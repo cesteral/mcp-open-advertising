@@ -58,6 +58,15 @@ const REQUIRED_SCOPE: Record<(typeof BID_ENTITY_TYPES)[number], "campaignId" | "
   adGroup: "campaignId",
 };
 
+/**
+ * The bid fields of each entity type. `bidField` becomes a field name of the
+ * update, so any other name (`Id` included) is refused.
+ */
+const BID_FIELDS: Record<(typeof BID_ENTITY_TYPES)[number], readonly string[]> = {
+  keyword: ["Bid"],
+  adGroup: ["CpcBid", "CpmBid", "CpvBid"],
+};
+
 export const AdjustBidsInputSchema = z
   .object({
     entityType: z.enum(BID_ENTITY_TYPES).describe("Entity type: 'keyword' or 'adGroup'"),
@@ -209,7 +218,7 @@ export async function adjustBidsLogic(
   }
 
   return withMsAdsWriteOutcome(async (markDispatched) => {
-    const scopeErrors = validateScope(input);
+    const scopeErrors = [...validateScope(input), ...validateBidFields(input)];
     if (scopeErrors.length > 0) {
       throw new McpError(
         JsonRpcErrorCode.InvalidParams,
@@ -317,6 +326,21 @@ function validateScope(input: AdjustBidsInput): DryRunValidationError[] {
   ];
 }
 
+function validateBidFields(input: AdjustBidsInput): DryRunValidationError[] {
+  const allowed = BID_FIELDS[input.entityType];
+  return input.adjustments.flatMap((a, i) =>
+    allowed.includes(a.bidField)
+      ? []
+      : [
+          {
+            code: "INVALID_BID_FIELD",
+            message: `bidField for entityType '${input.entityType}' must be ${allowed.join(", ")}, got ${a.bidField}`,
+            field: `adjustments.${i}.bidField`,
+          },
+        ]
+  );
+}
+
 /**
  * Symbolic effect dry-run for `adjust_bids`. Validates the batch (each `newBid`
  * is a positive number; the required parent scope is present) and projects the
@@ -330,7 +354,11 @@ function buildAdjustBidsEffectDryRun(
   readErrors: DryRunValidationError[]
 ): EffectDryRunResult {
   const { adjustments, entityType } = input;
-  const validationErrors: DryRunValidationError[] = [...validateScope(input), ...readErrors];
+  const validationErrors: DryRunValidationError[] = [
+    ...validateScope(input),
+    ...validateBidFields(input),
+    ...readErrors,
+  ];
   adjustments.forEach((a, i) => {
     if (!Number.isFinite(a.newBid) || a.newBid <= 0) {
       validationErrors.push({

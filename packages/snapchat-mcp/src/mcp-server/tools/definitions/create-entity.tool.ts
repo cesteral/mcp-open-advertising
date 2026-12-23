@@ -16,6 +16,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   confirmedWriteRequestId,
@@ -34,6 +36,7 @@ import type {
   NormalizedEntitySnapshot,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { snapchatPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "snapchat_create_entity";
 const TOOL_TITLE = "Create Snapchat Ads Entity";
@@ -101,6 +104,10 @@ export const CreateEntityOutputSchema = z
 type CreateEntityInput = z.infer<typeof CreateEntityInputSchema>;
 type CreateEntityOutput = z.infer<typeof CreateEntityOutputSchema>;
 
+function targetConflicts(input: CreateEntityInput) {
+  return snapchatPayloadConflicts(input, input.data);
+}
+
 /**
  * The write outcome (#422, #444): a failure before the create request leaves is
  * a refusal with evidence, a failure of the request is `unknown` (no 4xx is a
@@ -137,10 +144,12 @@ async function runCreateEntity(
       entity: {},
       entityType: input.entityType,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   const filters: Record<string, string> = { adAccountId: input.adAccountId };
   if (input.campaignId) filters.campaignId = input.campaignId;

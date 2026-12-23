@@ -14,6 +14,9 @@ import {
   writeOutcomeSchema,
   attachWriteFailureOutcome,
   markUpstreamRecords,
+  assertNoTargetConflicts,
+  payloadTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import type {
   RequestContext,
@@ -22,6 +25,7 @@ import type {
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
 import {
+  getSmartPlusEntityConfig,
   getSmartPlusEntityTypeEnum,
   type SmartPlusEntityType,
 } from "../utils/smart-plus-mapping.js";
@@ -101,6 +105,18 @@ export const UpdateSmartPlusEntityOutputSchema = z
 type UpdateSmartPlusEntityInput = z.infer<typeof UpdateSmartPlusEntityInputSchema>;
 type UpdateSmartPlusEntityOutput = z.infer<typeof UpdateSmartPlusEntityOutputSchema>;
 
+/** Ids in the payload that name another target than the call does. */
+function targetConflicts(input: UpdateSmartPlusEntityInput) {
+  return payloadTargetConflicts(input.data, [
+    {
+      argument: "entityId",
+      value: input.entityId,
+      fields: [getSmartPlusEntityConfig(input.entityType as SmartPlusEntityType).idField],
+    },
+    { argument: "advertiserId", value: input.advertiserId, fields: ["advertiser_id"] },
+  ]);
+}
+
 export async function updateSmartPlusEntityLogic(
   input: UpdateSmartPlusEntityInput,
   context: RequestContext,
@@ -122,7 +138,7 @@ export async function updateSmartPlusEntityLogic(
       entityType,
       updated: false,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
@@ -134,6 +150,8 @@ export async function updateSmartPlusEntityLogic(
   let dispatched = false;
   let writeStart = 0;
   try {
+    assertNoTargetConflicts(targetConflicts(input));
+
     assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
     if (Object.keys(input.data).length === 0) {

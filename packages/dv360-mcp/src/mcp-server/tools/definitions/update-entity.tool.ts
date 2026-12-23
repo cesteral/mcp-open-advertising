@@ -15,6 +15,7 @@ import {
   findMatchingExample,
 } from "../utils/entity-examples.js";
 import { addIdValidationIssues, mergeIdsIntoData } from "../utils/parent-id-validation.js";
+import { idConflicts } from "../utils/id-conflicts.js";
 import {
   runDv360UpdateDryRunDetailed,
   previousValuesForMask,
@@ -38,6 +39,8 @@ import {
   writeOutcomeSchema,
   writeOutcomeApplied,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { dv360WriteOutcomeOptions } from "../../../services/dv360/write-outcome.js";
 
@@ -145,6 +148,8 @@ async function runUpdateEntity(
 ): Promise<UpdateEntityOutput> {
   // Server-side validation using full schema
   const validatedInput = FullUpdateEntityInputSchema.parse(input);
+  const conflicts = idConflicts(validatedInput as Record<string, unknown>, validatedInput.data);
+  if (validatedInput.dry_run !== true) assertNoTargetConflicts(conflicts);
   const mergedData = mergeIdsIntoData(
     validatedInput.entityType,
     validatedInput.data,
@@ -205,7 +210,7 @@ async function runUpdateEntity(
         : applied,
       previousValues: dryRunPreviousValues,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, conflicts),
       dispatchedCapability,
     };
   }

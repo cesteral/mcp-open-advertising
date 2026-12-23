@@ -2,7 +2,11 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { z } from "zod";
-import { Cm360ProfileIdSchema, cm360EntityIdSchema } from "../utils/cm360-ids.js";
+import {
+  targetConflictsOf,
+  Cm360ProfileIdSchema,
+  cm360EntityIdSchema,
+} from "../utils/cm360-ids.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type CM360EntityType } from "../utils/entity-mapping.js";
 import { assertCM360BulkCapacity, cm360BulkCapacityDryRunError } from "../utils/bulk-capacity.js";
@@ -26,6 +30,8 @@ import {
   buildChangedValues,
   buildWrittenValues,
   payloadFieldPaths,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { cm360WriteOutcomeOptions } from "../../../services/cm360/write-outcome.js";
 import type {
@@ -121,6 +127,12 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkUpdateEntitiesInput) {
+  return input.items.flatMap((item, i) =>
+    targetConflictsOf({ ...input, entityId: item.entityId }, item.data, `items.${i}.data`)
+  );
+}
+
 export async function bulkUpdateEntitiesLogic(
   input: BulkUpdateEntitiesInput,
   context: RequestContext,
@@ -165,10 +177,12 @@ async function runBulkUpdateEntities(
       results: [],
       projectedRows,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // One PATCH per item on `cm360:user:{quotaUser}`. Refuse a batch that cannot
   // clear the rate limit within the queue budget before prompting the user or

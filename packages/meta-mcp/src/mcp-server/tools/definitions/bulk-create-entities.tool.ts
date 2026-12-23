@@ -1,6 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
+import { graphPayloadConflicts } from "../utils/graph-payload.js";
 import { z } from "zod";
 import { META_BULK_CREATE_VALIDATE_ONLY } from "../utils/validation-only-controls.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
@@ -27,6 +28,8 @@ import {
   writeOutcomeSchema,
   bulkWriteOutcome,
   withWriteFailureOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { metaWriteOutcomeOptions } from "../../../services/meta/write-outcome.js";
 import type {
@@ -99,6 +102,10 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) => graphPayloadConflicts(input, item, `items.${i}`));
+}
+
 /**
  * The write outcome (#422): a failure before the Graph requests (validation,
  * capacity, a declined or unanswerable confirmation) is a refusal with
@@ -158,12 +165,14 @@ async function runBulkCreateEntities(
         successCount: 0,
         failureCount: 0,
         timestamp: new Date().toISOString(),
-        dryRun,
+        dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
         dispatchedCapability,
       },
       targetingWarnings
     );
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Reuse the symbolic batch validator on the execute path: the dry-run
   // branch is opt-in, so without this an empty/degenerate item (Zod's

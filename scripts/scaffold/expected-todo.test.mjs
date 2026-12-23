@@ -7,6 +7,7 @@ import { expectedTodoFailures, expectedTodoTools } from "./expected-todo.mjs";
 
 const WIRE_TEST = join(import.meta.dirname, "../lib/wire-request-coverage.test.mjs");
 const CONFIRMATION_TEST = join(import.meta.dirname, "../lib/irreversible-confirmation.test.mjs");
+const PAYLOAD_TARGETS_TEST = join(import.meta.dirname, "../lib/payload-targets.test.mjs");
 const WRITE_OUTCOME_TEST = join(import.meta.dirname, "../lib/write-outcome-declaration.test.mjs");
 
 /** The vitest full name of a ratchet's per-package case, rebuilt from its own titles. */
@@ -29,11 +30,12 @@ describe("scaffold: the to-do failures a fresh server is allowed", () => {
     expect(expectedTodoFailures("xy", { writes: true })).toEqual([
       caseName(WIRE_TEST, "every write tool", "xy-mcp"),
       caseName(CONFIRMATION_TEST, "every destructive or terminal tool", "xy-mcp"),
+      caseName(PAYLOAD_TARGETS_TEST, "a write's payload", "xy-mcp"),
       caseName(WRITE_OUTCOME_TEST, "every governed write tool", "xy-mcp"),
     ]);
   });
 
-  it("a type with no terminal stub expects no irreversible-confirmation failure", () => {
+  it("a type with no terminal or entity stub expects neither of their failures", () => {
     expect(expectedTodoFailures("xy", { type: "reporting", writes: true })).toEqual([
       caseName(WIRE_TEST, "every write tool", "xy-mcp"),
       caseName(WRITE_OUTCOME_TEST, "every governed write tool", "xy-mcp"),

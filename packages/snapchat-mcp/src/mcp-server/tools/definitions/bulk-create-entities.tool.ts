@@ -9,6 +9,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   bulkWriteOutcome,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import { withSnapchatWriteOutcome } from "../../../services/snapchat/write-outcome.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
@@ -30,6 +32,7 @@ import type {
   DryRunValidationError,
   CesteralWriteToolAnnotations,
 } from "@cesteral/shared";
+import { snapchatPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "snapchat_bulk_create_entities";
 const TOOL_TITLE = "Snapchat Bulk Create Entities";
@@ -101,6 +104,10 @@ export const BulkCreateEntitiesOutputSchema = z
 type BulkCreateEntitiesInput = z.infer<typeof BulkCreateEntitiesInputSchema>;
 type BulkCreateEntitiesOutput = z.infer<typeof BulkCreateEntitiesOutputSchema>;
 
+function targetConflicts(input: BulkCreateEntitiesInput) {
+  return input.items.flatMap((item, i) => snapchatPayloadConflicts(input, item, `items.${i}`));
+}
+
 /**
  * The write outcome (#422, #444): a failure before the create request leaves
  * (validation, the account scope, the parent check) is a refusal with evidence;
@@ -140,10 +147,12 @@ async function runBulkCreateEntities(
       failureCount: 0,
       results: [],
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Reuse the symbolic batch validator on the execute path: the dry-run
   // branch is opt-in, so without this an empty/degenerate item (Zod's

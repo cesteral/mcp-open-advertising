@@ -24,6 +24,8 @@ import {
   WRITE_OUTCOME_VERSION,
   writeOutcomeSchema,
   writeOutcomeApplied,
+  assertNoTargetConflicts,
+  withTargetConflicts,
 } from "@cesteral/shared";
 import {
   confirmedWriteRequestId,
@@ -31,6 +33,7 @@ import {
 } from "../../../services/snapchat/write-outcome.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
+import { snapchatPayloadConflicts } from "../utils/payload-targets.js";
 
 const TOOL_NAME = "snapchat_update_entity";
 const TOOL_TITLE = "Update Snapchat Ads Entity";
@@ -109,6 +112,10 @@ export const UpdateEntityOutputSchema = z
 type UpdateEntityInput = z.infer<typeof UpdateEntityInputSchema>;
 type UpdateEntityOutput = z.infer<typeof UpdateEntityOutputSchema>;
 
+function targetConflicts(input: UpdateEntityInput) {
+  return snapchatPayloadConflicts(input, input.data);
+}
+
 /**
  * The write outcome (#422, #444): a failure before the PUT's call starts is a
  * refusal with evidence, a failure from there on is `unknown` (no 4xx is a
@@ -149,10 +156,12 @@ async function runUpdateEntity(
       entityType: input.entityType,
       updated: false,
       timestamp: new Date().toISOString(),
-      dryRun,
+      dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
       dispatchedCapability,
     };
   }
+
+  assertNoTargetConflicts(targetConflicts(input));
 
   // Fail fast on an empty or invalid update payload before hitting the API,
   // applying the same symbolic validation the dry-run path uses (finding M3) so
