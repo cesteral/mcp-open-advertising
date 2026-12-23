@@ -31,12 +31,13 @@ const baseInput = {
 };
 
 describe("meta_bulk_update_status governance contract (effect class)", () => {
-  let svc: { bulkUpdateStatus: ReturnType<typeof vi.fn> };
+  let svc: Record<"bulkUpdateStatus" | "getEntity", ReturnType<typeof vi.fn>>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
       quotaScope: { quotaUser: "u-1" },
+      getEntity: vi.fn().mockResolvedValue({ status: "ACTIVE", daily_budget: "50" }),
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
           { entityId: "23456789012345", success: true, outcome: "applied" },
@@ -48,10 +49,12 @@ describe("meta_bulk_update_status governance contract (effect class)", () => {
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no confirmation or API call", async () => {
+  it("dry_run returns a symbolic effect preview, reads each entity, no confirmation or write", async () => {
     const result = await bulkUpdateStatusLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.bulkUpdateStatus).not.toHaveBeenCalled();
+    expect(svc.getEntity).toHaveBeenCalledTimes(2);
+    expect(result.dryRun?.wouldSucceed).toBe(true);
     expect(result.results).toEqual([]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entity_statuses_updated",

@@ -412,17 +412,44 @@ describe("meta_bulk_update_status → POST /{id} {status} per id", () => {
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run reads each node's status and lists each change", async () => {
+    stub.route({
+      method: "GET",
+      path: /\/120200000000001$/,
+      response: { id: "120200000000001", status: "ACTIVE" },
+    });
+    stub.route({
+      method: "GET",
+      path: /\/120200000000002$/,
+      response: { id: "120200000000002", status: "PAUSED" },
+    });
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
-        entityIds: ["120200000000001"],
-        status: "ARCHIVED",
+        entityIds: ["120200000000001", "120200000000002"],
+        status: "PAUSED",
         dry_run: true,
       }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // basis: Campaign.json apis[GET — #get] and fields status (the node read
+    // meta_get_entity sends).
+    expect(apiRequests().map((r) => `${r.method} ${r.url}`)).toEqual([
+      `GET ${API}/120200000000001?fields=id%2Cstatus`,
+      `GET ${API}/120200000000002?fields=id%2Cstatus`,
+    ]);
+    expect(sdk.elicitInput).not.toHaveBeenCalled();
+    expect(remaining(USER_KEY)).toBe(LIMIT - 2 * META_READ_TOKENS);
+    expect(out.dryRun?.wouldSucceed).toBe(true);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "120200000000001",
+        projected: true,
+        changed: [{ field: "status", previous: "ACTIVE", new: "PAUSED" }],
+      },
+      { index: 1, entityId: "120200000000002", projected: true, changed: [] },
+    ]);
   });
 });
 
@@ -517,13 +544,109 @@ describe("meta_bulk_update_entities → POST /{id} per item", () => {
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("dry_run reads the fields the type has and lists what each item would change", async () => {
+    stub.route({
+      method: "GET",
+      path: /\/120200000000002$/,
+      // Graph answers a budget as a string.
+      response: { id: "120200000000002", daily_budget: "3000", lifetime_budget: "0", name: "Same" },
+    });
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "adSet",
+        items: [
+          {
+            entityId: "120200000000002",
+            data: {
+              daily_budget: 4000,
+              lifetime_budget: 0,
+              name: "Same",
+              end_time: "2027-01-31T00:00:00+0000",
+              rf_prediction_id: "77",
+              execution_options: ["include_recommendations"],
+            },
+          },
+          { entityId: "120200000000003", data: { id: "120200000000009", name: "Other" } },
+        ],
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+    // basis: AdSet.json apis[GET — #get], fields daily_budget, lifetime_budget,
+    // name, end_time. rf_prediction_id is not read, so it claims no old value; a
+    // conflicting item is not read at all.
+    const [read, ...others] = apiRequests();
+    expect(others).toEqual([]);
+    expect(read!.method).toBe("GET");
+    expect(new URL(read!.url).searchParams.get("fields")!.split(",")).toEqual([
+      "id",
+      "daily_budget",
+      "lifetime_budget",
+      "name",
+      "end_time",
+    ]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "120200000000002",
+        projected: true,
+        changed: [
+          { field: "daily_budget", previous: 3000, new: 4000 },
+          { field: "end_time", new: "2027-01-31T00:00:00+0000" },
+          { field: "rf_prediction_id", new: "77" },
+        ],
+      },
+      {
+        index: 1,
+        entityId: "120200000000003",
+        projected: true,
+        error: expect.stringContaining("120200000000009"),
+      },
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+  });
+
+  it("dry_run with no entityType reads only name and status", async () => {
+    stub.route({
+      method: "GET",
+      path: /\/12020000000000[23]$/,
+      response: { id: "1", name: "Old" },
+    });
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({ items, dry_run: true }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    expect(apiRequests().map((r) => new URL(r.url).searchParams.get("fields"))).toEqual([
+      "id",
+      "id,name",
+    ]);
+    expect(out.projectedRows?.map((r) => r.changed)).toEqual([
+      [{ field: "daily_budget", new: 4000 }],
+      [{ field: "name", previous: "Old", new: "Renamed" }],
+    ]);
+  });
+
+  it("an applied row lists what it sent and a failed row nothing", async () => {
+    stub.route({
+      method: "POST",
+      path: /\/120200000000003$/,
+      status: 400,
+      response: { error: { message: "Invalid parameter", type: "OAuthException", code: 100 } },
+    });
+    stub.route({ method: "POST", path: /\/120200000000002$/, response: { success: true } });
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({ items }),
+      ctx,
+      sdk
+    );
+    expect(out.results[0]).toMatchObject({
+      success: true,
+      changed: [{ field: "daily_budget", new: 4000 }],
+    });
+    expect(out.results[1]!.success).toBe(false);
+    expect(out.results[1]).not.toHaveProperty("changed");
   });
 });
 
@@ -604,6 +727,7 @@ describe("meta_adjust_bids → AdSet read then AdSet.json POST — (#update)", (
         adSetId: "120200000000002",
         success: true,
         previousBidAmount: 100,
+        changed: [{ field: "bid_amount", previous: 100, new: 150 }],
       }),
     ]);
     expect(apiRequests()).toHaveLength(2);
@@ -622,16 +746,33 @@ describe("meta_adjust_bids → AdSet read then AdSet.json POST — (#update)", (
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await adjustBidsLogic(
+  it("dry_run reads each ad set's bid and lists the change", async () => {
+    stub.route({
+      method: "GET",
+      path: /\/120200000000002$/,
+      response: { id: "120200000000002", bid_amount: 100 },
+    });
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({
-        adjustments: [{ adSetId: "120200000000002", bidAmount: 150 }],
+        adjustments: [
+          { adSetId: "120200000000002", bidAmount: 150 },
+          { adSetId: "120200000000003", bidAmount: 150 },
+        ],
         dry_run: true,
       }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // basis: AdSet.json apis[GET — #get], fields bid_amount (unsigned int).
+    expect(apiRequests().map((r) => `${r.method} ${r.url}`)).toEqual([
+      `GET ${API}/120200000000002?fields=id%2Cbid_amount`,
+      `GET ${API}/120200000000003?fields=id%2Cbid_amount`,
+    ]);
+    expect(out.projectedRows?.map((r) => r.changed)).toEqual([
+      [{ field: "bid_amount", previous: 100, new: 150 }],
+      // Graph leaves out an unset bid: no old value is claimed.
+      [{ field: "bid_amount", new: 150 }],
+    ]);
   });
 });
 
