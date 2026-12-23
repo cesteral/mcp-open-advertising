@@ -5,13 +5,13 @@ Nothing here provisions, applies, deploys or changes cloud configuration; it des
 
 What changed in the repository:
 
-| Ruling                            | Change                                                                                                                                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Explicit connector selection      | `connector_selection` (terraform/variables.tf). `null` = every stable server (development, addresses unchanged). Production must set a list; `[]` provisions none.                                                        |
-| Unselected means unavailable      | No Cloud Run service exists, so nothing executes through it.                                                                                                                                                              |
-| No unintended destroy             | `prevent_destroy` on the Cloud Run service, an unknown name is refused (not dropped), overrides for unselected names are refused. Proven locally: [Proof](#proof-that-nothing-is-destroyed).                              |
-| Scale-to-zero defaults            | `prod.tfvars.example`: min 0, 1 vCPU, 512Mi, request-based CPU, startup CPU boost; per-connector `service_resource_overrides` now also carries `cpu_always_allocated`. Max instances stays 1 (`fleet_max_instances_cap`). |
-| Load balancer, VPC connector, NAT | Unchanged: off. No new fixed resource.                                                                                                                                                                                    |
+| Ruling                            | Change                                                                                                                                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Explicit connector selection      | `connector_selection` (terraform/variables.tf). `null` = every stable server (development, addresses unchanged). Production must set a list; `[]` provisions none.                                                              |
+| Unselected means unavailable      | No Cloud Run service exists, so nothing executes through it.                                                                                                                                                                    |
+| No unintended destroy             | `prevent_destroy` on the Cloud Run service, an unknown name is refused (not dropped), overrides (resources, token mode, auth mode) for unselected names are refused. Proven locally: [Proof](#proof-that-nothing-is-destroyed). |
+| Scale-to-zero defaults            | `prod.tfvars.example`: min 0, 1 vCPU, 512Mi, request-based CPU, startup CPU boost; per-connector `service_resource_overrides` now also carries `cpu_always_allocated`. Max instances stays 1 (`fleet_max_instances_cap`).       |
+| Load balancer, VPC connector, NAT | Load balancer: unchanged, off. The production example no longer creates a VPC (`create_vpc = false`); NAT and the VPC connector stay off. No new fixed resource.                                                                |
 
 ## Proof that nothing is destroyed
 
@@ -38,9 +38,9 @@ project should be read for one extra `terraform_data` and no change to any servi
 
 ## Scale to zero: what each concern needs
 
-**Cold start.** Measured locally (this sandbox, `node dist/index.js`, no OTel exporters, no network): 0.5-0.75 s from process
+**Cold start.** Measured locally (a local development machine, `node dist/index.js`, no OTel exporters, no network): 0.5-0.75 s from process
 start to a healthy `/health` for twelve connectors, 1.2 s for `dbm-mcp` (the `googleapis` bundles). On Cloud Run add image pull,
-sandbox start, the Firestore reachability check under `enforce`, OTel exporter setup and, on the first request, the upstream
+sandbox start, Firestore client construction under `enforce`, OTel exporter setup and, on the first request, the upstream
 `validate()` call. Expect low single-digit seconds; this is an **estimate, not a measurement**. Measure it on dev with
 the commands in [Checks you run](#checks-you-run). A caller's timeout must exceed a cold start; a person watching sees it.
 
@@ -50,12 +50,12 @@ the commands in [Checks you run](#checks-you-run). A caller's timeout must excee
 - A 2025-era client holds a session in memory on one instance. After scale-in the connector answers 404 "session not found";
   a client that re-initialises and re-sends once is safe even for a governed write, because the session lookup precedes tool dispatch, so the tool never ran. A client that does not
   re-initialise stays broken until it reconnects. **Any third-party client of a production connector needs that behaviour**; say so in onboarding.
-- Report CSV handles (`report-csv://`) live in memory; with `REPORT_SPILL_BUCKET` unset a handle does not survive scale-in. Leave spill off only if a lost handle is acceptable, otherwise enable the 1-day spill bucket (pennies).
+- Report CSV handles (`report-csv://`) live in memory; with `REPORT_SPILL_BUCKET` unset a handle does not survive scale-in. Leave spill off only if a lost handle is acceptable, otherwise enable the 1-day spill bucket (its objects expire after a day).
 
-**Replay protection.** The Firestore jti store is the only cross-instance state and survives scale to zero. The posture does not depend on instance count: `enforce` still refuses to boot without it. It does need Firestore reachable at boot, adding one round trip to a cold start.
+**Replay protection.** The Firestore jti store is the only cross-instance state and survives scale to zero. The posture does not depend on instance count: `enforce` still refuses to boot without it. At startup the connector only constructs the Firestore client and checks that the store is the distributed one; it makes no network call, so an unreachable Firestore does not stop the service booting or fail `/health`. The first governed write then fails, and that is the symptom to look for.
 
 **Concurrent customers.** `max_instances = 1` stays: one instance per connector serves every customer at concurrency 80. Node is single-threaded,
-the connectors are I/O-bound (upstream API waits) and idle RSS is 125-200 MB, so one vCPU/512Mi suits a small deployment.
+the connectors are I/O-bound (upstream API waits) and idle RSS is 125-200 MB, so one vCPU/512Mi suits an early deployment.
 **CPU and memory under real concurrency are unmeasured**; load-test one connector on dev before sizing.
 Account isolation does not change: sessions and upstream clients are keyed by credential, and per-instance state is a cache.
 
@@ -79,7 +79,7 @@ Verify with the instance-count check below.
 
 **Defaults I would not force.** Request-based CPU is safe for every connector _as written_. Two things argue for a per-connector override rather than a fleet default:
 `dbm-mcp` (idle 200 MB, large report downloads: give it `memory_limit = "1Gi"` if its measured peak needs it) and any connector a customer drives with
-streaming or long upstream waits (CPU is billed per active request second, not per instance, so long calls cost more but still work). No default in this PR is unsafe for execution: writes use their own time budget and are not retried.
+streaming or long upstream waits (CPU is billed per active request second, not per instance, so long calls cost more but still work). No default here is unsafe for execution: writes use their own time budget and are not retried.
 
 ## Checks you run
 
@@ -87,7 +87,7 @@ All read-only. Replace `$DEV` and `$PROD` with the project ids.
 
 ```bash
 # What exists and what it costs to leave there
-gcloud run services list --project $DEV --region europe-west2 --format='table(name,spec.template.metadata.annotations["autoscaling.knative.dev/minScale"],spec.template.spec.containers[0].resources.limits)'
+gcloud run services list --project $DEV --region europe-west2 --format='table(metadata.name,spec.template.metadata.annotations["autoscaling.knative.dev/minScale"],spec.template.spec.containers[0].resources.limits)'
 gcloud run services list --project $PROD --region europe-west2          # expected: none yet
 gcloud services list --enabled --project $PROD --format='value(config.name)'
 gcloud compute addresses list --project $DEV                              # reserved / unused addresses

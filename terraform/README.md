@@ -95,15 +95,17 @@ Cloud Run services carry `prevent_destroy`, so taking a deployed connector out o
 Taking a deployed connector out of `connector_selection` is refused at plan time on purpose (`prevent_destroy` on its Cloud Run service, runtime service account and secrets). Retire one only after the owner approves the decommission, and record that approval in the PR:
 
 1. `terraform state rm 'module.mcp_service["<name>"]'` (a state edit, no cloud effect), reviewed and run by the person who owns the deploy.
-2. Remove the name from `connector_selection`. Expect the plan to destroy that connector's monitoring only (its uptime check and its error-rate, latency and uptime alert policies, and its load-balancer route if the load balancer is on), and nothing else. Anything more is a reason to stop.
+2. Remove the name from `connector_selection`. Expect the plan to destroy that connector's monitoring only (its uptime check and its error-rate, latency and uptime alert policies, and, if the load balancer is on, its load-balancer route, uptime check and alert policy), and nothing else. Anything more is a reason to stop.
 3. Delete its Cloud Run service by hand (`gcloud run services delete`). Delete a secret or the runtime service account only if the owner also wants it gone **and no other connector maps it**: `cesteral-jwt-secret-key` is mapped into every connector and must never be deleted for one connector's retirement, or every other connector fails on its next start. `state rm` also leaves the connector's IAM bindings behind; remove them by hand if wanted.
 4. Re-selecting the connector later means `terraform import` of its existing service account, secrets and Cloud Run service before the first plan, because those names already exist.
 
 Never use `-target` or `state rm` to get past the refusal without that approval. (`removed { from = module.mcp_service["x"] }` is not valid Terraform: a `removed` block cannot name a module instance key.)
 
-**A first activation whose container fails to start.** The provider records the service as tainted, and `prevent_destroy` then refuses the replacement the next plan proposes. Fix the cause (a missing secret version, an unreachable Firestore under `enforce`), run `terraform untaint 'module.mcp_service["<name>"].google_cloud_run_v2_service.mcp_server'`, and apply: the fix is then an in-place update. An image rollback is an in-place update and is not affected.
+**A first activation whose container fails to start.** The provider records the service as tainted, and `prevent_destroy` then refuses the replacement the next plan proposes. Fix the cause (a missing secret version, a secret-access grant that had not propagated when the revision was created), run `terraform untaint 'module.mcp_service["<name>"].google_cloud_run_v2_service.mcp_server'`, and apply: the fix is then an in-place update. An image rollback is an in-place update and is not affected.
 
 **Drift alert after this change.** The scheduled drift check treats any lone resource creation as unexpected. This change adds one resource with no cloud effect, `terraform_data.connector_selection_valid`, so the development drift check reports it until development is next applied by its owner.
+
+**First activation order.** Selecting a connector for the first time creates its secret containers, its runtime service account, the grants and the Cloud Run service in one apply, but the service reads each secret at version `latest`, so every secret must hold a version before the revision is created. Do it in this order: (1) create or import the connector's secrets (`scripts/create-secrets.sh`; a container that already exists must be imported, and `cesteral-jwt-secret-key` is declared by every connector module, so on a fresh project import it once rather than letting two modules create it), (2) add a version to each, (3) plan and read it, (4) apply. If the revision still fails, recover as above.
 
 ### Local tests (no cloud access)
 

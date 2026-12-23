@@ -35,6 +35,33 @@ describe("parseConnectorSelection", () => {
       names: ["a-mcp"],
     });
   });
+  it("reads only a top-level assignment: not one inside an object or a heredoc", () => {
+    const nested = 'x = {\n  connector_selection = ["a-mcp"]\n}\nconnector_selection = ["b-mcp"]\n';
+    expect(parseConnectorSelection(nested)).toEqual({ kind: "list", names: ["b-mcp"] });
+    const heredoc =
+      'doc = <<EOT\nconnector_selection = ["a-mcp"]\n/* \nEOT\nconnector_selection = ["b-mcp"]\n';
+    expect(parseConnectorSelection(heredoc)).toEqual({ kind: "list", names: ["b-mcp"] });
+    expect(parseConnectorSelection('x = {\n  connector_selection = ["a-mcp"]\n}\n')).toEqual({
+      kind: "unset",
+    });
+  });
+  it("refuses an expression that merely starts like null or a list, and a double assignment", () => {
+    expect(() => parseConnectorSelection("connector_selection = null == null ? [] : []")).toThrow(
+      /literal list/
+    );
+    expect(() => parseConnectorSelection('connector_selection = ["a-mcp"] == []')).toThrow(
+      /literal list/
+    );
+    expect(() =>
+      parseConnectorSelection('connector_selection = ["a-mcp"]\nconnector_selection = []')
+    ).toThrow(/more than once/);
+  });
+  it("accepts a leading byte-order mark", () => {
+    expect(parseConnectorSelection('\uFEFFconnector_selection = ["a-mcp"]\n')).toEqual({
+      kind: "list",
+      names: ["a-mcp"],
+    });
+  });
   it("an empty list is a selection of nothing, not an unset one", () => {
     expect(parseConnectorSelection("connector_selection = []")).toEqual({
       kind: "list",

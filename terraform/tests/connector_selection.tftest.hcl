@@ -160,6 +160,28 @@ run "override_for_an_unselected_connector_is_refused" {
   expect_failures = [terraform_data.connector_selection_valid]
 }
 
+run "token_mode_override_for_an_unselected_connector_is_refused" {
+  command = plan
+
+  variables {
+    connector_selection             = ["meta-mcp"]
+    governance_token_mode_overrides = { "ttd-mcp" = "warn" }
+  }
+
+  expect_failures = [terraform_data.connector_selection_valid]
+}
+
+run "auth_mode_override_for_an_unselected_connector_is_refused" {
+  command = plan
+
+  variables {
+    connector_selection         = ["meta-mcp"]
+    service_auth_mode_overrides = { "ttd-mcp" = "none" }
+  }
+
+  expect_failures = [terraform_data.connector_selection_valid]
+}
+
 run "per_service_cpu_allocation_override_plans" {
   command = plan
 

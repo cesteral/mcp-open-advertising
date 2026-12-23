@@ -59,7 +59,7 @@ enable_endpoint_independent_mapping = true # Better for production
 # Cloud Run - on-demand production.
 # The previous example kept every connector warm (min 1, 2 vCPU, 1Gi, CPU always
 # allocated), which bills around the clock for services nobody is calling.
-min_instances         = 0     # scale to zero; a cold start is the price, see the assessment
+min_instances         = 0     # scale to zero; a cold start is the price (docs/architecture/on-demand-production.md)
 max_instances         = 1     # Pinned to 1 (sessions are per instance) until stateless MCP, #243
 cpu_limit             = "1"   # per-connector sizing goes in service_resource_overrides
 memory_limit          = "512Mi"

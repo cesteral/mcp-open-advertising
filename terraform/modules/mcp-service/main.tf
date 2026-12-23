@@ -419,6 +419,8 @@ resource "google_cloud_run_v2_service" "mcp_server" {
 
   depends_on = [
     google_secret_manager_secret.secrets,
+    # The connector's own secrets are read at revision creation too.
+    google_secret_manager_secret_iam_member.runtime_secret_accessor,
     google_service_account.runtime,
     # Revision creation validates secret access, so the accessor grants on the
     # shared decision-token secret(s) must exist before the service deploys.

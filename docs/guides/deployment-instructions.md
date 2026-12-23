@@ -108,13 +108,13 @@ The decision-token and `requestState` secrets are not created by this script; se
 
 ### Environment Differences
 
-| Setting           | Dev               | Prod                                 |
-| ----------------- | ----------------- | ------------------------------------ |
-| Min instances     | 0 (scale to zero) | 1 (always warm)                      |
-| Max instances     | 1                 | 1 (capped until stateless MCP, #243) |
-| CPU / Memory      | 1 vCPU / 512Mi    | 2 vCPU / 1Gi                         |
-| Log level         | `debug`           | `info`                               |
-| Cloud NAT logging | ALL               | ERRORS only                          |
+| Setting           | Dev               | Prod                                                       |
+| ----------------- | ----------------- | ---------------------------------------------------------- |
+| Min instances     | 0 (scale to zero) | 0 (scale to zero; warm only by a recorded override)        |
+| Max instances     | 1                 | 1 (capped until stateless MCP, #243)                       |
+| CPU / Memory      | 1 vCPU / 512Mi    | 1 vCPU / 512Mi, request-based CPU (override per connector) |
+| Log level         | `debug`           | `info`                                                     |
+| Cloud NAT logging | ALL               | ERRORS only                                                |
 
 ## Step 5: Verify
 

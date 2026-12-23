@@ -352,6 +352,13 @@ locals {
   # can neither plan a service nor go unnoticed.
   fleet_service_names = var.connector_selection == null ? local.stable_service_names : [for n in distinct(var.connector_selection) : n if contains(local.stable_service_names, n)]
 
+  # Names in any per-connector override map that the selection does not run.
+  unselected_override_names = distinct(concat(
+    [for n in keys(var.service_resource_overrides) : n if !contains(local.fleet_service_names, n)],
+    [for n in keys(var.governance_token_mode_overrides) : n if !contains(local.fleet_service_names, n)],
+    [for n in keys(var.service_auth_mode_overrides) : n if !contains(local.fleet_service_names, n)],
+  ))
+
   # Fleet-wide instance cap: max 1 per MCP service. Session state is held
   # per instance and a client that loses its session recovers only by
   # re-initializing, which can land on a different instance, so scale-out breaks
@@ -539,8 +546,8 @@ resource "terraform_data" "connector_selection_valid" {
     # An override for a connector that is not selected is almost always a
     # connector someone meant to select.
     precondition {
-      condition     = length([for n in keys(var.service_resource_overrides) : n if !contains(local.fleet_service_names, n)]) == 0
-      error_message = "service_resource_overrides names connectors that are not selected: ${join(", ", [for n in keys(var.service_resource_overrides) : n if !contains(local.fleet_service_names, n)])}."
+      condition     = length(local.unselected_override_names) == 0
+      error_message = "These override maps name connectors that are not selected: ${join(", ", local.unselected_override_names)}."
     }
   }
 }
