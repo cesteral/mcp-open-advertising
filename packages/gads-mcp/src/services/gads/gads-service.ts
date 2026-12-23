@@ -218,13 +218,6 @@ export function decodeGaqlCursor(cursor: string | undefined): GaqlCursor {
   );
 }
 
-/**
- * Google Ads Service — GAQL queries, account listing, and generic CRUD
- * via the Google Ads REST API v26.
- *
- * Read operations use GAQL via POST /customers/{customerId}/googleAds:search
- * Write operations use POST /customers/{customerId}/{resources}:mutate
- */
 /** An ad or keyword is named by `{adGroupId}~{id}`: its own id is unique only in its ad group. */
 function hasCompositeId(entityType: GAdsEntityType): boolean {
   return entityType === "ad" || entityType === "keyword";
@@ -235,6 +228,13 @@ export function isStatusEntityId(entityType: GAdsEntityType, id: string): boolea
   return (hasCompositeId(entityType) ? /^\d+~\d+$/ : /^\d+$/).test(id);
 }
 
+/**
+ * Google Ads Service — GAQL queries, account listing, and generic CRUD
+ * via the Google Ads REST API v26.
+ *
+ * Read operations use GAQL via POST /customers/{customerId}/googleAds:search
+ * Write operations use POST /customers/{customerId}/{resources}:mutate
+ */
 export class GAdsService {
   constructor(
     private readonly logger: Logger,

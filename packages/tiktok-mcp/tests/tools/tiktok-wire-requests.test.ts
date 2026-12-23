@@ -1010,6 +1010,29 @@ describe("tiktok_bulk_update_entities → one {entity}/update/ per item", () => 
     expect(apiRequests()).toHaveLength(0);
   });
 
+  it("an ad row lists the ad's fields, not the request's patch_update or adgroup_id", async () => {
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "ad",
+        advertiserId: ADV,
+        items: [
+          {
+            entityId: "1800000000000001",
+            data: { adgroup_id: "1700000000000001", patch_update: true, ad_name: "Renamed" },
+          },
+        ],
+      }),
+      ctx,
+      sdk
+    );
+    // basis: ad_update_body.py `patch_update` (optional) is a body field beside `creatives`.
+    expect(writes()[0]!.body).toMatchObject({ patch_update: true });
+    expect(out.results[0]).toMatchObject({
+      success: true,
+      changed: [{ field: "ad_name", new: "Renamed" }],
+    });
+  });
+
   it("dry_run refuses an ad shape the update refuses, and does not read that ad", async () => {
     const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({

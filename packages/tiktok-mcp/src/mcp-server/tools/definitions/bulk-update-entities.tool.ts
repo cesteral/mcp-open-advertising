@@ -165,11 +165,11 @@ function targetConflicts(input: BulkUpdateEntitiesInput) {
 /**
  * The fields an item changes: each top-level field it sends, whole (TikTok
  * replaces a sent list or object), without the ids that only route the update
- * (an ad update carries its `adgroup_id`).
+ * (an ad update carries its `adgroup_id`) and its request control `patch_update`.
  */
 function writtenFields(entityType: TikTokEntityType, data: unknown): string[] {
   const { idField } = getEntityConfig(entityType);
-  return payloadTopLevelFields(data, [idField, "advertiser_id", "adgroup_id"]);
+  return payloadTopLevelFields(data, [idField, "advertiser_id", "adgroup_id", "patch_update"]);
 }
 
 /** What is structurally wrong with one item; such an item is not read. */
