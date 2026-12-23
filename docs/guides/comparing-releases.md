@@ -45,6 +45,7 @@ It has no result that means a change is acceptable, and it exits 0 whenever a re
 - A change on the ad platform's side is in neither release.
 - Dependencies are compared by locked version and integrity, not read.
 - Servers are booted with default settings.
+- Some ways of writing code are not followed, because the source uses none of them today: a namespace import handed on whole (`{ ns }`, `{ a, ...rest } = ns`, `import(x).then((m) => Object.values(m))`), `export *` moved from one outside module to another, a new `export *` of a file that runs code when loaded, and two JSON imports swapped with each other. Check the changed files for these by hand.
 - Live evidence is matched by definition hash. If it was recorded before an older code change with the same hash, only a comparison across that change shows it.
 
 ## How the code is traced

@@ -255,7 +255,7 @@ describe("a change that moves no hash", () => {
     const report = change({ [SERVICE]: `// note\n${BASE[SERVICE].replaceAll("; ", ";\n")}` });
     expect(changes(report)).toEqual(NOTHING);
     expect(report.files[0]).toMatchObject({ changedDeclarations: 0 });
-    expect(report.files[0].note).toMatch(/only comments/);
+    expect(report.files[0].note).toBe("No change found in what runs.");
   });
 });
 
@@ -1155,6 +1155,118 @@ describe("what the summary must not leave out", () => {
     const next = { ...WIRE, "beta-mcp": server([wireTool("beta_read", { icons: [1] })]) };
     const text = renderComparison(change({}, { to: { wire: next } }));
     expect(text).toContain("beta-mcp/beta_read: a field differs but the hash did not move");
+  });
+});
+
+describe("what the summary says in its later sections", () => {
+  const definition = (extra) => ({
+    ...WIRE,
+    "alpha-mcp": server([
+      wireTool("alpha_read", extra),
+      wireTool("alpha_write"),
+      wireTool("alpha_local"),
+    ]),
+  });
+  const edited = editService("{ id, ...extra }", "{ ...extra, id }");
+
+  it("says that the code behind a changed definition changed too", () => {
+    const wire = definition({ description: "new" });
+    expect(renderComparison(change(edited, { to: { wire } }))).toContain("Its code also changed.");
+    expect(renderComparison(change({}, { to: { wire } }))).not.toContain("Its code also changed.");
+  });
+
+  it("says so for a record that applies again", () => {
+    const text = (edits) =>
+      renderComparison(
+        change(edits, {
+          from: {
+            wire: definition({ description: "new" }),
+            ledgers: { "alpha-mcp": { alpha_read: live(hashOf("alpha_read")) } },
+          },
+          to: { ledgers: { "alpha-mcp": { alpha_read: live(hashOf("alpha_read")) } } },
+        })
+      );
+    expect(text(edited)).toContain("definition matches the record again, code also changed");
+    expect(text({})).not.toContain("code also changed");
+  });
+
+  it("lists silent changes, code of every tool, removed tools and other text", () => {
+    const register = "packages/shared/src/register.ts";
+    const wire = {
+      "alpha-mcp": { ...WIRE["alpha-mcp"], instructions: "new" },
+      "beta-mcp": server([]),
+    };
+    const text = renderComparison(
+      change(
+        { ...edited, [register]: BASE[register].replace("tools.length", "tools.length + 1") },
+        { to: { wire } }
+      )
+    );
+    const part = (title) => text.split(`## ${title}\n`)[1]?.split("\n## ")[0];
+    expect(part("Changed code, same hash")).toMatch(/`alpha_read` *\| read/);
+    expect(part("Changed code that runs for every tool of a server")).toContain(
+      "register.ts#register"
+    );
+    expect(part("Tools removed")).toContain("`beta_read` (beta-mcp)");
+    expect(part("Versions, dependencies and other files")).toContain("alpha-mcp: instructions");
+  });
+
+  it("lists what leads elsewhere", () => {
+    const setup = "packages/alpha-mcp/src/setup.ts";
+    const text = (order) => ({
+      [setup]: `${order.map((n) => `export const ${n} = Date.now();`).join("\n")}`,
+    });
+    const [x, y] = [
+      ["a", "b"],
+      ["b", "a"],
+    ].map((order) => graphOf({ ...BASE, ...text(order) }));
+    const report = compareReleases(release("old", x), release("new", y), {
+      files: [{ path: setup, status: "modified" }],
+    });
+    expect(renderComparison(report)).toContain(`Changed in ${setup}: the order in which it runs`);
+  });
+
+  it("does not take a guide beside the deployment files for one of them", () => {
+    expect(fileKind("terraform/README.md")).toBe("documentation");
+    expect(fileKind("packages/alpha-mcp/tests/README.md")).toBe("test");
+  });
+});
+
+describe("what a file loads and exports", () => {
+  const A = "packages/alpha-mcp/src/a.ts";
+  const fileOf = (text) =>
+    graphOf({
+      [A]: text,
+      "packages/alpha-mcp/src/b.ts": `export const value = 1; export interface Shape { x: 1 }`,
+      "packages/alpha-mcp/package.json": `{ "name": "@cesteral/alpha-mcp" }`,
+    }).files[A];
+
+  it("exports values only, and names the declaration of its own", () => {
+    expect(
+      fileOf(`export { value, type Shape } from "./b.js"; export type Id = string;`).exports
+    ).toEqual(["value -> packages/alpha-mcp/src/b.ts#value"]);
+    expect(fileOf(`export { gone } from "./not-there.js";`).exports).toEqual([
+      "gone -> ./not-there.js:gone",
+    ]);
+  });
+
+  it("does not count an import of types as loading a module", () => {
+    expect(
+      fileOf(`import type { Shape } from "./b.js"; import { type Shape as S } from "./b.js";`).order
+    ).toEqual([]);
+    expect(fileOf(`import { value } from "./b.js"; console.log(value);`).order[0]).toBe(
+      "load ./b.js"
+    );
+  });
+
+  it("counts an empty element, not a trailing comma", () => {
+    const tokens = (text) =>
+      graphOf({
+        [A]: `export const x = ${text};`,
+        "packages/alpha-mcp/package.json": `{ "name": "@cesteral/alpha-mcp" }`,
+      }).decls[0].tokens;
+    expect(tokens("[1, 2,]")).toBe(tokens("[1, 2]"));
+    expect(tokens("[,]")).not.toBe(tokens("[]"));
   });
 });
 

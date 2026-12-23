@@ -110,7 +110,7 @@ export function renderComparison(report) {
       ...moved.flatMap((t) => [
         `### ${t.tool}`,
         "",
-        `${t.package}, ${t.governed ? "governed" : "not governed"} ${t.write ? "write" : "read"}.`,
+        `${t.package}, ${t.governed ? "governed" : "not governed"} ${t.write ? "write" : "read"}.${t.code.length ? " Its code also changed." : ""}`,
         "",
         ...Object.entries(t.definitionDiff).flatMap(([part, diffs]) =>
           list(
@@ -206,7 +206,10 @@ export function renderComparison(report) {
             ["Tool", "Finding", "Recorded", "Releases with that definition"],
             live.map((t) => [
               tick(t.tool),
-              words(t.evidence.finding),
+              words(t.evidence.finding) +
+                (t.evidence.finding === "definition_matches_the_record_again" && t.code.length
+                  ? ", code also changed"
+                  : ""),
               t.evidence.recordedAt ?? "",
               span(t.evidence.releasesWithThatDefinition),
             ])

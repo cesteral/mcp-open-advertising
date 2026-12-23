@@ -488,7 +488,7 @@ export function compareReleases(from, to, context) {
         if (!row.changedDeclarations && !reordered && !switched.length)
           row.note =
             x.links === y.links
-              ? "No code change found: only comments or formatting."
+              ? "No change found in what runs."
               : "Only its import and export statements changed.";
       }
     }

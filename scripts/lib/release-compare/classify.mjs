@@ -67,6 +67,8 @@ const FILE_KINDS = [
   ["test", /(^|\/)(tests?|__tests__|fixtures)\//],
   ["verification_evidence", /\/(routed-)?verification\.json$/],
   ["ci", /^\.github\//],
+  // Before deployment: terraform/README.md builds nothing.
+  ["documentation", /\.md$|^docs\//],
   [
     "deployment",
     /^terraform\/|^Dockerfile|^\.dockerignore|^cloudbuild|^scripts\/(deploy|smoke-test|create-secrets|init-gcp-project)\.sh$|^scripts\/lib\/serving-revisions\.mjs$/,
@@ -79,7 +81,6 @@ const FILE_KINDS = [
     "published_metadata",
     /^registry\.json$|\/server\.json$|^platform-facts\.json$|^packages\/[^/]+\/(LICENSE|\.npmignore)/,
   ],
-  ["documentation", /\.md$|^docs\//],
   [
     "tooling",
     /^(scripts|evals|conformance|templates|examples)\/|^packages\/[^/]+\/scripts\/|^\.(prettier|git)|eslint\.config/,
