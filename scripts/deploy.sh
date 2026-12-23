@@ -297,35 +297,33 @@ else
   fi
 fi
 
-# What each service runs now, for the record (read-only). The digest comes from
-# the revision that is serving, not from resolving the spec's tag today: Cloud
-# Run fixes a tag to a digest when the revision is created, and Cloud Build
-# moves `<env>-latest` on every build, so a tag read now can name an image the
-# service never ran. No digest read from the revision means no digestRef, and
-# --rollback-from then refuses that service.
-# Files in $TF_TMP/previous/<server>, one line each: spec image, revision name,
-# digest, digest reference.
+# What each service serves now, for the record (read-only). Built from the
+# service's traffic allocation: the revisions that really take traffic, their
+# share, and the digest each runs (read from the revision, never by resolving a
+# tag today: Cloud Run fixes a tag to a digest when a revision is created, and
+# Cloud Build moves `<env>-latest` on every build). The latest ready revision is
+# recorded beside it, not used as a stand-in, because it is not always the one
+# serving. A split or a missing digest leaves digestRef empty, and --rollback-from
+# then refuses that service. $TF_TMP/previous/<server>.json holds the record.
 for SERVER in "${SERVERS[@]}"; do
-  CURRENT="$(gcloud run services describe "$SERVER" --region "$REGION" --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
-  REVISION="$(gcloud run services describe "$SERVER" --region "$REGION" --format='value(status.latestReadyRevisionName)' 2>/dev/null || true)"
-  REV_DIGEST=""
-  if [ -n "$REVISION" ]; then
-    RAW="$(gcloud run revisions describe "$REVISION" --region "$REGION" --format='value(status.imageDigest)' 2>/dev/null || true)"
-    if [ -z "$RAW" ]; then
-      RAW="$(gcloud run revisions describe "$REVISION" --region "$REGION" --format='value(status.containerStatuses[0].imageDigest)' 2>/dev/null || true)"
-    fi
-    if [[ "$RAW" =~ (sha256:[0-9a-f]{64}) ]]; then
-      REV_DIGEST="${BASH_REMATCH[1]}"
-    fi
-  fi
-  CURRENT_DIGEST_REF=""
-  if [ -n "$CURRENT" ] && [ -n "$REV_DIGEST" ]; then
-    REPO_PATH="${CURRENT%@*}"
-    REPO_PATH="${REPO_PATH%:*}"
-    CURRENT_DIGEST_REF="${REPO_PATH}@${REV_DIGEST}"
-  fi
-  printf '%s\n%s\n%s\n%s' "$CURRENT" "$REVISION" "$REV_DIGEST" "$CURRENT_DIGEST_REF" >"$TF_TMP/previous/$SERVER"
+  SVC_JSON="$TF_TMP/previous/$SERVER.service.json"
+  REV_DIR="$TF_TMP/previous/$SERVER.revisions"
+  mkdir -p "$REV_DIR"
+  gcloud run services describe "$SERVER" --region "$REGION" --format=json >"$SVC_JSON" 2>/dev/null || echo '{}' >"$SVC_JSON"
+  for REVISION in $(node "$REPO_ROOT/scripts/lib/serving-revisions.mjs" traffic "$SVC_JSON"); do
+    gcloud run revisions describe "$REVISION" --region "$REGION" --format=json >"$REV_DIR/$REVISION.json" 2>/dev/null || echo '{}' >"$REV_DIR/$REVISION.json"
+  done
+  node "$REPO_ROOT/scripts/lib/serving-revisions.mjs" assemble "$SVC_JSON" "$REV_DIR" >"$TF_TMP/previous/$SERVER.json"
 done
+node -e '
+  const fs = require("fs");
+  const [dir, ...servers] = process.argv.slice(1);
+  const all = {};
+  for (const s of servers) all[s] = JSON.parse(fs.readFileSync(`${dir}/${s}.json`, "utf8"));
+  fs.writeFileSync(`${dir}/all.json`, JSON.stringify(all));
+' "$TF_TMP/previous" "${SERVERS[@]}"
+print_step "Serving revisions, traffic and digests (what a rollback returns to):"
+node "$REPO_ROOT/scripts/lib/serving-revisions.mjs" summary "$TF_TMP/previous/all.json"
 
 # Write the deploy record (local file). Status is updated after an apply.
 RECORD_DIR="${DEPLOY_RECORD_DIR:-$REPO_ROOT/deploy-records}"
@@ -340,8 +338,7 @@ write_record() {
     for (const s of servers) {
       const digestRef = read(`${tmp}/refs/${s}`);
       images[s] = { digestRef, digest: digestRef.split("@")[1] ?? "" };
-      const [image = "", revision = "", digest = "", prevRef = ""] = read(`${tmp}/previous/${s}`).split("\n");
-      previous[s] = { image, revision, digest, digestRef: prevRef };
+      try { previous[s] = JSON.parse(read(`${tmp}/previous/${s}.json`)); } catch { previous[s] = { digestRef: "", note: "unreadable" }; }
     }
     fs.writeFileSync(file, JSON.stringify({
       environment: env, mode, status, tag, sourceSha: sha, sourceRef: ref || null,

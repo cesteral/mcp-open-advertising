@@ -36,6 +36,7 @@ function fixtureRepo() {
     "scripts/deploy.sh",
     "scripts/smoke-test.sh",
     "scripts/fleet.mjs",
+    "scripts/lib/serving-revisions.mjs",
     "scripts/lib/server-status.mjs",
   ]) {
     mkdirSync(join(root, file, ".."), { recursive: true });
