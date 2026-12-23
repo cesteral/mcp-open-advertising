@@ -4,9 +4,21 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { getStatusCapableEntityTypeEnum, type GAdsEntityType } from "../utils/entity-mapping.js";
+import {
+  getEntityConfig,
+  getStatusCapableEntityTypeEnum,
+  type GAdsEntityType,
+} from "../utils/entity-mapping.js";
 import { addParentValidationIssue } from "../utils/parent-id-validation.js";
 import {
+  BulkProjectedRowSchema,
+  batchedEntityReader,
+  buildAcceptedValues,
+  buildReadChangedValues,
+  formatProjectedRows,
+  formatRowChanges,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBulkStatusChangeConfirmation,
   isTerminalStatusValue,
   terminalStatusValuesFor,
@@ -49,7 +61,11 @@ const TOOL_DESCRIPTION = `Batch update the status for multiple Google Ads entiti
 
 Use this tool for batch pause/resume operations across campaigns, ad groups, or ads.
 
+Each applied row lists the status it wrote under \`changed\`. Preview change reads the entities with one GAQL query and lists each one's current and new status under \`projectedRows\`.
+
 **Composite entityId required for:** \`ad\` → use \`{adGroupId}~{adId}\`, \`keyword\` → use \`{adGroupId}~{criterionId}\`. Other entity types use simple IDs.`;
+
+const MAX_ENTITIES = 100;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -60,7 +76,7 @@ export const BulkUpdateStatusInputSchema = z
     entityIds: z
       .array(z.string().min(1))
       .min(1)
-      .max(100)
+      .max(MAX_ENTITIES)
       .describe("Array of entity IDs to update (max 100)"),
     status: z.enum(["ENABLED", "PAUSED", "REMOVED"]).describe("New entity status"),
     dry_run: z
@@ -68,7 +84,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the Google Ads API. No statuses are changed."
+        "When true, validates the batch, reads the entities (one GAQL query, no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation. No statuses are changed."
       ),
   })
   .superRefine((input, ctx) => {
@@ -91,16 +107,27 @@ export const BulkUpdateStatusOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(
-      z.object({
-        entityId: z.string(),
-        success: z.boolean(),
-        outcome: bulkRowOutcomeSchema.describe(
-          "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (decided before any request) or `unknown` (a failure Google Ads reports in a 2xx partial-failure answer, a timeout, a lost reply, a 5xx, any 4xx). Treat `unknown` as possibly applied."
-        ),
-        error: z.string().optional(),
-      })
-    ),
+    results: z
+      .array(
+        z.object({
+          entityId: z.string(),
+          success: z.boolean(),
+          ...rowChangedValuesShape,
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (decided before any request) or `unknown` (a failure Google Ads reports in a 2xx partial-failure answer, a timeout, a lost reply, a 5xx, any 4xx). Treat `unknown` as possibly applied."
+          ),
+          error: z.string().optional(),
+        })
+      )
+      .describe(
+        "Per-entity outcome, in request order. An applied row lists `status` under `changed` with its new value (no `previous`, because the entity is not read before the write: a dry run shows it)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, `status` with its current and new value (`changed`; `[]` when it already has the target status), or `error` when it was not found or could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No statuses were changed."
@@ -135,10 +162,27 @@ export async function bulkUpdateStatusLogic(
     canonicalEntityKind: null,
   };
 
-  // Symbolic dry-run: validate the batch and project the would-be effect. No
-  // confirmation prompt, no API call.
+  // Symbolic dry-run: validate the batch, read the entities and project the
+  // would-be effect. No confirmation prompt, no write.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input);
+    const { gadsService } = resolveSessionServices(sdkContext);
+    const entityType = input.entityType as GAdsEntityType;
+    const read = batchedEntityReader({
+      ids: input.entityIds.filter((id) => id.trim()),
+      size: MAX_ENTITIES,
+      readChunk: (ids) => gadsService.readStatuses(entityType, input.customerId, ids, context),
+      label: getEntityConfig(entityType).gaqlResource,
+    });
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.entityIds.map((id, i) => ({
+        entityId: id,
+        invalid: entityIdErrors(id, i)[0]?.message,
+        errorField: `entityIds.${i}`,
+        read: async () =>
+          buildReadChangedValues({ status: await read(id) }, { status: input.status }, ["status"]),
+      }))
+    );
+    const dryRun = buildBulkEffectDryRun(input, readErrors);
     return {
       confirmed: true,
       entityType: input.entityType,
@@ -149,6 +193,7 @@ export async function bulkUpdateStatusLogic(
       results: [],
       timestamp: new Date().toISOString(),
       dryRun,
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -187,12 +232,16 @@ export async function bulkUpdateStatusLogic(
     const { gadsService } = resolveSessionServices(sdkContext);
 
     markDispatched();
-    const { results } = await gadsService.bulkUpdateStatus(
+    const answer = await gadsService.bulkUpdateStatus(
       input.entityType as GAdsEntityType,
       input.customerId,
       input.entityIds,
       input.status as "ENABLED" | "PAUSED" | "REMOVED",
       context
+    );
+    // An applied row reports the status it wrote (#514).
+    const results = answer.results.map((r) =>
+      r.success ? { ...r, ...buildAcceptedValues(undefined, { status: input.status }) } : r
     );
 
     const succeeded = results.filter((r) => r.success).length;
@@ -226,23 +275,32 @@ export async function bulkUpdateStatusLogic(
   });
 }
 
+function entityIdErrors(id: string, i: number): DryRunValidationError[] {
+  if (id && id.trim().length > 0) return [];
+  return [
+    {
+      code: "INVALID_ENTITY_ID",
+      message: `entityIds[${i}] must be a non-empty entity ID`,
+      field: `entityIds.${i}`,
+    },
+  ];
+}
+
 /**
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
  * entity ID must be non-empty) and projects the would-be effect (an N-entity
  * status change to one target status). Google Ads has no native bulk validate
- * for this path, so both axes are symbolic. Pure (no I/O).
+ * for this path, so both axes are symbolic. Pure (no I/O): `readErrors` carries
+ * what the read found.
  */
-function buildBulkEffectDryRun(input: BulkStatusInput): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [];
-  input.entityIds.forEach((id, i) => {
-    if (!id || id.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] must be a non-empty entity ID`,
-        field: `entityIds.${i}`,
-      });
-    }
-  });
+function buildBulkEffectDryRun(
+  input: BulkStatusInput,
+  readErrors: DryRunValidationError[]
+): EffectDryRunResult {
+  const validationErrors: DryRunValidationError[] = [
+    ...input.entityIds.flatMap(entityIdErrors),
+    ...readErrors,
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -266,6 +324,12 @@ function buildBulkEffectDryRun(input: BulkStatusInput): EffectDryRunResult {
   );
 }
 
+function formatRow(r: BulkStatusOutput["results"][number]): string {
+  return r.success
+    ? `  ${r.entityId}: SUCCESS (${formatRowChanges(r)})`
+    : `  ${r.entityId}: FAILED (${r.outcome}) - ${r.error}`;
+}
+
 export function bulkUpdateStatusResponseFormatter(result: BulkStatusOutput): McpTextContent[] {
   if (result.dryRun) {
     const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
@@ -279,6 +343,7 @@ export function bulkUpdateStatusResponseFormatter(result: BulkStatusOutput): Mcp
         text:
           `Dry run: bulk status change of ${String(n)} ${result.entityType}(s) to ${result.targetStatus} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -294,7 +359,7 @@ export function bulkUpdateStatusResponseFormatter(result: BulkStatusOutput): Mcp
   return [
     {
       type: "text" as const,
-      text: `Bulk status update → ${result.targetStatus} for ${result.entityType}: ${result.successCount}/${result.totalRequested} succeeded, ${result.failureCount} failed\n\n${JSON.stringify(result.results, null, 2)}\n\nTimestamp: ${result.timestamp}`,
+      text: `Bulk status update → ${result.targetStatus} for ${result.entityType}: ${result.successCount}/${result.totalRequested} succeeded, ${result.failureCount} failed\n\n${result.results.map(formatRow).join("\n")}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }
@@ -363,9 +428,9 @@ export const bulkUpdateStatusTool = {
   ],
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
-  // Per-item error text from the platform. The dry run is symbolic, so $.dryRun is not declared.
+  // Per-item error text from the platform. A failed read puts it in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

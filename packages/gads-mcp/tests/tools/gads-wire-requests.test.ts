@@ -58,6 +58,7 @@ import {
 import {
   bulkUpdateStatusLogic,
   BulkUpdateStatusInputSchema,
+  BulkUpdateStatusOutputSchema,
 } from "../../src/mcp-server/tools/definitions/bulk-update-status.tool.js";
 import {
   adjustBidsLogic,
@@ -1109,6 +1110,10 @@ describe("gads_bulk_update_status → customers.<collection>.mutate", () => {
       partialFailure: true,
     });
     expect(out.successCount).toBe(2);
+    expect(out.results.map((x) => x.changed)).toEqual([
+      [{ field: "status", new: "PAUSED" }],
+      [{ field: "status", new: "PAUSED" }],
+    ]);
   });
 
   it("campaign REMOVED → remove operations (REMOVED is not a settable status)", async () => {
@@ -1145,19 +1150,56 @@ describe("gads_bulk_update_status → customers.<collection>.mutate", () => {
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run reads the statuses with one GAQL query and sends no mutate", async () => {
+    // basis: GAQL `ad_group_ad` fields (https://developers.google.com/google-ads/api/fields/v26/ad_group_ad):
+    // `ad_group_ad.ad.id` and `ad_group_ad.status` are selectable and filterable, and
+    // `ad_group.id` is an attributed resource field; an ad id is unique only within its
+    // ad group, so 888~3 below is another ad than the 777~3 asked for.
+    routeSearch([
+      { adGroup: { id: "777" }, adGroupAd: { ad: { id: "1" }, status: "ENABLED" } },
+      { adGroup: { id: "777" }, adGroupAd: { ad: { id: "2" }, status: "PAUSED" } },
+      { adGroup: { id: "888" }, adGroupAd: { ad: { id: "3" }, status: "ENABLED" } },
+    ]);
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
-        entityType: "campaign",
+        entityType: "ad",
         customerId: CID,
-        entityIds: ["5"],
+        entityIds: ["777~1", "777~2", "777~3"],
         status: "PAUSED",
         dry_run: true,
       }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    const reqs = apiRequests();
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0]!.url).toBe(`${API}/customers/${CID}/googleAds:search`);
+    expect(reqs[0]!.body).toMatchObject({
+      query:
+        "SELECT ad_group.id, ad_group_ad.ad.id, ad_group_ad.status FROM ad_group_ad WHERE ad_group_ad.ad.id IN (1, 2, 3) AND ad_group.id IN (777)",
+    });
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "777~1",
+        projected: true,
+        changed: [{ field: "status", previous: "ENABLED", new: "PAUSED" }],
+      },
+      { index: 1, entityId: "777~2", projected: true, changed: [] },
+      {
+        index: 2,
+        entityId: "777~3",
+        projected: true,
+        error: expect.stringContaining("777~3 not found"),
+      },
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationErrors).toEqual([
+      expect.objectContaining({ code: "ENTITY_READ_FAILED", field: "entityIds.2" }),
+    ]);
+    expect(sdk.elicitInput).not.toHaveBeenCalled();
+    expect(() => BulkUpdateStatusOutputSchema.parse(out)).not.toThrow();
+    expectOneTokenPerApiCall();
   });
 });
 
@@ -1194,6 +1236,7 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
       success: true,
       previousCpcBidMicros: "1000000",
       newCpcBidMicros: "1500000",
+      changed: [{ field: "cpcBidMicros", previous: "1000000", new: "1500000" }],
     });
     // One GAQL read + one mutate, both on the REAL limiter.
     expect(searches()).toHaveLength(1);
@@ -1287,6 +1330,20 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
         projectedCpmBidMicros: "3000000",
       },
     ]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "777",
+        projected: true,
+        changed: [{ field: "cpcBidMicros", previous: "1000000", new: "1500000" }],
+      },
+      {
+        index: 1,
+        entityId: "888",
+        projected: true,
+        changed: [{ field: "cpmBidMicros", previous: "2000000", new: "3000000" }],
+      },
+    ]);
     expect(out.results).toEqual([]);
     expect(out.writeOutcome).toBeUndefined();
     expect(() => AdjustBidsOutputSchema.parse(out)).not.toThrow();
@@ -1336,6 +1393,11 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
       ["1000000", "2000000", "1500000", "2000000"],
       ["1500000", "2000000", "1500000", "3000000"],
       ["1500000", "3000000", "2000000", "3000000"],
+    ]);
+    expect(out.projectedRows?.map((p) => p.changed)).toEqual([
+      [{ field: "cpcBidMicros", previous: "1000000", new: "1500000" }],
+      [{ field: "cpmBidMicros", previous: "2000000", new: "3000000" }],
+      [{ field: "cpcBidMicros", previous: "1500000", new: "2000000" }],
     ]);
     expect(out.dryRun?.validationSource).toBe("native_validator");
     // basis: MutateErrorEnum.ID_EXISTS_IN_MULTIPLE_MUTATES
@@ -1528,6 +1590,14 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
       expect(out.dryRun?.validationErrors).toEqual([
         expect.objectContaining({ code, field: "adjustments.0.adGroupId" }),
       ]);
+      expect(out.projectedRows).toEqual([
+        {
+          index: 0,
+          entityId: "777",
+          projected: true,
+          error: out.dryRun?.validationErrors[0]?.message,
+        },
+      ]);
     }
   );
 
@@ -1548,6 +1618,14 @@ describe("gads_adjust_bids → googleAds.search (read) then adGroups.mutate (upd
       "INVALID_BID_MICROS",
     ]);
     expect(out.projectedBids).toBeUndefined();
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "ag-1",
+        projected: true,
+        error: out.dryRun?.validationErrors[0]?.message,
+      },
+    ]);
   });
 
   it.each([

@@ -20,8 +20,8 @@ import {
 } from "../../mcp-server/tools/utils/duplicate-copy.js";
 import type { GoogleAdsQueryRow } from "./types.js";
 import type { GAdsErrorDetail } from "./gads-http-client.js";
-import { bulkRowOutcomeOfFailure } from "@cesteral/shared";
-import type { BulkRowOutcome } from "@cesteral/shared";
+import { buildReadChangedValues, bulkRowOutcomeOfFailure } from "@cesteral/shared";
+import type { BulkRowOutcome, ChangedValue, RowChangedValues } from "@cesteral/shared";
 import {
   gadsRowFailureOutcome,
   mutateAnswerOutcome,
@@ -79,7 +79,32 @@ export interface AdjustBidsRow {
   previousCpmBidMicros?: string;
   newCpcBidMicros?: string;
   newCpmBidMicros?: string;
+  /** The bids this row changed (`cpcBidMicros`, `cpmBidMicros`), on an applied row (#514). */
+  changed?: ChangedValue[];
   error?: string;
+}
+
+/**
+ * The bids an adjustment changes from `before`. Only the ones it sends are
+ * listed, and one Google did not return claims no previous value.
+ */
+export function changedBids(
+  before: { cpcBidMicros?: string; cpmBidMicros?: string },
+  sent: { cpcBidMicros?: string; cpmBidMicros?: string }
+): RowChangedValues {
+  return buildReadChangedValues(
+    before,
+    sent,
+    (["cpcBidMicros", "cpmBidMicros"] as const).filter((field) => sent[field] !== undefined)
+  );
+}
+
+/** The value of a GAQL field (`ad_group_ad.ad.id`) in a REST row, whose keys are lowerCamelCase. */
+function gaqlValue(row: unknown, field: string): unknown {
+  return field
+    .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+    .split(".")
+    .reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], row);
 }
 
 /**
@@ -701,6 +726,47 @@ export class GAdsService {
   }
 
   /**
+   * The current status of the given entities, one GAQL query for all of them
+   * (`gads_bulk_update_status` dry run, #514), keyed by the id each was asked
+   * by. An id Google does not return is absent from the map. An ad or keyword
+   * id is `{adGroupId}~{id}`; the ids must have that form, because they are
+   * interpolated into GAQL.
+   */
+  async readStatuses(
+    entityType: GAdsEntityType,
+    customerId: string,
+    entityIds: string[],
+    context?: RequestContext
+  ): Promise<Map<string, unknown>> {
+    const { gaqlResource, idField, statusField } = getEntityConfig(entityType);
+    if (!statusField) throw new Error(`readStatuses: ${entityType} has no status field`);
+    const composite = entityType === "ad" || entityType === "keyword";
+    const form = composite ? /^\d+~\d+$/ : /^\d+$/;
+    if (entityIds.some((id) => !form.test(id))) {
+      throw new Error("readStatuses: malformed entity id");
+    }
+    const parts = entityIds.map((id) => id.split("~"));
+    const list = (n: number) => [...new Set(parts.map((p) => p.at(n)!))].join(", ");
+    const fields = [...(composite ? ["ad_group.id"] : []), idField, statusField];
+    const where = [
+      `${idField} IN (${list(-1)})`,
+      ...(composite ? [`ad_group.id IN (${list(0)})`] : []),
+    ];
+    const query = `SELECT ${fields.join(", ")} FROM ${gaqlResource} WHERE ${where.join(" AND ")}`;
+    const { results } = await this.gaqlSearch(customerId, query, undefined, undefined, context);
+
+    const asked = new Set(entityIds);
+    const statuses = new Map<string, unknown>();
+    for (const row of results) {
+      const id = gaqlValue(row, idField);
+      const key = composite ? `${gaqlValue(row, "ad_group.id")}~${id}` : String(id);
+      // The two IN lists also match pairs nobody asked for.
+      if (asked.has(key)) statuses.set(key, gaqlValue(row, statusField));
+    }
+    return statuses;
+  }
+
+  /**
    * The current bids of the given ad groups, one GAQL query for all of them
    * (`gads_adjust_bids` dry run, #526). An id Google does not return is absent
    * from the map. The ids must be numeric (they are interpolated into GAQL).
@@ -919,6 +985,10 @@ export class GAdsService {
           previousCpmBidMicros,
           newCpcBidMicros: adjustment.cpcBidMicros,
           newCpmBidMicros: adjustment.cpmBidMicros,
+          ...changedBids(
+            { cpcBidMicros: previousCpcBidMicros, cpmBidMicros: previousCpmBidMicros },
+            adjustment
+          ),
         });
       } catch (error: unknown) {
         const errorMessage = (error as { message?: string })?.message ?? String(error);
