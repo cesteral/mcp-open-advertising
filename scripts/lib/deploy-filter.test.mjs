@@ -38,6 +38,7 @@ function fixtureRepo() {
     "scripts/fleet.mjs",
     "scripts/lib/serving-revisions.mjs",
     "scripts/lib/server-status.mjs",
+    "scripts/lib/connector-selection.mjs",
   ]) {
     mkdirSync(join(root, file, ".."), { recursive: true });
     cpSync(join(ROOT, file), join(root, file));

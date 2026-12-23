@@ -9,6 +9,11 @@ release publication or a live advertising write.
 directly. The fleet load balancer stays off.** The services keep their `run.app` URLs
 through a rollout. See [Verify: Cloud Run direct](#5-verify-cloud-run-direct).
 
+> **Which connectors (owner ruling, 23 Dec 2026).** An environment runs the connectors in its tfvars'
+> `connector_selection`; development leaves it unset (every stable server). Production lists only what an authorised design
+> partner or customer needs, so every step below applies to the selected set, and a connector that is not selected has no
+> image, no service and no health check. See [on-demand-production.md](../architecture/on-demand-production.md).
+
 ## 1. Choose the release, and separate the code from the tooling
 
 Two things are chosen separately:

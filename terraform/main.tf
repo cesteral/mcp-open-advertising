@@ -342,7 +342,15 @@ locals {
   # A missing status is an "Unsupported attribute" error, and an unknown one
   # fails the tobool() conversion with a message naming it, so a typo can never
   # quietly drop (and so destroy) a live service.
-  fleet_service_names = [for s in jsondecode(file("${path.module}/../registry.json")).servers : s.package if(contains(["experimental", "stable"], s.status) ? s.status == "stable" : tobool("registry.json: ${s.package} has unknown status \"${s.status}\"; use experimental or stable"))]
+  stable_service_names = [for s in jsondecode(file("${path.module}/../registry.json")).servers : s.package if(contains(["experimental", "stable"], s.status) ? s.status == "stable" : tobool("registry.json: ${s.package} has unknown status \"${s.status}\"; use experimental or stable"))]
+
+  # The connectors this environment runs. null means every stable server (the
+  # development fleet; its for_each keys, and so every resource address, are
+  # exactly what they were before the selection existed). A list keeps only its
+  # names that are stable servers: an unknown name is dropped here and refused by
+  # the precondition on terraform_data.connector_selection_valid below, so a typo
+  # can neither plan a service nor go unnoticed.
+  fleet_service_names = var.connector_selection == null ? local.stable_service_names : [for n in distinct(var.connector_selection) : n if contains(local.stable_service_names, n)]
 
   # Fleet-wide instance cap: max 1 per MCP service. Session state is held
   # per instance and a client that loses its session recovers only by
@@ -354,17 +362,19 @@ locals {
   fleet_max_instances_cap = 1
 
   service_defaults = {
-    min_instances = var.min_instances
-    max_instances = var.max_instances
-    cpu_limit     = var.cpu_limit
-    memory_limit  = var.memory_limit
+    min_instances        = var.min_instances
+    max_instances        = var.max_instances
+    cpu_limit            = var.cpu_limit
+    memory_limit         = var.memory_limit
+    cpu_always_allocated = var.cpu_always_allocated
   }
 
   empty_service_override = {
-    min_instances = null
-    max_instances = null
-    cpu_limit     = null
-    memory_limit  = null
+    min_instances        = null
+    max_instances        = null
+    cpu_limit            = null
+    memory_limit         = null
+    cpu_always_allocated = null
   }
 
   # Default MCP_AUTH_MODE per service; must be one of the server's registry
@@ -410,7 +420,8 @@ module "mcp_service" {
   max_instances                         = each.value.resources.max_instances
   cpu_limit                             = each.value.resources.cpu_limit
   memory_limit                          = each.value.resources.memory_limit
-  cpu_always_allocated                  = var.cpu_always_allocated
+  cpu_always_allocated                  = each.value.resources.cpu_always_allocated
+  startup_cpu_boost                     = var.startup_cpu_boost
   allow_unauthenticated                 = var.allow_unauthenticated
   authorized_invokers                   = var.authorized_invokers
   vpc_connector_name                    = module.networking.vpc_connector_id
@@ -509,6 +520,29 @@ locals {
     for name, mode in local.governance_resolved_token_modes : name
     if mode == "" || mode == "enforce" || length(var.governance_token_enforce_contracts) > 0
   ]
+}
+
+resource "terraform_data" "connector_selection_valid" {
+  lifecycle {
+    precondition {
+      condition     = var.environment != "prod" || var.connector_selection != null
+      error_message = "Production must choose its connectors: set connector_selection to the list of connectors to provision ([] for none). null means every stable server, which is the development default and would provision the whole fleet."
+    }
+    precondition {
+      condition     = var.connector_selection == null ? true : length([for n in var.connector_selection : n if !contains(local.stable_service_names, n)]) == 0
+      error_message = "connector_selection names connectors that are not stable servers in registry.json: ${var.connector_selection == null ? "" : join(", ", [for n in var.connector_selection : n if !contains(local.stable_service_names, n)])}. Stable servers: ${join(", ", local.stable_service_names)}."
+    }
+    precondition {
+      condition     = var.connector_selection == null ? true : length(distinct(var.connector_selection)) == length(var.connector_selection)
+      error_message = "connector_selection lists a connector twice."
+    }
+    # An override for a connector that is not selected is almost always a
+    # connector someone meant to select.
+    precondition {
+      condition     = length([for n in keys(var.service_resource_overrides) : n if !contains(local.fleet_service_names, n)]) == 0
+      error_message = "service_resource_overrides names connectors that are not selected: ${join(", ", [for n in keys(var.service_resource_overrides) : n if !contains(local.fleet_service_names, n)])}."
+    }
+  }
 }
 
 resource "terraform_data" "governance_enforce_requires_jti_store" {

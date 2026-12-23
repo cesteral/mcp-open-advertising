@@ -119,10 +119,15 @@ describe("fleet inventory", () => {
     // Terraform reads registry.json itself, keeps stable servers, and fails on
     // a missing or unknown status rather than dropping the server.
     const main = readFileSync(join(ROOT, "terraform/main.tf"), "utf8");
-    const expr = main.match(/^\s*fleet_service_names = (.+)$/m)?.[1] ?? "";
+    const expr = main.match(/^\s*stable_service_names = (.+)$/m)?.[1] ?? "";
     expect(expr).toContain("registry.json");
     expect(expr).toContain('s.status == "stable"');
     expect(expr).not.toContain("try(");
+    // The services actually planned are that list, or the explicit
+    // connector_selection filtered by it (never a list of its own).
+    expect(main).toMatch(
+      /^\s*fleet_service_names = var\.connector_selection == null \? local\.stable_service_names : .*contains\(local\.stable_service_names, n\)/m
+    );
   });
 
   it("registry port and tool_prefix must agree with the code", () => {

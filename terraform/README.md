@@ -56,10 +56,10 @@ Created only when `enable_fleet_lb = true`. A global external Application Load B
 
 ## Environments
 
-| Environment | Project ID              | State Bucket                            | Key Differences                                             |
-| ----------- | ----------------------- | --------------------------------------- | ----------------------------------------------------------- |
-| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Scale-to-zero, debug logging                                |
-| **prod**    | `YOUR_GCP_PROJECT_PROD` | `YOUR_GCP_PROJECT_PROD-terraform-state` | One warm instance, always-allocated CPU, 2 vCPU, 1Gi memory |
+| Environment | Project ID              | State Bucket                            | Key Differences                                                                                                                           |
+| ----------- | ----------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Every stable connector, scale-to-zero, debug logging                                                                                      |
+| **prod**    | `YOUR_GCP_PROJECT_PROD` | `YOUR_GCP_PROJECT_PROD-terraform-state` | Only the connectors in `connector_selection`, scale-to-zero, request-based CPU, 1 vCPU, 512Mi; warm instances only by a recorded override |
 
 ## Common Operations
 
@@ -82,6 +82,20 @@ terraform init -backend-config=backend-dev.conf
 # 3. Review and apply
 terraform plan -var-file=dev.tfvars -out=tfplan   # mcp_images in the tfvars, or -var-file=<images>.tfvars.json
 terraform apply tfplan
+```
+
+### Choosing which connectors an environment runs
+
+`connector_selection` (variables.tf) lists the connectors that get a Cloud Run service, monitoring and a load-balancer route. `null` (the default, and what development uses) means every stable server in `registry.json`, with exactly the resource addresses it had before the variable existed. Production must set it: the plan refuses `null` for `environment = "prod"`, and `[]` provisions no connector. An unknown name, a duplicate, or a `service_resource_overrides` entry for an unselected connector is refused by a precondition, never silently dropped. `scripts/deploy.sh` reads the same line from `<env>.tfvars` (`node scripts/fleet.mjs selected <tfvars>`), so it builds, pins and health-checks exactly what Terraform plans. A connector that is not selected has no service: nothing can execute through it.
+
+Cloud Run services carry `prevent_destroy`, so taking a deployed connector out of the list is **refused at plan time**, not applied. That is deliberate (see [on-demand-production.md](../docs/architecture/on-demand-production.md)); retiring a connector is a reviewed change that the owner approves.
+
+### Local tests (no cloud access)
+
+```bash
+terraform init -backend=false
+terraform test                                   # tests/connector_selection.tftest.hcl, mocked google provider (Terraform >= 1.7)
+scripts/check/terraform-selection-removal.sh      # dropping a deployed connector must be refused
 ```
 
 ### Switching environments

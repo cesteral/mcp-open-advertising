@@ -1,0 +1,111 @@
+# On-demand production connectors: assessment
+
+Production provisions only the connectors a deployment needs; development keeps the whole fleet.
+Nothing here provisions, applies, deploys or changes cloud configuration; it describes code and how to check it.
+
+What changed in the repository:
+
+| Ruling                            | Change                                                                                                                                                                                                                    |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Explicit connector selection      | `connector_selection` (terraform/variables.tf). `null` = every stable server (development, addresses unchanged). Production must set a list; `[]` provisions none.                                                        |
+| Unselected means unavailable      | No Cloud Run service exists, so nothing executes through it. How the application shows it is a plan, not code: [below](#unselected-connectors-in-the-application-plan-only).                                              |
+| No unintended destroy             | `prevent_destroy` on the Cloud Run service, an unknown name is refused (not dropped), overrides for unselected names are refused. Proven locally: [Proof](#proof-that-nothing-is-destroyed).                              |
+| Scale-to-zero defaults            | `prod.tfvars.example`: min 0, 1 vCPU, 512Mi, request-based CPU, startup CPU boost; per-connector `service_resource_overrides` now also carries `cpu_always_allocated`. Max instances stays 1 (`fleet_max_instances_cap`). |
+| Load balancer, VPC connector, NAT | Unchanged: off. No new fixed resource.                                                                                                                                                                                    |
+
+## Proof that nothing is destroyed
+
+No cloud access is needed, because the google provider is mocked (`terraform test`, Terraform >= 1.7).
+
+1. **Dev addresses do not move.** The same apply was run against `main` and against this branch with
+   the development inputs and `connector_selection` unset. The 288 resource addresses on `main` are
+   all present and unchanged; the branch adds exactly one, `terraform_data.connector_selection_valid`,
+   which has no cloud effect. `terraform/tests/connector_selection.tftest.hcl` keeps the 13 `for_each` keys pinned.
+2. **Removing a deployed connector is refused.** `scripts/check/terraform-selection-removal.sh` applies the
+   whole fleet to the mock, then plans with `meta-mcp` dropped. Terraform stops with "Instance cannot be
+   destroyed" and names `module.mcp_service["meta-mcp"]`'s Cloud Run service. (Its service account and secrets
+   already carried `prevent_destroy`, so a removal was already refused before this change; the service itself
+   was the gap.)
+3. **Mistakes fail loudly.** A production plan with `connector_selection = null`, a typo (`metta-mcp`), a
+   duplicate, or an override for an unselected connector is refused by a precondition. A typo is never
+   quietly dropped, because dropping it would plan a destroy.
+
+What the mock cannot show: the live API's view of an in-place update. The first plan against the real dev
+project should be read for one extra `terraform_data` and no change to any service
+(`./scripts/deploy.sh dev --plan-only`), because `startup_cpu_boost` is new on the service
+(default `false`, which is the provider default).
+
+**Retiring a connector** is a deliberate act: a reviewed change that takes the name out of the selection
+_and_ adds a `removed { from = module.mcp_service["x"] ... }` block with `destroy = true` after the owner
+approves the decommission, or removes `prevent_destroy` in the same PR. Never `-target` or `state rm` to get
+past the refusal.
+
+## Scale to zero: what each concern needs
+
+**Cold start.** Measured locally (this sandbox, `node dist/index.js`, no OTel exporters, no network): 0.5-0.75 s from process
+start to a healthy `/health` for twelve connectors, 1.2 s for `dbm-mcp` (the `googleapis` bundles). On Cloud Run add image pull,
+sandbox start, the Firestore reachability check under `enforce`, OTel exporter setup and, on the first request, the upstream
+`validate()` call. Expect low single-digit seconds; this is an **estimate, not a measurement**. Measure it on dev with
+the commands in [Checks you run](#checks-you-run). A caller's timeout must exceed a cold start; a person watching sees it.
+
+**Session recovery.** Two eras share one endpoint ([stateless-serving.md](stateless-serving.md)).
+
+- A 2026-07-28 client is stateless: services are keyed by credential fingerprint and rebuilt on demand. Scale to zero costs only latency.
+- A 2025-era client holds a session in memory on one instance. After scale-in the connector answers 404 "session not found";
+  a client that re-initialises and re-sends once is safe even for a governed write, because the session lookup precedes tool dispatch, so the tool never ran. A client that does not
+  re-initialise stays broken until it reconnects. **Any third-party client of a production connector needs that behaviour**; say so in onboarding.
+- Report CSV handles (`report-csv://`) live in memory; with `REPORT_SPILL_BUCKET` unset a handle does not survive scale-in. Leave spill off only if a lost handle is acceptable, otherwise enable the 1-day spill bucket (pennies).
+
+**Replay protection.** The Firestore jti store is the only cross-instance state and survives scale to zero. The posture does not depend on instance count: `enforce` still refuses to boot without it. It does need Firestore reachable at boot, adding one round trip to a cold start.
+
+**Concurrent customers.** `max_instances = 1` stays: one instance per connector serves every customer at concurrency 80. Node is single-threaded,
+the connectors are I/O-bound (upstream API waits) and idle RSS is 125-200 MB, so one vCPU/512Mi suits a small deployment.
+**CPU and memory under real concurrency are unmeasured**; load-test one connector on dev before sizing.
+Account isolation does not change: sessions and upstream clients are keyed by credential, and per-instance state is a cache.
+
+**Background and scheduled work.** The connectors have none that must run between requests: only unref'd timers (rate-limiter cleanup, session sweep,
+a 5 s interaction-log flush in `gcs` mode, a 60 s OTel metric export). Under request-based CPU these are throttled between requests, so the last
+interval of metrics and (in `gcs` log mode) buffered interaction records can be delayed to the next request or to the SIGTERM shutdown, which flushes both
+(`server-bootstrap.ts`, 7 s drain inside Cloud Run's 10 s). A crash or OOM loses them either way.
+The in-process rate limiter resets at each cold start; upstream quota protection that must survive restarts is the TikTok Firestore quota store (`enable_tiktok_app_quota_store`).
+
+**Do probes or scheduled requests prevent scale to zero?** Container probes (startup 10 s, liveness 30 s) are run by the platform on a running
+instance and are not requests; the design assumes they do not hold an instance open. The uptime checks request `/health` anonymously and, with
+`allow_unauthenticated = false`, are answered 403 by IAM before the container (the page for Cloud Run billing says IAM-denied requests are not billed). **That an
+IAM-denied request starts no instance is expected but not documented where I could read it** . If anyone sets `allow_unauthenticated = true`, a 200 check every 15 minutes
+from six regions would keep every connector awake and the monitoring module would then expect 200: the production example pins false. `deploy.sh`'s health gate and any smoke test do wake services; that is intended.
+Verify with the instance-count check below.
+
+**Can connectors become stateless?** For modern-era clients they already are. Remaining state: (1) 2025-era sessions, (2) report-CSV handles, (3) the rate limiter, (4) upstream OAuth tokens cached in memory
+(re-fetched after a cold start, one extra upstream call). Lifting `max_instances = 1` needs (1) and (2) solved or every client on the modern era and spill on; that is #243's exit condition and is not changed here.
+
+**Warm instances.** Warm a connector (`min_instances = 1` in `service_resource_overrides`) only where measured first-call latency justifies it, and say why in the tfvars comment. `startup_cpu_boost` is the cheaper first step. A warm connector with CPU always allocated is billed for every second of the month, which is why that is no longer the default.
+
+**Defaults I would not force.** Request-based CPU is safe for every connector _as written_. Two things argue for a per-connector override rather than a fleet default:
+`dbm-mcp` (idle 200 MB, large report downloads: give it `memory_limit = "1Gi"` if its measured peak needs it) and any connector a customer drives with
+streaming or long upstream waits (CPU is billed per active request second, not per instance, so long calls cost more but still work). No default in this PR is unsafe for execution: writes use their own time budget and are not retried.
+
+## Checks you run
+
+All read-only. Replace `$DEV` and `$PROD` with the project ids.
+
+```bash
+# What exists and what it costs to leave there
+gcloud run services list --project $DEV --region europe-west2 --format='table(name,metadata.annotations["run.googleapis.com/minScale"],spec.template.spec.containers[0].resources.limits)'
+gcloud run services list --project $PROD --region europe-west2          # expected: none yet
+gcloud services list --enabled --project $PROD --format='value(config.name)'
+gcloud compute addresses list --project $DEV                              # reserved / unused addresses
+gcloud compute forwarding-rules list --project $DEV                       # load balancer rules
+gcloud compute routers list --project $DEV                                # NAT
+gcloud compute networks vpc-access connectors list --region europe-west2 --project $DEV
+gcloud artifacts docker images list europe-west2-docker.pkg.dev/$DEV/cesteral --include-tags --format='value(package,tags)' | wc -l
+gcloud secrets list --project $DEV --format='value(name)' | wc -l
+gcloud firestore databases list --project $DEV
+gcloud billing budgets list --billing-account <id>
+
+# Does anything keep a connector awake? Instance count for one connector over 24 h (needs the monitoring API)
+gcloud monitoring time-series list --project $DEV --filter='metric.type="run.googleapis.com/container/instance_count" AND resource.labels.service_name="meta-mcp"' --interval-start-time=$(date -u -d '-24 hours' +%FT%TZ) --interval-end-time=$(date -u +%FT%TZ)
+
+# Cold start: time the first authenticated call after 20 idle minutes
+curl -s -o /dev/null -w '%{time_total}s\n' -H "Authorization: Bearer $(gcloud auth print-identity-token)" https://<service-url>/health
+```
