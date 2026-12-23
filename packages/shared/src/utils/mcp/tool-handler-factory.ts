@@ -69,6 +69,8 @@ import {
   ACCOUNT_LISTING_TOOLS,
   assertAccountAllowed,
   parseAllowedAccountsMeta,
+  assertAllowlistEnforceable,
+  assertNoUndeclaredAccountKeys,
   resolveAllowedAccounts,
   isAccountFreeTool,
 } from "./assert-account-scope.js";
@@ -1122,6 +1124,15 @@ export function registerToolsFromDefinitions(opts: RegisterToolsOptions): void {
             // Account-listing tools are exempt: they run before an account is chosen.
             if (!ACCOUNT_LISTING_TOOLS.has(tool.name)) {
               assertAccountAllowed(undefined, "account");
+              const rawForScope = getRawToolArgs() ?? args;
+              assertAllowlistEnforceable(tool.name, rawForScope);
+              assertNoUndeclaredAccountKeys(
+                tool.name,
+                collectScopedIdentifiers(rawForScope)
+                  .map((i) => i.path)
+                  .filter((p) => !p.endsWith("partnerId")),
+                collectScopedIdentifiers(validatedInput).map((i) => i.path)
+              );
               for (const identifier of collectScopedIdentifiers(validatedInput)) {
                 if (identifier.path.endsWith("partnerId")) continue;
                 assertAccountAllowed(identifier.value, identifier.path);

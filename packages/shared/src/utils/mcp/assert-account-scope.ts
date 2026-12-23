@@ -36,6 +36,76 @@ export const ACCOUNT_LISTING_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Tools that cannot be tied to one account from their input, so an account
+ * allowlist cannot be applied to them: raw GraphQL and bid-list calls name an
+ * account only inside a query string or a free-form body (or not at all), and
+ * TTD's report-schedule listing spans every advertiser under the partner. While
+ * the connection carries an allowlist they are unavailable: refused before any
+ * upstream request. With no allowlist they run as before. A tool of this kind
+ * is added here. Runtime only: no definition changes, so no `definitionHash`
+ * moves.
+ */
+export const ALLOWLIST_UNENFORCEABLE_TOOLS: ReadonlySet<string> = new Set([
+  "ttd_graphql_query",
+  "ttd_graphql_query_bulk",
+  "ttd_graphql_mutation_bulk",
+  "ttd_manage_bid_list",
+  "ttd_bulk_manage_bid_lists",
+  "ttd_list_report_schedules",
+]);
+
+/**
+ * Tools that cannot be tied to one account only when a given argument is
+ * present: the value names a record whose owning account the call does not
+ * state. Tool name to that argument. Unavailable under an allowlist in that case.
+ */
+export const ALLOWLIST_UNENFORCEABLE_WITH_ARGUMENT: Readonly<Record<string, string>> = {
+  ttd_manage_seed: "seedId",
+};
+
+/**
+ * Refuse a tool that cannot be tied to an allowed account, when the connection
+ * carries an allowlist. Header absent: no restriction. Raised before any
+ * upstream request.
+ *
+ * @param args the arguments as sent
+ */
+export function assertAllowlistEnforceable(toolName: string, args?: unknown): void {
+  if (currentAllowedAccounts() === undefined) return;
+  const argument = ALLOWLIST_UNENFORCEABLE_WITH_ARGUMENT[toolName];
+  const present =
+    argument !== undefined &&
+    args !== null &&
+    typeof args === "object" &&
+    (args as Record<string, unknown>)[argument] !== undefined;
+  if (!ALLOWLIST_UNENFORCEABLE_TOOLS.has(toolName) && !present) return;
+  refuse(
+    `${toolName}${present ? ` with ${argument}` : ""} cannot be tied to an account on this connection's allowlist (${ALLOWED_ACCOUNTS_HEADER} / ${ALLOWED_ACCOUNTS_META_KEY}), so it is unavailable while the connection is restricted to specific accounts. Nothing was sent.`
+  );
+}
+
+/**
+ * Refuse a call that names an account key the tool does not declare, when the
+ * connection carries an allowlist. Header absent: no restriction.
+ *
+ * @param rawPaths    account-key paths in the arguments as sent
+ * @param parsedPaths account-key paths left after the schema parse
+ */
+export function assertNoUndeclaredAccountKeys(
+  toolName: string,
+  rawPaths: readonly string[],
+  parsedPaths: readonly string[]
+): void {
+  if (currentAllowedAccounts() === undefined) return;
+  const declared = new Set(parsedPaths);
+  const undeclared = rawPaths.filter((p) => !declared.has(p));
+  if (undeclared.length === 0) return;
+  refuse(
+    `${toolName} does not declare ${undeclared.join(", ")}. A restricted connection refuses an argument the tool does not declare. Nothing was sent.`
+  );
+}
+
+/**
  * The tools an account-unbound session (opened without the account header,
  * #447/#453) may run: the account-listing tools above, and each server's
  * `*_search_tools` (it reads only the server's own registry). One list serves
