@@ -30,6 +30,7 @@ import {
 } from "./write-outcome.js";
 import type { BulkRowOutcome } from "@cesteral/shared";
 import { isReadOnlyGraphqlDocument } from "../../mcp-server/tools/utils/graphql-document.js";
+import { assertPlainFieldList } from "../../mcp-server/tools/utils/bid-list-selection.js";
 import type {
   TtdAdvertiser,
   TtdCampaign,
@@ -891,6 +892,7 @@ export class TtdService {
     context?: RequestContext,
     selection = "id name"
   ): Promise<unknown> {
+    assertPlainFieldList(selection);
     const query = `mutation BidListCreate($input: BidListCreateInput!) {
       bidListCreate(input: $input) {
         data { ${selection} }
@@ -907,6 +909,7 @@ export class TtdService {
     context?: RequestContext,
     selection = "id name"
   ): Promise<unknown> {
+    assertPlainFieldList(selection);
     const query = `query BidListGet($id: ID!) {
       bidList(id: $id) { ${selection} }
     }`;
@@ -924,6 +927,7 @@ export class TtdService {
     context?: RequestContext,
     selection = "id name"
   ): Promise<unknown> {
+    assertPlainFieldList(selection);
     const query = `mutation BidListUpdate($input: BidListUpdateInput!) {
       bidListUpdate(input: $input) {
         data { ${selection} }
@@ -943,6 +947,7 @@ export class TtdService {
     context?: RequestContext,
     selection = "id name"
   ): Promise<unknown> {
+    assertPlainFieldList(selection);
     const query = `mutation BidListSet($input: BidListSetInput!) {
       bidListSet(input: $input) {
         data { ${selection} }
