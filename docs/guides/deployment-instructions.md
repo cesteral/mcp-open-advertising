@@ -81,16 +81,18 @@ The decision-token and `requestState` secrets are not created by this script; se
 ## Step 4: Build & Deploy
 
 ```bash
-./scripts/deploy.sh <dev|prod> [--skip-build [--image-tag <sha>]] [--plan-only]
+./scripts/deploy.sh <dev|prod> [--plan-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]
 ```
 
 **Flags:**
 
-| Flag           | Effect                                                                                                                                                               |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--skip-build` | Skip Docker build/push; deploy existing images tagged with the current commit SHA (or `--image-tag <sha>`). Stops if any service lacks that tag; never uses `latest` |
-| `--image-tag`  | With `--skip-build`: the tag to pin every service to                                                                                                                 |
-| `--plan-only`  | Run Terraform plan only — shows what would change without applying                                                                                                   |
+| Flag              | Effect                                                                                                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--skip-build`    | Skip Docker build/push; deploy existing images tagged with the current commit SHA (or `--image-tag <sha>`). Stops if any service lacks that tag; never uses `latest`    |
+| `--image-tag`     | With `--skip-build`: the tag to pin every service to                                                                                                                    |
+| `--plan-only`     | Preflight: checks the images exist, plans, and changes nothing (no build or push, no import, no apply, no state lock, no gcloud project switch). Writes a deploy record |
+| `--source-ref`    | Build from that git ref in a temporary worktree, so the tooling can be newer than the code shipped                                                                      |
+| `--rollback-from` | Redeploy the previous images named in a deploy record                                                                                                                   |
 
 **What it does:**
 

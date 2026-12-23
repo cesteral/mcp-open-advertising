@@ -1,147 +1,172 @@
 # Runbook: roll the hosted connector fleet to a release
 
-Use this to move the Cloud Run fleet to a tagged release (first use: `v1.23.0`). It
-prepares the rollout and changes nothing by itself. Every command is run by the person
-who owns the deploy, under their own credentials.
+Use this to move the Cloud Run fleet to a tagged release. It prepares the rollout and
+changes nothing by itself. Every command is run by the person who owns the deploy,
+under their own credentials. Nothing here authorises a deploy, a secret change, a
+release publication or a live advertising write.
 
-The fleet is the stable servers in `registry.json`. `scripts/deploy.sh` builds,
-pushes and applies Terraform for all of them in one run, and rolls a service back to
-its previous revision when its health check fails.
+**Decision recorded (owner, 23 Dec 2026): the app calls the Cloud Run services
+directly. The fleet load balancer stays off.** The services keep their `run.app` URLs
+through a rollout. See [Verify: Cloud Run direct](#5-verify-cloud-run-direct).
 
-## 1. Choose the commit: the release tag, not `main`
+## 1. Choose the release, and separate the code from the tooling
 
-A release tag is what npm published and what the release manifests describe. Each
-governed tool's `definitionHash` in those manifests is the value a downstream
-consumer compares against. Images built from a later commit can carry different
-hashes for the same tool names.
+Two things are chosen separately:
 
-- `v1.23.0` is commit `3ec83c7` (19 Dec 2026).
-- `main` is ahead of it, including changes to
-  `scripts/lib/tool-definition-hashes.snapshot.json`. Re-check with
-  `git diff v1.23.0 origin/main --stat -- scripts/lib/tool-definition-hashes.snapshot.json`.
+- **Build source:** the commit whose code is shipped (`--source-ref`). A release tag,
+  because a tag is what npm published and what the release manifests describe. Each
+  governed tool's `definitionHash` in those manifests is the value a downstream
+  consumer compares against.
+- **Tooling:** `scripts/deploy.sh` and `terraform/`, from the checkout you run them in.
 
-Build from the tag. To ship what is on `main`, cut a new release first (`v1.23.1` or
-later) and build from that tag instead. Do not build `main` and call it `v1.23.0`.
+They need not be the same commit. `v1.23.0` predates the preflight, digest pinning and
+`--source-ref`, so the tooling must come from a newer checkout (this repository's `main`
+once the change is merged). Do **not** `git switch` to the tag to deploy: that brings
+back the old script, whose `--skip-build` pinned `:latest`.
 
 ```bash
-git fetch origin tag v1.23.0
-git switch --detach v1.23.0
-SHA=$(git rev-parse --short HEAD)   # 3ec83c7: the tag every image gets
+git switch main && git pull --ff-only          # the tooling
+git fetch origin tag v1.23.0                   # the code to ship
 ```
 
-## 2. Before touching anything
+Which release to ship is an open owner decision. Hash movement from `v1.23.0` to `main`
+is 19 tool hashes, 12 of them governed write tools in four connectors:
 
-1. **Check what is running now.** Read each service's image so the rollback target is
-   written down:
+|                              | `v1.23.0`                                                                    | next release (`v1.23.1` or later)                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Matches the app's pinned set | Yes: all 163 admitted hashes equal the tag's                                 | No, until the app pins and re-bakes the new versions                                                             |
+| Includes later fixes         | No (id forms, payload targets, msads reads, per-row values, report clean-up) | Yes                                                                                                              |
+| Needs                        | Nothing published                                                            | Version bumps (none made yet), a release tag, npm publish, then the app's pin bump and `generate:blessed-hashes` |
+| Order if the app is behind   | n/a                                                                          | App first, connectors second. The other way round makes the 12 changed write tools read as `drifted` in the app  |
 
-   ```bash
-   gcloud run services list --region europe-west2 --project "$PROJECT_ID" \
-     --format='table(metadata.name, spec.template.spec.containers[0].image)'
-   ```
+## 2. Preflight (changes nothing)
 
-2. **Refresh the drift-check secret** if the daily check is reporting "could not
-   check" (see [below](#refresh-the-drift-check-secret)). A rollout is easier to
-   judge when the check is working.
-3. **Run a plan first**, and read it:
+Set the project for this shell only, then:
 
-   ```bash
-   export GCP_PROJECT_DEV="$PROJECT_ID"
-   ./scripts/deploy.sh dev --plan-only
-   ```
+```bash
+export GCP_PROJECT_DEV="<project id>"
+./scripts/deploy.sh dev --plan-only --source-ref v1.23.0
+```
 
-   Expect each service's image to change and nothing else. A plan that creates or
-   destroys anything else means `dev.tfvars` does not match the applied state: stop
-   and find out why before applying.
+`--plan-only` is a preflight. It does not build or push an image, does not touch
+docker's config, does not change `gcloud`'s active project (the project is passed to
+this process only), does not import or modify Terraform state, takes no state lock
+(`-lock=false`), applies nothing, deploys no revision and modifies no secret. Tests in
+`scripts/lib/deploy-image-pin.test.mjs` pin each of those. Its only writes are the local
+deploy record and Terraform's local `.terraform` directory.
 
-4. **Terraform and the load balancer.** If the load balancer is switched off and its
-   reserved address sits outside state, a full plan is correct only when
-   `dev.tfvars` has `enable_fleet_lb = false`. Do not use `-target` with
-   `deploy.sh`; it does not pass one.
+What it needs and does:
+
+- The images must already exist under the source commit's 7-character SHA tag (or
+  `--image-tag`). It stops before Terraform, naming the services, if one is missing. On
+  a first deploy nothing exists yet, so run a plain `terraform plan` by hand.
+- It resolves every tag to a digest and pins the plan to the digests.
+- It reads what each service runs now, and writes both to
+  `deploy-records/dev-<tag>-preflight-<time>.json` (gitignored). Keep that file.
+
+Read the plan. Expect each service's image to change. Anything else needs an
+explanation before an apply. The Terraform in the tooling checkout is newer than the
+tag's: it carries a Firestore quota store for TikTok (off unless
+`enable_tiktok_app_quota_store`) and the decision-token posture defaults (`enforce` plus
+a Firestore jti store). **`dev.tfvars` must pin `governance_token_mode`,
+`enable_governance_jti_store` and `enable_fleet_lb = false` to match the applied state,
+or the plan creates the load balancer and a jti store (78 creates in the dev drift
+check before it was pinned).** A plan that creates the load balancer contradicts the
+decision above. Stop and fix the tfvars.
 
 ## 3. Build, push, deploy
 
-From the tag checkout, with a clean tree:
+Only when the owner has authorised the deploy. From the tooling checkout, with a clean
+tree:
 
 ```bash
-./scripts/deploy.sh dev          # builds linux/amd64, pushes :$SHA, plans, applies
+./scripts/deploy.sh dev --source-ref v1.23.0
 ```
 
-On an Apple Silicon machine the amd64 build runs under emulation and is slow. The
-build is serial. The script pushes the SHA tag only; it no longer pushes `latest`.
+It checks `v1.23.0` out into a throwaway git worktree, builds `linux/amd64` there, tags
+each image with that commit's SHA only (never `latest`), pushes, resolves the digest of
+what was pushed, pins Terraform to digests, applies, health-checks every service and
+rolls a failing service back to its previous revision. The worktree is removed on exit.
+A production build from the checkout (no `--source-ref`) refuses a dirty tree.
 
-A production build refuses a tree with uncommitted changes, because the SHA tag
-would not match that commit.
-
-To redeploy images that are already pushed (a retry after a failed apply, or a
-rollback to an older build), name them. `--skip-build` stops before Terraform if any
-service lacks the tag, and refuses `latest` and `<env>-latest`:
+To redeploy images that are already pushed (a retry after a failed apply), name them:
 
 ```bash
-./scripts/deploy.sh dev --skip-build --image-tag 3ec83c7
+./scripts/deploy.sh dev --skip-build --image-tag <sha>
 ```
 
-Why this matters: Cloud Build pushes `:<sha>` and `:<env>-latest`, never `:latest`.
-`--skip-build` used to pin `:latest`, which only an earlier full `deploy.sh` build had
-pushed. A skip-build deploy therefore re-deployed whatever that last build left
-there, and the fleet stayed on a 24 Nov image.
+Both refuse `latest` and `<env>-latest`. Why: Cloud Build pushes `:<sha>` and
+`:<env>-latest`, never `:latest`. `--skip-build` used to pin `:latest`, which only an
+earlier full `deploy.sh` build had pushed, so a skip-build deploy re-deployed whatever
+that build left there, and the fleet stayed on a 24 Nov image.
 
-## 4. Verify
+## 4. Records and rollback
+
+Every run writes `deploy-records/<env>-<tag>-<mode>-<time>.json`:
+
+- `images`: the digest each service was pinned to.
+- `previous`: the image each service ran before, and its digest where it could be
+  resolved. A service whose previous image has no resolvable digest cannot be rolled
+  back by the script.
+- `status`: `planned`, `applied`, or `applied-health-check-failed`.
+
+Run the preflight before the deploy and keep its record: its `previous` block is the
+rollback target. Keep the deploy's record too.
+
+Roll back every service to the images in a record:
 
 ```bash
-./scripts/smoke-test.sh dev
+./scripts/deploy.sh dev --plan-only --rollback-from deploy-records/<preflight record>.json
+./scripts/deploy.sh dev --rollback-from deploy-records/<preflight record>.json
 ```
 
-Then check each service reports the release, using your own identity token (the
-fleet is IAM-locked, so an anonymous request returns 403, which is expected):
-
-```bash
-TOKEN=$(gcloud auth print-identity-token)
-for s in $(node scripts/fleet.mjs deployable); do
-  url=$(gcloud run services describe "$s" --region europe-west2 --format='value(status.url)')
-  printf '%s ' "$s"
-  curl -s -H "Authorization: Bearer $TOKEN" "$url/.well-known/mcp/server-card.json" \
-    | jq -c '{version}'
-done
-```
-
-Also confirm the running image of each service is `:$SHA` (the command in step 2).
-The governed tools' hashes can be compared with the release manifests; see
-[release-attestation.md](../architecture/release-attestation.md).
-
-A service that fails its health check is rolled back to the previous revision by
-the script, and the run exits non-zero. Read which services it names before
-retrying.
-
-## 5. Roll back
-
-Either redeploy the previous tag you wrote down in step 2:
-
-```bash
-./scripts/deploy.sh dev --skip-build --image-tag <previous-sha>
-```
-
-or move traffic back to the previous revision of one service:
+It stops if the record names no previous digest for a service, or if an image is no
+longer in the registry. To move one service's traffic only:
 
 ```bash
 gcloud run services update-traffic <service> --region europe-west2 \
   --to-revisions=<previous-revision>=100
 ```
 
-Terraform will report the traffic move as drift on the next plan; redeploy the
-tag afterwards so state and reality agree. The registry deletes untagged images after a week
-and keeps tagged ones, so a previous release's SHA tag stays available.
+Terraform reports that as drift on the next plan; redeploy afterwards so state and
+reality agree. The registry deletes untagged images after a week and keeps tagged ones.
+
+## 5. Verify: Cloud Run direct
+
+These are read-only. They prove the path the app uses after the switch: IAM-locked
+`run.app` URLs, called with a Google ID token whose audience is that URL.
+
+| Check                      | How                                                                                                                     | Pass when                                                                                                                                                              |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image is what was recorded | `gcloud run services describe <svc> --region europe-west2 --format='value(spec.template.spec.containers[0].image)'`     | equals `images.<svc>.digestRef` in the deploy record                                                                                                                   |
+| IAM authentication         | anonymous `curl -s -o /dev/null -w '%{http_code}' $URL/health`                                                          | `403` (the lock holds; `200` means `allow_unauthenticated` is on)                                                                                                      |
+| Authenticated health       | the same with `-H "Authorization: Bearer $(gcloud auth print-identity-token)"` (your account needs `roles/run.invoker`) | `200`                                                                                                                                                                  |
+| Invoker list               | `gcloud run services get-iam-policy <svc> --region europe-west2`                                                        | only the app's invoker service account (and the people who deploy) hold `roles/run.invoker`; no `allUsers`                                                             |
+| Audience                   | the app mints the ID token with `aud` = the origin it calls; a direct `run.app` URL is its own audience                 | `custom_audiences` is empty while the load balancer is off (`enable_fleet_lb = false`), so no custom audience is needed                                                |
+| Allowed origins            | the app's `FLEET_INVOKER_ALLOWED_ORIGINS` lists every `run.app` origin it calls                                         | each URL from `gcloud run services describe <svc> --format='value(status.url)'` is listed; an unlisted origin gets no token and Cloud Run answers `403`                |
+| Deployment identity        | read `GET $URL/.well-known/mcp/server-card.json` with the ID token and look for a `deployment` block                    | see below                                                                                                                                                              |
+| Environment separation     | the project in each URL's service, against the project the app's Production override should call                        | every URL the override names belongs to the intended project. The fleet runs in the project named by `GCP_PROJECT_DEV`; confirm that is the one Production should call |
+| Governed read              | through the app on the deployed build: a manual tools refresh, then one governed read (a campaign or account list)      | returns data. Writes stay blocked                                                                                                                                      |
+
+**Deployment identity.** A connector serves a `deployment` block (a Google-signed
+identity token, its service account, revision and image digest) only when
+`DEPLOYMENT_IDENTITY_AUDIENCE` is set on the service. **This repository's Terraform does
+not set it** (checked: no variable or environment entry names it). So today the card has
+no `deployment` block, and the app can bind a connector's identity only if its binding
+mode is `off`. If the app arms `shadow` or `enforce`, each service needs that variable
+set to its own `run.app` origin, character for character: a Terraform change that is not
+made here and needs the owner's decision.
 
 ## Refresh the drift-check secret
 
 The scheduled check (`.github/workflows/terraform-drift.yml`) plans with the tfvars
-stored in the `TF_VARS_<ENV>` secret. It refuses to run, and reports "could not
-check", when that secret does not pin settings whose defaults differ from what was
-applied (`governance_token_mode`, `enable_governance_jti_store`,
-`request_state_secret_name`, `enable_drift_check_reader`). The message names every
-missing variable.
+stored in the `TF_VARS_<ENV>` secret. It refuses to run, and reports "could not check",
+when that secret does not pin settings whose defaults differ from what was applied
+(`governance_token_mode`, `enable_governance_jti_store`, `request_state_secret_name`,
+`enable_drift_check_reader`). The message names every missing variable.
 
-The fix is to refresh the secret from the tfvars file that was last applied, not to
-edit the workflow:
+The fix is to refresh the secret from the tfvars file that was last applied, not to edit
+the workflow. This changes a repository secret, so it is the owner's step:
 
 ```bash
 # on the machine whose terraform/dev.tfvars is the one used for apply
@@ -150,10 +175,9 @@ gh secret set TF_VARS_DEV --repo cesteral/mcp-open-advertising < terraform/dev.t
 gh workflow run terraform-drift.yml --repo cesteral/mcp-open-advertising
 ```
 
-The first command must print all four; if one is missing, add it with the value that
-is applied (see `terraform output` and the live service environment) rather than the
-default. The secret is a whole file, so refresh it again after any later tfvars
-change.
+The first command must print all four; if one is missing, add it with the value that is
+applied (see `terraform output` and the live service environment) rather than the
+default. The secret is a whole file, so refresh it again after any later tfvars change.
 
 After a rollout the daily check will show each service's image as an update. That is
 tolerated and is not an alert.

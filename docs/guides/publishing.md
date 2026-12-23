@@ -43,7 +43,7 @@ The Docker publish is part of the deploy flow — there's no standalone "publish
 
 ```bash
 ./scripts/deploy.sh <dev|prod>            # builds + pushes + deploys
-./scripts/deploy.sh <dev|prod> --plan-only # builds + pushes, but only Terraform-plans
+./scripts/deploy.sh <dev|prod> --plan-only # preflight: builds and pushes nothing; checks the images exist and plans
 ```
 
 `cloudbuild.yaml` runs the build, scan and push half of this in Cloud Build. It deploys only with `_DEPLOY=true`, which needs a deploying service account (see [deployment-instructions.md](deployment-instructions.md)).

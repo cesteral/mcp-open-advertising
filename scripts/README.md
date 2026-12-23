@@ -27,12 +27,12 @@ See [adding-a-new-server.md](../docs/guides/adding-a-new-server.md).
 
 ### Deploy and operate (GCP)
 
-| Script                | Run it as                                                                    | What it does                                                                  |
-| --------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `init-gcp-project.sh` | `./scripts/init-gcp-project.sh <env>`                                        | One-time bootstrap of a GCP project. [Details](#1-init-gcp-projectsh).        |
-| `create-secrets.sh`   | `./scripts/create-secrets.sh <env>`                                          | Creates the Secret Manager entries. [Details](#2-create-secretssh).           |
-| `deploy.sh`           | `./scripts/deploy.sh <env> [--skip-build [--image-tag <sha>]] [--plan-only]` | Builds and pushes the images, then applies Terraform. [Details](#3-deploysh). |
-| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`                                        | For each stable server, checks `/health` and an MCP `ping` on `/mcp`.         |
+| Script                | Run it as                                                                                                                    | What it does                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `init-gcp-project.sh` | `./scripts/init-gcp-project.sh <env>`                                                                                        | One-time bootstrap of a GCP project. [Details](#1-init-gcp-projectsh).                             |
+| `create-secrets.sh`   | `./scripts/create-secrets.sh <env>`                                                                                          | Creates the Secret Manager entries. [Details](#2-create-secretssh).                                |
+| `deploy.sh`           | `./scripts/deploy.sh <env> [--plan-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]` | Builds and pushes the images, pins them by digest, then applies Terraform. [Details](#3-deploysh). |
+| `smoke-test.sh`       | `./scripts/smoke-test.sh <dev\|prod>`                                                                                        | For each stable server, checks `/health` and an MCP `ping` on `/mcp`.                              |
 
 Each takes `dev` or `prod` and reads the project ID from `GCP_PROJECT_DEV` or `GCP_PROJECT_PROD`.
 
@@ -185,7 +185,7 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 **Usage:**
 
 ```bash
-./scripts/deploy.sh <environment> [--skip-build [--image-tag <sha>]] [--plan-only]
+./scripts/deploy.sh <environment> [--plan-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]
 ```
 
 **Examples:**
@@ -224,7 +224,10 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 
 - `--skip-build`: Skip Docker build and push; deploy the images already in the registry under the current commit's SHA, or under `--image-tag`. Every service must have that tag or the run stops before Terraform. `latest` and `<env>-latest` are refused: they follow whichever push came last
 - `--image-tag <tag>`: With `--skip-build`, the tag to pin every service to (a git SHA as Cloud Build pushes it)
-- `--plan-only`: Only run `terraform plan`, don't apply changes
+- `--plan-only` (alias `--preflight`): a preflight that changes nothing. It builds and pushes no image, never changes gcloud's active project (the project reaches gcloud through this process's environment), runs no `terraform import` and no apply, and plans with `-lock=false`. It needs the images to exist (the commit's SHA tag, or `--image-tag`) and stops if one is missing. Its only writes are the local deploy record and terraform's local `.terraform`
+- `--source-ref <ref>`: Build from that ref in a temporary git worktree. The tag is that commit's 7-character SHA. Lets the tooling (this script, `terraform/`) come from a newer commit than the code shipped
+- `--rollback-from <record>`: Redeploy the previous images, by digest, that a deploy record lists
+- Every service is pinned to an image digest, never a tag. Each run writes `deploy-records/<env>-<tag>-<mode>-<time>.json` (gitignored): the digest of every service, the image it replaces (with its digest), and the outcome
 
 ## Deployment Workflow
 

@@ -105,3 +105,4 @@ packages/*/tests/live/last-run.json
 
 # Local Claude Code auto-memory (persists across sessions; not project code)
 .claude/projects/
+deploy-records/

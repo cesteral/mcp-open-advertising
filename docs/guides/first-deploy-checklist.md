@@ -86,7 +86,7 @@ services**, including the governance layer. Pick one:
 
 ```bash
 ./scripts/deploy.sh <env>            # build + push the images, then terraform
-./scripts/deploy.sh <env> --plan-only  # dry-run the terraform side
+./scripts/deploy.sh <env> --plan-only  # preflight: needs the images pushed already, changes nothing
 ```
 
 Notes on what the script now handles for you:

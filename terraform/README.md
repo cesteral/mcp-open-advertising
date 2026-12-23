@@ -102,7 +102,8 @@ terraform plan -var-file=prod.tfvars ...
 # or name them with --image-tag <sha>)
 ./scripts/deploy.sh dev --skip-build
 
-# Plan only (no apply)
+# Preflight: changes nothing (no build or push, no import, no apply, no lock,
+# gcloud's active project untouched). Needs the images to exist already.
 ./scripts/deploy.sh dev --plan-only
 ```
 
