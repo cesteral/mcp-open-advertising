@@ -87,7 +87,7 @@ All read-only. Replace `$DEV` and `$PROD` with the project ids.
 
 ```bash
 # What exists and what it costs to leave there
-gcloud run services list --project $DEV --region europe-west2 --format='table(name,metadata.annotations["run.googleapis.com/minScale"],spec.template.spec.containers[0].resources.limits)'
+gcloud run services list --project $DEV --region europe-west2 --format='table(name,spec.template.metadata.annotations["autoscaling.knative.dev/minScale"],spec.template.spec.containers[0].resources.limits)'
 gcloud run services list --project $PROD --region europe-west2          # expected: none yet
 gcloud services list --enabled --project $PROD --format='value(config.name)'
 gcloud compute addresses list --project $DEV                              # reserved / unused addresses
@@ -99,8 +99,12 @@ gcloud secrets list --project $DEV --format='value(name)' | wc -l
 gcloud firestore databases list --project $DEV
 gcloud billing budgets list --billing-account <id>
 
-# Does anything keep a connector awake? Instance count for one connector over 24 h (needs the monitoring API)
-gcloud monitoring time-series list --project $DEV --filter='metric.type="run.googleapis.com/container/instance_count" AND resource.labels.service_name="meta-mcp"' --interval-start-time=$(date -u -d '-24 hours' +%FT%TZ) --interval-end-time=$(date -u +%FT%TZ)
+# Does anything keep a connector awake? Instance count for one connector over 24 h: Metrics Explorer,
+# metric run.googleapis.com/container/instance_count, filter service_name = meta-mcp; or the REST API
+# (GNU date shown; on macOS use `date -u -v-24H +%FT%TZ`):
+curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" -G "https://monitoring.googleapis.com/v3/projects/$DEV/timeSeries" \
+  --data-urlencode 'filter=metric.type="run.googleapis.com/container/instance_count" AND resource.labels.service_name="meta-mcp"' \
+  --data-urlencode "interval.startTime=$(date -u -d '-24 hours' +%FT%TZ)" --data-urlencode "interval.endTime=$(date -u +%FT%TZ)"
 
 # Cold start: time the first authenticated call after 20 idle minutes
 curl -s -o /dev/null -w '%{time_total}s\n' -H "Authorization: Bearer $(gcloud auth print-identity-token)" https://<service-url>/health

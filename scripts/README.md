@@ -208,7 +208,7 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 
 **What it does:**
 
-- Builds `linux/amd64` Docker images for every stable server in `registry.json` (`node scripts/fleet.mjs deployable`) and pushes them to Artifact Registry, tagged with the git SHA only (a production build refuses an uncommitted tree)
+- Builds `linux/amd64` Docker images for every connector the environment runs: its tfvars' `connector_selection`, or every stable server in `registry.json` when unset (`node scripts/fleet.mjs selected <tfvars>`; `deployable` is the stable list) and pushes them to Artifact Registry, tagged with the git SHA only (a production build refuses an uncommitted tree)
 - Initializes Terraform with `backend-<env>.conf` and runs a plan with `<env>.tfvars`; a tfvars entry for an undeclared variable fails the run
 - Applies the plan (on `prod`, only after you confirm it)
 - Checks each service's `/health`, rolls a failing service back to its previous revision, and prints the deployment summary

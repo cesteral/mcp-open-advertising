@@ -63,6 +63,7 @@ grep -q 'module.mcp_service\["meta-mcp"\]' "$GUARDED" || fail "the refusal does 
 
 SERVICE="$(run_case tests-removal yes)"
 grep -q 'run "drop_one_connector"... fail' "$SERVICE" || fail "with only the service guard left, dropping meta-mcp was not refused"
+grep -q 'Instance cannot be destroyed' "$SERVICE" || fail "the service-only refusal is not a prevent_destroy refusal"
 grep -q 'meta-mcp"\]\.google_cloud_run_v2_service\.mcp_server' "$SERVICE" ||
   fail "the Cloud Run service's own guard did not refuse the removal"
 

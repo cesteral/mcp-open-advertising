@@ -92,19 +92,22 @@ Cloud Run services carry `prevent_destroy`, so taking a deployed connector out o
 
 ### Retiring a connector
 
-Taking a deployed connector out of `connector_selection` is refused at plan time on purpose (`prevent_destroy` on its Cloud Run service, service account and secrets). Retire one only after the owner approves the decommission, and record that approval in the PR:
+Taking a deployed connector out of `connector_selection` is refused at plan time on purpose (`prevent_destroy` on its Cloud Run service, runtime service account and secrets). Retire one only after the owner approves the decommission, and record that approval in the PR:
 
 1. `terraform state rm 'module.mcp_service["<name>"]'` (a state edit, no cloud effect), reviewed and run by the person who owns the deploy.
-2. Remove the name from `connector_selection`. The plan must now show no change for that connector.
-3. Delete its Cloud Run service by hand (`gcloud run services delete`), and its secrets and runtime service account only if the owner also wants them gone.
+2. Remove the name from `connector_selection`. Expect the plan to destroy that connector's monitoring only (its uptime check and its error-rate, latency and uptime alert policies, and its load-balancer route if the load balancer is on), and nothing else. Anything more is a reason to stop.
+3. Delete its Cloud Run service by hand (`gcloud run services delete`). Delete a secret or the runtime service account only if the owner also wants it gone **and no other connector maps it**: `cesteral-jwt-secret-key` is mapped into every connector and must never be deleted for one connector's retirement, or every other connector fails on its next start. `state rm` also leaves the connector's IAM bindings behind; remove them by hand if wanted.
+4. Re-selecting the connector later means `terraform import` of its existing service account, secrets and Cloud Run service before the first plan, because those names already exist.
 
 Never use `-target` or `state rm` to get past the refusal without that approval. (`removed { from = module.mcp_service["x"] }` is not valid Terraform: a `removed` block cannot name a module instance key.)
 
-**A first activation whose container fails to start.** The provider records the service as tainted, and `prevent_destroy` then refuses the replacement the next plan proposes. Fix the cause (a missing secret version, an unreachable Firestore under `enforce`), run `terraform untaint 'module.mcp_service["<name>"].module.mcp_server...'` as the error names it, and apply: the fix is then an in-place update. An image rollback is an in-place update and is not affected.
+**A first activation whose container fails to start.** The provider records the service as tainted, and `prevent_destroy` then refuses the replacement the next plan proposes. Fix the cause (a missing secret version, an unreachable Firestore under `enforce`), run `terraform untaint 'module.mcp_service["<name>"].google_cloud_run_v2_service.mcp_server'`, and apply: the fix is then an in-place update. An image rollback is an in-place update and is not affected.
 
 **Drift alert after this change.** The scheduled drift check treats any lone resource creation as unexpected. This change adds one resource with no cloud effect, `terraform_data.connector_selection_valid`, so the development drift check reports it until development is next applied by its owner.
 
 ### Local tests (no cloud access)
+
+These are run by hand for now; they are not wired into CI (the tftest files name the 13 connectors, so update them when `pnpm promote:server` adds one).
 
 ```bash
 terraform init -backend=false
@@ -213,7 +216,7 @@ Every fleet service runs with `max_instances = 1` (`local.fleet_max_instances_ca
 
 - **Lock file**: `.terraform.lock.hcl` is committed to version control for reproducible provider versions
 - **Provider version**: Pinned to `~> 5.45` for stability
-- **prevent_destroy**: Critical resources (service accounts, secrets, VPC) have `prevent_destroy` lifecycle rules
+- **prevent_destroy**: Critical resources (Cloud Run services, service accounts, secrets, VPC) have `prevent_destroy` lifecycle rules
 - **State moves**: `moved.tf` records the move from the 13 original per-server module blocks to `module.mcp_service["<package>"]`; a server added later needs no entry
 - **State locking**: GCS backend provides automatic state locking via object generation numbers
 - **Monitoring URLs**: Service URLs for uptime checks are derived dynamically from Cloud Run module outputs

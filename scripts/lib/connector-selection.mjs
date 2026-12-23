@@ -11,13 +11,31 @@
 //
 // Plain node, no dependencies: scripts/fleet.mjs imports it before `pnpm install`.
 
-/** Strip `#`, `//` and block comments, which HCL allows outside strings (package names hold none). */
+/**
+ * Strip `#`, `//` and block comments, which HCL allows outside strings. String-aware, so a `#`, `//` or
+ * `/*` inside a quoted value is kept, and CRLF line endings are normalised first.
+ */
 function stripComments(text) {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .split("\n")
-    .map((line) => line.replace(/(#|\/\/).*$/, ""))
-    .join("\n");
+  const src = text.replace(/\r\n?/g, "\n");
+  let out = "";
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"' && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j;
+    } else if (c === "#" || (c === "/" && src[i + 1] === "/")) {
+      while (i < src.length && src[i] !== "\n") i++;
+      out += "\n";
+    } else if (c === "/" && src[i + 1] === "*") {
+      const end = src.indexOf("*/", i + 2);
+      i = end < 0 ? src.length : end + 1;
+    } else {
+      out += c;
+    }
+  }
+  return out;
 }
 
 /**

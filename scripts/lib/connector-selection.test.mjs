@@ -26,6 +26,15 @@ describe("parseConnectorSelection", () => {
     const text = '/* connector_selection = ["a-mcp"] */\nconnector_selection = ["b-mcp"]';
     expect(parseConnectorSelection(text)).toEqual({ kind: "list", names: ["b-mcp"] });
   });
+  it("is not fooled by comment markers inside strings or by CRLF", () => {
+    const tricky =
+      'filter = "gs://b/*"\nconnector_selection = ["a-mcp", # roles/*\n "b-mcp"]\ncron = "*/5 * * * *"\n';
+    expect(parseConnectorSelection(tricky)).toEqual({ kind: "list", names: ["a-mcp", "b-mcp"] });
+    expect(parseConnectorSelection('connector_selection = [\r\n  "a-mcp", # x\r\n]\r\n')).toEqual({
+      kind: "list",
+      names: ["a-mcp"],
+    });
+  });
   it("an empty list is a selection of nothing, not an unset one", () => {
     expect(parseConnectorSelection("connector_selection = []")).toEqual({
       kind: "list",
