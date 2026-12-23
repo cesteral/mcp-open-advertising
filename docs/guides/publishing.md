@@ -34,7 +34,7 @@ build → npm publish → MCP Registry publish     ← discoverable stdio instal
 **Provisioned by:** initial creation in `./scripts/init-gcp-project.sh <dev|prod>` (idempotent); steady-state managed by `google_artifact_registry_repository.container_repo` in `terraform/main.tf` (cleanup policies, labels).
 **Image tags:**
 
-- `deploy.sh` (and Cloud Build): `{server}:{git-sha}` + `{server}:latest`. Cloud Run revisions pin to the SHA; `:latest` is for humans inspecting recent builds.
+- `deploy.sh`: `{server}:{git-sha}` only. Cloud Build (`cloudbuild.yaml`): `{server}:{git-sha}` + `{server}:{env}-latest`. Cloud Run revisions pin to the SHA (or a digest); no deploy path uses a rolling tag, and `deploy.sh --skip-build` refuses one.
 - `cloudbuild-manual.yaml`: `{server}:{env}-latest` (env-scoped rolling tag). Used only for the standalone image-build flow.
 
 ### Routine publish
@@ -43,7 +43,7 @@ The Docker publish is part of the deploy flow — there's no standalone "publish
 
 ```bash
 ./scripts/deploy.sh <dev|prod>            # builds + pushes + deploys
-./scripts/deploy.sh <dev|prod> --plan-only # builds + pushes, but only Terraform-plans
+./scripts/deploy.sh <dev|prod> --plan-only # preflight: builds and pushes nothing; checks the images exist and plans
 ```
 
 `cloudbuild.yaml` runs the build, scan and push half of this in Cloud Build. It deploys only with `_DEPLOY=true`, which needs a deploying service account (see [deployment-instructions.md](deployment-instructions.md)).

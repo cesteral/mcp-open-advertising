@@ -81,19 +81,23 @@ The decision-token and `requestState` secrets are not created by this script; se
 ## Step 4: Build & Deploy
 
 ```bash
-./scripts/deploy.sh <dev|prod> [--skip-build] [--plan-only]
+./scripts/deploy.sh <dev|prod> [--plan-only | --build-only] [--skip-build] [--image-tag <sha>] [--source-ref <ref>] [--rollback-from <record>]
 ```
 
 **Flags:**
 
-| Flag           | Effect                                                             |
-| -------------- | ------------------------------------------------------------------ |
-| `--skip-build` | Skip Docker build/push, deploy with existing `:latest` images      |
-| `--plan-only`  | Run Terraform plan only — shows what would change without applying |
+| Flag              | Effect                                                                                                                                                                  |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--skip-build`    | Skip Docker build/push; deploy existing images tagged with the current commit SHA (or `--image-tag <sha>`). Stops if any service lacks that tag; never uses `latest`    |
+| `--image-tag`     | With `--skip-build`: the tag to pin every service to                                                                                                                    |
+| `--plan-only`     | Preflight: checks the images exist, plans, and changes nothing (no build or push, no import, no apply, no state lock, no gcloud project switch). Writes a deploy record |
+| `--source-ref`    | Build from that git ref in a temporary worktree, so the tooling can be newer than the code shipped                                                                      |
+| `--build-only`    | Build, push and record digests, then stop before Terraform                                                                                                              |
+| `--rollback-from` | Redeploy the previous images (by digest) named in the record of a deploy                                                                                                |
 
 **What it does:**
 
-1. Builds each deployable server's Docker image in turn for `linux/amd64` (tagged with the git SHA and `latest`)
+1. Builds each deployable server's Docker image in turn for `linux/amd64` (tagged with the git SHA)
 2. Pushes images to Artifact Registry (`europe-west2-docker.pkg.dev`)
 3. Initializes Terraform with the environment backend config (importing the Artifact Registry repo on a fresh state)
 4. Runs `terraform plan`, pinning every service to the SHA-tagged image

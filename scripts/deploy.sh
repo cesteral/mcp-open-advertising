@@ -1,4 +1,31 @@
 #!/bin/bash
+#
+# Build, pin and deploy the hosted connector fleet.
+#
+#   deploy.sh <dev|prod> [--plan-only | --build-only] [--skip-build] [--image-tag <tag>]
+#                        [--source-ref <git-ref>] [--rollback-from <record>]
+#
+# Every service is pinned to an image DIGEST, never a tag. The digest of each
+# service, and the image it replaces, is written to a deploy record
+# (deploy-records/<env>-<tag>-<mode>-<time>.json, gitignored) so a rollback
+# names exactly what ran before.
+#
+# --plan-only is a preflight and changes nothing, locally or in the cloud: it
+# builds and pushes no image, never touches docker's config, never changes
+# gcloud's active project (the project is passed through the environment of
+# this process only), runs no terraform import and no apply, plans with
+# -lock=false, and writes its plan under a temp directory. It needs images that
+# already exist (the source commit's SHA tag, or --image-tag) and stops
+# if one is missing. Its only writes are the local deploy record and
+# terraform's local .terraform directory (terraform init).
+#
+# --build-only builds, pushes and records the digests, then stops before
+# Terraform. It writes to the registry (and docker's config), so it is its own
+# authorisation, apart from the preflight and the deploy.
+#
+# --source-ref builds from that ref in a temporary git worktree, so the deploy
+# tooling (this script, terraform/) can come from a newer commit than the code
+# being shipped, for example a release tag that predates the tooling.
 
 set -euo pipefail
 
@@ -13,20 +40,41 @@ print_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 print_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 print_step() { echo -e "${BLUE}[STEP]${NC} $1"; }
 
+USAGE="Usage: $0 <dev|prod> [--plan-only | --build-only] [--skip-build] [--image-tag <tag>] [--source-ref <git-ref>] [--rollback-from <record>]"
+
 if [ -z "${1:-}" ]; then
-  print_error "Usage: $0 <environment> [--skip-build] [--plan-only]"
+  print_error "$USAGE"
   exit 1
 fi
 
 ENVIRONMENT=$1
 SKIP_BUILD=false
 PLAN_ONLY=false
+BUILD_ONLY=false
+IMAGE_TAG_OVERRIDE=""
+SOURCE_REF=""
+ROLLBACK_FROM=""
 shift
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip-build) SKIP_BUILD=true ;;
-    --plan-only) PLAN_ONLY=true ;;
+    --plan-only | --preflight) PLAN_ONLY=true ;;
+    --build-only) BUILD_ONLY=true ;;
+    --image-tag | --source-ref | --rollback-from)
+      FLAG="$1"
+      VALUE="${2:-}"
+      if [ -z "$VALUE" ]; then
+        print_error "$FLAG needs a value"
+        exit 1
+      fi
+      case "$FLAG" in
+        --image-tag) IMAGE_TAG_OVERRIDE="$VALUE" ;;
+        --source-ref) SOURCE_REF="$VALUE" ;;
+        --rollback-from) ROLLBACK_FROM="$VALUE" ;;
+      esac
+      shift
+      ;;
     *)
       print_error "Unknown option: $1"
       exit 1
@@ -34,6 +82,29 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+if [ "$BUILD_ONLY" = true ] && { [ "$PLAN_ONLY" = true ] || [ "$SKIP_BUILD" = true ] || [ -n "$ROLLBACK_FROM" ] || [ -n "$IMAGE_TAG_OVERRIDE" ]; }; then
+  print_error "--build-only builds and pushes, then stops. Do not combine it with --plan-only, --skip-build, --image-tag or --rollback-from."
+  exit 1
+fi
+
+# --plan-only never builds: it checks images that already exist.
+if [ "$PLAN_ONLY" = true ]; then
+  SKIP_BUILD=true
+fi
+
+if [ -n "$ROLLBACK_FROM" ]; then
+  if [ -n "$IMAGE_TAG_OVERRIDE" ] || [ -n "$SOURCE_REF" ] || { [ "$SKIP_BUILD" = true ] && [ "$PLAN_ONLY" = false ]; }; then
+    print_error "--rollback-from names the images itself; do not combine it with --skip-build, --image-tag or --source-ref."
+    exit 1
+  fi
+  SKIP_BUILD=true
+fi
+
+if [ -n "$IMAGE_TAG_OVERRIDE" ] && [ "$SKIP_BUILD" = false ]; then
+  print_error "--image-tag only applies with --skip-build or --plan-only. A build is tagged with the SHA of the commit it was built from."
+  exit 1
+fi
 
 case "$ENVIRONMENT" in
   dev) PROJECT_ID="${GCP_PROJECT_DEV:?Set GCP_PROJECT_DEV to your dev GCP project ID}" ;;
@@ -46,7 +117,7 @@ esac
 
 REGION="europe-west2"
 REPO_NAME="cesteral"
-GIT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "local")
+REGISTRY="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # The stable servers come from registry.json (scripts/fleet.mjs deployable;
 # experimental servers are never published or deployed). Captured
@@ -55,44 +126,242 @@ SERVER_LIST="$(node "$REPO_ROOT/scripts/fleet.mjs" deployable)"
 # shellcheck disable=SC2206 # package names contain no spaces or globs
 SERVERS=($SERVER_LIST)
 
+TF_TMP="$(mktemp -d)"
+WORKTREE=""
+cleanup() {
+  if [ -n "$WORKTREE" ]; then
+    git -C "$REPO_ROOT" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$TF_TMP"
+}
+trap cleanup EXIT
+
+# gcloud's active project is left alone (it is the user's, shared by every
+# shell). This process and its children get the project through the
+# environment instead.
+export CLOUDSDK_CORE_PROJECT="$PROJECT_ID"
+
+# The commit whose code is shipped. --source-ref names it (a tag, a SHA); the
+# default is the checkout. The tag a build gets is that commit's 7-character
+# SHA, the same as Cloud Build's SHORT_SHA.
+if [ -n "$SOURCE_REF" ]; then
+  SOURCE_FULL="$(git -C "$REPO_ROOT" rev-parse --verify "${SOURCE_REF}^{commit}" 2>/dev/null || true)"
+  if [ -z "$SOURCE_FULL" ]; then
+    print_error "--source-ref ${SOURCE_REF} is not a commit in this repository. Fetch it first (git fetch origin tag ${SOURCE_REF})."
+    exit 1
+  fi
+else
+  SOURCE_FULL="$(git -C "$REPO_ROOT" rev-parse --verify HEAD 2>/dev/null || echo "")"
+fi
+if [ -n "$SOURCE_FULL" ]; then
+  SOURCE_SHA="$(git -C "$REPO_ROOT" rev-parse --short=7 "$SOURCE_FULL")"
+else
+  SOURCE_SHA="local"
+fi
+
+# The tag the existing images are found under. A build tags what it built with
+# SOURCE_SHA. --skip-build and --plan-only deploy images that already exist,
+# so the tag defaults to SOURCE_SHA or is given with --image-tag. Never a
+# mutable tag: the registry's `latest` and Cloud Build's `<env>-latest` follow
+# whichever push was last, and a deploy pinned to one can silently redeploy an
+# old build (the fleet stayed on a 24 Nov image that way).
+IMAGE_TAG_REF="${IMAGE_TAG_OVERRIDE:-$SOURCE_SHA}"
+if [ -n "$ROLLBACK_FROM" ]; then
+  IMAGE_TAG_REF="rollback"
+fi
+case "$IMAGE_TAG_REF" in
+  latest | *-latest)
+    print_error "Refusing to pin services to the mutable tag '${IMAGE_TAG_REF}'. Pass --image-tag <git-sha> naming the build to deploy."
+    exit 1
+    ;;
+esac
+if [ "$SKIP_BUILD" = true ] && [ "$IMAGE_TAG_REF" = "local" ]; then
+  print_error "This needs a tag to deploy, and this is not a git checkout. Pass --image-tag <git-sha>."
+  exit 1
+fi
+
+MODE="deploy"
+[ "$PLAN_ONLY" = true ] && MODE="preflight"
+[ "$BUILD_ONLY" = true ] && MODE="build"
+print_info "Mode: $MODE"
 print_info "Environment: $ENVIRONMENT"
-print_info "Project ID: $PROJECT_ID"
+print_info "Project ID: $PROJECT_ID (this process only; gcloud's active project is not changed)"
 print_info "Servers: ${SERVERS[*]}"
+print_info "Image tag: $IMAGE_TAG_REF"
 
-print_step "Setting active GCP project..."
-gcloud config set project "$PROJECT_ID"
+# $TF_TMP/refs/<server>: the digest reference each service is pinned to.
+# $TF_TMP/previous/<server>: the image the service runs now (may be empty).
+mkdir -p "$TF_TMP/refs" "$TF_TMP/previous"
 
-if [ "$SKIP_BUILD" = false ]; then
+resolve_digest() {
+  gcloud artifacts docker images describe "$1" --format='value(image_summary.digest)' 2>/dev/null || true
+}
+valid_digest() {
+  [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]
+}
+
+if [ -n "$ROLLBACK_FROM" ]; then
+  [ -f "$ROLLBACK_FROM" ] || { print_error "No such deploy record: $ROLLBACK_FROM"; exit 1; }
+  # Only a deploy's own record: its `previous` was read right before the apply.
+  # A preflight's goes stale as soon as anything deploys after it.
+  RECORD_MODE="$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).mode??""))}catch{}' "$ROLLBACK_FROM")"
+  if [ "$RECORD_MODE" != "deploy" ]; then
+    print_error "${ROLLBACK_FROM} is a '${RECORD_MODE:-unreadable}' record. Roll back from the record of the deploy being undone (mode deploy)."
+    exit 1
+  fi
+  print_step "Reading the images to restore from ${ROLLBACK_FROM}..."
+  MISSING="$(node -e '
+    const fs = require("fs");
+    const [record, dir, ...servers] = process.argv.slice(1);
+    const prev = JSON.parse(fs.readFileSync(record, "utf8")).previous ?? {};
+    const missing = [];
+    for (const s of servers) {
+      const ref = prev[s]?.digestRef;
+      if (typeof ref === "string" && /@sha256:[0-9a-f]{64}$/.test(ref)) fs.writeFileSync(`${dir}/${s}`, ref);
+      else missing.push(s);
+    }
+    process.stdout.write(missing.join(" "));
+  ' "$ROLLBACK_FROM" "$TF_TMP/refs" "${SERVERS[@]}")"
+  if [ -n "$MISSING" ]; then
+    print_error "The record names no previous image by digest for: ${MISSING}. Roll those back by hand (see docs/runbooks/hosted-fleet-release.md)."
+    exit 1
+  fi
+  for SERVER in "${SERVERS[@]}"; do
+    REF="$(cat "$TF_TMP/refs/$SERVER")"
+    if [ -z "$(resolve_digest "$REF")" ]; then
+      print_error "The image ${REF} is no longer in the registry."
+      exit 1
+    fi
+    print_info "${SERVER} -> ${REF##*@}"
+  done
+elif [ "$SKIP_BUILD" = false ]; then
+  BUILD_DIR="$REPO_ROOT"
+  if [ -n "$SOURCE_REF" ]; then
+    print_step "Checking out ${SOURCE_REF} (${SOURCE_SHA}) into a temporary worktree..."
+    WORKTREE="$TF_TMP/source"
+    git -C "$REPO_ROOT" worktree add --detach "$WORKTREE" "$SOURCE_FULL" >/dev/null
+    BUILD_DIR="$WORKTREE"
+  else
+    # The SHA tag claims "this is the code at that commit"; a dirty tree makes
+    # it a lie that a later --skip-build or rollback would trust.
+    if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+      if [ "$ENVIRONMENT" = "prod" ]; then
+        print_error "The working tree has uncommitted changes, so a ${SOURCE_SHA} image would not match that commit. Commit or stash first."
+        exit 1
+      fi
+      print_warn "The working tree has uncommitted changes; the ${SOURCE_SHA} image will not match that commit."
+    fi
+  fi
+  for SERVER in "${SERVERS[@]}"; do
+    if [ ! -d "$BUILD_DIR/packages/$SERVER" ]; then
+      print_error "${SOURCE_REF:-This checkout} (${SOURCE_SHA}) has no packages/${SERVER}; it cannot be built from there."
+      exit 1
+    fi
+  done
+
   print_step "Configuring Docker for Artifact Registry..."
   gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
   for SERVER in "${SERVERS[@]}"; do
-    IMAGE_TAG="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVER}:${GIT_SHA}"
-    IMAGE_LATEST="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}/${SERVER}:latest"
+    IMAGE_TAG="${REGISTRY}/${SERVER}:${SOURCE_SHA}"
     print_step "Building and pushing ${SERVER}..."
     # --platform linux/amd64 is REQUIRED: Cloud Run runs amd64, and `docker build`
     # defaults to the host arch — on an Apple Silicon (arm64) machine an
     # unqualified build produces arm64 images that fail on Cloud Run with
     # "exec format error". On arm64 hosts this builds under emulation (slower).
-    docker build --platform linux/amd64 -t "$IMAGE_TAG" -t "$IMAGE_LATEST" --build-arg "SERVER_NAME=${SERVER}" -f Dockerfile .
+    (cd "$BUILD_DIR" && docker build --platform linux/amd64 -t "$IMAGE_TAG" --build-arg "SERVER_NAME=${SERVER}" -f Dockerfile .)
     docker push "$IMAGE_TAG"
-    docker push "$IMAGE_LATEST"
+    DIGEST="$(resolve_digest "$IMAGE_TAG")"
+    if ! valid_digest "$DIGEST"; then
+      print_error "Could not read the digest of the pushed image ${IMAGE_TAG}."
+      exit 1
+    fi
+    echo -n "${REGISTRY}/${SERVER}@${DIGEST}" >"$TF_TMP/refs/$SERVER"
+    print_info "${SERVER}:${SOURCE_SHA} -> ${DIGEST}"
   done
 else
-  print_warn "Skipping Docker build"
+  print_step "Checking the images tagged ${IMAGE_TAG_REF} exist..."
+  MISSING=""
+  for SERVER in "${SERVERS[@]}"; do
+    DIGEST="$(resolve_digest "${REGISTRY}/${SERVER}:${IMAGE_TAG_REF}")"
+    if valid_digest "$DIGEST"; then
+      echo -n "${REGISTRY}/${SERVER}@${DIGEST}" >"$TF_TMP/refs/$SERVER"
+      print_info "${SERVER}:${IMAGE_TAG_REF} -> ${DIGEST}"
+    else
+      MISSING="$MISSING $SERVER"
+    fi
+  done
+  if [ -n "$MISSING" ]; then
+    print_error "No image tagged ${IMAGE_TAG_REF} for:${MISSING}. Build and push them first (run without --skip-build or --plan-only)."
+    exit 1
+  fi
 fi
 
-cd terraform
+# What each service runs now, for the record (read-only). The digest comes from
+# the revision that is serving, not from resolving the spec's tag today: Cloud
+# Run fixes a tag to a digest when the revision is created, and Cloud Build
+# moves `<env>-latest` on every build, so a tag read now can name an image the
+# service never ran. No digest read from the revision means no digestRef, and
+# --rollback-from then refuses that service.
+# Files in $TF_TMP/previous/<server>, one line each: spec image, revision name,
+# digest, digest reference.
+for SERVER in "${SERVERS[@]}"; do
+  CURRENT="$(gcloud run services describe "$SERVER" --region "$REGION" --format='value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
+  REVISION="$(gcloud run services describe "$SERVER" --region "$REGION" --format='value(status.latestReadyRevisionName)' 2>/dev/null || true)"
+  REV_DIGEST=""
+  if [ -n "$REVISION" ]; then
+    RAW="$(gcloud run revisions describe "$REVISION" --region "$REGION" --format='value(status.imageDigest)' 2>/dev/null || true)"
+    if [ -z "$RAW" ]; then
+      RAW="$(gcloud run revisions describe "$REVISION" --region "$REGION" --format='value(status.containerStatuses[0].imageDigest)' 2>/dev/null || true)"
+    fi
+    if [[ "$RAW" =~ (sha256:[0-9a-f]{64}) ]]; then
+      REV_DIGEST="${BASH_REMATCH[1]}"
+    fi
+  fi
+  CURRENT_DIGEST_REF=""
+  if [ -n "$CURRENT" ] && [ -n "$REV_DIGEST" ]; then
+    REPO_PATH="${CURRENT%@*}"
+    REPO_PATH="${REPO_PATH%:*}"
+    CURRENT_DIGEST_REF="${REPO_PATH}@${REV_DIGEST}"
+  fi
+  printf '%s\n%s\n%s\n%s' "$CURRENT" "$REVISION" "$REV_DIGEST" "$CURRENT_DIGEST_REF" >"$TF_TMP/previous/$SERVER"
+done
+
+# Write the deploy record (local file). Status is updated after an apply.
+RECORD_DIR="${DEPLOY_RECORD_DIR:-$REPO_ROOT/deploy-records}"
+mkdir -p "$RECORD_DIR"
+RECORD_FILE="$RECORD_DIR/${ENVIRONMENT}-${IMAGE_TAG_REF}-${MODE}-$(date -u +%Y%m%dT%H%M%SZ).json"
+write_record() {
+  node -e '
+    const fs = require("fs");
+    const [file, tmp, status, mode, env, tag, sha, ref, ...servers] = process.argv.slice(1);
+    const read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return ""; } };
+    const images = {}, previous = {};
+    for (const s of servers) {
+      const digestRef = read(`${tmp}/refs/${s}`);
+      images[s] = { digestRef, digest: digestRef.split("@")[1] ?? "" };
+      const [image = "", revision = "", digest = "", prevRef = ""] = read(`${tmp}/previous/${s}`).split("\n");
+      previous[s] = { image, revision, digest, digestRef: prevRef };
+    }
+    fs.writeFileSync(file, JSON.stringify({
+      environment: env, mode, status, tag, sourceSha: sha, sourceRef: ref || null,
+      recordedAt: new Date().toISOString(), images, previous,
+    }, null, 2) + "\n");
+  ' "$RECORD_FILE" "$TF_TMP" "$1" "$MODE" "$ENVIRONMENT" "$IMAGE_TAG_REF" "$SOURCE_SHA" "$SOURCE_REF" "${SERVERS[@]}"
+}
+write_record "planned"
+print_info "Deploy record: $RECORD_FILE"
+
+if [ "$BUILD_ONLY" = true ]; then
+  write_record "built"
+  print_info "Built and pushed ${IMAGE_TAG_REF}. Nothing was planned or deployed."
+  exit 0
+fi
+
+cd "$REPO_ROOT/terraform"
 
 print_step "Initializing Terraform..."
 terraform init -backend-config="backend-${ENVIRONMENT}.conf" -reconfigure
-
-# Image tag: fresh builds deploy the SHA-tagged images pushed above;
-# --skip-build pins to whatever :latest currently is in the registry.
-IMAGE_TAG_REF="$GIT_SHA"
-if [ "$SKIP_BUILD" = true ]; then
-  IMAGE_TAG_REF="latest"
-fi
 
 TF_ARGS=(
   # Pin the repo name to the one this script (and init-gcp-project.sh)
@@ -101,22 +370,22 @@ TF_ARGS=(
   -var="artifact_registry_repo_name=${REPO_NAME}"
   -var-file="${ENVIRONMENT}.tfvars"
 )
-# The mcp_images map (keyed by package) as a var file. It comes after the
-# tfvars, so these images win over any set there.
-TF_TMP="$(mktemp -d)"
-trap 'rm -rf "$TF_TMP"' EXIT
+# The mcp_images map (keyed by package) as a var file: every image by digest.
+# It comes after the tfvars, so these images win over any set there.
 node -e '
-  const [file, prefix, tag, ...servers] = process.argv.slice(1);
-  const images = Object.fromEntries(servers.map((s) => [s, `${prefix}/${s}:${tag}`]));
-  require("fs").writeFileSync(file, JSON.stringify({ mcp_images: images }));
-' "$TF_TMP/mcp-images.tfvars.json" "${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}" "$IMAGE_TAG_REF" "${SERVERS[@]}"
+  const fs = require("fs");
+  const [file, dir, ...servers] = process.argv.slice(1);
+  const images = Object.fromEntries(servers.map((s) => [s, fs.readFileSync(`${dir}/${s}`, "utf8")]));
+  fs.writeFileSync(file, JSON.stringify({ mcp_images: images }));
+' "$TF_TMP/mcp-images.tfvars.json" "$TF_TMP/refs" "${SERVERS[@]}"
 TF_ARGS+=(-var-file="$TF_TMP/mcp-images.tfvars.json")
 
 # First-apply guard: init-gcp-project.sh creates the Artifact Registry repo
 # via gcloud (it must exist before this script can push images), but the repo
 # is also declared as a terraform resource. On a fresh state the apply would
 # fail with 409 already-exists — import the pre-existing repo once, after
-# which terraform owns it (cleanup policies, labels).
+# which terraform owns it (cleanup policies, labels). A preflight never writes
+# state: it says what a deploy would do.
 # Read the state list into a variable and grep that, never `state list | grep -q`:
 # with `set -o pipefail`, grep -q exits at the first match, terraform then gets a
 # broken pipe, the pipeline reports failure, and the guard wrongly concludes the
@@ -125,15 +394,25 @@ TF_ARGS+=(-var-file="$TF_TMP/mcp-images.tfvars.json")
 STATE_RESOURCES="$(terraform state list 2>/dev/null || true)"
 if ! grep -q '^google_artifact_registry_repository\.container_repo$' <<<"$STATE_RESOURCES"; then
   if gcloud artifacts repositories describe "$REPO_NAME" --location="$REGION" --project="$PROJECT_ID" >/dev/null 2>&1; then
-    print_step "Importing pre-existing Artifact Registry repo into Terraform state..."
-    terraform import "${TF_ARGS[@]}" \
-      google_artifact_registry_repository.container_repo \
-      "projects/${PROJECT_ID}/locations/${REGION}/repositories/${REPO_NAME}"
+    if [ "$PLAN_ONLY" = true ]; then
+      print_warn "The Artifact Registry repo is not in Terraform state. A real deploy would import it; the preflight does not."
+    else
+      print_step "Importing pre-existing Artifact Registry repo into Terraform state..."
+      terraform import "${TF_ARGS[@]}" \
+        google_artifact_registry_repository.container_repo \
+        "projects/${PROJECT_ID}/locations/${REGION}/repositories/${REPO_NAME}"
+    fi
   fi
 fi
 
 print_step "Running Terraform plan..."
-terraform plan "${TF_ARGS[@]}" -out=tfplan 2>&1 | tee "$TF_TMP/plan.log"
+PLAN_FLAGS=(-out="$TF_TMP/tfplan")
+if [ "$PLAN_ONLY" = true ]; then
+  # No state lock: a preflight must not write the lock object, and must not
+  # block (or be blocked by) a real apply.
+  PLAN_FLAGS+=(-lock=false)
+fi
+terraform plan "${TF_ARGS[@]}" "${PLAN_FLAGS[@]}" 2>&1 | tee "$TF_TMP/plan.log"
 # Terraform only warns when a tfvars file sets a variable that does not exist,
 # so a renamed variable would otherwise fall back to its default unnoticed.
 if grep -q 'undeclared variable' "$TF_TMP/plan.log"; then
@@ -142,14 +421,15 @@ if grep -q 'undeclared variable' "$TF_TMP/plan.log"; then
 fi
 
 if [ "$PLAN_ONLY" = true ]; then
-  print_warn "Plan-only mode: Terraform changes not applied"
+  print_warn "Preflight only: nothing was built, pushed, imported, applied or deployed."
+  print_info "Deploy record: $RECORD_FILE"
   exit 0
 fi
 
 if [ "$ENVIRONMENT" = "prod" ]; then
   print_warn "You are about to deploy to PRODUCTION"
   print_step "Reviewing Terraform plan..."
-  terraform show tfplan
+  terraform show "$TF_TMP/tfplan"
   echo ""
   read -r -p "Review the plan above. Proceed with apply? (yes/no): " confirm
   if [ "$confirm" != "yes" ]; then
@@ -159,7 +439,8 @@ if [ "$ENVIRONMENT" = "prod" ]; then
 fi
 
 print_step "Applying Terraform configuration..."
-terraform apply tfplan
+terraform apply "$TF_TMP/tfplan"
+write_record "applied"
 
 print_step "Running post-deploy health checks..."
 # When allow_unauthenticated=false, Cloud Run IAM rejects bare requests with
@@ -209,6 +490,7 @@ for SERVER in "${SERVERS[@]}"; do
 done
 
 if [ -n "$FAILED_SERVICES" ]; then
+  write_record "applied-health-check-failed"
   print_error "Deployment failed. Rolled back:$FAILED_SERVICES"
   exit 1
 fi
