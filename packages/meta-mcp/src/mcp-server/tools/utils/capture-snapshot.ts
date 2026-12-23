@@ -191,14 +191,17 @@ export function buildMetaSnapshot(
   const daily = toMoney(merged.daily_budget, currency);
   const lifetime = toMoney(merged.lifetime_budget, currency);
 
-  // An ad set names its campaign in `campaign_id` (the Graph API returns it only
-  // when requested, so an absent field leaves the ancestor unknown). A campaign
-  // has no ancestor but the account; an ad has none this model counts as a level
-  // (its ad set is not a campaign or insertion order).
+  // An ad set and an ad both name their campaign in `campaign_id` (the Graph API
+  // returns it only when requested, so an absent field leaves the ancestor
+  // unknown). A campaign has no ancestor but the account. An ad's `campaign_id`
+  // is read-only on Meta (its place comes from `adset_id`), so it is taken from
+  // the read-back only; a new ad's campaign stays unknown.
   const parents =
     entityKind === "ad_set"
       ? buildSnapshotParents([{ kind: "campaign", id: merged.campaign_id }])
-      : undefined;
+      : entityKind === "ad"
+        ? buildSnapshotParents([{ kind: "campaign", id: current.campaign_id }])
+        : undefined;
 
   // An ad set's bid cap is `bid_amount`, in the same per-currency unit as its budgets. Only an ad
   // set reports one as the governed bid. Three answers stay apart: the key is omitted when the
