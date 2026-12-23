@@ -81,7 +81,10 @@ run "selecting_every_connector_equals_null" {
   }
 
   assert {
-    condition     = length(keys(module.mcp_service)) == 13
+    condition = toset(keys(module.mcp_service)) == toset([
+      "amazon-dsp-mcp", "cm360-mcp", "dbm-mcp", "dv360-mcp", "gads-mcp", "linkedin-mcp", "meta-mcp",
+      "msads-mcp", "pinterest-mcp", "sa360-mcp", "snapchat-mcp", "tiktok-mcp", "ttd-mcp",
+    ])
     error_message = "naming every stable connector must plan the same fleet as null"
   }
 }
@@ -171,6 +174,46 @@ run "per_service_cpu_allocation_override_plans" {
     condition     = toset(keys(module.mcp_service)) == toset(["meta-mcp", "ttd-mcp"])
     error_message = "an override must not change which connectors are planned"
   }
+  assert {
+    condition     = local.mcp_service_inputs["ttd-mcp"].resources.cpu_always_allocated == true && local.mcp_service_inputs["ttd-mcp"].resources.memory_limit == "1Gi" && local.mcp_service_inputs["ttd-mcp"].resources.min_instances == 1
+    error_message = "the per-service override must reach that connector"
+  }
+  assert {
+    condition     = local.mcp_service_inputs["meta-mcp"].resources.cpu_always_allocated == false && local.mcp_service_inputs["meta-mcp"].resources.min_instances == 0 && local.mcp_service_inputs["meta-mcp"].resources.memory_limit == "512Mi"
+    error_message = "a connector without an override keeps the scale-to-zero fleet values"
+  }
+}
+
+run "prod_example_posture_plans_with_no_connector" {
+  command = plan
+
+  variables {
+    environment                 = "prod"
+    connector_selection         = []
+    create_vpc                  = false
+    enable_governance_jti_store = false
+    min_instances               = 0
+    cpu_limit                   = "1"
+    memory_limit                = "512Mi"
+    cpu_always_allocated        = false
+    startup_cpu_boost           = true
+  }
+
+  assert {
+    condition     = length(keys(module.mcp_service)) == 0
+    error_message = "production with no selected connector plans no service"
+  }
+}
+
+run "selected_connector_under_enforce_needs_the_jti_store" {
+  command = plan
+
+  variables {
+    connector_selection         = ["meta-mcp"]
+    enable_governance_jti_store = false
+  }
+
+  expect_failures = [terraform_data.governance_enforce_requires_jti_store]
 }
 
 run "fleet_instance_cap_survives_an_override" {

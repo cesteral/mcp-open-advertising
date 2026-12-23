@@ -90,12 +90,26 @@ terraform apply tfplan
 
 Cloud Run services carry `prevent_destroy`, so taking a deployed connector out of the list is **refused at plan time**, not applied. That is deliberate (see [on-demand-production.md](../docs/architecture/on-demand-production.md)); retiring a connector is a reviewed change that the owner approves.
 
+### Retiring a connector
+
+Taking a deployed connector out of `connector_selection` is refused at plan time on purpose (`prevent_destroy` on its Cloud Run service, service account and secrets). Retire one only after the owner approves the decommission, and record that approval in the PR:
+
+1. `terraform state rm 'module.mcp_service["<name>"]'` (a state edit, no cloud effect), reviewed and run by the person who owns the deploy.
+2. Remove the name from `connector_selection`. The plan must now show no change for that connector.
+3. Delete its Cloud Run service by hand (`gcloud run services delete`), and its secrets and runtime service account only if the owner also wants them gone.
+
+Never use `-target` or `state rm` to get past the refusal without that approval. (`removed { from = module.mcp_service["x"] }` is not valid Terraform: a `removed` block cannot name a module instance key.)
+
+**A first activation whose container fails to start.** The provider records the service as tainted, and `prevent_destroy` then refuses the replacement the next plan proposes. Fix the cause (a missing secret version, an unreachable Firestore under `enforce`), run `terraform untaint 'module.mcp_service["<name>"].module.mcp_server...'` as the error names it, and apply: the fix is then an in-place update. An image rollback is an in-place update and is not affected.
+
+**Drift alert after this change.** The scheduled drift check treats any lone resource creation as unexpected. This change adds one resource with no cloud effect, `terraform_data.connector_selection_valid`, so the development drift check reports it until development is next applied by its owner.
+
 ### Local tests (no cloud access)
 
 ```bash
 terraform init -backend=false
 terraform test                                   # tests/connector_selection.tftest.hcl, mocked google provider (Terraform >= 1.7)
-scripts/check/terraform-selection-removal.sh      # dropping a deployed connector must be refused
+scripts/check/terraform-selection-removal.sh      # dropping a deployed connector must be refused (with a negative control)
 ```
 
 ### Switching environments

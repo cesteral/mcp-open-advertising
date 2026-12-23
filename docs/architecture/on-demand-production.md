@@ -8,7 +8,7 @@ What changed in the repository:
 | Ruling                            | Change                                                                                                                                                                                                                    |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Explicit connector selection      | `connector_selection` (terraform/variables.tf). `null` = every stable server (development, addresses unchanged). Production must set a list; `[]` provisions none.                                                        |
-| Unselected means unavailable      | No Cloud Run service exists, so nothing executes through it. How the application shows it is a plan, not code: [below](#unselected-connectors-in-the-application-plan-only).                                              |
+| Unselected means unavailable      | No Cloud Run service exists, so nothing executes through it.                                                                                                                                                              |
 | No unintended destroy             | `prevent_destroy` on the Cloud Run service, an unknown name is refused (not dropped), overrides for unselected names are refused. Proven locally: [Proof](#proof-that-nothing-is-destroyed).                              |
 | Scale-to-zero defaults            | `prod.tfvars.example`: min 0, 1 vCPU, 512Mi, request-based CPU, startup CPU boost; per-connector `service_resource_overrides` now also carries `cpu_always_allocated`. Max instances stays 1 (`fleet_max_instances_cap`). |
 | Load balancer, VPC connector, NAT | Unchanged: off. No new fixed resource.                                                                                                                                                                                    |
@@ -22,10 +22,9 @@ No cloud access is needed, because the google provider is mocked (`terraform tes
    all present and unchanged; the branch adds exactly one, `terraform_data.connector_selection_valid`,
    which has no cloud effect. `terraform/tests/connector_selection.tftest.hcl` keeps the 13 `for_each` keys pinned.
 2. **Removing a deployed connector is refused.** `scripts/check/terraform-selection-removal.sh` applies the
-   whole fleet to the mock, then plans with `meta-mcp` dropped. Terraform stops with "Instance cannot be
-   destroyed" and names `module.mcp_service["meta-mcp"]`'s Cloud Run service. (Its service account and secrets
-   already carried `prevent_destroy`, so a removal was already refused before this change; the service itself
-   was the gap.)
+   whole fleet to the mock, then plans with `meta-mcp` dropped, and requires "Instance cannot be destroyed".
+   It has a negative control (the same plan with nothing dropped must pass) and a variant with every other
+   guard removed, so the Cloud Run service's own guard is shown to refuse the removal by itself.
 3. **Mistakes fail loudly.** A production plan with `connector_selection = null`, a typo (`metta-mcp`), a
    duplicate, or an override for an unselected connector is refused by a precondition. A typo is never
    quietly dropped, because dropping it would plan a destroy.
@@ -35,10 +34,7 @@ project should be read for one extra `terraform_data` and no change to any servi
 (`./scripts/deploy.sh dev --plan-only`), because `startup_cpu_boost` is new on the service
 (default `false`, which is the provider default).
 
-**Retiring a connector** is a deliberate act: a reviewed change that takes the name out of the selection
-_and_ adds a `removed { from = module.mcp_service["x"] ... }` block with `destroy = true` after the owner
-approves the decommission, or removes `prevent_destroy` in the same PR. Never `-target` or `state rm` to get
-past the refusal.
+**Retiring a connector** is a deliberate act with its own procedure and the owner's approval: see [terraform/README.md, "Retiring a connector"](../../terraform/README.md#retiring-a-connector). A connector whose first revision fails to start is the other case that meets the guard (a tainted service); the same section says how to recover.
 
 ## Scale to zero: what each concern needs
 

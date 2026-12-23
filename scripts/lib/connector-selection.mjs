@@ -11,9 +11,10 @@
 //
 // Plain node, no dependencies: scripts/fleet.mjs imports it before `pnpm install`.
 
-/** Strip `#` and `//` comments, which HCL allows outside strings (package names hold neither). */
+/** Strip `#`, `//` and block comments, which HCL allows outside strings (package names hold none). */
 function stripComments(text) {
   return text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("\n")
     .map((line) => line.replace(/(#|\/\/).*$/, ""))
     .join("\n");

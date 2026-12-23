@@ -22,6 +22,10 @@ describe("parseConnectorSelection", () => {
     const text = `# connector_selection = ["b-mcp"]\nconnector_selection = [\n  "a-mcp", # a partner\n  "b-mcp",\n]\n`;
     expect(parseConnectorSelection(text)).toEqual({ kind: "list", names: ["a-mcp", "b-mcp"] });
   });
+  it("ignores a block comment that holds an assignment", () => {
+    const text = '/* connector_selection = ["a-mcp"] */\nconnector_selection = ["b-mcp"]';
+    expect(parseConnectorSelection(text)).toEqual({ kind: "list", names: ["b-mcp"] });
+  });
   it("an empty list is a selection of nothing, not an unset one", () => {
     expect(parseConnectorSelection("connector_selection = []")).toEqual({
       kind: "list",

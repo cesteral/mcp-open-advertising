@@ -9,10 +9,9 @@ environment = "prod"
 #
 # Production MUST list its connectors; the plan refuses `null`, which means "every
 # stable server" and is only the development default. A connector that is not
-# listed has no Cloud Run service, so nothing can execute through it, and the
-# application shows it as unavailable. [] provisions no connector at all, which is
+# listed has no Cloud Run service, so nothing can execute through it. [] provisions no connector at all, which is
 # the posture until the first activation. Add a name in the same reviewed change
-# that records which partner needs it. Removing a deployed name is refused by
+# that records why it is needed. Removing a deployed name is refused by
 # prevent_destroy; see README.md, "Retiring a connector".
 connector_selection = []
 # connector_selection = ["meta-mcp", "gads-mcp"]
@@ -38,7 +37,7 @@ mcp_images = {
 }
 
 # Networking
-create_vpc             = true
+create_vpc             = false # nothing needs a VPC while egress goes through the default path (enable_vpc_egress = false)
 serverless_subnet_cidr = "10.8.0.0/28"
 
 # VPC connector - robust for production

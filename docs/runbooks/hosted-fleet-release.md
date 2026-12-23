@@ -10,9 +10,10 @@ directly. The fleet load balancer stays off.** The services keep their `run.app`
 through a rollout. See [Verify: Cloud Run direct](#5-verify-cloud-run-direct).
 
 > **Which connectors (owner ruling, 23 Dec 2026).** An environment runs the connectors in its tfvars'
-> `connector_selection`; development leaves it unset (every stable server). Production lists only what an authorised design
-> partner or customer needs, so every step below applies to the selected set, and a connector that is not selected has no
-> image, no service and no health check. See [on-demand-production.md](../architecture/on-demand-production.md).
+> `connector_selection`; development leaves it unset (every stable server). Production lists only what a deployment needs.
+> `deploy.sh` builds, pins and health-checks the selected set, and a connector that is not selected has no service.
+> Cloud Build still builds every stable image, and a rollback (`--rollback-from`) refuses while any selected connector
+> has no previous digest, which is the case right after a connector is first activated: roll that connector back by hand. See [on-demand-production.md](../architecture/on-demand-production.md).
 
 ## 1. Choose the release, and separate the code from the tooling
 

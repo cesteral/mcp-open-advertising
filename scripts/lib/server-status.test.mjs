@@ -58,6 +58,10 @@ describe("server status", () => {
           join(ROOT, "scripts/lib/server-status.mjs"),
           join(tmp, "scripts/lib/server-status.mjs")
         );
+        cpSync(
+          join(ROOT, "scripts/lib/connector-selection.mjs"),
+          join(tmp, "scripts/lib/connector-selection.mjs")
+        );
         writeFileSync(
           join(tmp, "registry.json"),
           JSON.stringify({

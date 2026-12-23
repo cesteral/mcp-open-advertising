@@ -53,6 +53,7 @@ function fixtureRepo({ missing = [], split = false, noRevisionDigest = false } =
     "scripts/deploy.sh",
     "scripts/fleet.mjs",
     "scripts/lib/server-status.mjs",
+    "scripts/lib/connector-selection.mjs",
     "scripts/lib/serving-revisions.mjs",
   ]) {
     mkdirSync(join(root, file, ".."), { recursive: true });

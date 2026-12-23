@@ -27,7 +27,7 @@ variable "artifact_registry_repo_name" {
 }
 
 variable "mcp_images" {
-  description = "Container image per MCP service, keyed by package name (e.g. \"dbm-mcp\"). Must cover every stable server in registry.json; Cloud Build and scripts/deploy.sh pass it as a generated var file."
+  description = "Container image per MCP service, keyed by package name (e.g. \"dbm-mcp\"). Must cover every connector in connector_selection (every stable server when it is null); Cloud Build and scripts/deploy.sh pass it as a generated var file."
   type        = map(string)
 }
 
@@ -176,7 +176,7 @@ variable "startup_cpu_boost" {
 }
 
 variable "connector_selection" {
-  description = "The connectors (package names, e.g. \"meta-mcp\") that get a Cloud Run service, monitoring and a load-balancer route. null (the default) means every stable server in registry.json, which is what the development fleet runs and keeps its Terraform addresses unchanged. A list provisions exactly those, and [] provisions none. Production must set it explicitly (the plan refuses prod with null): a connector that is not listed has no service, so nothing can execute through it. Names must be stable servers. Removing a name that is deployed is refused by prevent_destroy on its Cloud Run service; see terraform/README.md, 'Retiring a connector'."
+  description = "The connectors (package names, e.g. \"meta-mcp\") that get a Cloud Run service, monitoring and a load-balancer route. null (the default) means every stable server in registry.json, which is what the development fleet runs and keeps its Terraform addresses unchanged. A list provisions exactly those, and [] provisions none. Production must set it explicitly (the plan refuses prod with null): a connector that is not listed has no service, so nothing can execute through it. Names must be stable servers. Removing a name that is deployed is refused by prevent_destroy; see terraform/README.md, 'Retiring a connector'."
   type        = list(string)
   default     = null
 }
