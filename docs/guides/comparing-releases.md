@@ -48,6 +48,54 @@ It has no result that means a change is acceptable, and it exits 0 whenever a re
 - Some ways of writing code are not followed, because the source uses none of them today: a namespace import handed on whole (`{ ns }`, `{ a, ...rest } = ns`, `import(x).then((m) => Object.values(m))`), `export *` moved from one outside module to another, a new `export *` of a file that runs code when loaded, and two JSON imports swapped with each other. Check the changed files for these by hand.
 - Live evidence is matched by definition hash. If it was recorded before an older code change with the same hash, only a comparison across that change shows it.
 
+## Comparing what the tools do
+
+The comparison above names changed code. `compare-behaviour.mjs` runs that code. It makes the same calls to every tool of both releases against simulated platforms, and compares what each release sent, asked and answered:
+
+```bash
+pnpm run compare:behaviour --from-dir ../old --to-dir ../new --out /tmp/behaviour \
+  --comparison /tmp/comparison/release-comparison.json --reviews reviews.json --traces /tmp/traces
+```
+
+Both checkouts must be installed, built and clean; they are not edited. The calls are those that either release's own tests make, plus the published examples of each tool. Each release also runs twice, so that what varies by itself is left out. All servers take well over ten minutes; `--traces` keeps the recorded calls, so a second report takes seconds. Delete that directory after changing the script.
+
+It writes `behaviour-comparison.json`, `behaviour-comparison.md` and `execution-behaviour.json`, a short file with one entry for each tool. Each tool gets one `verdict`:
+
+| `verdict`              | Meaning                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `changed`              | A call was sent or answered differently, the definition moved, or the reviewer found a change.                |
+| `not_shown`            | No difference was recorded and nobody has read the change. That is not a statement that it behaves the same.  |
+| `same_behaviour_shown` | No difference was recorded in at least one call, the definition did not move, and a reviewer gave the reason. |
+
+**Equal calls never show equal behaviour by themselves.** Someone has to read the change and say why it has no effect, in the reviews file:
+
+```json
+{
+  "reviewer": "who read the code",
+  "tools": {
+    "meta_get_entity": {
+      "behaviour": "changed",
+      "reason": "An id that is not a number is refused.",
+      "verify": "Read one campaign."
+    }
+  }
+}
+```
+
+A review that says `same` does not outweigh a recorded difference or a moved definition; the report notes the contradiction.
+
+`needsRenewedVerification` is false only when `priorEvidence` is `carries_over`:
+
+| `priorEvidence`       | Meaning                                                                                                    |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `carries_over`        | The older release had live evidence for this definition, and the same behaviour was shown.                 |
+| `void`                | It had live evidence, and the same behaviour was not shown.                                                |
+| `already_out_of_date` | The evidence was for another definition before this release.                                               |
+| `recorded_between`    | It was recorded on a build between the two releases. Find out on which side of the change before using it. |
+| `none`, `unknown`     | There was no live evidence, or no `--comparison` was given.                                                |
+
+The limits are in the report. The main ones: only calls that a test or an example makes are compared, and the simulated platform answers as the test author expected. The output is not verification evidence and does not replace a live test.
+
 ## How the code is traced
 
 `scripts/lib/release-compare/source-graph.mjs` splits the TypeScript source into declarations and records which refers to which, with the type checker. A declaration counts as changed when its code differs, or when a name in it now leads to another function (`retargeted`). Comments and formatting are ignored. Where a target is uncertain (an interface, an overridden method, an untyped value) it links the members of that name in the same package and the shared libraries, so the report can name a tool that a change does not affect. Every changed declaration appears in the report, whether or not a tool was found for it.

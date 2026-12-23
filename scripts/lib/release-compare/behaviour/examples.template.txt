@@ -1,0 +1,136 @@
+// Written into a throwaway checkout by compare-behaviour.mjs, never committed there.
+//
+// Calls every tool of this server through the real MCP server, session and
+// registration, with each published example, against a stand-in platform that
+// answers in one of several ways.
+
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as kit from "__KIT__";
+import { createMcpServer } from "../../src/mcp-server/server.js";
+import { allTools } from "../../src/mcp-server/tools/index.js";
+
+const require = createRequire(new URL("../../../shared/package.json", import.meta.url));
+const { Client } = await import(require.resolve("@modelcontextprotocol/client"));
+const { InMemoryTransport } = await import(require.resolve("@modelcontextprotocol/server"));
+const examples = JSON.parse(readFileSync(new URL("./examples.json", import.meta.url), "utf8"));
+
+const quiet = new Proxy(
+  {},
+  { get: (_t, p) => (p === "child" ? () => quiet : p === "level" ? "silent" : () => {}) }
+);
+const json = (status, body, headers = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+const PLATFORMS = {
+  "answers with nothing": () => json(200, {}),
+  "refuses the request": () => json(400, { error: { message: "bad request", code: 100 } }),
+  "refuses the credential": () => json(401, { error: { message: "expired", code: 190 } }),
+  "does not know the entity": () => json(404, { error: { message: "not found" } }),
+  "is throttling": () => json(429, { error: { message: "slow down" } }, { "retry-after": "1" }),
+  "fails": () => json(500, { error: { message: "internal" } }),
+  "drops the connection": () => {
+    throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+  },
+  "answers with a page": () =>
+    new Response("<html>gateway</html>", { status: 200, headers: { "content-type": "text/html" } }),
+};
+
+let session, server, client, stub;
+const realTimeout = globalThis.setTimeout;
+const realNow = Date.now;
+let skipped = 0;
+// An example names a made-up account; the session has one of its own, and would
+// refuse every other before doing anything.
+// One kit takes its stub and the session's account; the others need nothing.
+const TAKES_ACCOUNT = kit.createWireSession.length > 1;
+const ACCOUNT = {
+  advertiserId: kit.TEST_ADVERTISER_ID,
+  adAccountId:
+    kit.AD_ACCOUNT_ID ??
+    (TAKES_ACCOUNT ? "00000000-0000-4000-8000-000000000001" : undefined),
+  accountId: kit.TEST_CREDENTIALS?.accountId,
+  profileId: kit.TEST_PROFILE_ID,
+};
+const ofThisSession = (input) =>
+  Object.fromEntries(
+    Object.entries(input).map(([k, v]) => [k, typeof v === "string" ? (ACCOUNT[k] ?? v) : v])
+  );
+beforeAll(async () => {
+  stub = (kit.installFetchStub ?? kit.installWireStub)();
+  session = await (TAKES_ACCOUNT
+    ? kit.createWireSession(stub, ACCOUNT.adAccountId)
+    : kit.createWireSession());
+  server = await createMcpServer(quiet, session.sessionId);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  client = new Client(
+    { name: "compare-behaviour", version: "0.0.0" },
+    { capabilities: { elicitation: {} } }
+  );
+  client.setRequestHandler("elicitation/create", (request) => {
+    prompts.push(request.params);
+    return { action: "accept", content: { confirm: true } };
+  });
+  await Promise.all([client.connect(a), server.connect(b)]);
+  // Waits between retries and polls are skipped, and the clock moves on by them,
+  // so a time budget still runs out. A request's own limit stays.
+  Date.now = () => realNow() + skipped;
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    if (!(ms > 1 && ms < 10_000)) return realTimeout(fn, ms, ...rest);
+    return realTimeout(
+      (...args) => {
+        skipped += ms;
+        fn(...args);
+      },
+      1,
+      ...rest
+    );
+  };
+});
+afterAll(async () => {
+  globalThis.setTimeout = realTimeout;
+  Date.now = realNow;
+  await client?.close();
+  await server?.close();
+  session?.dispose();
+  stub?.restore();
+});
+
+let prompts = [];
+describe.each(Object.keys(PLATFORMS))("the platform %s", (platform) => {
+  for (const tool of allTools) {
+    const inputs = (examples[tool.name] ?? []).map(ofThisSession).flatMap((input) =>
+      tool.annotations?.cesteral?.supportsDryRun ? [input, { ...input, dry_run: true }] : [input]
+    );
+    it.each(inputs.map((input, i) => [i, input]))(`${tool.name} example %i`, async (_i, input) => {
+      // Past every rate-limit window, so no call waits for an earlier one.
+      skipped += 600_000;
+      const answer = globalThis.fetch;
+      globalThis.fetch = async (url, init) => {
+        const host = new URL(typeof url === "string" ? url : (url.url ?? url.href)).host;
+        // Tokens are not what is being tested.
+        return /^(oauth2\.googleapis|api\.amazon)\.com$/.test(host)
+          ? answer(url, init)
+          : PLATFORMS[platform]();
+      };
+      prompts = [];
+      try {
+        await globalThis.__recordCall({ tool: `server#${tool.name}`, input }, async () => {
+          const { content, structuredContent, isError } = await client.callTool(
+            { name: tool.name, arguments: input },
+            { timeout: 15_000 }
+          );
+          return { content, structuredContent, isError, prompts };
+        });
+      } catch {
+        // Recorded.
+      } finally {
+        globalThis.fetch = answer;
+      }
+      expect(true).toBe(true);
+    });
+  }
+});
