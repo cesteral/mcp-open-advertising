@@ -145,7 +145,7 @@ Every run writes `deploy-records/<env>-<tag>-<mode>-<time>.json`:
   percentage and tags, its image, its **digest** and its decision-token posture,
   `GOVERNANCE_TOKEN_MODE` and `GOVERNANCE_JTI_STORE`), `latestReadyRevision`,
   `latestCreatedRevision`, `latestReadyIsServing`, and, only when exactly one revision
-  serves 100% of traffic and reports a digest, `digestRef`. The digest is read from
+  serves 100% of traffic and reports a digest, `digestRef`. A revision that holds a tag at 0% takes no traffic, so it is not recorded in `serving`. The digest is read from
   the revision, never by resolving the spec's tag today: Cloud Run fixes a tag to a
   digest when a revision is created, and Cloud Build moves `<env>-latest` on every
   build. A split, no serving revision or a missing digest leaves `digestRef` empty
