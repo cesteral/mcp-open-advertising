@@ -825,20 +825,91 @@ describe("tiktok_bulk_update_status → {entity}/status/update/", () => {
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateStatusLogic(
+  it("dry_run reads every id in one GET and lists each status change", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/campaign/get/`,
+      data: {
+        list: [
+          {
+            campaign_id: "1800000000000002",
+            operation_status: "ENABLE",
+            secondary_status: "CAMPAIGN_STATUS_DELETE",
+          },
+          {
+            campaign_id: "1800000000000001",
+            operation_status: "DISABLE",
+            secondary_status: "CAMPAIGN_STATUS_DISABLE",
+          },
+        ],
+      },
+    });
+    const out = await bulkUpdateStatusLogic(
       BulkUpdateStatusInputSchema.parse({
         entityType: "campaign",
         advertiserId: ADV,
-        entityIds: ["1800000000000001"],
+        entityIds: ["1800000000000001", "1800000000000002", "1800000000000003"],
         operationStatus: "ENABLE",
         dry_run: true,
       }),
       ctx,
       sdk
     );
+    // basis: campaign_api.py campaign_get — GET /open_api/v1.3/campaign/get/, query
+    // advertiser_id, fields, filtering, page_size; filtering_campaign_get.py:
+    // campaign_ids list[str], primary_status (STATUS_ALL).
+    expect(apiRequests()).toHaveLength(1);
+    const [req] = apiRequests();
+    expect(`${req!.method} ${req!.path}`).toBe(`GET ${V}/campaign/get/`);
+    expect(req!.query.advertiser_id).toBe(ADV);
+    expect(req!.query.page_size).toBe("3");
+    expect(JSON.parse(req!.query.filtering!)).toEqual({
+      campaign_ids: ["1800000000000001", "1800000000000002", "1800000000000003"],
+      primary_status: "STATUS_ALL",
+    });
     expect(sdk.elicitInput).not.toHaveBeenCalled();
-    expect(apiRequests()).toHaveLength(0);
+    expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS);
+    expect(out.results).toEqual([]);
+    const message = "Could not read 1800000000000003: Campaign 1800000000000003 not found";
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "1800000000000001",
+        projected: true,
+        changed: [{ field: "operation_status", previous: "DISABLE", new: "ENABLE" }],
+      },
+      {
+        index: 1,
+        entityId: "1800000000000002",
+        projected: true,
+        changed: [{ field: "operation_status", previous: "DELETE", new: "ENABLE" }],
+      },
+      { index: 2, entityId: "1800000000000003", projected: true, error: message },
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationErrors).toEqual([
+      { code: "ENTITY_READ_FAILED", message, field: "entityIds.2" },
+    ]);
+  });
+
+  it("a rejected request leaves every row without changed values", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/campaign/status/update/`,
+      respond: () => new Response(JSON.stringify({ code: 40100, message: "too many", data: {} })),
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        entityType: "campaign",
+        advertiserId: ADV,
+        entityIds: ["1800000000000001"],
+        operationStatus: "DISABLE",
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.results[0]!.success).toBe(false);
+    expect(out.results[0]!.changed).toBeUndefined();
   });
 });
 
@@ -939,18 +1010,96 @@ describe("tiktok_bulk_update_entities → one {entity}/update/ per item", () => 
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await bulkUpdateEntitiesLogic(
+  it("dry_run reads the batch in one GET and lists what each item would change", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/adgroup/get/`,
+      data: {
+        list: [
+          { adgroup_id: "1700000000000001", adgroup_name: "Kept", budget: 50 },
+          { adgroup_id: "1700000000000002", adgroup_name: "Old", budget: 50 },
+        ],
+      },
+    });
+    const out = await bulkUpdateEntitiesLogic(
       BulkUpdateEntitiesInputSchema.parse({
         entityType: "adGroup",
         advertiserId: ADV,
-        items: [{ entityId: "1700000000000001", data: { budget: 60 } }],
+        items: [
+          { entityId: "1700000000000001", data: { budget: 60, adgroup_name: "Kept" } },
+          {
+            entityId: "1700000000000002",
+            data: { adgroup_id: "1700000000000002", age_groups: ["AGE_25_34"] },
+          },
+          { entityId: "1700000000000003", data: {} },
+          { entityId: "1700000000000004", data: { adgroup_id: "1700000000000005", budget: 1 } },
+        ],
         dry_run: true,
       }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // basis: adgroup_api.py adgroup_get — GET /open_api/v1.3/adgroup/get/, query
+    // advertiser_id, fields, filtering, page_size; filtering_adgroup_get.py:
+    // adgroup_ids list[str], primary_status.
+    expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${V}/adgroup/get/`]);
+    expect(JSON.parse(apiRequests()[0]!.query.filtering!)).toEqual({
+      adgroup_ids: ["1700000000000001", "1700000000000002"],
+      primary_status: "STATUS_ALL",
+    });
+    expect(sdk.elicitInput).not.toHaveBeenCalled();
+    expect(out.projectedRows).toMatchObject([
+      { index: 0, changed: [{ field: "budget", previous: 50, new: 60 }] },
+      // The read does not ask for age_groups, so no previous value is claimed.
+      { index: 1, changed: [{ field: "age_groups", new: ["AGE_25_34"] }] },
+      { index: 2, error: expect.stringContaining("at least one field") },
+      { index: 3, error: expect.stringContaining("adgroup_id") },
+    ]);
+    expect(out.projectedRows![1]!.changed![0]).not.toHaveProperty("previous");
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+  });
+
+  it("an applied row lists what it wrote, a failed row nothing, and neither echoes the entity", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/adgroup/update/`,
+      respond: (req: WireRequest) => {
+        const failed = (req.body as { adgroup_id: string }).adgroup_id === "1700000000000002";
+        return new Response(
+          JSON.stringify(
+            failed
+              ? { code: 40002, message: "bad", data: {} }
+              : { code: 0, message: "OK", data: { adgroup_id: "1700000000000001", budget: 61 } }
+          )
+        );
+      },
+    });
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "adGroup",
+        advertiserId: ADV,
+        items: [
+          { entityId: "1700000000000001", data: { budget: 60, adgroup_name: "New" } },
+          { entityId: "1700000000000002", data: { budget: 60 } },
+        ],
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.results).toEqual([
+      {
+        entityId: "1700000000000001",
+        success: true,
+        error: undefined,
+        outcome: "applied",
+        changed: [
+          { field: "budget", new: 61 },
+          { field: "adgroup_name", new: "New" },
+        ],
+      },
+      expect.objectContaining({ entityId: "1700000000000002", success: false }),
+    ]);
+    expect(out.results[1]).not.toHaveProperty("changed");
   });
 });
 
@@ -994,6 +1143,10 @@ describe("tiktok_adjust_bids → adgroup/get/ then adgroup/update/ {bid_price} p
       { advertiser_id: ADV, adgroup_id: "1700000000000002", bid_price: 0.8 },
     ]);
     expect(out.results.map((r) => r.previousBid)).toEqual([1.1, 1.1]);
+    expect(out.results.map((r) => r.changed)).toEqual([
+      [{ field: "bid_price", previous: 1.1, new: 1.5 }],
+      [{ field: "bid_price", previous: 1.1, new: 0.8 }],
+    ]);
     expect(sdk.elicitInput).toHaveBeenCalledTimes(1);
     expect(remaining()).toBe(LIMIT - 2 * (TIKTOK_READ_TOKENS + TIKTOK_WRITE_TOKENS));
   });
@@ -1011,17 +1164,42 @@ describe("tiktok_adjust_bids → adgroup/get/ then adgroup/update/ {bid_price} p
     expect(apiRequests()).toHaveLength(0);
   });
 
-  it("dry_run sends nothing", async () => {
-    await adjustBidsLogic(
+  it("dry_run reads the ad groups in one GET and lists each bid change", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/adgroup/get/`,
+      data: {
+        list: [
+          { adgroup_id: "1700000000000001", bid_price: 1.1 },
+          { adgroup_id: "1700000000000002", bid_price: 0.8 },
+        ],
+      },
+    });
+    const out = await adjustBidsLogic(
       AdjustBidsInputSchema.parse({
         advertiserId: ADV,
-        adjustments: [{ adGroupId: "1700000000000001", bidPrice: 1.5 }],
+        adjustments: [
+          { adGroupId: "1700000000000001", bidPrice: 1.5 },
+          { adGroupId: "1700000000000002", bidPrice: 0.8 },
+        ],
         dry_run: true,
       }),
       ctx,
       sdk
     );
-    expect(apiRequests()).toHaveLength(0);
+    // basis: adgroup_api.py adgroup_get (as above).
+    expect(apiRequests().map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${V}/adgroup/get/`]);
+    expect(sdk.elicitInput).not.toHaveBeenCalled();
+    expect(out.dryRun?.wouldSucceed).toBe(true);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "1700000000000001",
+        projected: true,
+        changed: [{ field: "bid_price", previous: 1.1, new: 1.5 }],
+      },
+      { index: 1, entityId: "1700000000000002", projected: true, changed: [] },
+    ]);
   });
 });
 

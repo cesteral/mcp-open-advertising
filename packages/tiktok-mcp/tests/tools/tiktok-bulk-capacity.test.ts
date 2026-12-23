@@ -135,7 +135,10 @@ describe("tiktok bulk capacity pre-check (real default limiter: 10/min, 120s bud
         field: "items",
       });
       expect(refused.dryRun?.validationErrors[0]?.message).toContain("9 item(s) fit");
+      expect(http.get).not.toHaveBeenCalled();
+      http.get.mockResolvedValueOnce({ list: ids(3).map((campaign_id) => ({ campaign_id })) });
       const fits = await bulkUpdateEntitiesLogic(input(3, { dry_run: true }), ctx, sdk);
+      expect(http.get).toHaveBeenCalledOnce();
       expect(fits.dryRun?.wouldSucceed).toBe(true);
       expect(http.post).not.toHaveBeenCalled();
     });

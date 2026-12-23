@@ -34,11 +34,17 @@ const baseInput = {
 };
 
 describe("tiktok_bulk_update_entities governance contract (effect class)", () => {
-  let svc: { bulkUpdateEntities: ReturnType<typeof vi.fn>; bulkCapacityBucket: unknown };
+  let svc: Record<"bulkUpdateEntities" | "getEntitiesByIds", ReturnType<typeof vi.fn>> & {
+    bulkCapacityBucket: unknown;
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
+      getEntitiesByIds: vi.fn(
+        async (_type: string, ids: string[]) =>
+          new Map(ids.map((id) => [id, { operation_status: "ENABLE", budget: 100 }]))
+      ),
       // The session's per-token bucket, read by the bulk capacity pre-check.
       bulkCapacityBucket: (costPerItem: readonly number[]) => ({
         key: "tiktok:token:test",
@@ -58,10 +64,12 @@ describe("tiktok_bulk_update_entities governance contract (effect class)", () =>
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no confirmation or API call", async () => {
+  it("dry_run returns a symbolic effect preview from one read, no confirmation or write", async () => {
     const result = await bulkUpdateEntitiesLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.bulkUpdateEntities).not.toHaveBeenCalled();
+    expect(svc.getEntitiesByIds).toHaveBeenCalledOnce();
+    expect(result.dryRun?.wouldSucceed).toBe(true);
     expect(result.results).toEqual([]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entities_updated",

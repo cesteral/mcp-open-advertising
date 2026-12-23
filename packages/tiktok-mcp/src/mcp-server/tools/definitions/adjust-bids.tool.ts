@@ -10,6 +10,12 @@ import {
 } from "../utils/bulk-capacity.js";
 import { assertAccountScope } from "@cesteral/shared";
 import {
+  BulkProjectedRowSchema,
+  batchedEntityReader,
+  buildReadChangedValues,
+  formatProjectedRows,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBidChangeConfirmation,
   assertGovernedEffectDryRun,
   EffectResultSchema,
@@ -38,7 +44,8 @@ const TOOL_NAME = "tiktok_adjust_bids";
 const TOOL_TITLE = "TikTok Ad Group Bid Adjustment";
 const TOOL_DESCRIPTION = `Batch adjust ad group bid prices with safe read-modify-write.
 
-Reads current bid prices, applies new values, and reports previous/new amounts.
+Reads current bid prices, applies new values, and reports previous/new amounts (each applied row's
+\`changed\`). Preview change reads them too and lists each change under \`projectedRows\`.
 Bid prices are in the advertiser's account currency.
 
 **Gotchas:**
@@ -46,6 +53,8 @@ Bid prices are in the advertiser's account currency.
 - Ad groups using automated bidding strategies may ignore bid_price.
 - Each read + write pair consumes rate limit tokens.
 - Max 50 adjustments per call.`;
+
+const MAX_ADJUSTMENTS = 50;
 
 export const AdjustBidsInputSchema = z
   .object({
@@ -58,7 +67,7 @@ export const AdjustBidsInputSchema = z
         })
       )
       .min(1)
-      .max(50)
+      .max(MAX_ADJUSTMENTS)
       .describe("Bid adjustments to apply (max 50)"),
     reason: z.string().optional().describe("Optional reason for the bid adjustment"),
     dry_run: z
@@ -66,7 +75,7 @@ export const AdjustBidsInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, validates the bid adjustments and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) without calling the TikTok API or prompting for confirmation. No bids are changed."
+        "When true, validates the bid adjustments, reads the ad groups (one GET, no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) and the per-ad-group changes under `projectedRows`, without prompting for confirmation. No bids are changed."
       ),
   })
   .describe("Parameters for batch bid adjustment on TikTok ad groups");
@@ -84,12 +93,19 @@ export const AdjustBidsOutputSchema = z
         success: z.boolean(),
         previousBid: z.number().optional(),
         newBid: z.number().optional(),
+        ...rowChangedValuesShape,
         error: z.string().optional(),
         outcome: bulkRowOutcomeSchema.describe(
           "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (the read or a check failed before the bid update was sent, or TikTok definitively rejected it) or `unknown` (the update may have been applied)."
         ),
       })
     ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, `bid_price` with its current and new value (`changed`; `[]` when the bid already has that value), or `error` when the ad group could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No bids were changed."
@@ -146,15 +162,35 @@ async function runAdjustBids(
   const session = resolveSessionServices(sdkContext);
 
   if (input.dry_run === true) {
-    const dryRun = buildAdjustBidsEffectDryRun(
-      input.adjustments,
-      tiktokBulkCapacityDryRunErrors(
-        TOOL_NAME,
-        input.adjustments.length,
-        tiktokBulkBuckets.adjustBids(session.tiktokService),
-        "adjustments"
-      )
+    assertAccountScope(input.advertiserId, session.boundAdvertiserId, "advertiserId");
+    const capacityErrors = tiktokBulkCapacityDryRunErrors(
+      TOOL_NAME,
+      input.adjustments.length,
+      tiktokBulkBuckets.adjustBids(session.tiktokService),
+      "adjustments"
     );
+    const read = batchedEntityReader({
+      ids: input.adjustments.map((a) => a.adGroupId),
+      size: MAX_ADJUSTMENTS,
+      readChunk: (ids) => session.tiktokService.getEntitiesByIds("adGroup", ids, context),
+      label: "Ad Group",
+    });
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.adjustments.map((a, i) => ({
+        entityId: a.adGroupId,
+        invalid: bidErrors(a, i)[0]?.message,
+        errorField: `adjustments.${i}.adGroupId`,
+        read: async () =>
+          buildReadChangedValues(await read(a.adGroupId), { bid_price: a.bidPrice }, ["bid_price"]),
+      })),
+      capacityErrors.length > 0
+        ? "not read: the batch exceeds the rate limiter's capacity"
+        : undefined
+    );
+    const dryRun = buildAdjustBidsEffectDryRun(input.adjustments, [
+      ...capacityErrors,
+      ...readErrors,
+    ]);
     return {
       confirmed: true,
       totalRequested: input.adjustments.length,
@@ -163,6 +199,7 @@ async function runAdjustBids(
       results: [],
       timestamp: new Date().toISOString(),
       dryRun,
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -233,26 +270,32 @@ async function runAdjustBids(
   };
 }
 
+function bidErrors(a: AdjustBidsInput["adjustments"][number], i: number): DryRunValidationError[] {
+  if (Number.isFinite(a.bidPrice) && a.bidPrice > 0) return [];
+  return [
+    {
+      code: "INVALID_BID_PRICE",
+      message: `bidPrice must be a positive number — got ${String(a.bidPrice)}`,
+      field: `adjustments.${i}.bidPrice`,
+    },
+  ];
+}
+
 /**
  * Symbolic effect dry-run for `adjust_bids`. Validates the batch (positive,
  * finite bid prices) and projects the would-be effect — a bid adjustment over
  * N ad groups. TikTok has no native bid validate/preview, so both axes are
- * symbolic. Pure (no I/O).
+ * symbolic. Pure (no I/O): `foundErrors` carries what the capacity check and
+ * the reads found.
  */
 function buildAdjustBidsEffectDryRun(
   adjustments: AdjustBidsInput["adjustments"],
-  capacityErrors: DryRunValidationError[] = []
+  foundErrors: DryRunValidationError[]
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  adjustments.forEach((a, i) => {
-    if (!Number.isFinite(a.bidPrice) || a.bidPrice <= 0) {
-      validationErrors.push({
-        code: "INVALID_BID_PRICE",
-        message: `bidPrice must be a positive number — got ${String(a.bidPrice)}`,
-        field: `adjustments.${i}.bidPrice`,
-      });
-    }
-  });
+  const validationErrors: DryRunValidationError[] = [
+    ...foundErrors,
+    ...adjustments.flatMap(bidErrors),
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: "bids_adjusted",
@@ -285,6 +328,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
         text:
           `Dry run: adjusting bids on ${n} ad group(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -369,8 +413,9 @@ export const adjustBidsTool = {
   ],
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
+  // A failed read's platform error text is in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

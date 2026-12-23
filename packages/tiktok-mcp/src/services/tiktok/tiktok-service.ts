@@ -13,12 +13,13 @@ import {
   CurrencyCache,
   pollUntilComplete,
   ReportTimeoutError,
+  buildReadChangedValues,
   bulkRowOutcomeOfFailure,
   attachWriteOutcome,
   writeOutcomeUnknown,
   sanitizeOperationId,
 } from "@cesteral/shared";
-import type { BulkRowOutcome } from "@cesteral/shared";
+import type { BulkRowOutcome, ChangedValue } from "@cesteral/shared";
 import {
   buildCampaignCopyBody,
   campaignCopyErrors,
@@ -372,6 +373,34 @@ export class TikTokService {
     }
 
     return list[0];
+  }
+
+  /**
+   * The current entities of many ids in ONE `{entity}/get/`, keyed by id: the
+   * reads behind a bulk dry run's `projectedRows` (#514). One request, because
+   * a read per item would spend most of the per-token limit the write needs. An
+   * id TikTok does not return is absent from the map.
+   */
+  async getEntitiesByIds(
+    entityType: TikTokEntityType,
+    entityIds: string[],
+    context?: RequestContext
+  ): Promise<Map<string, Record<string, unknown>>> {
+    await consumeTikTokQuota(this.rateLimiter, this.httpClient);
+
+    const config = getEntityConfig(entityType);
+    const result = (await this.httpClient.get(
+      config.listPath,
+      {
+        page_size: String(entityIds.length),
+        fields: JSON.stringify(config.defaultFields),
+        // STATUS_ALL: a deleted entity is read as deleted, as in `getEntity`.
+        filtering: JSON.stringify({ [config.idsField]: entityIds, primary_status: "STATUS_ALL" }),
+      },
+      context
+    )) as TikTokListData<Record<string, unknown>>;
+
+    return new Map((result?.list ?? []).map((e) => [String(e[config.idField]), e]));
   }
 
   async createEntity<T extends TikTokEntityType>(
@@ -835,6 +864,7 @@ export class TikTokService {
       success: boolean;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
       outcome: BulkRowOutcome;
     }>;
@@ -844,6 +874,7 @@ export class TikTokService {
       success: boolean;
       previousBid?: number;
       newBid?: number;
+      changed?: ChangedValue[];
       error?: string;
       outcome: BulkRowOutcome;
     }> = [];
@@ -889,6 +920,11 @@ export class TikTokService {
           success: true,
           previousBid,
           newBid: adjustment.bidPrice,
+          ...buildReadChangedValues(
+            { bid_price: previousBid },
+            { bid_price: updated.bid_price ?? adjustment.bidPrice },
+            ["bid_price"]
+          ),
           outcome: "applied",
         });
       } catch (error) {
@@ -951,6 +987,8 @@ export class TikTokService {
     results: Array<{
       entityId: string;
       success: boolean;
+      /** TikTok's answer to an applied update. */
+      entity?: unknown;
       error?: string;
       outcome: BulkRowOutcome;
     }>;
@@ -975,6 +1013,7 @@ export class TikTokService {
           : {
               entityId: items[i].entityId,
               success: r.success,
+              ...(r.success ? { entity: r.entity } : {}),
               error: r.error,
               outcome: r.outcome ?? (r.success ? ("applied" as const) : ("unknown" as const)),
             }

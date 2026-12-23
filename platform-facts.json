@@ -1257,7 +1257,7 @@
       "verifyBy": "2027-06-05",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:700"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:729"]
     },
     {
       "id": "ttd.rate_limit_default",
@@ -1359,7 +1359,7 @@
       "verifyBy": "2027-05-29",
       "refreshDue": null,
       "loadBearing": true,
-      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:618"]
+      "codeRefs": ["packages/tiktok-mcp/src/services/tiktok/tiktok-service.ts:647"]
     },
     {
       "id": "snapchat.ad_account_currency",
