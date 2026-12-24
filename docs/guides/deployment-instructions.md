@@ -70,9 +70,11 @@ Run the one-time project setup script. This is idempotent — safe to re-run.
 
 This script interactively prompts for each secret. It checks if each secret already exists and offers to update or skip.
 
-**Behind a governance layer:** Only `cesteral-jwt-secret-key` is needed by the script itself, but every secret a selected connector maps (see `terraform/README.md`, "First activation order") must hold a version before its first revision, or that revision fails. Skip only the platform secrets of connectors you have not selected.
+The script prompts for every secret. A blank answer leaves the secret without a version.
 
-**Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (46 in all) and where each value comes from.
+**Behind a governance layer:** Give a value to `cesteral-jwt-secret-key` and to every other secret a selected connector maps (see `terraform/README.md`, "First activation order"). Each must hold a version before the connector's first revision, or that revision fails. Leave blank only the platform secrets of connectors you have not selected.
+
+**Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (45 in all) and where each value comes from.
 
 > **Upgrading an existing environment (TTD):** `cesteral-ttd-partner-id` and `cesteral-ttd-api-secret` are no longer created or mapped, because ttd-mcp never read them. In an environment that already has them in Terraform state, run `terraform state rm` on the two `google_secret_manager_secret.secrets[...]` entries of `module.mcp_service["ttd-mcp"]` before the next plan (see [terraform/README.md](../../terraform/README.md#removing-a-secret-from-the-mapping)); the secrets are `prevent_destroy`, so the plan fails otherwise. The secrets stay in Secret Manager until you delete them.
 

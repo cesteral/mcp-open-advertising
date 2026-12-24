@@ -68,7 +68,7 @@ The in-process rate limiter resets at each cold start; upstream quota protection
 **Do probes or scheduled requests prevent scale to zero?** Container probes (startup 10 s, liveness 30 s) are run by the platform on a running
 instance and are not requests; the design assumes they do not hold an instance open. The uptime checks request `/health` anonymously and, with
 `allow_unauthenticated = false`, are answered 403 by IAM before the container (the page for Cloud Run billing says IAM-denied requests are not billed). **That an
-IAM-denied request starts no instance is expected but not documented where I could read it**. If anyone sets `allow_unauthenticated = true`, a 200 check every 15 minutes
+IAM-denied request starts no instance is expected but not stated in the Cloud Run documentation**. If anyone sets `allow_unauthenticated = true`, a 200 check every 15 minutes
 from six regions would keep every connector awake and the monitoring module would then expect 200: the production example pins false. `deploy.sh`'s health gate and any smoke test do wake services; that is intended.
 Verify with the instance-count check below.
 
@@ -77,7 +77,7 @@ Verify with the instance-count check below.
 
 **Warm instances.** Warm a connector (`min_instances = 1` in `service_resource_overrides`) only where measured first-call latency justifies it, and say why in the tfvars comment. `startup_cpu_boost` is cheap but only speeds the process start, not the startup probe wait, so it is not a substitute. A warm connector with CPU always allocated is billed for every second of the month, which is why that is no longer the default.
 
-**Defaults I would not force.** Request-based CPU is safe for every connector _as written_. Two things argue for a per-connector override rather than a fleet default:
+**Defaults left to the operator.** Request-based CPU is safe for every connector _as written_. Two things argue for a per-connector override rather than a fleet default:
 `dbm-mcp` (idle 200 MB, large report downloads: give it `memory_limit = "1Gi"` if its measured peak needs it) and any connector a customer drives with
 streaming or long upstream waits (CPU is billed per active request second, not per instance, so long calls cost more but still work). No default here is unsafe for execution: writes use their own time budget and are not retried.
 
@@ -88,7 +88,7 @@ All read-only. Replace `$DEV` and `$PROD` with the project ids.
 ```bash
 # What exists and what it costs to leave there
 gcloud run services list --project $DEV --region europe-west2 --format='table(metadata.name,spec.template.metadata.annotations["autoscaling.knative.dev/minScale"],spec.template.spec.containers[0].resources.limits)'
-gcloud run services list --project $PROD --region europe-west2          # expected: none yet
+gcloud run services list --project $PROD --region europe-west2
 gcloud services list --enabled --project $PROD --format='value(config.name)'
 gcloud compute addresses list --project $DEV                              # reserved / unused addresses
 gcloud compute forwarding-rules list --project $DEV                       # load balancer rules
