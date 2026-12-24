@@ -17,6 +17,7 @@ import {
   sortedQueries,
   verdictsOf,
   withoutRunNoise,
+  withoutSession,
 } from "../lib/release-compare/behaviour/compare.mjs";
 import { instrument } from "../lib/release-compare/behaviour/plugin.mjs";
 import { renderBehaviour } from "../lib/release-compare/behaviour/render.mjs";
@@ -442,6 +443,21 @@ describe("the summary", () => {
     expect(title({ write: false })).toMatch(/^## Read tools/);
     expect(title({ change: "definition_changed" })).toBe("## Tools with a changed definition");
     expect(title({ change: "shared_runtime_changed", code: [] })).toBe("## All other tools");
+  });
+});
+
+describe("an example that lost its session", () => {
+  const text = 'No services registered for session "s". The session may have expired';
+  const answer = (tool, result) => ({ ...call(), tool, result });
+  it("is found only where the server answered with it", () => {
+    const lost = answer("server#t", { isError: true, content: [{ type: "text", text }] });
+    const calls = [
+      lost,
+      answer("server#t", { content: [{ type: "text", text }] }),
+      answer("server#t", { isError: true, content: [{ type: "text", text: "refused" }] }),
+      answer("getItemLogic", { isError: true, content: [{ type: "text", text }] }),
+    ];
+    expect(withoutSession(calls)).toEqual([lost]);
   });
 });
 

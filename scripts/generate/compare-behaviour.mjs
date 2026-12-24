@@ -26,7 +26,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { ROOT } from "../lib/boot-server.mjs";
 import { buildEnv, existingCheckout, git, run } from "../lib/release-compare/checkout.mjs";
-import { compareBehaviour, verdictsOf } from "../lib/release-compare/behaviour/compare.mjs";
+import {
+  compareBehaviour,
+  verdictsOf,
+  withoutSession,
+} from "../lib/release-compare/behaviour/compare.mjs";
 import { renderBehaviour } from "../lib/release-compare/behaviour/render.mjs";
 
 const HERE = join(ROOT, "scripts", "lib", "release-compare", "behaviour");
@@ -153,6 +157,9 @@ export default mergeConfig(own, {
   if (calls.length === 0) throw new Error(`${pkg}: no call was recorded for ${label}`);
   if (kit && !calls.some((c) => c.tool.startsWith("server#")))
     throw new Error(`${pkg}: the published examples did not run for ${label}`);
+  const lost = withoutSession(calls);
+  if (lost.length > 0)
+    throw new Error(`${pkg}: ${lost.length} calls found no session for ${label}, so show nothing`);
   return calls;
 }
 

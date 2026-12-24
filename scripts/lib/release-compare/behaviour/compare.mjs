@@ -502,3 +502,15 @@ export const verdictsOf = (report) => ({
     ...(t.verify ? { verify: t.verify } : {}),
   })),
 });
+
+/**
+ * The published examples that were only told their session is gone. Such calls
+ * answer alike in every release, so they would hide a difference.
+ */
+export const withoutSession = (calls) =>
+  calls.filter(
+    (c) =>
+      c.tool.startsWith("server#") &&
+      c.result?.isError &&
+      JSON.stringify(c.result).includes("No services registered for session")
+  );
