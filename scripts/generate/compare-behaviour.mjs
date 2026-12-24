@@ -84,7 +84,7 @@ const RECORDER = createHash("sha256")
 function notRun(report, at) {
   if (!existsSync(report)) return ["every test file (the run gave no report)"];
   return JSON.parse(readFileSync(report, "utf8"))
-    .testResults.filter((f) => f.assertionResults.length === 0)
+    .testResults.filter((f) => !f.assertionResults.some((t) => /^(passed|failed)$/.test(t.status)))
     .map((f) => relative(at, f.name));
 }
 

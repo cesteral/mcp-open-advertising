@@ -71,15 +71,30 @@ async function bodyOf(body) {
   return body;
 }
 
+/** The separator of a multipart body is made up for each request and means nothing. */
+function withoutBoundary(headers, body) {
+  const type = headers["content-type"] ?? "";
+  const boundary = /^multipart\/.*boundary="?([^";]+)"?/i.exec(type)?.[1];
+  if (!boundary) return body;
+  headers["content-type"] = type.replace(boundary, "<boundary>");
+  if (typeof body === "string") return body.replaceAll(boundary, "<boundary>");
+  if (!(body instanceof Uint8Array || body instanceof ArrayBuffer)) return body;
+  const text = Buffer.from(body).toString("latin1");
+  return Buffer.from(text.replaceAll(boundary, "<boundary>"), "latin1");
+}
+
 async function requestOf(input, init) {
   const isRequest = typeof input === "object" && "headers" in input;
-  const headers = new globalThis.Headers(init?.headers ?? (isRequest ? input.headers : undefined));
+  const headers = Object.fromEntries(
+    new globalThis.Headers(init?.headers ?? (isRequest ? input.headers : undefined)).entries()
+  );
   let body = await bodyOf(init?.body);
   if (body === undefined && isRequest && input.body)
     body = await input
       .clone()
       .text()
       .catch(() => "<body already read>");
+  body = withoutBoundary(headers, body);
   if (typeof body === "string") {
     try {
       body = { "<json>": JSON.parse(body) };
@@ -94,7 +109,7 @@ async function requestOf(input, init) {
   return plain({
     method: (init?.method ?? (isRequest ? input.method : "GET")).toUpperCase(),
     url: typeof input === "string" ? input : (input.url ?? input.href),
-    headers: Object.fromEntries(headers.entries()),
+    headers,
     body,
     ...(Object.keys(options).length ? { options } : {}),
   });

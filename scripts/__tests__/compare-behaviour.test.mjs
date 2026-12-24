@@ -102,13 +102,18 @@ describe("the verdict", () => {
       verdict: "same_behaviour_shown",
       reviewedBy: "R",
     });
-    for (const reviewer of ["", undefined, "A"]) {
+    for (const reviewer of ["", undefined, "A", " a "]) {
       const reviews = reviewsOf({ alpha_write: SAME }, { reviewer });
       const report = compare([call()], [call()], { reviews });
       expect(only(report).verdict).toBe("not_shown");
       expect(report.notes[0]).toMatch(/nobody else has reviewed that/);
     }
     expect(only(compare([], [], { review: SAME })).verdict).toBe("not_shown");
+  });
+
+  it("refuses reviews that name a reviewer and no author", () => {
+    const reviews = reviewsOf({ alpha_write: SAME }, { author: " " });
+    expect(() => compare([call()], [call()], { reviews })).toThrow(/must name their author/);
   });
 
   it("does not let evidence from an unknown older build stand", () => {
@@ -119,6 +124,10 @@ describe("the verdict", () => {
       priorEvidence: "recorded_on_an_earlier_build",
       needsRenewedVerification: true,
     });
+    const blank = { ...SAME, sinceEvidence: " " };
+    expect(only(compare([call()], [call()], { review: blank })).needsRenewedVerification).toBe(
+      true
+    );
     const review = { ...SAME, sinceEvidence: "run on this commit" };
     expect(only(compare([call()], [call()], { review }))).toMatchObject({
       priorEvidence: "carries_over",
@@ -155,6 +164,7 @@ describe("the verdict", () => {
     expect(report.notes).toContain(
       "alpha_write: the review says same behaviour, but the record does not support it"
     );
+    expect(only(report).reason).not.toContain(SAME.reason);
   });
 
   it("takes a reviewer's word that equal calls hide a change", () => {
@@ -187,6 +197,16 @@ describe("the verdict", () => {
     const tool = { evidence: { finding } };
     expect(only(compare([call()], [call()], { tool, review: SAME })).priorEvidence).toBe(shown);
     expect(only(compare([call()], [call()], { tool })).priorEvidence).toBe(otherwise);
+  });
+
+  it("does not show the same behaviour when the definition was not compared, or calls are missing", () => {
+    expect(only(compare([call()], [call()], { comparison: null, review: SAME })).verdict).toBe(
+      "not_shown"
+    );
+    const missing = compare([call(), call({ ordinal: 1 })], [call()], { review: SAME });
+    expect(missing.notes).toEqual([
+      "alpha_write: shown the same, but 2 calls could not be compared",
+    ]);
   });
 
   it("asks for verification of a tool the release comparison does not know", () => {
@@ -328,7 +348,7 @@ describe("noise of the run", () => {
   const answer = (result, at = NOW) => [call({ result, at })];
 
   it("replaces random ids, and moments by their distance from the call", () => {
-    expect(withoutRunNoise(`x ${ID}`, NOW)).toBe("x <uuid>");
+    expect(withoutRunNoise(`x ${ID}`, NOW)).toBe("x <uuid 1>");
     expect(withoutRunNoise([NOW + 5, "2026-01-10T00:00:01Z", String(NOW)], NOW)).toEqual([
       "<now>",
       "<now>",
@@ -370,6 +390,21 @@ describe("noise of the run", () => {
     expect(differing(id(1), id(2), id(3), id(2))).toBe(2);
   });
 
+  it("sees any random value that stands still in one release", () => {
+    // An idempotency key that was new for each call, and is now always the same.
+    const key = (n) => [call({ requests: [request({ body: { "<json>": { request_id: n } } })] })];
+    const calls = (newer, again) =>
+      only(compare(key("81"), key(newer), { review: SAME, repeat: [key("82"), key(again)] }));
+    expect(calls("1", "1")).toMatchObject({ verdict: "changed", calls: { differing: 2 } });
+    expect(calls("83", "84")).toMatchObject({ verdict: "same_behaviour_shown" });
+  });
+
+  it("tells one id sent twice from two ids", () => {
+    const sent = (a, b) => answer([id(a), id(b)]);
+    const report = compare(sent(1, 1), sent(2, 3), { repeat: [sent(4, 4), sent(5, 6)] });
+    expect(only(report).calls.differing).toBe(2);
+  });
+
   it("hides nothing when there is no second run", () => {
     expect(only(compare(answer(id(1)), answer(id(2)), { repeat: [[], []] })).calls.differing).toBe(
       2
@@ -389,6 +424,16 @@ describe("the summary", () => {
     expect(text).toContain("a \\| b Verify: send one");
     expect(text).toContain("it is not verification evidence");
     expect(text).toContain("## Limits");
+  });
+
+  it("names who read the changes and who checked that", () => {
+    const report = compare([call()], [call()], { review: SAME });
+    expect(renderBehaviour(report)).toContain("read by A, and checked by R.");
+    expect(verdictsOf(report)).toMatchObject({ author: "A", reviewer: "R" });
+    const alone = compare([call()], [call()], {
+      reviews: reviewsOf({ alpha_write: SAME }, { reviewer: null }),
+    });
+    expect(renderBehaviour(alone)).toContain("read by A. Nobody else has checked that.");
   });
 
   it("sorts the other tools into their own sections", () => {
@@ -470,6 +515,12 @@ describe("the recorder", () => {
         await globalThis.fetch(
           new globalThis.Request("https://c.example/", { method: "POST", body: '{"c":1}' })
         );
+        for (const boundary of ["--x1", "--other2"])
+          await globalThis.fetch("https://c.example/", {
+            method: "POST",
+            headers: { "Content-Type": `multipart/form-data; boundary=${boundary}` },
+            body: new TextEncoder().encode(`${boundary} data ${boundary}`),
+          });
       });
       await upload({}, {}, {});
       const sent = recorded().find((c) => c.tool === "v#vLogic").requests;
@@ -488,6 +539,9 @@ describe("the recorder", () => {
         body: expect.stringMatching(/^<1000 bytes, sha256 /),
         options: { redirect: "manual" },
       });
+      // The same body around another separator.
+      expect(sent[3]).toEqual(sent[4]);
+      expect(sent[3].headers["content-type"]).toContain("boundary=<boundary>");
       expect(sent[2]).toMatchObject({ method: "POST", body: { "<json>": { c: 1 } } });
       expect(plain({ a: undefined, b: 1n, c: new Map([[1, NaN]]), d: [undefined] })).toEqual({
         b: "<1n>",
@@ -546,6 +600,12 @@ describe("the command", () => {
          expect(1).toBe(2);
        });`
     );
+    write(
+      `${P}/tests/setup-fails.test.ts`,
+      `import { beforeAll, it } from "vitest";
+       beforeAll(() => { throw new Error("readLogic"); });
+       it("never runs", () => {});`
+    );
     write(`${P}/tests/broken.test.ts`, `import { readLogic } from "./gone.js"; readLogic();`);
     write(
       `${P}/dist/mcp-server/tools/index.js`,
@@ -590,6 +650,7 @@ describe("the command", () => {
       "alpha-mcp: it has no wire test kit, so its published examples were not called"
     );
     expect(report.notes).toContain("alpha-mcp: no test ran in tests/broken.test.ts (old-old)");
+    expect(report.notes).toContain("alpha-mcp: no test ran in tests/setup-fails.test.ts (old-old)");
     expect([a.status(), b.status()]).toEqual(["", ""]);
 
     writeFileSync(reviews, JSON.stringify(reviewsOf({}, { from: a.sha, to: a.sha })));

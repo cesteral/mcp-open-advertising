@@ -14,6 +14,10 @@ export function renderBehaviour(report) {
     "",
     `${tick(report.from.sha.slice(0, 8))} to ${tick(report.to.sha.slice(0, 8))}. ${report.notice}`,
     "",
+    report.reviewer
+      ? `Changes read by ${report.author}, and checked by ${report.reviewer}.`
+      : `Changes read by ${report.author ?? "nobody"}. Nobody else has checked that.`,
+    "",
     `${s.callsCompared} calls compared over ${s.tools} tools.`,
     "",
     markdownTable(

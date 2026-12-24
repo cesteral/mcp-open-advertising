@@ -33,6 +33,7 @@ const MINUTE = 60_000;
 const UUID = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}";
 const ISO = "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d+)?(?:Z|[+-]\\d\\d:?\\d\\d)";
 const MILLISECONDS = "\\d{13}";
+const sortedEntries = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1));
 /** What a run can make up: a random id, or a moment taken from the clock. */
 const MADE_UP = new RegExp(`\\b(?:(${UUID})|(${ISO})|(${MILLISECONDS}))\\b`, "g");
 
@@ -53,9 +54,11 @@ function distance(ms, at) {
 /**
  * Random ids by a mark and moments by their distance from the call. What is in
  * `fixed` stays: two runs of one release share it, so no run made it up. `at` is the
- * time of the call, or several when the call had more than one clock.
+ * time of the call, or several when the call had more than one clock: a moment is
+ * measured from the nearest. Ids are numbered as they appear, in the order of the
+ * keys, so an id sent twice is not two ids.
  */
-export function withoutRunNoise(value, at, fixed = new Set()) {
+export function withoutRunNoise(value, at, fixed = new Set(), ids = new Map()) {
   if (typeof value === "number")
     return /^\d{13}$/.test(String(value)) && !fixed.has(String(value))
       ? distance(value, at)
@@ -63,17 +66,20 @@ export function withoutRunNoise(value, at, fixed = new Set()) {
   if (typeof value === "string")
     return value.replace(MADE_UP, (text, id, iso) => {
       if (fixed.has(text)) return text;
-      if (id) return "<uuid>";
+      if (id) {
+        if (!ids.has(id)) ids.set(id, ids.size + 1);
+        return `<uuid ${ids.get(id)}>`;
+      }
       return distance(iso ? Date.parse(iso) : Number(text), at);
     });
-  if (Array.isArray(value)) return value.map((v) => withoutRunNoise(v, at, fixed));
+  if (Array.isArray(value)) return value.map((v) => withoutRunNoise(v, at, fixed, ids));
   if (value && typeof value === "object")
     return Object.fromEntries(
-      Object.entries(value).map(([k, v]) => [
+      sortedEntries(value).map(([k, v]) => [
         k,
         typeof v === "number" && WAIT.test(k)
           ? Math.round(v / 1000) * 1000
-          : withoutRunNoise(v, at, fixed),
+          : withoutRunNoise(v, at, fixed, ids),
       ])
     );
   return value;
@@ -236,7 +242,9 @@ function compareSuite(tests, runs, controls) {
       rows.push({ ...row, otherInput: true });
       continue;
     }
-    const varies = [...new Set([...older.varies, ...newer.varies])];
+    // Only what varies in both. A value that varies in one release and stands still
+    // in the other is a difference: a key made anew each time against a constant one.
+    const varies = older.varies.filter((p) => newer.varies.includes(p));
     const [p, q] = [older, newer].map((c) => without(sortedQueries(c.clean), varies));
     const differs = effectsOf(p, q);
     if (!differs.effects.some((e) => e.startsWith("sends_"))) {
@@ -257,7 +265,8 @@ function compareSuite(tests, runs, controls) {
       newer: q,
     });
   }
-  return rows;
+  // Test files finish in any order.
+  return rows.sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : keyOf(a) > keyOf(b) ? 1 : 0));
 }
 
 const tally = (rows) => {
@@ -305,7 +314,12 @@ function examplesFor(rows) {
 export function compareBehaviour({ from, to, runs, comparison, reviews }) {
   if (reviews && (reviews.from !== from.sha || reviews.to !== to.sha))
     throw new Error("The reviews are of other commits than the two compared");
-  const reviewed = Boolean(reviews?.reviewer) && reviews.reviewer !== reviews.author;
+  const nameIn = (role) => String(reviews?.[role] ?? "").trim();
+  if (nameIn("reviewer") && !nameIn("author"))
+    throw new Error("Reviews that name a reviewer must name their author too");
+  const reviewed =
+    nameIn("reviewer") !== "" &&
+    nameIn("reviewer").toLowerCase() !== nameIn("author").toLowerCase();
   const listed = new Map((comparison?.tools ?? []).map((t) => [`${t.package}/${t.tool}`, t]));
   const unused = new Set(Object.keys(reviews?.tools ?? {}));
   const tools = [];
@@ -340,19 +354,27 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
       const verdict =
         differing.length > 0 || definitionMoved || review?.behaviour === "changed"
           ? "changed"
-          : review?.behaviour === "same" && reviewed && compared.length
+          : review?.behaviour === "same" && reviewed && t && compared.length
             ? "same_behaviour_shown"
             : "not_shown";
       if (review?.behaviour === "same" && verdict !== "same_behaviour_shown")
         notes.push(
-          reviewed || differing.length || definitionMoved || !compared.length
+          reviewed || differing.length || definitionMoved || !compared.length || !t
             ? `${tool}: the review says same behaviour, but the record does not support it`
             : `${tool}: its author says same behaviour, and nobody else has reviewed that`
         );
       if (verdict === "same_behaviour_shown" && !compared.some((r) => r.accepted))
         notes.push(`${tool}: shown the same, but no compared call was accepted`);
+      if (verdict === "same_behaviour_shown" && all.length > compared.length)
+        notes.push(
+          `${tool}: shown the same, but ${all.length - compared.length} calls could not be compared`
+        );
       const effects = tally(differing);
-      const priorEvidence = priorEvidenceOf(t?.evidence.finding, verdict, review?.sinceEvidence);
+      const priorEvidence = priorEvidenceOf(
+        t?.evidence.finding,
+        verdict,
+        String(review?.sinceEvidence ?? "").trim()
+      );
       tools.push({
         package: pkg,
         tool,
@@ -369,7 +391,9 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
         priorEvidence,
         needsRenewedVerification: priorEvidence !== "carries_over",
         reason:
-          review?.reason ?? automaticReason(verdict, effects, compared.length, definitionMoved),
+          review && !(review.behaviour === "same" && verdict !== "same_behaviour_shown")
+            ? review.reason
+            : automaticReason(verdict, effects, compared.length, definitionMoved),
         ...(review?.verify ? { verify: review.verify } : {}),
         ...(priorEvidence === "carries_over" ? { sinceEvidence: review.sinceEvidence } : {}),
         ...(review ? { reviewedBy: reviews.reviewer ?? null } : {}),
@@ -403,6 +427,8 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
       "Recorded against simulated platforms. It shows how two releases answered the same calls; it does not show that a tool works on a live platform, and it is not verification evidence.",
     from,
     to,
+    author: nameIn("author") || null,
+    reviewer: reviewed ? nameIn("reviewer") : null,
     summary: {
       tools: tools.length,
       callsCompared: tools.reduce((n, t) => n + t.calls.compared, 0),
@@ -415,10 +441,10 @@ export function compareBehaviour({ from, to, runs, comparison, reviews }) {
       "The simulated platform answers as the test author expected, which may not be how the platform answers.",
       "Requests are recorded where the code hands them to fetch. A client library with another transport is seen by its answer only.",
       "The published examples are answered with nothing, an error or a malformed page, never with real data.",
-      "The HTTP transport and its authentication are not run. A wait is seen only where an answer states it.",
+      "The HTTP transport and its authentication are not run. A wait is seen only where an answer states it, to the second.",
       "The order of the keys in a JSON body is not compared, nor is the order of query parameters inside an answer.",
       "An id that a run makes up is replaced by a mark, and a moment by its distance from the call in steps of ten minutes, so a smaller shift in time is not seen.",
-      "What else differs between two runs of the same release is left out of the comparison and counted as varyingByItself. An upload body built around a random separator is one such value.",
+      "What else differs between two runs of the same release, in both releases, is left out of the comparison and counted as varyingByItself.",
       "The live-evidence ledger names a definition, not the build that was tested. Evidence carries over only where a reviewer has also read what changed since the live run.",
     ],
     notes: [...new Set(notes)].sort(),
@@ -463,6 +489,8 @@ function automaticReason(verdict, effects, compared, definitionMoved) {
 export const verdictsOf = (report) => ({
   from: report.from,
   to: report.to,
+  author: report.author,
+  reviewer: report.reviewer,
   tools: report.tools.map((t) => ({
     package: t.package,
     tool: t.tool,
@@ -470,6 +498,7 @@ export const verdictsOf = (report) => ({
     reason: t.reason,
     needsRenewedVerification: t.needsRenewedVerification,
     priorEvidence: t.priorEvidence,
+    ...(t.sinceEvidence ? { sinceEvidence: t.sinceEvidence } : {}),
     ...(t.verify ? { verify: t.verify } : {}),
   })),
 });

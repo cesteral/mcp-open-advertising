@@ -61,11 +61,11 @@ Both checkouts must be installed, clean, and built from the commit they are at, 
 
 It writes `behaviour-comparison.json`, `behaviour-comparison.md` and `execution-behaviour.json`, a short file with one entry for each tool. Each tool gets one `verdict`:
 
-| `verdict`              | Meaning                                                                                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `changed`              | A call was sent or answered differently, the definition moved, or the reviewer found a change.                             |
-| `not_shown`            | No difference was recorded and nobody has read the change. That is not a statement that it behaves the same.               |
-| `same_behaviour_shown` | No difference was recorded in at least one call, the definition did not move, and a reviewer who is not the author agrees. |
+| `verdict`              | Meaning                                                                                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `changed`              | A call was sent or answered differently, the definition moved, or the reviewer found a change.                                                       |
+| `not_shown`            | No difference was recorded and nobody has read the change. That is not a statement that it behaves the same.                                         |
+| `same_behaviour_shown` | No difference was recorded in at least one call, `--comparison` shows that the definition did not move, and a reviewer who is not the author agrees. |
 
 **Equal calls never show equal behaviour by themselves.** Someone has to read the change and say why it has no effect, in the reviews file:
 
