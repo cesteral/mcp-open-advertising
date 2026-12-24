@@ -90,6 +90,12 @@ variable "cpu_always_allocated" {
   default     = false
 }
 
+variable "startup_cpu_boost" {
+  description = "Boost CPU while an instance starts (speeds the process start, not the startup probe wait)"
+  type        = bool
+  default     = false
+}
+
 variable "allow_unauthenticated" {
   description = "Allow unauthenticated access to Cloud Run service"
   type        = bool

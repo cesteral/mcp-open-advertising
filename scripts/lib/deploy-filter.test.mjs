@@ -38,6 +38,7 @@ function fixtureRepo() {
     "scripts/fleet.mjs",
     "scripts/lib/serving-revisions.mjs",
     "scripts/lib/server-status.mjs",
+    "scripts/lib/connector-selection.mjs",
   ]) {
     mkdirSync(join(root, file, ".."), { recursive: true });
     cpSync(join(ROOT, file), join(root, file));
@@ -123,7 +124,7 @@ describe("an experimental server reaches no publish or deploy command", () => {
   const hasTerraform = spawnSync("terraform", ["version"]).status === 0;
   it.skipIf(!hasTerraform)("Terraform's service list is the stable servers", () => {
     const main = readFileSync(join(ROOT, "terraform/main.tf"), "utf8");
-    const expr = main.match(/^\s*fleet_service_names = (.+)$/m)[1];
+    const expr = main.match(/^\s*stable_service_names = (.+)$/m)[1];
     const dir = mkdtempSync(join(tmpdir(), "deploy-filter-tf-"));
     try {
       mkdirSync(join(dir, "module"));

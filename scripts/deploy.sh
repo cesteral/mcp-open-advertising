@@ -119,10 +119,25 @@ REGION="europe-west2"
 REPO_NAME="cesteral"
 REGISTRY="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO_NAME}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# The stable servers come from registry.json (scripts/fleet.mjs deployable;
-# experimental servers are never published or deployed). Captured
-# before splitting so `set -e` stops the script if the lookup fails.
-SERVER_LIST="$(node "$REPO_ROOT/scripts/fleet.mjs" deployable)"
+# The connectors this environment provisions: its tfvars' connector_selection (the
+# same line Terraform reads), or every stable server from registry.json when it is
+# unset, as in the development fleet (scripts/fleet.mjs selected). Production must
+# set it. The stable list is scripts/fleet.mjs deployable; experimental servers are never deployed. Captured before splitting so
+# `set -e` stops the script if the lookup fails. An empty selection is valid: it
+# builds and deploys nothing and lets Terraform plan the (empty) fleet.
+TFVARS_FILE="$REPO_ROOT/terraform/${ENVIRONMENT}.tfvars"
+if [ -f "$TFVARS_FILE" ]; then
+  if [ "$ENVIRONMENT" = "prod" ]; then
+    SERVER_LIST="$(node "$REPO_ROOT/scripts/fleet.mjs" selected "$TFVARS_FILE" --require)"
+  else
+    SERVER_LIST="$(node "$REPO_ROOT/scripts/fleet.mjs" selected "$TFVARS_FILE")"
+  fi
+elif [ "$ENVIRONMENT" = "prod" ]; then
+  print_error "terraform/prod.tfvars is missing, so the connector selection cannot be read."
+  exit 1
+else
+  SERVER_LIST="$(node "$REPO_ROOT/scripts/fleet.mjs" deployable)"
+fi
 # shellcheck disable=SC2206 # package names contain no spaces or globs
 SERVERS=($SERVER_LIST)
 
@@ -186,7 +201,7 @@ MODE="deploy"
 print_info "Mode: $MODE"
 print_info "Environment: $ENVIRONMENT"
 print_info "Project ID: $PROJECT_ID (this process only; gcloud's active project is not changed)"
-print_info "Servers: ${SERVERS[*]}"
+print_info "Servers: ${SERVERS[*]:-(none selected)}"
 print_info "Image tag: $IMAGE_TAG_REF"
 
 # $TF_TMP/refs/<server>: the digest reference each service is pinned to.
@@ -221,12 +236,12 @@ if [ -n "$ROLLBACK_FROM" ]; then
       else missing.push(s);
     }
     process.stdout.write(missing.join(" "));
-  ' "$ROLLBACK_FROM" "$TF_TMP/refs" "${SERVERS[@]}")"
+  ' "$ROLLBACK_FROM" "$TF_TMP/refs" ${SERVERS[@]+"${SERVERS[@]}"})"
   if [ -n "$MISSING" ]; then
     print_error "The record names no previous image by digest for: ${MISSING}. Roll those back by hand (see docs/runbooks/hosted-fleet-release.md)."
     exit 1
   fi
-  for SERVER in "${SERVERS[@]}"; do
+  for SERVER in ${SERVERS[@]+"${SERVERS[@]}"}; do
     REF="$(cat "$TF_TMP/refs/$SERVER")"
     if [ -z "$(resolve_digest "$REF")" ]; then
       print_error "The image ${REF} is no longer in the registry."
@@ -252,7 +267,7 @@ elif [ "$SKIP_BUILD" = false ]; then
       print_warn "The working tree has uncommitted changes; the ${SOURCE_SHA} image will not match that commit."
     fi
   fi
-  for SERVER in "${SERVERS[@]}"; do
+  for SERVER in ${SERVERS[@]+"${SERVERS[@]}"}; do
     if [ ! -d "$BUILD_DIR/packages/$SERVER" ]; then
       print_error "${SOURCE_REF:-This checkout} (${SOURCE_SHA}) has no packages/${SERVER}; it cannot be built from there."
       exit 1
@@ -262,7 +277,7 @@ elif [ "$SKIP_BUILD" = false ]; then
   print_step "Configuring Docker for Artifact Registry..."
   gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
 
-  for SERVER in "${SERVERS[@]}"; do
+  for SERVER in ${SERVERS[@]+"${SERVERS[@]}"}; do
     IMAGE_TAG="${REGISTRY}/${SERVER}:${SOURCE_SHA}"
     print_step "Building and pushing ${SERVER}..."
     # --platform linux/amd64 is REQUIRED: Cloud Run runs amd64, and `docker build`
@@ -282,7 +297,7 @@ elif [ "$SKIP_BUILD" = false ]; then
 else
   print_step "Checking the images tagged ${IMAGE_TAG_REF} exist..."
   MISSING=""
-  for SERVER in "${SERVERS[@]}"; do
+  for SERVER in ${SERVERS[@]+"${SERVERS[@]}"}; do
     DIGEST="$(resolve_digest "${REGISTRY}/${SERVER}:${IMAGE_TAG_REF}")"
     if valid_digest "$DIGEST"; then
       echo -n "${REGISTRY}/${SERVER}@${DIGEST}" >"$TF_TMP/refs/$SERVER"
@@ -305,7 +320,7 @@ fi
 # recorded beside it, not used as a stand-in, because it is not always the one
 # serving. A split or a missing digest leaves digestRef empty, and --rollback-from
 # then refuses that service. $TF_TMP/previous/<server>.json holds the record.
-for SERVER in "${SERVERS[@]}"; do
+for SERVER in ${SERVERS[@]+"${SERVERS[@]}"}; do
   SVC_JSON="$TF_TMP/previous/$SERVER.service.json"
   REV_DIR="$TF_TMP/previous/$SERVER.revisions"
   mkdir -p "$REV_DIR"
@@ -321,7 +336,7 @@ node -e '
   const all = {};
   for (const s of servers) all[s] = JSON.parse(fs.readFileSync(`${dir}/${s}.json`, "utf8"));
   fs.writeFileSync(`${dir}/all.json`, JSON.stringify(all));
-' "$TF_TMP/previous" "${SERVERS[@]}"
+' "$TF_TMP/previous" ${SERVERS[@]+"${SERVERS[@]}"}
 print_step "Serving revisions, traffic and digests (what a rollback returns to):"
 node "$REPO_ROOT/scripts/lib/serving-revisions.mjs" summary "$TF_TMP/previous/all.json"
 
@@ -344,7 +359,7 @@ write_record() {
       environment: env, mode, status, tag, sourceSha: sha, sourceRef: ref || null,
       recordedAt: new Date().toISOString(), images, previous,
     }, null, 2) + "\n");
-  ' "$RECORD_FILE" "$TF_TMP" "$1" "$MODE" "$ENVIRONMENT" "$IMAGE_TAG_REF" "$SOURCE_SHA" "$SOURCE_REF" "${SERVERS[@]}"
+  ' "$RECORD_FILE" "$TF_TMP" "$1" "$MODE" "$ENVIRONMENT" "$IMAGE_TAG_REF" "$SOURCE_SHA" "$SOURCE_REF" ${SERVERS[@]+"${SERVERS[@]}"}
 }
 write_record "planned"
 print_info "Deploy record: $RECORD_FILE"
@@ -374,7 +389,7 @@ node -e '
   const [file, dir, ...servers] = process.argv.slice(1);
   const images = Object.fromEntries(servers.map((s) => [s, fs.readFileSync(`${dir}/${s}`, "utf8")]));
   fs.writeFileSync(file, JSON.stringify({ mcp_images: images }));
-' "$TF_TMP/mcp-images.tfvars.json" "$TF_TMP/refs" "${SERVERS[@]}"
+' "$TF_TMP/mcp-images.tfvars.json" "$TF_TMP/refs" ${SERVERS[@]+"${SERVERS[@]}"}
 TF_ARGS+=(-var-file="$TF_TMP/mcp-images.tfvars.json")
 
 # First-apply guard: init-gcp-project.sh creates the Artifact Registry repo
@@ -446,7 +461,7 @@ print_step "Running post-deploy health checks..."
 IDENTITY_TOKEN=$(gcloud auth print-identity-token 2>/dev/null || echo "")
 FAILED_SERVICES=""
 SERVICE_URLS_JSON=$(terraform output -json service_urls 2>/dev/null || echo "{}")
-for SERVER in "${SERVERS[@]}"; do
+for SERVER in ${SERVERS[@]+"${SERVERS[@]}"}; do
   SERVER_URL=$(node -e 'process.stdout.write(JSON.parse(process.argv[1])[process.argv[2]] ?? "")' "$SERVICE_URLS_JSON" "$SERVER")
   if [ -z "$SERVER_URL" ]; then
     print_warn "Could not get URL for $SERVER"

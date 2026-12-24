@@ -27,7 +27,7 @@ variable "artifact_registry_repo_name" {
 }
 
 variable "mcp_images" {
-  description = "Container image per MCP service, keyed by package name (e.g. \"dbm-mcp\"). Must cover every stable server in registry.json; Cloud Build and scripts/deploy.sh pass it as a generated var file."
+  description = "Container image per MCP service, keyed by package name (e.g. \"dbm-mcp\"). Must cover every connector in connector_selection (every stable server when it is null); Cloud Build and scripts/deploy.sh pass it as a generated var file."
   type        = map(string)
 }
 
@@ -158,14 +158,27 @@ variable "authorized_invokers" {
 }
 
 variable "service_resource_overrides" {
-  description = "Per-service Cloud Run resource overrides keyed by service name"
+  description = "Per-service Cloud Run resource overrides keyed by service name. Every field is optional; an unset field takes the fleet value (min_instances, cpu_limit, memory_limit, cpu_always_allocated). max_instances can only lower the fleet cap of 1 (local.fleet_max_instances_cap). A warm connector (min_instances >= 1) is a recorded decision: say what measured usage justifies it in the tfvars comment."
   type = map(object({
-    min_instances = optional(number)
-    max_instances = optional(number)
-    cpu_limit     = optional(string)
-    memory_limit  = optional(string)
+    min_instances        = optional(number)
+    max_instances        = optional(number)
+    cpu_limit            = optional(string)
+    memory_limit         = optional(string)
+    cpu_always_allocated = optional(bool)
   }))
   default = {}
+}
+
+variable "startup_cpu_boost" {
+  description = "Cloud Run startup CPU boost: extra CPU while an instance starts (speeds the process start, not the startup probe wait). Off by default so an existing deployment plans no change; the production example turns it on."
+  type        = bool
+  default     = false
+}
+
+variable "connector_selection" {
+  description = "The connectors (package names, e.g. \"meta-mcp\") that get a Cloud Run service, monitoring and a load-balancer route. null (the default) means every stable server in registry.json, which is what the development fleet runs and keeps its Terraform addresses unchanged. A list provisions exactly those, and [] provisions none. Production must set it explicitly (the plan refuses prod with null): a connector that is not listed has no service, so nothing can execute through it. Names must be stable servers. Removing a name that is deployed is refused by prevent_destroy; see terraform/README.md, 'Retiring a connector'."
+  type        = list(string)
+  default     = null
 }
 
 variable "service_auth_mode_overrides" {

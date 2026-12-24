@@ -5,8 +5,21 @@ project_id  = "YOUR_GCP_PROJECT_PROD"
 region      = "europe-west2"
 environment = "prod"
 
-# Container images, keyed by package (scripts/deploy.sh and Cloud Build pass
-# the real ones; these are placeholders)
+# Connector selection: provision only what a deployment needs.
+#
+# Production MUST list its connectors; the plan refuses `null`, which means "every
+# stable server" and is only the development default. A connector that is not
+# listed has no Cloud Run service, so nothing can execute through it. [] provisions no connector at all, which is
+# the posture until the first activation. Add a name in the same reviewed change
+# that records why it is needed. Removing a deployed name is refused by
+# prevent_destroy; see README.md, "Retiring a connector".
+connector_selection = []
+# connector_selection = ["meta-mcp", "gads-mcp"]
+
+# Container images, keyed by package (scripts/deploy.sh and Cloud Build pass the real
+# ones, by digest; these are placeholders). Only the SELECTED connectors are read: an
+# entry for an unselected connector is ignored, and the list stays complete so a
+# newly stable server is not forgotten here.
 mcp_images = {
   "dbm-mcp"        = "europe-west2-docker.pkg.dev/YOUR_GCP_PROJECT_PROD/cesteral/dbm-mcp:latest"
   "dv360-mcp"      = "europe-west2-docker.pkg.dev/YOUR_GCP_PROJECT_PROD/cesteral/dv360-mcp:latest"
@@ -24,7 +37,7 @@ mcp_images = {
 }
 
 # Networking
-create_vpc             = true
+create_vpc             = false # nothing needs a VPC while egress goes through the default path (enable_vpc_egress = false)
 serverless_subnet_cidr = "10.8.0.0/28"
 
 # VPC connector - robust for production
@@ -43,19 +56,26 @@ nat_log_filter                      = "ERRORS_ONLY"
 nat_min_ports_per_vm                = 64
 enable_endpoint_independent_mapping = true # Better for production
 
-# Cloud Run - production scaling
-min_instances         = 1   # Always keep 1 warm
-max_instances         = 1   # Pinned to 1 (sessions are per instance) until stateless MCP, #243
-cpu_limit             = "2" # More CPU for production
-memory_limit          = "1Gi"
-cpu_always_allocated  = true # Faster response times
-allow_unauthenticated = false
+# Cloud Run - on-demand production.
+# The previous example kept every connector warm (min 1, 2 vCPU, 1Gi, CPU always
+# allocated), which bills around the clock for services nobody is calling.
+min_instances         = 0     # scale to zero; a cold start is the price (docs/architecture/on-demand-production.md)
+max_instances         = 1     # Pinned to 1 (sessions are per instance) until stateless MCP, #243
+cpu_limit             = "1"   # per-connector sizing goes in service_resource_overrides
+memory_limit          = "512Mi"
+cpu_always_allocated  = false # request-based CPU: billed only while a request runs
+startup_cpu_boost     = true  # extra CPU while an instance starts (speeds the process start, not the startup probe wait)
+allow_unauthenticated = false # also keeps the uptime checks (403 at IAM) from waking an instance
 
 # MCP Server configuration
 log_level             = "info" # Production logging level
 governance_token_mode = "enforce" # fleet default; hold one connector back (recorded owner exception only) with governance_token_mode_overrides = { "meta-mcp" = "warn" }
-enable_governance_jti_store = true # required by enforce: replay protection across Cloud Run instances (plan refuses enforce without it)
-enable_tiktok_app_quota_store = true # TikTok app-wide quota counted in Firestore, shared by every instance and revision (#503)
+# The jti store is required as soon as any connector is selected (the plan refuses
+# enforce without it). Leave it false while connector_selection is [], so the
+# Firestore database (its location is immutable) is created in the same change that
+# selects the first connector.
+enable_governance_jti_store   = false
+enable_tiktok_app_quota_store = false # set true in the change that selects tiktok-mcp (#503)
 # Shared decision-token signing secret (verify side). REQUIRED under enforce: the
 # plan refuses an enforcing fleet without it. The secret container is provisioned
 # out-of-band and must already hold a version before apply, or Cloud Run revision
@@ -78,14 +98,14 @@ artifact_registry_repo_name = "YOUR_REGISTRY"
 # Monitoring
 monitoring_notification_email = "your-email@example.com"
 
-# Per-service resource overrides (heavy reporting server gets more resources)
-service_resource_overrides = {
-  "dbm-mcp" = {
-    cpu_limit     = "2"
-    memory_limit  = "1Gi"
-    max_instances = 1
-  }
-}
+# Per-service resource overrides. Empty by default: every selected connector gets the
+# fleet values above. Add an entry only for a measured reason and say what it is.
+# Fields: min_instances, cpu_limit, memory_limit, cpu_always_allocated (max_instances can
+# only lower the fleet cap of 1). Examples, not defaults:
+#   "dbm-mcp"  = { memory_limit = "1Gi" }       # large report downloads, if measured memory needs it
+#   "meta-mcp" = { min_instances = 1 }          # warm: only when a customer's measured usage
+#                                               # and cold-start experience justify the always-on cost
+service_resource_overrides = {}
 
 # Fleet load balancer (optional) — see dev.tfvars.example for details.
 # enable_fleet_lb = true

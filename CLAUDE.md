@@ -174,7 +174,7 @@ Platform quirks that are easy to forget live next to the code, in `packages/<ser
 - **Secrets**: GCP Secret Manager
 - **IaC**: Terraform (`terraform/`)
 - **CI/CD**: Cloud Build (`cloudbuild.yaml`)
-- **Lifecycle**: every `registry.json` entry has `status` `experimental` or `stable`. Publish, Cloud Build, `deploy.sh`, `smoke-test.sh` and Terraform read stable servers only (`node scripts/fleet.mjs deployable`); CI builds and tests every server. `pnpm new:server` creates an experimental read-only server, `pnpm promote:server` makes it stable (see [adding-a-new-server.md](docs/guides/adding-a-new-server.md))
+- **Lifecycle**: every `registry.json` entry has `status` `experimental` or `stable`. Publish, Cloud Build, `deploy.sh`, `smoke-test.sh` and Terraform read stable servers only (`node scripts/fleet.mjs deployable`); an environment then runs only its tfvars' `connector_selection` (unset = every stable server; production must set it, `node scripts/fleet.mjs selected <tfvars>`); CI builds and tests every server. `pnpm new:server` creates an experimental read-only server, `pnpm promote:server` makes it stable (see [adding-a-new-server.md](docs/guides/adding-a-new-server.md))
 
 ```bash
 # Test endpoints

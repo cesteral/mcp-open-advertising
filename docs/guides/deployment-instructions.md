@@ -20,7 +20,7 @@ Cesteral MCP Servers are stateless connectors. They never persist platform crede
 
 MCP servers run behind a control plane such as Cesteral Intelligence, which stores the platform credentials, onboards users and relays credentials on each request.
 
-**What you need in Secret Manager:** `cesteral-jwt-secret-key` (MCP ingress authentication between the control plane and the servers), plus the shared decision-token and `requestState` secrets described in the [first-deploy checklist](./first-deploy-checklist.md).
+**What you need in Secret Manager:** `cesteral-jwt-secret-key` (MCP ingress authentication between the control plane and the servers), plus the shared decision-token and `requestState` secrets described in the [first-deploy checklist](./first-deploy-checklist.md), plus every secret the default map mounts for each connector you select (a mounted secret with no version fails that connector's first revision).
 
 **How credentials flow:**
 
@@ -70,9 +70,11 @@ Run the one-time project setup script. This is idempotent — safe to re-run.
 
 This script interactively prompts for each secret. It checks if each secret already exists and offers to update or skip.
 
-**Behind a governance layer:** Only `cesteral-jwt-secret-key` is required from this script. Skip all platform-specific secrets.
+The script prompts for every secret. A blank answer leaves the secret without a version.
 
-**Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (46 in all) and where each value comes from.
+**Behind a governance layer:** Give a value to `cesteral-jwt-secret-key` and to every other secret a selected connector maps (see `terraform/README.md`, "First activation order"). Each must hold a version before the connector's first revision, or that revision fails. Leave blank only the platform secrets of connectors you have not selected.
+
+**Self-hosted mode:** Populate all secrets for the platforms you need. The [secret collection sheet](./secret-collection-sheet.md) lists every secret the script creates (45 in all) and where each value comes from.
 
 > **Upgrading an existing environment (TTD):** `cesteral-ttd-partner-id` and `cesteral-ttd-api-secret` are no longer created or mapped, because ttd-mcp never read them. In an environment that already has them in Terraform state, run `terraform state rm` on the two `google_secret_manager_secret.secrets[...]` entries of `module.mcp_service["ttd-mcp"]` before the next plan (see [terraform/README.md](../../terraform/README.md#removing-a-secret-from-the-mapping)); the secrets are `prevent_destroy`, so the plan fails otherwise. The secrets stay in Secret Manager until you delete them.
 
@@ -97,7 +99,7 @@ The decision-token and `requestState` secrets are not created by this script; se
 
 **What it does:**
 
-1. Builds each deployable server's Docker image in turn for `linux/amd64` (tagged with the git SHA)
+1. Builds the Docker image of each selected server (`connector_selection`; every deployable server in dev when unset) in turn for `linux/amd64` (tagged with the git SHA)
 2. Pushes images to Artifact Registry (`europe-west2-docker.pkg.dev`)
 3. Initializes Terraform with the environment backend config (importing the Artifact Registry repo on a fresh state)
 4. Runs `terraform plan`, pinning every service to the SHA-tagged image
@@ -108,13 +110,13 @@ The decision-token and `requestState` secrets are not created by this script; se
 
 ### Environment Differences
 
-| Setting           | Dev               | Prod                                 |
-| ----------------- | ----------------- | ------------------------------------ |
-| Min instances     | 0 (scale to zero) | 1 (always warm)                      |
-| Max instances     | 1                 | 1 (capped until stateless MCP, #243) |
-| CPU / Memory      | 1 vCPU / 512Mi    | 2 vCPU / 1Gi                         |
-| Log level         | `debug`           | `info`                               |
-| Cloud NAT logging | ALL               | ERRORS only                          |
+| Setting           | Dev               | Prod                                                       |
+| ----------------- | ----------------- | ---------------------------------------------------------- |
+| Min instances     | 0 (scale to zero) | 0 (scale to zero; warm only by a recorded override)        |
+| Max instances     | 1                 | 1 (capped until stateless MCP, #243)                       |
+| CPU / Memory      | 1 vCPU / 512Mi    | 1 vCPU / 512Mi, request-based CPU (override per connector) |
+| Log level         | `debug`           | `info`                                                     |
+| Cloud NAT logging | ALL               | ERRORS only                                                |
 
 ## Step 5: Verify
 

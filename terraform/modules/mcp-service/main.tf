@@ -160,6 +160,15 @@ resource "google_cloud_run_v2_service" "mcp_server" {
   location = var.region
   project  = var.project_id
 
+  # A connector that leaves the selection (connector_selection, or a typo that
+  # drops it) must not take a live service with it. Terraform refuses any plan
+  # that destroys this instance while the argument is present. Retiring a
+  # connector on purpose is a reviewed change: terraform/README.md, "Retiring a
+  # connector".
+  lifecycle {
+    prevent_destroy = true
+  }
+
   labels = local.common_labels
 
   # Extra audiences accepted on incoming ID tokens (besides the run.app URL),
@@ -199,7 +208,8 @@ resource "google_cloud_run_v2_service" "mcp_server" {
           cpu    = var.cpu_limit
           memory = var.memory_limit
         }
-        cpu_idle = !var.cpu_always_allocated
+        cpu_idle          = !var.cpu_always_allocated
+        startup_cpu_boost = var.startup_cpu_boost
       }
 
       # Startup probe
@@ -409,6 +419,8 @@ resource "google_cloud_run_v2_service" "mcp_server" {
 
   depends_on = [
     google_secret_manager_secret.secrets,
+    # The connector's own secrets are read at revision creation too.
+    google_secret_manager_secret_iam_member.runtime_secret_accessor,
     google_service_account.runtime,
     # Revision creation validates secret access, so the accessor grants on the
     # shared decision-token secret(s) must exist before the service deploys.

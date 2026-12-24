@@ -87,6 +87,7 @@ Navigation index for the `docs/` directory. Every file under `docs/` is reachabl
 | [`runbooks/load-balancer-recovery.md`](runbooks/load-balancer-recovery.md)           | Recovering the fleet load balancer, and the Terraform drift check                      |
 | [`runbooks/re-record-live-verification.md`](runbooks/re-record-live-verification.md) | Re-recording live verification after a tool definition changes                         |
 | [`runbooks/hosted-fleet-release.md`](runbooks/hosted-fleet-release.md)               | Rolling the hosted Cloud Run fleet to a release tag, and fixing the drift check secret |
+| [`architecture/on-demand-production.md`](architecture/on-demand-production.md)       | Choosing connectors, scale to zero, and checks before activating production            |
 | [`../ROADMAP.md`](../ROADMAP.md)                                                     | Roadmap                                                                                |
 | [`../terraform/README.md`](../terraform/README.md)                                   | Terraform for the Cloud Run fleet                                                      |
 

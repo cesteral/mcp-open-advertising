@@ -56,10 +56,10 @@ Created only when `enable_fleet_lb = true`. A global external Application Load B
 
 ## Environments
 
-| Environment | Project ID              | State Bucket                            | Key Differences                                             |
-| ----------- | ----------------------- | --------------------------------------- | ----------------------------------------------------------- |
-| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Scale-to-zero, debug logging                                |
-| **prod**    | `YOUR_GCP_PROJECT_PROD` | `YOUR_GCP_PROJECT_PROD-terraform-state` | One warm instance, always-allocated CPU, 2 vCPU, 1Gi memory |
+| Environment | Project ID              | State Bucket                            | Key Differences                                                                                                                           |
+| ----------- | ----------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **dev**     | `YOUR_GCP_PROJECT_DEV`  | `YOUR_GCP_PROJECT_DEV-terraform-state`  | Every stable connector, scale-to-zero, debug logging                                                                                      |
+| **prod**    | `YOUR_GCP_PROJECT_PROD` | `YOUR_GCP_PROJECT_PROD-terraform-state` | Only the connectors in `connector_selection`, scale-to-zero, request-based CPU, 1 vCPU, 512Mi; warm instances only by a recorded override |
 
 ## Common Operations
 
@@ -82,6 +82,39 @@ terraform init -backend-config=backend-dev.conf
 # 3. Review and apply
 terraform plan -var-file=dev.tfvars -out=tfplan   # mcp_images in the tfvars, or -var-file=<images>.tfvars.json
 terraform apply tfplan
+```
+
+### Choosing which connectors an environment runs
+
+`connector_selection` (variables.tf) lists the connectors that get a Cloud Run service, monitoring and a load-balancer route. `null` (the default, and what development uses) means every stable server in `registry.json`, with exactly the resource addresses it had before the variable existed. Production must set it: the plan refuses `null` for `environment = "prod"`, and `[]` provisions no connector. An unknown name, a duplicate, or an entry for an unselected connector in `service_resource_overrides`, `governance_token_mode_overrides` or `service_auth_mode_overrides` is refused by a precondition, never silently dropped. `scripts/deploy.sh` reads the same line from `<env>.tfvars` (`node scripts/fleet.mjs selected <tfvars>`), so it builds, pins and health-checks exactly what Terraform plans. A connector that is not selected has no service: nothing can execute through it.
+
+Cloud Run services carry `prevent_destroy`, so taking a deployed connector out of the list is **refused at plan time**, not applied. That is deliberate (see [on-demand-production.md](../docs/architecture/on-demand-production.md)); retiring a connector is a reviewed change that the owner approves.
+
+### Retiring a connector
+
+Taking a deployed connector out of `connector_selection` is refused at plan time on purpose (`prevent_destroy` on its Cloud Run service, runtime service account and secrets). Retire one only after the owner approves the decommission, and record that approval in the PR:
+
+1. `terraform state rm 'module.mcp_service["<name>"]'` (a state edit, no cloud effect), reviewed and run by the person who owns the deploy.
+2. Remove the name from `connector_selection`. Expect the plan to destroy that connector's monitoring only (its uptime check and its error-rate, latency and uptime alert policies, and, if the load balancer is on, its load-balancer route, uptime check and alert policy), and nothing else. Anything more is a reason to stop.
+3. Delete its Cloud Run service by hand (`gcloud run services delete`). Delete a secret or the runtime service account only if the owner also wants it gone **and no other connector maps it**: `cesteral-jwt-secret-key` is mapped into every connector and must never be deleted for one connector's retirement, or every other connector fails on its next start. `state rm` also leaves the connector's IAM bindings behind; remove them by hand if wanted.
+4. Re-selecting the connector later means `terraform import` of its existing service account, secrets and Cloud Run service before the first plan, because those names already exist.
+
+Never use `-target` or `state rm` to get past the refusal without that approval. (`removed { from = module.mcp_service["x"] }` is not valid Terraform: a `removed` block cannot name a module instance key.)
+
+**A first activation whose container fails to start.** The provider records the service as tainted, and `prevent_destroy` then refuses the replacement the next plan proposes. Fix the cause (a missing secret version, a secret-access grant that had not propagated when the revision was created), run `terraform untaint 'module.mcp_service["<name>"].google_cloud_run_v2_service.mcp_server'`, and apply: the fix is then an in-place update. An image rollback is an in-place update and is not affected.
+
+**Drift alert after this change.** The scheduled drift check treats any lone resource creation as unexpected. This change adds one resource with no cloud effect, `terraform_data.connector_selection_valid`, so the development drift check reports it until development is next applied by its owner.
+
+**First activation order.** Selecting a connector for the first time creates its secret containers, its runtime service account, the grants and the Cloud Run service in one apply, but the service reads each secret at version `latest`, so every secret must hold a version before the revision is created. Do it in this order: (1) create or import the connector's secrets (`scripts/create-secrets.sh`; a container that already exists must be imported, and `cesteral-jwt-secret-key` is declared by every connector module, so on a fresh project import it at every selected connector's address, `module.mcp_service["<name>"].google_secret_manager_secret.secrets["cesteral-jwt-secret-key"]` (add the connector to `connector_selection` first, then `terraform import`), or the second module's create fails because the secret exists; the same applies to every container `create-secrets.sh` already made, and to each connector activated later), (2) add a version to each, (3) plan and read it, (4) apply. If the revision still fails, recover as above.
+
+### Local tests (no cloud access)
+
+These are run by hand for now; they are not wired into CI (the tftest files name the 13 connectors, so update them when `pnpm promote:server` adds one).
+
+```bash
+terraform init -backend=false
+terraform test                                   # tests/connector_selection.tftest.hcl, mocked google provider (Terraform >= 1.7)
+scripts/check/terraform-selection-removal.sh      # dropping a deployed connector must be refused (with a negative control)
 ```
 
 ### Switching environments
@@ -185,7 +218,7 @@ Every fleet service runs with `max_instances = 1` (`local.fleet_max_instances_ca
 
 - **Lock file**: `.terraform.lock.hcl` is committed to version control for reproducible provider versions
 - **Provider version**: Pinned to `~> 5.45` for stability
-- **prevent_destroy**: Critical resources (service accounts, secrets, VPC) have `prevent_destroy` lifecycle rules
+- **prevent_destroy**: Critical resources (Cloud Run services, service accounts, secrets, VPC) have `prevent_destroy` lifecycle rules
 - **State moves**: `moved.tf` records the move from the 13 original per-server module blocks to `module.mcp_service["<package>"]`; a server added later needs no entry
 - **State locking**: GCS backend provides automatic state locking via object generation numbers
 - **Monitoring URLs**: Service URLs for uptime checks are derived dynamically from Cloud Run module outputs

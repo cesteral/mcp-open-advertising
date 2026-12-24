@@ -5,6 +5,11 @@ project_id  = "YOUR_GCP_PROJECT_DEV"
 region      = "europe-west2"
 environment = "dev"
 
+# Every stable connector is provisioned: connector_selection is unset (null), which keeps
+# the development fleet's resource addresses exactly as they were. Set it only to
+# provision a subset, never to "tidy" a live fleet: dropping a deployed name is refused.
+# connector_selection = null
+
 # Container images, keyed by package (scripts/deploy.sh and Cloud Build pass
 # the real ones; these are placeholders)
 mcp_images = {

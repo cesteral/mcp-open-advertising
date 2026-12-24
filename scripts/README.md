@@ -8,13 +8,13 @@ Most scripts have a `pnpm run` alias in the root `package.json`; use the alias w
 
 ### Run, build and test locally
 
-| Script                | Run it as                                       | What it does                                                                                                                                                 |
-| --------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `dev-server.sh`       | `./scripts/dev-server.sh <server>`              | Runs one server locally on its registry port.                                                                                                                |
-| `build-all.sh`        | `./scripts/build-all.sh`                        | Cleans, then builds every package with Turborepo.                                                                                                            |
-| `ci-local.mjs`        | `pnpm ci:local`                                 | Runs the PR CI workflow's steps locally. The steps are read from `.github/workflows/ci.yml` at run time.                                                     |
-| `conformance-test.sh` | `pnpm test:conformance` / `test:conformance:ci` | Runs the MCP conformance suite against one or all servers (`--full` runs the slow active suite).                                                             |
-| `fleet.mjs`           | `node scripts/fleet.mjs servers`                | Prints the fleet's server list (`deployable`: stable servers only; `port <pkg>`: one server's port) from `registry.json`, for shell scripts and Cloud Build. |
+| Script                | Run it as                                       | What it does                                                                                                                                                                                                                                                                        |
+| --------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev-server.sh`       | `./scripts/dev-server.sh <server>`              | Runs one server locally on its registry port.                                                                                                                                                                                                                                       |
+| `build-all.sh`        | `./scripts/build-all.sh`                        | Cleans, then builds every package with Turborepo.                                                                                                                                                                                                                                   |
+| `ci-local.mjs`        | `pnpm ci:local`                                 | Runs the PR CI workflow's steps locally. The steps are read from `.github/workflows/ci.yml` at run time.                                                                                                                                                                            |
+| `conformance-test.sh` | `pnpm test:conformance` / `test:conformance:ci` | Runs the MCP conformance suite against one or all servers (`--full` runs the slow active suite).                                                                                                                                                                                    |
+| `fleet.mjs`           | `node scripts/fleet.mjs servers`                | Prints the fleet's server list (`deployable`: stable servers only; `selected <tfvars> [--require]`: the connectors an environment runs, its `connector_selection` or every stable server; `port <pkg>`: one server's port) from `registry.json`, for shell scripts and Cloud Build. |
 
 ### Add a server
 
@@ -208,7 +208,7 @@ Builds Docker images for all servers and deploys infrastructure using Terraform.
 
 **What it does:**
 
-- Builds `linux/amd64` Docker images for every stable server in `registry.json` (`node scripts/fleet.mjs deployable`) and pushes them to Artifact Registry, tagged with the git SHA only (a production build refuses an uncommitted tree)
+- Builds `linux/amd64` Docker images for every connector the environment runs: its tfvars' `connector_selection`, or every stable server in `registry.json` when unset (`node scripts/fleet.mjs selected <tfvars>`; `deployable` is the stable list) and pushes them to Artifact Registry, tagged with the git SHA only (a production build refuses an uncommitted tree)
 - Initializes Terraform with `backend-<env>.conf` and runs a plan with `<env>.tfvars`; a tfvars entry for an undeclared variable fails the run
 - Applies the plan (on `prod`, only after you confirm it)
 - Checks each service's `/health`, rolls a failing service back to its previous revision, and prints the deployment summary
