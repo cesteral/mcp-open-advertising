@@ -108,22 +108,28 @@ describe("Meta snapshot parents", () => {
     expect("parents" in (snapshot as object)).toBe(false);
   });
 
-  it("gives a campaign and an ad no parents", () => {
+  it("gives a campaign no parents", () => {
     const campaign = buildMetaSnapshot(
       "campaign",
       "120000000000",
       { id: "120000000000", name: "Spring", status: "ACTIVE" },
       {}
     );
-    // An ad is not a level of the model; its `campaign_id` is not sent.
-    const ad = buildMetaSnapshot(
-      "ad",
-      "9",
-      { id: "9", name: "Ad", status: "ACTIVE", campaign_id: "120000000000" },
-      {}
-    );
     expect("parents" in (campaign as object)).toBe(false);
-    expect("parents" in (ad as object)).toBe(false);
+  });
+
+  it("names the campaign of an ad, before and after a change", () => {
+    const ad = { id: "9", name: "Ad", status: "ACTIVE", campaign_id: "120000000000" };
+    for (const patch of [{}, { status: "PAUSED" }]) {
+      expect(buildMetaSnapshot("ad", "9", ad, patch)?.parents).toEqual([
+        { kind: "campaign", id: "120000000000" },
+      ]);
+    }
+  });
+
+  it("takes an ad's campaign from the read-back only, because Meta places an ad by its ad set", () => {
+    const named = { name: "New", adset_id: "120000000001", campaign_id: "120000000000" };
+    expect("parents" in (buildMetaSnapshot("ad", "", {}, named) as object)).toBe(false);
   });
 
   it("takes the campaign from a create payload (a dry-run create has no read-back)", () => {
@@ -131,8 +137,9 @@ describe("Meta snapshot parents", () => {
     expect(snapshot?.parents).toEqual([{ kind: "campaign", id: "120000000000" }]);
   });
 
-  it("requests campaign_id when the governance read partner reads an ad set with default fields", () => {
+  it("requests campaign_id when the governance read partner reads an ad set or an ad with default fields", () => {
     expect(getEntityConfig("adSet").defaultFields).toContain("campaign_id");
+    expect(getEntityConfig("ad").defaultFields).toContain("campaign_id");
   });
 });
 
