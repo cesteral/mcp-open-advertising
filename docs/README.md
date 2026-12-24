@@ -81,6 +81,7 @@ Navigation index for the `docs/` directory. Every file under `docs/` is reachabl
 | Document                                                                             | Description                                                                            |
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | [`guides/publishing.md`](guides/publishing.md)                                       | Publishing to Artifact Registry, npm and the MCP Registry                              |
+| [`guides/comparing-releases.md`](guides/comparing-releases.md)                       | Comparing two releases before the review of a new one                                  |
 | [`guides/deployment-instructions.md`](guides/deployment-instructions.md)             | Self-hosting deployment guide                                                          |
 | [`guides/first-deploy-checklist.md`](guides/first-deploy-checklist.md)               | One-time bootstrap of a fresh GCP project                                              |
 | [`guides/secret-collection-sheet.md`](guides/secret-collection-sheet.md)             | Secret Manager values reference                                                        |

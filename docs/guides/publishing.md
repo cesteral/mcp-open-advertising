@@ -206,7 +206,7 @@ The **routine release path is the tag-triggered `.github/workflows/release.yml`*
 1. **Verify clean** — `pnpm run build && pnpm run typecheck && pnpm run test`
 2. **Bump versions** in affected `package.json` files
 3. **Sync metadata** — `pnpm run sync:registry-tools && pnpm run generate:registry`
-4. **Write the hash-diff report** — on a build of the release commit, `pnpm run generate:hash-diff-report <previous tag> HEAD --release vX.Y.Z --out docs/reviews/<yyyy-mm>-vX.Y.Z-hash-diff.md`, then fill in its TODO comments (what changed, the PR behind each package's moved hashes, why each version moved). Re-run it after a late merge rather than editing counts or tables by hand.
+4. **Write the hash-diff report** — on a build of the release commit, `pnpm run generate:hash-diff-report <previous tag> HEAD --release vX.Y.Z --out docs/reviews/<yyyy-mm>-vX.Y.Z-hash-diff.md`, then fill in its TODO comments (what changed, the PR behind each package's moved hashes, why each version moved). Re-run it after a late merge rather than editing counts or tables by hand. For the changes that move no hash, review the output of `pnpm run compare:releases` as well ([comparing-releases.md](comparing-releases.md)).
 5. **Commit** the version + manifest changes and the report; merge to `main`
 6. **Tag the release** — push a `vX.Y.Z` git tag; `release.yml` picks it up and runs the rest of the pipeline.
 7. **Smoke-test hosted:** `./scripts/deploy.sh dev` → verify → `./scripts/deploy.sh prod` → `./scripts/smoke-test.sh prod`
