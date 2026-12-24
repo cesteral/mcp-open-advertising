@@ -51,6 +51,37 @@ export async function projectBulkRows(
   return { projectedRows, readErrors };
 }
 
+/**
+ * A reader of one current entity by id for a platform that reads many ids in
+ * one request: each chunk of `size` ids is fetched once, when first asked for,
+ * by `readChunk`, which maps each id it found to its entity. An id the answer
+ * leaves out is an error, not an empty entity.
+ */
+export function batchedEntityReader<T>(options: {
+  ids: readonly string[];
+  size: number;
+  readChunk: (ids: string[]) => Promise<ReadonlyMap<string, T>>;
+  /** Names the entity in the "not found" error, e.g. `Campaign`. */
+  label: string;
+}): (id: string) => Promise<T> {
+  const { ids, size, readChunk, label } = options;
+  const unique = [...new Set(ids)];
+  const chunks = new Map<number, Promise<ReadonlyMap<string, T>>>();
+  return async (id) => {
+    const position = unique.indexOf(id);
+    if (position < 0) throw new Error(`${label} ${id} was not in the ids to read`);
+    const n = Math.floor(position / size);
+    let chunk = chunks.get(n);
+    if (!chunk) {
+      chunk = readChunk(unique.slice(n * size, (n + 1) * size));
+      chunks.set(n, chunk);
+    }
+    const found = (await chunk).get(id);
+    if (found === undefined) throw new Error(`${label} ${id} not found`);
+    return found;
+  };
+}
+
 /** The dry-run text block for `projectedRows`; empty when there are none. */
 export function formatProjectedRows(rows: readonly BulkProjectedRow[] | undefined): string {
   return rows && rows.length > 0

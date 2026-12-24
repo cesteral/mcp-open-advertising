@@ -32,11 +32,17 @@ const baseInput = {
 };
 
 describe("gads_bulk_update_status governance contract (effect class)", () => {
-  let svc: { bulkUpdateStatus: ReturnType<typeof vi.fn> };
+  let svc: {
+    bulkUpdateStatus: ReturnType<typeof vi.fn>;
+    readStatuses: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
+      readStatuses: vi.fn(async (_type: string, _customerId: string, ids: string[]) => {
+        return new Map(ids.map((id) => [id, "ENABLED"]));
+      }),
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
           { entityId: "9876543210", success: true, outcome: "applied" },
@@ -48,11 +54,16 @@ describe("gads_bulk_update_status governance contract (effect class)", () => {
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no confirmation or API call", async () => {
+  it("dry_run returns a symbolic effect preview from a read, no confirmation or write", async () => {
     const result = await bulkUpdateStatusLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.bulkUpdateStatus).not.toHaveBeenCalled();
     expect(result.results).toEqual([]);
+    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.projectedRows?.map((p) => p.changed)).toEqual([
+      [{ field: "status", previous: "ENABLED", new: "PAUSED" }],
+      [{ field: "status", previous: "ENABLED", new: "PAUSED" }],
+    ]);
     // The requested count, not a result count (live, it read 0 for 1 entity).
     expect(result.totalRequested).toBe(2);
     expect(result.successCount).toBe(0);

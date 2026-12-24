@@ -32,11 +32,17 @@ const baseInput = {
 };
 
 describe("amazon_dsp_bulk_update_status governance contract (effect class)", () => {
-  let svc: { bulkUpdateStatus: ReturnType<typeof vi.fn> };
+  let svc: {
+    bulkUpdateStatus: ReturnType<typeof vi.fn>;
+    getEntitiesByIds: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
+      getEntitiesByIds: vi.fn(async (_type: string, _account: string, ids: string[]) => {
+        return new Map(ids.map((id) => [id, { state: "ENABLED" }]));
+      }),
       bulkUpdateStatus: vi.fn().mockResolvedValue({
         results: [
           { entityId: "ord_111111", success: true, outcome: "applied" },
@@ -51,10 +57,14 @@ describe("amazon_dsp_bulk_update_status governance contract (effect class)", () 
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no confirmation or API call", async () => {
+  it("dry_run returns a symbolic effect preview from a read, no confirmation or write", async () => {
     const result = await bulkUpdateStatusLogic({ ...baseInput, dry_run: true } as any, ctx, sdk);
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.bulkUpdateStatus).not.toHaveBeenCalled();
+    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.projectedRows?.[0]?.changed).toEqual([
+      { field: "state", previous: "ENABLED", new: "PAUSED" },
+    ]);
     expect(result.results).toEqual([]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "entity_statuses_updated",

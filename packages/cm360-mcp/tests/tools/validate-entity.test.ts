@@ -118,7 +118,11 @@ describe("validateEntityLogic", () => {
       {
         entityType: "campaign",
         mode: "create",
-        data: { name: "Q1 Campaign", advertiserId: "789" },
+        data: {
+          name: "Q1 Campaign",
+          advertiserId: "789",
+          euPoliticalAdsDeclaration: "DOES_NOT_CONTAIN_EU_POLITICAL_ADS",
+        },
       },
       mockContext
     );

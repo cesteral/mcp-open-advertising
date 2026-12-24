@@ -13,6 +13,9 @@ const ENTITY_SCHEMAS: Record<CM360EntityType, string> = {
 - \`startDate\` (string) — Start date (YYYY-MM-DD)
 - \`endDate\` (string) — End date (YYYY-MM-DD)
 
+## Declare on Create
+- \`euPoliticalAdsDeclaration\` (string) — \`CONTAINS_EU_POLITICAL_ADS\` | \`DOES_NOT_CONTAIN_EU_POLITICAL_ADS\`. Google's v5 release notes require it on a create, so a create without it may be refused. The advertiser states which applies; do not guess it. A campaign that contains EU political ads does not serve in the EU
+
 ## Optional Fields
 - \`archived\` (boolean) — Archive status
 - \`defaultLandingPageId\` (string) — Default landing page

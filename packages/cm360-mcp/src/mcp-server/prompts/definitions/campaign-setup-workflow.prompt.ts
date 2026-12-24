@@ -69,6 +69,11 @@ Placements require a site. List existing sites or create one:
 
 ## Step 3: Create Campaign
 
+Ask the advertiser whether the campaign contains EU political ads and replace the
+\`euPoliticalAdsDeclaration\` placeholder with \`CONTAINS_EU_POLITICAL_ADS\` or
+\`DOES_NOT_CONTAIN_EU_POLITICAL_ADS\`. Do not guess it. Google's v5 release notes require it on a
+create, so a create without it may be refused.
+
 \`\`\`json
 {
   "tool": "cm360_create_entity",
@@ -80,7 +85,8 @@ Placements require a site. List existing sites or create one:
       "name": "My Campaign",
       "advertiserId": "${advertiserId}",
       "startDate": "2026-04-01",
-      "endDate": "2026-06-30"
+      "endDate": "2026-06-30",
+      "euPoliticalAdsDeclaration": "EU_POLITICAL_ADS_DECLARATION"
     }
   }
 }

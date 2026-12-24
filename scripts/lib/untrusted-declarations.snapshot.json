@@ -1,7 +1,7 @@
 {
   "amazon-dsp-mcp": {
     "amazon_dsp_adjust_bids": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_bulk_create_entities": {
@@ -9,11 +9,11 @@
       "contentBlocks": [0]
     },
     "amazon_dsp_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "amazon_dsp_check_report_status": {
@@ -437,7 +437,13 @@
   },
   "gads-mcp": {
     "gads_adjust_bids": {
-      "structuredPaths": ["$.results", "$.projectedBids", "$.dryRun", "$.writeOutcome.evidence"],
+      "structuredPaths": [
+        "$.results",
+        "$.projectedRows",
+        "$.projectedBids",
+        "$.dryRun",
+        "$.writeOutcome.evidence"
+      ],
       "contentBlocks": [0]
     },
     "gads_attach_creative": {
@@ -453,7 +459,7 @@
       "contentBlocks": [0]
     },
     "gads_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "gads_create_entity": {
@@ -643,7 +649,7 @@
   },
   "meta-mcp": {
     "meta_adjust_bids": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_attach_creative": {
@@ -655,11 +661,11 @@
       "contentBlocks": [0]
     },
     "meta_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "meta_check_report_status": {
@@ -1242,7 +1248,7 @@
   },
   "tiktok-mcp": {
     "tiktok_adjust_bids": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_bulk_create_entities": {
@@ -1250,11 +1256,11 @@
       "contentBlocks": [0]
     },
     "tiktok_bulk_update_entities": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_bulk_update_status": {
-      "structuredPaths": ["$.results", "$.writeOutcome.evidence"],
+      "structuredPaths": ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
     "tiktok_check_report_status": {

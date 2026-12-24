@@ -14,7 +14,13 @@ import {
 } from "../utils/bulk-capacity.js";
 import { assertAccountScope } from "@cesteral/shared";
 import { AccountIdSchema } from "../utils/account-id.js";
+import { amazonDspEntityReader, skipReadReason } from "../utils/preview-read.js";
 import {
+  BulkProjectedRowSchema,
+  buildReadChangedValues,
+  formatProjectedRows,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBidChangeConfirmation,
   assertGovernedEffectDryRun,
   EffectResultSchema,
@@ -36,7 +42,8 @@ const TOOL_NAME = "amazon_dsp_adjust_bids";
 const TOOL_TITLE = "Amazon DSP Line Item Bid Adjustment";
 const TOOL_DESCRIPTION = `Batch adjust line item (ad group) base bids with safe read-modify-write via the Amazon Ads Unified API.
 
-For each line item: reads the ad group (\`POST /adsApi/v1/query/adGroups\`), then sets \`bid.baseBid\` to \`bidAmount\` (\`POST /adsApi/v1/update/adGroups\`, keeping \`bid.maxAverageBid\`), and reports previous/new amounts.
+For each line item: reads the ad group (\`POST /adsApi/v1/query/adGroups\`), then sets \`bid.baseBid\` to \`bidAmount\` (\`POST /adsApi/v1/update/adGroups\`, keeping \`bid.maxAverageBid\`), and reports previous/new amounts (each applied row's \`changed\`).
+Preview change reads the ad groups too (one query) and lists each change under \`projectedRows\`.
 Bids are in the advertiser's account currency.
 
 **Gotchas:**
@@ -67,7 +74,7 @@ export const AdjustBidsInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, validates the bid adjustments and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) without calling the Amazon DSP API or prompting for confirmation. No bids are changed."
+        "When true, validates the bid adjustments, reads the ad groups (one query, no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) and the per-line-item changes under `projectedRows`, without prompting for confirmation. No bids are changed."
       ),
   })
   .describe("Parameters for batch bid adjustment on Amazon DSP line items");
@@ -87,9 +94,16 @@ export const AdjustBidsOutputSchema = z
         outcome: RowOutcomeField,
         previousBid: z.number().optional(),
         newBid: z.number().optional(),
+        ...rowChangedValuesShape,
         error: z.string().optional(),
       })
     ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, `bid.baseBid` with its current and new value (`changed`; `[]` when the bid already has that value), or `error` when the ad group could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No bids were changed."
@@ -138,14 +152,36 @@ async function runAdjustBids(
   };
 
   if (input.dry_run === true) {
+    const { amazonDspService, boundProfileId } = resolveSessionServices(sdkContext);
+    assertAccountScope(input.profileId, boundProfileId, "profileId");
+    const capacityError = bulkCapacityDryRunError(
+      TOOL_NAME,
+      input.adjustments.length,
+      READ_THEN_WRITE_PER_ITEM,
+      "adjustments"
+    );
+    const read = amazonDspEntityReader(
+      amazonDspService,
+      "lineItem",
+      input.accountId,
+      input.adjustments.map((a) => a.lineItemId),
+      context
+    );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.adjustments.map((a, i) => ({
+        entityId: a.lineItemId,
+        invalid: bidErrors(a, i)[0]?.message,
+        errorField: `adjustments.${i}.lineItemId`,
+        read: async () =>
+          buildReadChangedValues(await read(a.lineItemId), { bid: { baseBid: a.bidAmount } }, [
+            "bid.baseBid",
+          ]),
+      })),
+      skipReadReason(capacityError)
+    );
     const dryRun = withBulkCapacityError(
-      buildAdjustBidsEffectDryRun(input.adjustments),
-      bulkCapacityDryRunError(
-        TOOL_NAME,
-        input.adjustments.length,
-        READ_THEN_WRITE_PER_ITEM,
-        "adjustments"
-      )
+      buildAdjustBidsEffectDryRun(input.adjustments, readErrors),
+      capacityError
     );
     return {
       confirmed: true,
@@ -156,6 +192,7 @@ async function runAdjustBids(
       results: [],
       timestamp: new Date().toISOString(),
       dryRun,
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -227,25 +264,31 @@ async function runAdjustBids(
   };
 }
 
+function bidErrors(a: AdjustBidsInput["adjustments"][number], i: number): DryRunValidationError[] {
+  if (Number.isFinite(a.bidAmount) && a.bidAmount > 0) return [];
+  return [
+    {
+      code: "INVALID_BID_AMOUNT",
+      message: `bidAmount must be a positive number — got ${String(a.bidAmount)}`,
+      field: `adjustments.${i}.bidAmount`,
+    },
+  ];
+}
+
 /**
  * Symbolic effect dry-run for `adjust_bids`. Validates the batch (positive,
  * finite bid amounts) and projects the would-be effect — a bid adjustment over
  * N line items. Amazon DSP has no native bid validate/preview, so both axes are
- * symbolic. Pure (no I/O).
+ * symbolic. Pure (no I/O): `readErrors` carries what the reads found.
  */
 function buildAdjustBidsEffectDryRun(
-  adjustments: AdjustBidsInput["adjustments"]
+  adjustments: AdjustBidsInput["adjustments"],
+  readErrors: DryRunValidationError[]
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [];
-  adjustments.forEach((a, i) => {
-    if (!Number.isFinite(a.bidAmount) || a.bidAmount <= 0) {
-      validationErrors.push({
-        code: "INVALID_BID_AMOUNT",
-        message: `bidAmount must be a positive number — got ${String(a.bidAmount)}`,
-        field: `adjustments.${i}.bidAmount`,
-      });
-    }
-  });
+  const validationErrors: DryRunValidationError[] = [
+    ...adjustments.flatMap(bidErrors),
+    ...readErrors,
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: "bids_adjusted",
@@ -278,6 +321,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
         text:
           `Dry run: adjusting bids on ${n} line item(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -369,8 +413,9 @@ export const adjustBidsTool = {
   ],
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
+  // A failed read's platform error text is in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

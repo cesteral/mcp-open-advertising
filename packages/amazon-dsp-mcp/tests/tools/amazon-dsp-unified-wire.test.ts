@@ -51,6 +51,7 @@ import {
 import {
   bulkUpdateStatusLogic,
   BulkUpdateStatusInputSchema,
+  BulkUpdateStatusOutputSchema,
 } from "../../src/mcp-server/tools/definitions/bulk-update-status.tool.js";
 import {
   bulkCreateEntitiesLogic,
@@ -59,6 +60,7 @@ import {
 import {
   bulkUpdateEntitiesLogic,
   BulkUpdateEntitiesInputSchema,
+  BulkUpdateEntitiesOutputSchema,
 } from "../../src/mcp-server/tools/definitions/bulk-update-entities.tool.js";
 import {
   duplicateEntityLogic,
@@ -67,6 +69,7 @@ import {
 import {
   adjustBidsLogic,
   AdjustBidsInputSchema,
+  AdjustBidsOutputSchema,
 } from "../../src/mcp-server/tools/definitions/adjust-bids.tool.js";
 import {
   listProductCategoriesLogic,
@@ -735,6 +738,7 @@ describe("bulk tools", () => {
       adGroups: [{ adGroupId: "592345678901234", state: "ENABLED" }],
     });
     expect(result.successCount).toBe(1);
+    expect(result.results[0]!.changed).toEqual([{ field: "state", new: "ENABLED" }]);
   });
 
   it("bulk_update_status rejects ARCHIVED at the schema", () => {
@@ -778,11 +782,55 @@ describe("bulk tools", () => {
       accountId: ACCOUNT,
       items: [{ entityId: "c-1", data: { name: "Renamed" } }],
     });
-    await bulkUpdateEntitiesLogic(input, ctx, sdk as any);
+    const result = await bulkUpdateEntitiesLogic(input, ctx, sdk as any);
 
     expectUnifiedPost(apiRequests()[0], "/adsApi/v1/update/campaigns", {
       campaigns: [{ campaignId: "c-1", name: "Renamed" }],
     });
+    expect(result.results).toEqual([
+      {
+        entityId: "c-1",
+        success: true,
+        outcome: "applied",
+        changed: [{ field: "name", new: "Renamed" }],
+      },
+    ]);
+  });
+
+  it("bulk_update_entities rows report Amazon's value of a plain field and an object as sent", async () => {
+    // basis: DSPAdGroupBid (the answer) carries `currencyCode`, which DSPUpdateAdGroupBid does not.
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: "/adsApi/v1/update/adGroups",
+      response: {
+        success: [
+          {
+            index: 0,
+            adGroup: {
+              adGroupId: "ag-1",
+              name: "Trimmed",
+              bid: { baseBid: 3, currencyCode: "USD" },
+            },
+          },
+        ],
+        error: [],
+      },
+    });
+    const result = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "lineItem",
+        profileId: PROFILE,
+        accountId: ACCOUNT,
+        items: [{ entityId: "ag-1", data: { name: "Trimmed ", bid: { baseBid: 3 } } }],
+      }),
+      ctx,
+      sdk as any
+    );
+    expect(result.results[0]!.changed).toEqual([
+      { field: "name", new: "Trimmed" },
+      { field: "bid", new: { baseBid: 3 } },
+    ]);
   });
 
   it("adjust_bids → DSPQueryAdGroup then DSPUpdateAdGroup with bid.baseBid", async () => {
@@ -811,7 +859,253 @@ describe("bulk tools", () => {
     expectUnifiedPost(reqs[1], "/adsApi/v1/update/adGroups", {
       adGroups: [{ adGroupId: "592345678901234", bid: { baseBid: 2.5, maxAverageBid: 4 } }],
     });
-    expect(result.results[0]).toMatchObject({ success: true, previousBid: 1.25, newBid: 2.5 });
+    expect(result.results[0]).toMatchObject({
+      success: true,
+      previousBid: 1.25,
+      newBid: 2.5,
+      changed: [{ field: "bid.baseBid", previous: 1.25, new: 2.5 }],
+    });
+  });
+});
+
+describe("bulk dry runs read the batch with one query (#514)", () => {
+  // basis: DSPQueryCampaign / DSPQueryAdGroup — `campaignIdFilter` and `adGroupIdFilter`
+  // `{ include: [...] }` take 1..1000 ids (adIdFilter and adAssociationIdFilter 1..100);
+  // an id the account does not hold is absent from the answer.
+  const base = { profileId: PROFILE, accountId: ACCOUNT, dry_run: true };
+
+  function routeQuery(resource: string, entities: Record<string, unknown>[]): void {
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: `/adsApi/v1/query/${resource}`,
+      response: { [resource]: entities },
+    });
+  }
+
+  function expectOneQuery(resource: string, idFilter: string, ids: string[]): void {
+    const reqs = apiRequests();
+    expect(reqs).toHaveLength(1);
+    expectUnifiedPost(reqs[0]!, `/adsApi/v1/query/${resource}`, {
+      adProductFilter: AMAZON_DSP,
+      [idFilter]: { include: ids },
+      maxResults: ids.length,
+    });
+    expect(sdk.elicitInput).not.toHaveBeenCalled();
+    const LIMIT = mcpConfig.amazonDspRateLimitPerMinute;
+    expect(rateLimiter.getRemainingTokens("amazon_dsp:read")).toBe(LIMIT - 1);
+    expect(rateLimiter.getRemainingTokens("amazon_dsp:write")).toBe(LIMIT);
+  }
+
+  it("bulk_update_status: current and new state per entity, a missing one is an error", async () => {
+    routeQuery("campaigns", [
+      { campaignId: "c-2", state: "PAUSED" },
+      { campaignId: "c-1", state: "ENABLED" },
+    ]);
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        ...base,
+        entityType: "order",
+        entityIds: ["c-1", "c-2", "c-3"],
+        operationStatus: "PAUSED",
+      }),
+      ctx,
+      sdk as any
+    );
+    expectOneQuery("campaigns", "campaignIdFilter", ["c-1", "c-2", "c-3"]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "c-1",
+        projected: true,
+        changed: [{ field: "state", previous: "ENABLED", new: "PAUSED" }],
+      },
+      { index: 1, entityId: "c-2", projected: true, changed: [] },
+      {
+        index: 2,
+        entityId: "c-3",
+        projected: true,
+        error: expect.stringContaining("c-3 not found"),
+      },
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.dryRun?.validationErrors).toEqual([
+      expect.objectContaining({ code: "ENTITY_READ_FAILED", field: "entityIds.2" }),
+    ]);
+    expect(() => BulkUpdateStatusOutputSchema.parse(out)).not.toThrow();
+  });
+
+  it("bulk_update_entities: sent fields in Amazon's names; an unread field has no previous; a refused item is not read", async () => {
+    routeQuery("adGroups", [
+      {
+        adGroupId: "ag-1",
+        name: "Old",
+        bid: { baseBid: 1, maxAverageBid: 4, currencyCode: "USD" },
+      },
+    ]);
+    const out = await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        ...base,
+        entityType: "lineItem",
+        items: [
+          {
+            entityId: "ag-1",
+            data: { name: "New", bid: { baseBid: 2 }, endDateTime: "2027-01-31T00:00:00Z" },
+          },
+          { entityId: "ag-2", data: { state: "ARCHIVED" } },
+        ],
+      }),
+      ctx,
+      sdk as any
+    );
+    expectOneQuery("adGroups", "adGroupIdFilter", ["ag-1"]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "ag-1",
+        projected: true,
+        changed: [
+          { field: "name", previous: "Old", new: "New" },
+          {
+            field: "bid",
+            previous: { baseBid: 1, maxAverageBid: 4, currencyCode: "USD" },
+            new: { baseBid: 2 },
+          },
+          { field: "endDateTime", new: "2027-01-31T00:00:00Z" },
+        ],
+      },
+      {
+        index: 1,
+        entityId: "ag-2",
+        projected: true,
+        error: expect.stringContaining("ARCHIVED is not an update state"),
+      },
+    ]);
+    expect(out.dryRun?.validationErrors.map((e) => e.code)).toEqual(["INVALID_STATE"]);
+    expect(() => BulkUpdateEntitiesOutputSchema.parse(out)).not.toThrow();
+  });
+
+  it("adjust_bids: current and new bid.baseBid per line item", async () => {
+    routeQuery("adGroups", [
+      { adGroupId: "ag-1", bid: { baseBid: 1.25, maxAverageBid: 4, currencyCode: "USD" } },
+      { adGroupId: "ag-2", bid: { baseBid: 2 } },
+    ]);
+    const out = await adjustBidsLogic(
+      AdjustBidsInputSchema.parse({
+        ...base,
+        adjustments: [
+          { lineItemId: "ag-1", bidAmount: 2.5 },
+          { lineItemId: "ag-2", bidAmount: 2 },
+        ],
+      }),
+      ctx,
+      sdk as any
+    );
+    expectOneQuery("adGroups", "adGroupIdFilter", ["ag-1", "ag-2"]);
+    expect(out.projectedRows).toEqual([
+      {
+        index: 0,
+        entityId: "ag-1",
+        projected: true,
+        changed: [{ field: "bid.baseBid", previous: 1.25, new: 2.5 }],
+      },
+      { index: 1, entityId: "ag-2", projected: true, changed: [] },
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(true);
+    expect(() => AdjustBidsOutputSchema.parse(out)).not.toThrow();
+  });
+
+  it.each([
+    ["short", [{ campaignId: "c-1", state: "ENABLED" }]],
+    ["empty", []],
+  ])("follows nextToken past a %s page before calling an id missing", async (_l, first) => {
+    // basis: DSPQueryCampaignRequest.nextToken / DSPCampaignSuccessResponse.nextToken.
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: "/adsApi/v1/query/campaigns",
+      response: (req: WireRequest) =>
+        (req.body as { nextToken?: string }).nextToken === "page-2"
+          ? { campaigns: ["c-1", "c-2"].map((campaignId) => ({ campaignId, state: "ENABLED" })) }
+          : { campaigns: first, nextToken: "page-2" },
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        ...base,
+        entityType: "order",
+        entityIds: ["c-1", "c-2"],
+        operationStatus: "PAUSED",
+      }),
+      ctx,
+      sdk as any
+    );
+    expect(apiRequests().map((r) => (r.body as { nextToken?: string }).nextToken)).toEqual([
+      undefined,
+      "page-2",
+    ]);
+    expect(out.dryRun?.wouldSucceed).toBe(true);
+    expect(out.projectedRows?.map((row) => row.changed?.length)).toEqual([1, 1]);
+  });
+
+  it("pages that never end are a failed read, not a missing entity", async () => {
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: "/adsApi/v1/query/campaigns",
+      response: { campaigns: [], nextToken: "again" },
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        ...base,
+        entityType: "order",
+        entityIds: ["c-1"],
+        operationStatus: "PAUSED",
+      }),
+      ctx,
+      sdk as any
+    );
+    expect(apiRequests()).toHaveLength(5);
+    expect(out.projectedRows?.[0]?.error).toContain("did not finish answering");
+  });
+
+  it("a query Amazon refuses fails the dry run on every row, after one request", async () => {
+    stub.route({
+      method: "POST",
+      host: ADS_HOST,
+      path: "/adsApi/v1/query/campaigns",
+      status: 403,
+      response: { message: "Not authorized" },
+    });
+    const out = await bulkUpdateStatusLogic(
+      BulkUpdateStatusInputSchema.parse({
+        ...base,
+        entityType: "order",
+        entityIds: ["c-1", "c-2"],
+        operationStatus: "PAUSED",
+      }),
+      ctx,
+      sdk as any
+    );
+    expect(apiRequests()).toHaveLength(1);
+    expect(out.dryRun?.wouldSucceed).toBe(false);
+    expect(out.projectedRows?.every((row) => row.error && !row.changed)).toBe(true);
+  });
+
+  it("a profile other than the session's is refused before the read", async () => {
+    await expect(
+      bulkUpdateStatusLogic(
+        BulkUpdateStatusInputSchema.parse({
+          ...base,
+          profileId: "9999999999",
+          entityType: "order",
+          entityIds: ["c-1"],
+          operationStatus: "PAUSED",
+        }),
+        ctx,
+        sdk as any
+      )
+    ).rejects.toThrow();
+    expect(apiRequests()).toHaveLength(0);
   });
 });
 

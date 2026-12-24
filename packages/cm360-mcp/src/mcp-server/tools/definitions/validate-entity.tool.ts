@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { getEntityTypeEnum } from "../utils/entity-mapping.js";
+import { missingEuPoliticalAdsDeclaration } from "../utils/eu-political-ads.js";
 import type { RequestContext } from "@cesteral/shared";
 import {
   validateEntityResponseFormatter,
@@ -216,6 +217,9 @@ export async function validateEntityLogic(
     if (!input.data.advertiserId && input.mode === "create") {
       err("advertiserId", "missing", "advertiserId is required when creating a campaign");
     }
+    const undeclared =
+      input.mode === "create" && missingEuPoliticalAdsDeclaration("campaign", input.data);
+    if (undeclared) warn(undeclared.field, "missing", undeclared.message);
   }
 
   if (input.entityType === "placement") {

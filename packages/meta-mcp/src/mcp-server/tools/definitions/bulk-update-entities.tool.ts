@@ -10,7 +10,8 @@ import {
   metaBulkBuckets,
   metaBulkCapacityDryRunErrors,
 } from "../utils/bulk-capacity.js";
-import { getEntityTypeEnum } from "../utils/entity-mapping.js";
+import { getEntityTypeEnum, type MetaEntityType } from "../utils/entity-mapping.js";
+import { metaWrittenFields, readMetaChanges } from "../utils/preview-read.js";
 import {
   attachMetaWarnings,
   formatMetaWarnings,
@@ -19,6 +20,12 @@ import {
 } from "../utils/targeting-warnings.js";
 import {
   BulkOperationResultWithOutcomeSchema,
+  BulkProjectedRowSchema,
+  buildAcceptedValues,
+  formatProjectedRows,
+  formatRowChanges,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBulkMutationConfirmation,
   findTerminalTransitions,
   terminalStatusValuesFor,
@@ -60,7 +67,12 @@ const TOOL_DESCRIPTION = `Batch update multiple entities with individual data pa
 - Each update consumes 3x rate limit tokens.
 - Per-item failure reporting (partial success possible).
 - Items are executed with concurrency limit of 5.
-- entityType is informational only (not used in API call).`;
+- entityType is not sent on the update. Preview change uses it to know which current values it can read:
+  without it, only the previous \`name\` and \`status\` are shown.
+
+Each applied row lists the fields it wrote (\`changed\`: field and new value). Preview change reads each
+entity and lists the changes with previous values under \`projectedRows\`: one read per item, on the
+same rate limit as the update, so a large batch can need a pause before it is applied.`;
 
 const EFFECT_KIND = "entities_updated";
 
@@ -69,7 +81,9 @@ export const BulkUpdateEntitiesInputSchema = z
     entityType: z
       .enum(getEntityTypeEnum())
       .optional()
-      .describe("Type of entities being updated (informational only)"),
+      .describe(
+        "Type of entities being updated (not sent on the update; a dry run reads the current values its fields have)"
+      ),
     items: z
       .array(
         z.object({
@@ -85,7 +99,7 @@ export const BulkUpdateEntitiesInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) without prompting for confirmation or calling the Meta API. No entities are updated."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk update) and the per-item changes under `projectedRows`, without prompting for confirmation or writing. No entities are updated."
       ),
   })
   .describe("Parameters for bulk entity updates");
@@ -94,11 +108,22 @@ export const BulkUpdateEntitiesOutputSchema = z
   .object({
     confirmed: z.boolean(),
     declineReason: z.string().optional(),
-    results: z.array(
-      BulkOperationResultWithOutcomeSchema.extend({
-        entityId: z.string(),
-      })
-    ),
+    results: z
+      .array(
+        BulkOperationResultWithOutcomeSchema.omit({ entity: true }).extend({
+          entityId: z.string(),
+          ...rowChangedValuesShape,
+        })
+      )
+      .describe(
+        "Per-item outcome, in request order. An applied row lists each field it wrote under `changed` (`new` as sent: Meta answers an update without the entity; no `previous`, because the entity is not read before the write: a dry run shows it)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per item, the sent fields that would change (`changed`, previous from a read and left out when the read does not return the field, new from the item), or `error` when the item is invalid or could not be read. An object or list is compared whole, in the form Meta returns it, which can differ from the form sent (a `creative` sent as `{ creative_id }` reads as `{ id }`)."
+      ),
     successCount: z.number(),
     failureCount: z.number(),
     timestamp: z.string().datetime(),
@@ -122,10 +147,34 @@ export const BulkUpdateEntitiesOutputSchema = z
 type BulkUpdateEntitiesInput = z.infer<typeof BulkUpdateEntitiesInputSchema>;
 type BulkUpdateEntitiesOutput = z.infer<typeof BulkUpdateEntitiesOutputSchema>;
 
+type BulkUpdateItem = BulkUpdateEntitiesInput["items"][number];
+
+function itemConflicts(item: BulkUpdateItem, i: number): DryRunValidationError[] {
+  return graphPayloadConflicts(item, item.data, `items.${i}.data`);
+}
+
 function targetConflicts(input: BulkUpdateEntitiesInput) {
-  return input.items.flatMap((item, i) =>
-    graphPayloadConflicts(item, item.data, `items.${i}.data`)
-  );
+  return input.items.flatMap(itemConflicts);
+}
+
+/** What is structurally wrong with one item; such an item is not read. */
+function itemErrors(item: BulkUpdateItem, i: number): DryRunValidationError[] {
+  const errors: DryRunValidationError[] = [];
+  if (!item.entityId || item.entityId.trim().length === 0) {
+    errors.push({
+      code: "INVALID_ENTITY_ID",
+      message: `items[${i}].entityId must be a non-empty entity id`,
+      field: `items.${i}.entityId`,
+    });
+  }
+  if (!item.data || typeof item.data !== "object" || Object.keys(item.data).length === 0) {
+    errors.push({
+      code: "EMPTY_UPDATE",
+      message: `items[${i}].data must contain at least one field to update`,
+      field: `items.${i}.data`,
+    });
+  }
+  return errors;
 }
 
 /**
@@ -165,23 +214,41 @@ async function runBulkUpdateEntities(
   const { metaService } = resolveSessionServices(sdkContext);
 
   // targeting warnings (#229) per item: response text only, never
-  // structured content. From the input; no read on any path.
+  // structured content. From the input, not from a read.
   const targetingWarnings = input.items.flatMap((item, i) =>
     metaUpdateWarnings(item.data, `items.${i}.data`)
   );
 
-  // Symbolic dry-run: validate the batch and project the would-be effect. No
-  // confirmation prompt, no API call.
+  // Symbolic dry-run: validate the batch, read each entity and project the
+  // would-be effect. No confirmation prompt, no write.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(
-      input,
-      metaBulkCapacityDryRunErrors(
-        TOOL_NAME,
-        input.items.length,
-        metaBulkBuckets.bulkUpdate(metaService.quotaScope),
-        "items"
-      )
+    const capacityErrors = metaBulkCapacityDryRunErrors(
+      TOOL_NAME,
+      input.items.length,
+      metaBulkBuckets.bulkUpdate(metaService.quotaScope),
+      "items"
     );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.items.map((item, i) => ({
+        entityId: item.entityId,
+        invalid:
+          [...itemErrors(item, i), ...itemConflicts(item, i)].map((e) => e.message).join("; ") ||
+          undefined,
+        errorField: `items.${i}.entityId`,
+        read: () =>
+          readMetaChanges(
+            metaService,
+            input.entityType as MetaEntityType | undefined,
+            item.entityId,
+            item.data,
+            _context
+          ),
+      })),
+      capacityErrors.length > 0
+        ? "not read: the batch exceeds the rate limiter's capacity"
+        : undefined
+    );
+    const dryRun = buildBulkEffectDryRun(input, [...capacityErrors, ...readErrors]);
     return attachMetaWarnings(
       {
         confirmed: true,
@@ -190,6 +257,7 @@ async function runBulkUpdateEntities(
         failureCount: 0,
         timestamp: new Date().toISOString(),
         dryRun: withTargetConflicts(dryRun, targetConflicts(input)),
+        projectedRows,
         dispatchedCapability,
       },
       targetingWarnings
@@ -238,9 +306,16 @@ async function runBulkUpdateEntities(
 
   markDispatched();
   const result = await metaService.bulkUpdateEntities(input.items, _context);
+  // An applied row reports the fields it wrote, as sent (#514).
+  const results = result.results.map((r, i) => {
+    const { data } = input.items[i]!;
+    return r.success
+      ? { ...r, ...buildAcceptedValues(undefined, data, metaWrittenFields(data)) }
+      : r;
+  });
 
-  const successCount = result.results.filter((r) => r.success).length;
-  const failureCount = result.results.length - successCount;
+  const successCount = results.filter((r) => r.success).length;
+  const failureCount = results.length - successCount;
 
   const effect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -256,13 +331,13 @@ async function runBulkUpdateEntities(
   return attachMetaWarnings(
     {
       confirmed: true,
-      results: result.results,
+      results,
       successCount,
       failureCount,
       timestamp: new Date().toISOString(),
       effect,
       dispatchedCapability,
-      writeOutcome: bulkWriteOutcome(result.results),
+      writeOutcome: bulkWriteOutcome(results),
     },
     targetingWarnings
   );
@@ -273,29 +348,17 @@ async function runBulkUpdateEntities(
  * item must target a non-empty entityId and carry a non-empty data payload —
  * Zod admits empty strings/objects here) and projects the would-be effect (an
  * N-item update of one entity kind). There is no native bulk validate, so both
- * axes are symbolic. Pure (no I/O).
+ * axes are symbolic. Pure (no I/O): `foundErrors` carries what the capacity
+ * check and the reads found.
  */
 function buildBulkEffectDryRun(
   input: BulkUpdateEntitiesInput,
-  capacityErrors: DryRunValidationError[] = []
+  foundErrors: DryRunValidationError[]
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  input.items.forEach((item, i) => {
-    if (!item.entityId || item.entityId.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `items[${i}].entityId must be a non-empty entity id`,
-        field: `items.${i}.entityId`,
-      });
-    }
-    if (!item.data || typeof item.data !== "object" || Object.keys(item.data).length === 0) {
-      validationErrors.push({
-        code: "EMPTY_UPDATE",
-        message: `items[${i}].data must contain at least one field to update`,
-        field: `items.${i}.data`,
-      });
-    }
-  });
+  const validationErrors: DryRunValidationError[] = [
+    ...foundErrors,
+    ...input.items.flatMap(itemErrors),
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -315,6 +378,12 @@ function buildBulkEffectDryRun(
   );
 }
 
+function formatRow(r: BulkUpdateEntitiesOutput["results"][number]): string {
+  return r.success
+    ? `  ${r.entityId}: SUCCESS (${formatRowChanges(r)})`
+    : `  ${r.entityId}: FAILED (${r.outcome}) - ${r.error}`;
+}
+
 export function bulkUpdateEntitiesResponseFormatter(
   result: BulkUpdateEntitiesOutput
 ): McpTextContent[] {
@@ -331,6 +400,7 @@ export function bulkUpdateEntitiesResponseFormatter(
         text:
           `Dry run: bulk-updating ${String(n)} ${String(kind)}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were updated.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           formatMetaWarnings(metaWarningsOf(result)) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
@@ -348,7 +418,7 @@ export function bulkUpdateEntitiesResponseFormatter(
     {
       type: "text" as const,
       text:
-        `Bulk update: ${result.successCount} succeeded, ${result.failureCount} failed\n\n${JSON.stringify(result.results, null, 2)}` +
+        `Bulk update: ${result.successCount} succeeded, ${result.failureCount} failed\n\n${result.results.map(formatRow).join("\n")}` +
         formatMetaWarnings(metaWarningsOf(result)) +
         `\n\nTimestamp: ${result.timestamp}`,
     },
@@ -411,8 +481,9 @@ export const bulkUpdateEntitiesTool = {
   ],
   logic: bulkUpdateEntitiesLogic,
   responseFormatter: bulkUpdateEntitiesResponseFormatter,
+  // A failed read's platform error text is in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

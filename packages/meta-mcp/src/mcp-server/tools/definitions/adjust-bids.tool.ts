@@ -8,7 +8,13 @@ import {
   metaBulkBuckets,
   metaBulkCapacityDryRunErrors,
 } from "../utils/bulk-capacity.js";
+import { readMetaChanges } from "../utils/preview-read.js";
 import {
+  BulkProjectedRowSchema,
+  buildReadChangedValues,
+  formatProjectedRows,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBidChangeConfirmation,
   assertGovernedEffectDryRun,
   EffectResultSchema,
@@ -22,7 +28,7 @@ import {
   refusedBeforeDispatch,
   withWriteFailureOutcome,
 } from "@cesteral/shared";
-import type { BulkRowOutcome } from "@cesteral/shared";
+import type { BulkRowOutcome, ChangedValue } from "@cesteral/shared";
 import {
   metaRowFailureOutcome,
   metaWriteOutcomeOptions,
@@ -42,7 +48,10 @@ const TOOL_NAME = "meta_adjust_bids";
 const TOOL_TITLE = "Meta Ads Bid Adjustment";
 const TOOL_DESCRIPTION = `Batch adjust ad set bid amounts with safe read-modify-write.
 
-Reads current bids, applies new values, and reports previous/new amounts.
+Reads current bids, applies new values, and reports previous/new amounts (each applied row's
+\`changed\`). Preview change reads them too and lists each change under \`projectedRows\`:
+one read per ad set, on the same rate limit as the update, so a large batch can need a pause before it
+is applied.
 Amounts are in cents (100 = $1.00 USD).
 
 **Gotchas:**
@@ -76,7 +85,7 @@ export const AdjustBidsInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, validates the bid adjustments and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) without calling the Meta API or prompting for confirmation. No bids are changed."
+        "When true, validates the bid adjustments, reads each ad set (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bid-adjustment batch) and the per-ad-set changes under `projectedRows`, without prompting for confirmation or writing. No bids are changed."
       ),
   })
   .describe("Parameters for batch bid adjustment on Meta ad sets");
@@ -97,6 +106,7 @@ export const AdjustBidsOutputSchema = z
         adSetName: z.string().optional(),
         previousBidAmount: z.number().optional(),
         newBidAmount: z.number().optional(),
+        ...rowChangedValuesShape,
         warning: z.string().optional(),
         error: z.string().optional(),
         outcome: bulkRowOutcomeSchema.describe(
@@ -104,6 +114,12 @@ export const AdjustBidsOutputSchema = z
         ),
       })
     ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, `bid_amount` with its current and new value (`changed`; `[]` when the bid already has that value, no `previous` when Meta returns no bid), or `error` when the ad set could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No bids were changed."
@@ -133,6 +149,7 @@ interface AdjustBidsResult {
   adSetName?: string;
   previousBidAmount?: number;
   newBidAmount?: number;
+  changed?: ChangedValue[];
   warning?: string;
   error?: string;
   outcome: BulkRowOutcome;
@@ -175,17 +192,31 @@ async function runAdjustBids(
   const { metaService } = resolveSessionServices(sdkContext);
 
   // Symbolic dry-run: validate the batch and project the would-be effect
-  // (a bid-adjustment over N ad sets). No API call, no confirmation prompt.
+  // (a bid-adjustment over N ad sets), with each current bid from a read. No
+  // write, no confirmation prompt.
   if (input.dry_run === true) {
-    const dryRun = buildAdjustBidsEffectDryRun(
-      input.adjustments,
-      metaBulkCapacityDryRunErrors(
-        TOOL_NAME,
-        input.adjustments.length,
-        metaBulkBuckets.adjustBids(metaService.quotaScope),
-        "adjustments"
-      )
+    const capacityErrors = metaBulkCapacityDryRunErrors(
+      TOOL_NAME,
+      input.adjustments.length,
+      metaBulkBuckets.adjustBids(metaService.quotaScope),
+      "adjustments"
     );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.adjustments.map((a, i) => ({
+        entityId: a.adSetId,
+        invalid: bidErrors(a, i)[0]?.message,
+        errorField: `adjustments.${i}.adSetId`,
+        read: () =>
+          readMetaChanges(metaService, "adSet", a.adSetId, { bid_amount: a.bidAmount }, context),
+      })),
+      capacityErrors.length > 0
+        ? "not read: the batch exceeds the rate limiter's capacity"
+        : undefined
+    );
+    const dryRun = buildAdjustBidsEffectDryRun(input.adjustments, [
+      ...capacityErrors,
+      ...readErrors,
+    ]);
     return {
       confirmed: true,
       totalRequested: input.adjustments.length,
@@ -194,6 +225,7 @@ async function runAdjustBids(
       results: [],
       timestamp: new Date().toISOString(),
       dryRun,
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -269,6 +301,11 @@ async function runAdjustBids(
         adSetName,
         previousBidAmount,
         newBidAmount: adjustment.bidAmount,
+        ...buildReadChangedValues(
+          { bid_amount: previousBidAmount },
+          { bid_amount: adjustment.bidAmount },
+          ["bid_amount"]
+        ),
         warning,
       });
     } catch (error) {
@@ -310,26 +347,32 @@ async function runAdjustBids(
   };
 }
 
+function bidErrors(a: AdjustBidsInput["adjustments"][number], i: number): DryRunValidationError[] {
+  if (Number.isInteger(a.bidAmount) && a.bidAmount >= 1) return [];
+  return [
+    {
+      code: "INVALID_BID_AMOUNT",
+      message: `bidAmount must be a positive integer (cents) — got ${String(a.bidAmount)}`,
+      field: `adjustments.${i}.bidAmount`,
+    },
+  ];
+}
+
 /**
  * Symbolic effect dry-run for `adjust_bids`. Validates the batch (positive
  * bid amounts, batch size) and projects the would-be effect — a bid adjustment
  * over N ad sets. Meta has no native validate/preview for bids, so both axes
- * are symbolic. Pure (no I/O).
+ * are symbolic. Pure (no I/O): `foundErrors` carries what the capacity check
+ * and the reads found.
  */
 function buildAdjustBidsEffectDryRun(
   adjustments: AdjustBidsInput["adjustments"],
-  capacityErrors: DryRunValidationError[] = []
+  foundErrors: DryRunValidationError[]
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  adjustments.forEach((a, i) => {
-    if (!Number.isInteger(a.bidAmount) || a.bidAmount < 1) {
-      validationErrors.push({
-        code: "INVALID_BID_AMOUNT",
-        message: `bidAmount must be a positive integer (cents) — got ${String(a.bidAmount)}`,
-        field: `adjustments.${i}.bidAmount`,
-      });
-    }
-  });
+  const validationErrors: DryRunValidationError[] = [
+    ...foundErrors,
+    ...adjustments.flatMap(bidErrors),
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: "bids_adjusted",
@@ -364,6 +407,7 @@ export function adjustBidsResponseFormatter(result: AdjustBidsOutput): McpTextCo
         text:
           `Dry run: adjusting bids on ${n} ad set(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No bids were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -465,8 +509,9 @@ export const adjustBidsTool = {
   ],
   logic: adjustBidsLogic,
   responseFormatter: adjustBidsResponseFormatter,
+  // A failed read's platform error text is in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

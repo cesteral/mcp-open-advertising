@@ -76,11 +76,14 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `id-${i}`);
 type Case = {
   tool: string;
   run: (n: number, dryRun?: boolean) => Promise<any>;
+  /** The dry run reads the batch with one query (#514). */
+  dryRunReads?: boolean;
 };
 
 const cases: Case[] = [
   {
     tool: "amazon_dsp_adjust_bids",
+    dryRunReads: true,
     run: (n, dry_run = false) =>
       adjustBidsLogic(
         {
@@ -95,6 +98,7 @@ const cases: Case[] = [
   },
   {
     tool: "amazon_dsp_bulk_update_status",
+    dryRunReads: true,
     run: (n, dry_run = false) =>
       bulkUpdateStatusLogic(
         {
@@ -126,6 +130,7 @@ const cases: Case[] = [
   },
   {
     tool: "amazon_dsp_bulk_update_entities",
+    dryRunReads: true,
     run: (n, dry_run = false) =>
       bulkUpdateEntitiesLogic(
         {
@@ -187,7 +192,7 @@ describe("Amazon DSP bulk capacity pre-check", () => {
     ]);
   });
 
-  describe.each(cases)("$tool", ({ tool, run }) => {
+  describe.each(cases)("$tool", ({ tool, run, dryRunReads }) => {
     it("refuses a batch that exceeds capacity with zero prompts and zero upstream calls", async () => {
       const err = await run(10).then(
         () => undefined,
@@ -234,13 +239,15 @@ describe("Amazon DSP bulk capacity pre-check", () => {
         (e: { code: string }) => e.code === "BULK_EXCEEDS_CAPACITY"
       );
       expect(capacityError?.message).toContain("9 item(s) fit");
+      expect(upstreamCalls()).toBe(0);
 
       const fits = await run(3, true);
       expect(fits.dryRun.wouldSucceed).toBe(true);
       expect(fits.dryRun.validationErrors).toEqual([]);
 
       expect(mockElicit).not.toHaveBeenCalled();
-      expect(upstreamCalls()).toBe(0);
+      expect(upstreamCalls()).toBe(dryRunReads ? 1 : 0);
+      expect(rateLimiter.getRemainingTokens("amazon_dsp:write")).toBe(10);
     });
   });
 });
