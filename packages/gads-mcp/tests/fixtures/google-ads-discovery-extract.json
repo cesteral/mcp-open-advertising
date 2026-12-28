@@ -1547,6 +1547,15 @@
       "totalAmountMicros": null,
       "type": null
     },
+    "Resources__ConversionTrackingSetting": {
+      "acceptedCustomerDataTerms": null,
+      "conversionTrackingId": null,
+      "conversionTrackingStatus": null,
+      "crossAccountConversionTrackingId": null,
+      "effectiveEnablementSetting": null,
+      "enablementSetting": null,
+      "googleAdsConversionCustomer": null
+    },
     "Resources__Customer": {
       "autoTaggingEnabled": null,
       "callReportingSetting": "Resources__CallReportingSetting",

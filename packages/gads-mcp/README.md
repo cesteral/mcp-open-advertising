@@ -87,6 +87,14 @@ Get performance insights for Google Ads entities using preset parameters. Conven
 - `includeComputedMetrics` (boolean, optional): Add derived CPA, ROAS, CPM (default false)
 - `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params — `mode` is `"summary"` (default) or `"rows"`; `columns` projects to selected columns; `offset` paginates; `maxRows` caps page size (default 10/50; hard cap 200).
 
+**Returns:**
+
+- Rows with the entity and its parents: ad group rows also carry `campaign` (id, name); ad and keyword rows also `adGroup` and `campaign` (id, name).
+- `metricContext`: the account's `currency` and `timezone` and the resolved `dateRange`. An absent field is unknown (with no rows, currency is absent, and so are the time zone and preset dates except for `LAST_90_DAYS`).
+- A warning when the account does not use conversion tracking and a conversion metric was requested: 0 conversions (and CPA/ROAS) is then not a measured zero.
+
+Presets are evaluated in the account's time zone, and `LAST_N_DAYS` excludes today. GAQL has no `LAST_90_DAYS` literal, so for that preset the tool reads `customer.time_zone` once per session and sends `BETWEEN` dates; if the zone cannot be read it fails and asks for `startDate` / `endDate`.
+
 #### 6. `gads_get_ad_preview`
 
 Preview information for an ad (type, final URLs, resource name).
