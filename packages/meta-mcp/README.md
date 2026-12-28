@@ -24,7 +24,7 @@ Meta Ads MCP server: campaign management, insights, targeting discovery, bulk op
 
 ## MCP Tools
 
-28 tools, listed in registration order. Every write tool accepts `dry_run` (boolean, default `false`): it validates the request and returns the would-be result under `dryRun` without calling Meta.
+29 tools, listed in registration order. Every write tool accepts `dry_run` (boolean, default `false`): it validates the request and returns the would-be result under `dryRun` without calling Meta.
 
 ### Core CRUD
 
@@ -314,7 +314,19 @@ Create or list budget schedules (high-demand periods) on a campaign via `/{campa
 - `data` (object, required for create): `budget_value` (integer), `budget_value_type` (`ABSOLUTE` or `MULTIPLIER`), `time_start` and `time_end` (Unix timestamps in seconds)
 - `dry_run` (boolean, optional): Validate without creating
 
-#### 26. `meta_get_pacing_status`
+#### 26. `meta_list_budget_schedules`
+
+List a campaign's budget schedules (`GET /{campaignId}/budget_schedules`), read-only. It returns id, budget_value, budget_value_type, recurrence_type, time_start and time_end as Meta reports them. A `MULTIPLIER` value is a multiplier, not money. Meta's [reference](https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/high-demand-period) does not state the unit of an `ABSOLUTE` value, so it is not converted. It lists no status field. Meta says budget scheduling needs the `CAN_USE_BUDGET_SCHEDULING_API` account capability; a refusal comes back as a Graph error.
+
+**Parameters:**
+
+- `campaignId` (string, required): Campaign ID
+- `limit` (number, optional): 1-100
+- `after` (string, optional): Pagination cursor
+
+`limit` and `after` are the Graph API's general paging parameters. Meta's page for this edge documents `paging` in the answer but does not list them.
+
+#### 27. `meta_get_pacing_status`
 
 Client-side pacing calculator (no Meta API call): actual vs expected spend for a flight.
 
@@ -327,7 +339,7 @@ Client-side pacing calculator (no Meta API call): actual vs expected spend for a
 
 ### Validation
 
-#### 27. `meta_validate_entity`
+#### 28. `meta_validate_entity`
 
 Client-side validation of entity payloads without making API calls.
 
@@ -340,7 +352,7 @@ Client-side validation of entity payloads without making API calls.
 
 ### Discovery
 
-#### 28. `meta_search_tools`
+#### 29. `meta_search_tools`
 
 Rank this server's tools against a natural-language query.
 

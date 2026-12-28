@@ -43,6 +43,7 @@ export { uploadImageTool } from "./upload-image.tool.js";
 export { uploadVideoTool } from "./upload-video.tool.js";
 export { attachCreativeTool } from "./attach-creative.tool.js";
 export { manageBudgetScheduleTool } from "./manage-budget-schedule.tool.js";
+export { listBudgetSchedulesTool } from "./list-budget-schedules.tool.js";
 export { getPacingStatusTool } from "./get-pacing-status.tool.js";
 
 import { listEntitiesTool } from "./list-entities.tool.js";
@@ -71,6 +72,7 @@ import { uploadImageTool } from "./upload-image.tool.js";
 import { uploadVideoTool } from "./upload-video.tool.js";
 import { attachCreativeTool } from "./attach-creative.tool.js";
 import { manageBudgetScheduleTool } from "./manage-budget-schedule.tool.js";
+import { listBudgetSchedulesTool } from "./list-budget-schedules.tool.js";
 import { getPacingStatusTool } from "./get-pacing-status.tool.js";
 import {
   conformanceTools,
@@ -111,6 +113,7 @@ const productionTools: ToolDefinitionForFactory[] = [
   uploadVideoTool,
   attachCreativeTool,
   manageBudgetScheduleTool,
+  listBudgetSchedulesTool,
   getPacingStatusTool,
   // ── Validation ──
   validateEntityTool,

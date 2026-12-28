@@ -28,6 +28,7 @@ export const metaWorkflowIdByToolName: Record<string, string> = {
   meta_list_entities: "mcp.execute.meta_entity_read",
   meta_get_entity: "mcp.execute.meta_entity_read",
   meta_list_ad_accounts: "mcp.execute.meta_entity_read",
+  meta_list_budget_schedules: "mcp.execute.meta_entity_read",
   // Write operations
   meta_create_entity: "mcp.execute.meta_entity_update",
   meta_update_entity: "mcp.execute.meta_entity_update",

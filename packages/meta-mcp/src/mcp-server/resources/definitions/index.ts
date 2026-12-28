@@ -49,7 +49,7 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
     ],
     targeting: ["meta_search_targeting", "meta_get_targeting_options"],
     media: ["meta_upload_image", "meta_upload_video", "meta_attach_creative"],
-    budgetSchedules: ["meta_manage_budget_schedule"],
+    budgetSchedules: ["meta_manage_budget_schedule", "meta_list_budget_schedules"],
     specialized: ["meta_duplicate_entity", "meta_get_delivery_estimate", "meta_get_ad_preview"],
     validation: ["meta_validate_entity"],
     discovery: ["meta_search_tools"],

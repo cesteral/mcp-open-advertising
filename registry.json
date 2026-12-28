@@ -670,7 +670,8 @@
         "meta_get_pacing_status",
         "meta_submit_report",
         "meta_search_tools",
-        "meta_attach_creative"
+        "meta_attach_creative",
+        "meta_list_budget_schedules"
       ],
       "resources": [
         "entity-hierarchy://meta",

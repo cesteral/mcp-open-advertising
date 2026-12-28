@@ -13,6 +13,7 @@
       "api_specs/specs/AdCreative.json",
       "api_specs/specs/CustomAudience.json",
       "api_specs/specs/AdsInsights.json",
+      "api_specs/specs/HighDemandPeriod.json",
       "api_specs/specs/enum_types.json"
     ]
   },
@@ -644,6 +645,16 @@
       "website_ctr",
       "website_purchase_roas",
       "wish_bid"
+    ],
+    "HighDemandPeriod": [
+      "ad_object_id",
+      "budget_value",
+      "budget_value_type",
+      "id",
+      "recurrence_type",
+      "time_end",
+      "time_start",
+      "weekly_schedule"
     ]
   },
   "enums": {

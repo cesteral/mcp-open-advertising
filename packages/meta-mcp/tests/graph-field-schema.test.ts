@@ -27,6 +27,7 @@ import {
   getSupportedEntityTypes,
   type MetaEntityType,
 } from "../src/mcp-server/tools/utils/entity-mapping.js";
+import { BUDGET_SCHEDULE_FIELDS } from "../src/mcp-server/tools/definitions/list-budget-schedules.tool.js";
 
 interface SpecFixture {
   source: { repository: string; commit: string; apiVersion: string };
@@ -104,6 +105,10 @@ describe("Graph field schema (#229)", () => {
     const [path, params] = httpClient.get.mock.calls[0];
     expect(path).toBe("/me/adaccounts");
     expect(unknownFields("AdAccount", params.fields.split(","))).toEqual([]);
+  });
+
+  it("meta_list_budget_schedules fields all exist on HighDemandPeriod", () => {
+    expect(unknownFields("HighDemandPeriod", BUDGET_SCHEDULE_FIELDS)).toEqual([]);
   });
 
   it("insights default fields all exist on AdsInsights (sync, async and breakdowns)", async () => {

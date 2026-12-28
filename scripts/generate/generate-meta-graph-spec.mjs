@@ -21,6 +21,7 @@ const NODES = [
   "AdCreative",
   "CustomAudience",
   "AdsInsights",
+  "HighDemandPeriod",
 ];
 const ENUMS = [
   "adaccountinsights_action_breakdowns_enum_param",

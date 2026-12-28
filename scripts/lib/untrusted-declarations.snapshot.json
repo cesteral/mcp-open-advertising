@@ -737,6 +737,10 @@
       "structuredPaths": ["$.accounts"],
       "contentBlocks": [0]
     },
+    "meta_list_budget_schedules": {
+      "structuredPaths": ["$.schedules"],
+      "contentBlocks": [0]
+    },
     "meta_list_entities": {
       "structuredPaths": ["$.entities"],
       "contentBlocks": [0]
