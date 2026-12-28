@@ -25,7 +25,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [dv360-mcp](#dv360-mcp) | 27 | 15 | 10 | 2 | 0 | 0 | 0 | 2 |
 | [gads-mcp](#gads-mcp) | 21 | 14 | 6 | 0 | 1 | 0 | 0 | 1 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
-| [meta-mcp](#meta-mcp) | 30 | 8 | 11 | 1 | 10 | 0 | 0 | 7 |
+| [meta-mcp](#meta-mcp) | 31 | 8 | 11 | 1 | 11 | 0 | 0 | 7 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 | 0 | 0 | 11 |
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
@@ -218,6 +218,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `meta_get_targeting_options` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02; returned about 200k characters (open). | Not run |  |  |
 | `meta_list_activities` | Not verified |  |  | Not run |  |  |
 | `meta_list_ad_accounts` | ⚠️ Changed since test | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's ad accounts, including the test account with its currency and status. | Not run |  |  |
+| `meta_list_budget_schedules` | Not verified |  |  | Not run |  |  |
 | `meta_list_entities` | ⚠️ Changed since test | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the test account's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0). | Not run |  |  |
 | `meta_list_pixels` | Not verified |  |  | Not run |  |  |
 | `meta_manage_budget_schedule` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: list, create and list again on a test campaign. | Not run |  |  |

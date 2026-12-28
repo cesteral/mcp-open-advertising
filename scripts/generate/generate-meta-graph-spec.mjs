@@ -23,6 +23,7 @@ const NODES = [
   "AdsInsights",
   "AdsPixel",
   "AdActivity",
+  "HighDemandPeriod",
 ];
 const ENUMS = [
   "adaccountinsights_action_breakdowns_enum_param",

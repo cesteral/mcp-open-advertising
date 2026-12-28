@@ -486,10 +486,14 @@ export class MetaService {
     return this.httpClient.post(`/${campaignId}/budget_schedules`, data, context);
   }
 
-  async listBudgetSchedules(campaignId: string, context?: RequestContext): Promise<unknown> {
+  async listBudgetSchedules(
+    campaignId: string,
+    context?: RequestContext,
+    params: Record<string, string> = {}
+  ): Promise<unknown> {
     await consumeMetaUserQuota(this.rateLimiter, this.httpClient, META_READ_TOKENS);
 
-    return this.httpClient.get(`/${campaignId}/budget_schedules`, {}, context);
+    return this.httpClient.get(`/${campaignId}/budget_schedules`, params, context);
   }
 
   // ─── Ad Previews ───────────────────────────────────────────────

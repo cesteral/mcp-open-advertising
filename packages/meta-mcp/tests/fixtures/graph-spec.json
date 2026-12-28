@@ -15,6 +15,7 @@
       "api_specs/specs/AdsInsights.json",
       "api_specs/specs/AdsPixel.json",
       "api_specs/specs/AdActivity.json",
+      "api_specs/specs/HighDemandPeriod.json",
       "api_specs/specs/enum_types.json"
     ]
   },
@@ -697,6 +698,16 @@
       "object_type",
       "tool",
       "translated_event_type"
+    ],
+    "HighDemandPeriod": [
+      "ad_object_id",
+      "budget_value",
+      "budget_value_type",
+      "id",
+      "recurrence_type",
+      "time_end",
+      "time_start",
+      "weekly_schedule"
     ]
   },
   "enums": {

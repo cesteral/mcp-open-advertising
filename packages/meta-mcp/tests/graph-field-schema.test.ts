@@ -30,6 +30,7 @@ import {
 import * as sessionServices from "../src/mcp-server/tools/utils/resolve-session.js";
 import { PIXEL_DEFAULT_FIELDS } from "../src/mcp-server/tools/definitions/list-pixels.tool.js";
 import { listActivitiesLogic } from "../src/mcp-server/tools/definitions/list-activities.tool.js";
+import { BUDGET_SCHEDULE_FIELDS } from "../src/mcp-server/tools/definitions/list-budget-schedules.tool.js";
 
 interface SpecFixture {
   source: { repository: string; commit: string; apiVersion: string };
@@ -121,6 +122,10 @@ describe("Graph field schema (#229)", () => {
     expect(unknownFields("AdActivity", httpClient.get.mock.calls[0][1].fields.split(","))).toEqual(
       []
     );
+  });
+
+  it("meta_list_budget_schedules fields all exist on HighDemandPeriod", () => {
+    expect(unknownFields("HighDemandPeriod", BUDGET_SCHEDULE_FIELDS)).toEqual([]);
   });
 
   it("insights default fields all exist on AdsInsights (sync, async and breakdowns)", async () => {

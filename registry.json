@@ -673,7 +673,8 @@
         "meta_search_tools",
         "meta_attach_creative",
         "meta_list_activities",
-        "meta_list_pixels"
+        "meta_list_pixels",
+        "meta_list_budget_schedules"
       ],
       "resources": [
         "entity-hierarchy://meta",
