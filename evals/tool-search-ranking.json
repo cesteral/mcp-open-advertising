@@ -36,6 +36,20 @@
     {
       "server": "meta-mcp",
       "platform": "meta",
+      "query": "is conversion tracking pixel set up and firing",
+      "expectTop": "meta_list_pixels",
+      "outranks": ["meta_attach_creative", "meta_get_insights"]
+    },
+    {
+      "server": "meta-mcp",
+      "platform": "meta",
+      "query": "account change history",
+      "expectTop": "meta_list_activities",
+      "outranks": ["meta_update_entity"]
+    },
+    {
+      "server": "meta-mcp",
+      "platform": "meta",
       "query": "download a finished report",
       "expectTop": "meta_download_report",
       "outranks": ["meta_submit_report", "meta_check_report_status"]

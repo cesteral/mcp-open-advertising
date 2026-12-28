@@ -27,6 +27,9 @@ import {
   getSupportedEntityTypes,
   type MetaEntityType,
 } from "../src/mcp-server/tools/utils/entity-mapping.js";
+import * as sessionServices from "../src/mcp-server/tools/utils/resolve-session.js";
+import { PIXEL_DEFAULT_FIELDS } from "../src/mcp-server/tools/definitions/list-pixels.tool.js";
+import { listActivitiesLogic } from "../src/mcp-server/tools/definitions/list-activities.tool.js";
 
 interface SpecFixture {
   source: { repository: string; commit: string; apiVersion: string };
@@ -104,6 +107,20 @@ describe("Graph field schema (#229)", () => {
     const [path, params] = httpClient.get.mock.calls[0];
     expect(path).toBe("/me/adaccounts");
     expect(unknownFields("AdAccount", params.fields.split(","))).toEqual([]);
+  });
+
+  it("meta_list_pixels default fields all exist on AdsPixel", () => {
+    expect(unknownFields("AdsPixel", PIXEL_DEFAULT_FIELDS)).toEqual([]);
+  });
+
+  it("meta_list_activities fields all exist on AdActivity", async () => {
+    const { httpClient, rateLimiter, logger } = stubs();
+    const metaService = new MetaService(rateLimiter, httpClient, logger);
+    vi.spyOn(sessionServices, "resolveSessionServices").mockReturnValue({ metaService } as any);
+    await listActivitiesLogic({ adAccountId: "act_1" }, { requestId: "t" } as any);
+    expect(unknownFields("AdActivity", httpClient.get.mock.calls[0][1].fields.split(","))).toEqual(
+      []
+    );
   });
 
   it("insights default fields all exist on AdsInsights (sync, async and breakdowns)", async () => {
