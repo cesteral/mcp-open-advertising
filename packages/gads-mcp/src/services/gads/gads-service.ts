@@ -207,6 +207,41 @@ export class GAdsService {
     private readonly httpClient: GAdsHttpClient
   ) {}
 
+  /** Customer time zone reads, one per customer per session. */
+  private readonly customerTimeZones = new Map<string, Promise<string>>();
+
+  /**
+   * The customer account's IANA time zone, the one reporting dates are
+   * evaluated in. Read once per customer and kept for the session; a failed
+   * read is not kept.
+   *
+   * basis: `customer.time_zone` ("Immutable. The local timezone ID of the
+   * customer."), Google Ads API v26 Discovery document, `Resources__Customer`.
+   */
+  getCustomerTimeZone(customerId: string, context?: RequestContext): Promise<string> {
+    const cached = this.customerTimeZones.get(customerId);
+    if (cached) return cached;
+    const pending = this.gaqlSearch(
+      customerId,
+      "SELECT customer.time_zone FROM customer",
+      1,
+      undefined,
+      context
+    ).then(({ results }) => {
+      const zone = (results[0] as Record<string, any> | undefined)?.customer?.timeZone;
+      if (typeof zone !== "string" || zone.length === 0) {
+        throw new McpError(
+          JsonRpcErrorCode.InternalError,
+          `Google Ads returned no time_zone for customer ${customerId}`
+        );
+      }
+      return zone;
+    });
+    this.customerTimeZones.set(customerId, pending);
+    pending.catch(() => this.customerTimeZones.delete(customerId));
+    return pending;
+  }
+
   /** Customer currency reads, one per customer per session. */
   private readonly customerCurrencies = new Map<string, Promise<string>>();
 
