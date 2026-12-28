@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { getEntityTypeEnum, type MetaEntityType } from "../utils/entity-mapping.js";
+import { metaCurrencyOffset } from "../utils/capture-snapshot.js";
 import {
   PaginationOutputSchema,
   buildPaginationOutput,
@@ -15,6 +16,26 @@ import type { SdkContext } from "@cesteral/shared";
 const TOOL_NAME = "meta_list_entities";
 const TOOL_TITLE = "List Meta Ads Entities";
 const TOOL_DESCRIPTION = `List Meta Ads entities with optional filtering and cursor-based pagination. All entities are scoped to an ad account. Specify \`fields\` to control returned data (Meta returns no fields by default). Use \`after\` cursor for subsequent pages.`;
+
+const AMOUNT_NAMES =
+  "daily_budget, lifetime_budget, budget_remaining, bid_amount, spend caps and minimum spend targets";
+
+/** Fields Meta answers as integers in the account currency's smallest unit. */
+const AMOUNT_FIELDS = [
+  "daily_budget",
+  "lifetime_budget",
+  "budget_remaining",
+  "bid_amount",
+  "spend_cap",
+  "daily_spend_cap",
+  "lifetime_spend_cap",
+  "daily_min_spend_target",
+  "lifetime_min_spend_target",
+];
+
+function hasAmount(entities: Record<string, unknown>[]): boolean {
+  return entities.some((entity) => AMOUNT_FIELDS.some((field) => entity[field] != null));
+}
 
 export const ListEntitiesInputSchema = z
   .object({
@@ -42,6 +63,21 @@ export const ListEntitiesOutputSchema = z
   .object({
     entities: z.array(z.record(z.string(), z.any())).describe("List of entities"),
     pagination: PaginationOutputSchema,
+    moneyUnit: z
+      .object({
+        currency: z.string().describe("The ad account's ISO 4217 currency"),
+        unitsPerMajor: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "How many units of an amount make one of the currency. Absent when Meta's currency table does not list it"
+          ),
+      })
+      .optional()
+      .describe(
+        "The unit of the rows' daily_budget, lifetime_budget, budget_remaining, bid_amount, spend caps and minimum spend targets. Not of ROAS values. Absent when no row has such an amount or the currency could not be read"
+      ),
     timestamp: z.string().datetime(),
   })
   .describe("Entity list result");
@@ -67,8 +103,19 @@ export async function listEntitiesLogic(
   );
 
   const entities = result.entities as unknown as Record<string, unknown>[];
+  // The account is read (once per session) only when a row has an amount to label.
+  let moneyUnit: ListEntitiesOutput["moneyUnit"];
+  if (hasAmount(entities)) {
+    const currency = await metaService.getListCurrency(input.adAccountId, _context);
+    if (currency) {
+      const unitsPerMajor = metaCurrencyOffset(currency);
+      moneyUnit = { currency, ...(unitsPerMajor ? { unitsPerMajor } : {}) };
+    }
+  }
+
   return {
     entities,
+    ...(moneyUnit ? { moneyUnit } : {}),
     pagination: buildPaginationOutput({
       nextCursor: result.nextCursor,
       pageSize: entities.length,
@@ -76,6 +123,18 @@ export async function listEntitiesLogic(
     }),
     timestamp: new Date().toISOString(),
   };
+}
+
+function moneyUnitLine(result: ListEntitiesOutput): string {
+  const unit = result.moneyUnit;
+  const amounts = `Amounts (${AMOUNT_NAMES}; not ROAS values)`;
+  if (unit?.unitsPerMajor) {
+    return `\n${amounts} are in ${unit.currency}, ${unit.unitsPerMajor} = 1 ${unit.currency}.`;
+  }
+  if (unit) return `\n${amounts} are in ${unit.currency}; how Meta counts them is not known.`;
+  return hasAmount(result.entities)
+    ? `\nThe account's currency is not known, so neither is the unit of the amounts (${AMOUNT_NAMES}).`
+    : "";
 }
 
 export function listEntitiesResponseFormatter(result: ListEntitiesOutput): McpTextContent[] {
@@ -89,7 +148,7 @@ export function listEntitiesResponseFormatter(result: ListEntitiesOutput): McpTe
   return [
     {
       type: "text" as const,
-      text: `${summary}${entities}${formatPaginationHint(result.pagination)}\n\nTimestamp: ${result.timestamp}`,
+      text: `${summary}${moneyUnitLine(result)}${entities}${formatPaginationHint(result.pagination)}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }

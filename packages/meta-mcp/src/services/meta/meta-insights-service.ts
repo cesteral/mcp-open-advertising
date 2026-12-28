@@ -9,6 +9,10 @@ import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import type { Logger } from "pino";
 import { consumeMetaUserQuota } from "./rate-limit-keys.js";
 
+function withExtraFields(fields: string, extra: string[] = []): string {
+  return [fields, ...extra].join(",");
+}
+
 /**
  * A report below the account level returns one row per object, and Graph names
  * the object only when asked: without these the rows cannot be told apart.
@@ -58,6 +62,8 @@ export class MetaInsightsService {
     entityId: string,
     options: {
       fields?: string[];
+      /** Requested on top of `fields`, or of the defaults. */
+      extraFields?: string[];
       datePreset?: string;
       timeRange?: { since: string; until: string };
       timeIncrement?: string;
@@ -87,7 +93,10 @@ export class MetaInsightsService {
     ];
 
     const params: Record<string, string> = {
-      fields: options.fields?.join(",") || withLevelIds(defaultFields, options.level),
+      fields: withExtraFields(
+        options.fields?.join(",") || withLevelIds(defaultFields, options.level),
+        options.extraFields
+      ),
     };
 
     if (options.datePreset) {
@@ -314,6 +323,8 @@ export class MetaInsightsService {
     options: {
       breakdowns: string[];
       fields?: string[];
+      /** Requested on top of `fields`, or of the defaults. */
+      extraFields?: string[];
       datePreset?: string;
       timeRange?: { since: string; until: string };
       timeIncrement?: string;
@@ -341,7 +352,10 @@ export class MetaInsightsService {
     ];
 
     const params: Record<string, string> = {
-      fields: options.fields?.join(",") || withLevelIds(defaultFields, options.level),
+      fields: withExtraFields(
+        options.fields?.join(",") || withLevelIds(defaultFields, options.level),
+        options.extraFields
+      ),
       breakdowns: options.breakdowns.join(","),
     };
 

@@ -2,9 +2,12 @@
 // See LICENSE.md in the project root for full license terms.
 
 import {
+  UNKNOWN_CURRENCY,
+  buildMetricContext,
   createReportView,
   formatReportViewResponse,
   getReportViewFetchLimit,
+  snapshotCurrency,
   type MetricContext,
   type ReportViewInput,
   type ReportViewOutput,
@@ -71,6 +74,111 @@ export async function fetchInsightPages<TPage extends InsightsPage>(
   return { data, nextCursor: after, firstPage };
 }
 
+/** The one string every row carries under `key`, or `undefined` if any differs or lacks it. */
+function agreed(rows: ReportViewRow[], key: string): string | undefined {
+  const first = rows[0]?.[key];
+  if (typeof first !== "string") return undefined;
+  return rows.every((row) => row[key] === first) ? first : undefined;
+}
+
+/** `7d_click`, `1d_view_7d_click`, ... Not `mixed`, which names no window. */
+const ATTRIBUTION_WINDOW = /^\d+d_[a-z0-9_]+$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * What the rows themselves say about the basis of their numbers. What the
+ * caller named (`timeRange`, attribution windows) wins. A preset's window is
+ * read off the rows only when it cannot be a slice of it: no `timeIncrement`
+ * and no further pages.
+ */
+export function buildMetaInsightsMetricContext(params: {
+  rows: ReportViewRow[];
+  nextCursor?: string;
+  datePreset?: string;
+  timeRange?: { since: string; until: string };
+  timeIncrement?: string;
+  actionAttributionWindows?: string[];
+}): MetricContext {
+  const { rows, timeRange } = params;
+  const currency = snapshotCurrency(agreed(rows, "account_currency"));
+  const fromRows = !!params.datePreset && !params.timeIncrement && !params.nextCursor;
+  const start = fromRows ? agreed(rows, "date_start") : undefined;
+  const end = fromRows ? agreed(rows, "date_stop") : undefined;
+  const setting = agreed(rows, "attribution_setting");
+
+  return buildMetricContext({
+    source: "meta_ads",
+    currency: currency === UNKNOWN_CURRENCY ? undefined : currency,
+    dateRange: timeRange
+      ? { start: timeRange.since, end: timeRange.until }
+      : {
+          start: start && DAY.test(start) ? start : undefined,
+          end: end && DAY.test(end) ? end : undefined,
+        },
+    attributionWindow: params.actionAttributionWindows?.length
+      ? params.actionAttributionWindows.join(",")
+      : setting && ATTRIBUTION_WINDOW.test(setting)
+        ? setting
+        : undefined,
+  });
+}
+
+/** Whether `name` is among `fields`, which may hold comma-joined names. */
+function namesField(fields: string[] | undefined, name: string): boolean {
+  return !!fields?.some((field) =>
+    field
+      .split(",")
+      .map((part) => part.trim())
+      .includes(name)
+  );
+}
+
+/**
+ * An amount without its currency cannot be read, so the insights tools request
+ * `account_currency` whether or not the caller did. When the caller did not name
+ * it (in `fields`, `columns` or `aggregateBy`), `strip` takes it out of the rows
+ * again, after `metricContext` has read it.
+ */
+export function metaAccountCurrencyRequest(input: {
+  fields?: string[];
+  columns?: string[];
+  aggregateBy?: string[];
+}): {
+  extraFields: string[];
+  strip: (rows: ReportViewRow[]) => ReportViewRow[];
+} {
+  const key = "account_currency";
+  const inFields = namesField(input.fields, key);
+  const asked = inFields || namesField(input.columns, key) || namesField(input.aggregateBy, key);
+  return {
+    extraFields: inFields ? [] : [key],
+    strip: asked ? (rows) => rows : (rows) => rows.map(({ [key]: _unasked, ...row }) => row),
+  };
+}
+
+export const META_NO_ACTIONS_WARNING =
+  "Meta reported no actions for this selection; that is not proof that conversion tracking is set up or working.";
+
+/**
+ * The warning for a selection with impressions and no actions at all. Only when
+ * `actions` was requested, and the whole selection was read: with a cursor before or after these rows, the
+ * actions may be on another page. `fields` undefined means the default fields,
+ * which name `actions`. Asking for `conversions` alone does not ask for them.
+ */
+export function metaMissingActionsWarnings(params: {
+  rows: ReportViewRow[];
+  fields?: string[];
+  after?: string;
+  nextCursor?: string;
+}): string[] {
+  const { rows, fields } = params;
+  const asked = !fields?.length || namesField(fields, "actions");
+  if (!asked || params.after || params.nextCursor) return [];
+  const has = (value: unknown) => Array.isArray(value) && value.length > 0;
+  if (rows.some((row) => has(row.actions) || has(row.conversions))) return [];
+  return rows.some((row) => Number(row.impressions) > 0) ? [META_NO_ACTIONS_WARNING] : [];
+}
+
 /**
  * Bounded report view over the rows read from Meta, with one pagination
  * story: `offset` pages through the rows read in this call, and only once
@@ -83,6 +191,8 @@ export function createMetaInsightsView(params: {
   metricContext?: MetricContext;
   /** How the caller can get an exact count, appended to the lower-bound warning. */
   exactCountHint?: string;
+  /** Warnings about the data itself, after the pagination ones. */
+  dataWarnings?: string[];
 }): ReportViewOutput {
   const { rows, nextCursor } = params;
   const warnings = nextCursor
@@ -92,6 +202,8 @@ export function createMetaInsightsView(params: {
           (params.exactCountHint ? ` ${params.exactCountHint}` : ""),
       ]
     : [];
+
+  warnings.push(...(params.dataWarnings ?? []));
 
   const view = createReportView({
     rows,

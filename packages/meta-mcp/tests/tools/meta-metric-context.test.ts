@@ -11,9 +11,14 @@
  *
  * Meta is the interesting case for both halves of the contract:
  *   - `timeRange` is a concrete window the caller gave us, so it is knowable.
- *   - `datePreset` is expanded by Meta, so the window is NOT knowable here.
- *   - `actionAttributionWindows` is knowable only when named; otherwise Meta
- *     applies an account default we cannot see.
+ *   - `datePreset` is expanded by Meta: the window is knowable only from the
+ *     rows' `date_start` / `date_stop`.
+ *   - `actionAttributionWindows` is knowable when named, or when every row
+ *     carries the same `attribution_setting`; otherwise Meta applies a default
+ *     we cannot see.
+ *   - currency is knowable only from the rows' `account_currency`.
+ * The rows here carry none of those. `meta-delivery-fields-wire.test.ts` covers
+ * rows that do.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -54,7 +59,7 @@ describe("meta_get_insights metricContext", () => {
     expect(out.metricContext).toEqual({ source: "meta_ads" });
   });
 
-  it("omits dateRange for a preset Meta expands server-side", async () => {
+  it("omits dateRange for a preset when the rows carry no dates", async () => {
     // The honest case. We know a window was applied; we do not know which one.
     // Emitting a guess would be indistinguishable from a resolved window.
     const out: any = await getInsightsLogic(
@@ -129,8 +134,8 @@ describe("meta_get_insights_breakdowns metricContext", () => {
   });
 
   it("never claims a currency or timezone it did not read", async () => {
-    // Neither is available from Meta's insights response, and a plausible
-    // default (USD, the account's locale) would be a fabricated fact.
+    // These rows carry no currency, and a plausible default (USD, the account's
+    // locale) would be a fabricated fact.
     const out: any = await getInsightsBreakdownsLogic(
       { entityId: "act_1", breakdowns: ["country"], datePreset: "last_7d" } as any,
       context,
