@@ -8,12 +8,15 @@ const ENTITY_EXAMPLES: Record<CM360EntityType, string> = {
   campaign: `# Campaign Examples
 
 ## Create a display campaign
+Replace the \`euPoliticalAdsDeclaration\` placeholder with the value the advertiser states:
+\`CONTAINS_EU_POLITICAL_ADS\` or \`DOES_NOT_CONTAIN_EU_POLITICAL_ADS\`.
 \`\`\`json
 {
   "name": "Summer Sale 2026",
   "advertiserId": "ADVERTISER_ID",
   "startDate": "2026-04-01",
-  "endDate": "2026-06-30"
+  "endDate": "2026-06-30",
+  "euPoliticalAdsDeclaration": "EU_POLITICAL_ADS_DECLARATION"
 }
 \`\`\``,
 

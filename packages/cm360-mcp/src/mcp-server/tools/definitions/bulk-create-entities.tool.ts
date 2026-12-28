@@ -5,6 +5,7 @@ import { z } from "zod";
 import { targetConflictsOf, Cm360ProfileIdSchema } from "../utils/cm360-ids.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import { resolveSessionServices } from "../utils/resolve-session.js";
+import { formatEuPoliticalAdsWarning } from "../utils/eu-political-ads.js";
 import { getEntityTypeEnum, type CM360EntityType } from "../utils/entity-mapping.js";
 import { assertCM360BulkCapacity, cm360BulkCapacityDryRunError } from "../utils/bulk-capacity.js";
 import {
@@ -258,7 +259,8 @@ function buildBulkEffectDryRun(
 }
 
 export function bulkCreateEntitiesResponseFormatter(
-  result: BulkCreateEntitiesOutput
+  result: BulkCreateEntitiesOutput,
+  input?: Pick<BulkCreateEntitiesInput, "entityType" | "items">
 ): McpTextContent[] {
   if (result.dryRun) {
     const { wouldSucceed, validationErrors, validationSource, expectedEffectSource } =
@@ -273,6 +275,7 @@ export function bulkCreateEntitiesResponseFormatter(
         text:
           `Dry run: bulk-creating ${String(n)} ${String(kind)}(s) ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No entities were created.` +
           (errs ? `\n${errs}` : "") +
+          (input ? formatEuPoliticalAdsWarning(input.entityType, input.items) : "") +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];

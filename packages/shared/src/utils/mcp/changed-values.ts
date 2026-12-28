@@ -153,6 +153,50 @@ function listNewValues(
   return omitted > 0 ? { changed, changedOmitted: omitted } : { changed };
 }
 
+/** Whether a read that answered `current` says nothing about `field` (its path is absent). */
+function isAbsent(current: unknown, _next: unknown, field: string): boolean {
+  return valueAtPath(current, field) === undefined;
+}
+
+/**
+ * {@link buildChangedValues} for a read that may leave a field out: one the
+ * read does not answer is listed with `new` only, never with a guessed
+ * `previous: null`. `isUnread` decides which those are; by default a field
+ * whose path is absent from `current`. Pure.
+ */
+export function buildReadChangedValues(
+  current: unknown,
+  next: unknown,
+  fields: readonly string[],
+  isUnread: (current: unknown, next: unknown, field: string) => boolean = isAbsent
+): RowChangedValues {
+  const unread = new Set(fields.filter((field) => isUnread(current, next, field)));
+  const compared = buildChangedValues(
+    current,
+    next,
+    fields.filter((field) => !unread.has(field))
+  );
+  const listed = buildWrittenValues(next, [...unread]);
+  const all = [...compared.changed, ...listed.changed];
+  const omitted =
+    (compared.changedOmitted ?? 0) +
+    (listed.changedOmitted ?? 0) +
+    Math.max(0, all.length - MAX_CHANGED_FIELDS_PER_ROW);
+  const changed = all.slice(0, MAX_CHANGED_FIELDS_PER_ROW);
+  return omitted > 0 ? { changed, changedOmitted: omitted } : { changed };
+}
+
+/**
+ * The top-level fields a payload writes, without those in `exclude`: for a
+ * platform that replaces a sent field whole, so that comparing only the sent
+ * leaves would hide what the write drops. A key containing a dot is left out,
+ * as in {@link payloadFieldPaths}. Pure.
+ */
+export function payloadTopLevelFields(payload: unknown, exclude: readonly string[] = []): string[] {
+  if (payload == null || typeof payload !== "object" || Array.isArray(payload)) return [];
+  return Object.keys(payload).filter((key) => !key.includes(".") && !exclude.includes(key));
+}
+
 /** Split a comma-separated update mask into its field paths. */
 export function updateMaskFields(updateMask: string): string[] {
   return updateMask

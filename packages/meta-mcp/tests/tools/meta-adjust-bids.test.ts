@@ -39,7 +39,7 @@ describe("meta_adjust_bids governance contract (effect class)", () => {
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no API call or confirmation", async () => {
+  it("dry_run returns a symbolic effect preview, no write or confirmation", async () => {
     const result = await adjustBidsLogic(
       { adjustments: [{ adSetId: "as-1", bidAmount: 250 }], dry_run: true } as any,
       ctx,

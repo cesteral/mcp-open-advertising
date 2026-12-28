@@ -1,12 +1,7 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
-import {
-  MAX_CHANGED_FIELDS_PER_ROW,
-  buildChangedValues,
-  buildWrittenValues,
-  type RowChangedValues,
-} from "@cesteral/shared";
+import { buildReadChangedValues, type RowChangedValues } from "@cesteral/shared";
 
 function valueAtPath(obj: unknown, path: string): unknown {
   return path
@@ -49,18 +44,5 @@ export function buildReadChanges(
   next: unknown,
   fields: readonly string[]
 ): RowChangedValues {
-  const unread = fields.filter((field) => isUnread(current, next, field));
-  const compared = buildChangedValues(
-    current,
-    next,
-    fields.filter((field) => !unread.includes(field))
-  );
-  const listed = buildWrittenValues(next, unread);
-  const all = [...compared.changed, ...listed.changed];
-  const omitted =
-    (compared.changedOmitted ?? 0) +
-    (listed.changedOmitted ?? 0) +
-    Math.max(0, all.length - MAX_CHANGED_FIELDS_PER_ROW);
-  const changed = all.slice(0, MAX_CHANGED_FIELDS_PER_ROW);
-  return omitted > 0 ? { changed, changedOmitted: omitted } : { changed };
+  return buildReadChangedValues(current, next, fields, isUnread);
 }

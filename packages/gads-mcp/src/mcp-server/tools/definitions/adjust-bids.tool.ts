@@ -6,6 +6,8 @@ import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertBulkCapacityAll, bulkCapacityDryRunErrors } from "../utils/bulk-capacity.js";
 import {
+  BulkProjectedRowSchema,
+  rowChangedValuesShape,
   elicitBidChangeConfirmation,
   assertGovernedEffectDryRun,
   EffectResultSchema,
@@ -21,8 +23,13 @@ import {
   withWriteFailureOutcome,
 } from "@cesteral/shared";
 import { gadsWriteOutcomeOptions } from "../../../services/gads/write-outcome.js";
-import type { AdGroupBids, GAdsValidationVerdict } from "../../../services/gads/gads-service.js";
+import {
+  changedBids,
+  type AdGroupBids,
+  type GAdsValidationVerdict,
+} from "../../../services/gads/gads-service.js";
 import type {
+  BulkProjectedRow,
   RequestContext,
   McpTextContent,
   SdkContext,
@@ -42,13 +49,13 @@ For each ad group, the tool:
 2. Applies the new CPC and/or CPM bid amounts
 3. Writes the update via the :mutate endpoint with a targeted updateMask
 
-Returns both previous and new values for audit trail.
+Returns both previous and new values for audit trail (each applied row's \`changed\`).
 
 **Bid amounts are in micros of the account's currency** (1,000,000 micros = 1 unit). For example:
 - a CPC of 1.50 = "1500000"
 - a CPM of 5.00 = "5000000"
 
-**Dry run** (\`dry_run: true\`): reads every ad group's current bids with one GAQL query and returns each one's current and projected CPC/CPM under \`projectedBids\`. An ad group that is not found or is removed fails the dry run. Otherwise the exact update operations the real call would send go to Google Ads' \`adGroups:mutate\` with \`validateOnly: true\`, at most one update per ad group in each request (Google refuses two updates of one ad group in one request), and Google's verdict is the result: the dry run passes only if every request does. Nothing is changed and no confirmation is asked for.
+**Dry run** (\`dry_run: true\`): reads every ad group's current bids with one GAQL query and returns each one's current and projected CPC/CPM under \`projectedBids\`, and what each adjustment would change under \`projectedRows\`. An ad group that is not found or is removed fails the dry run. Otherwise the exact update operations the real call would send go to Google Ads' \`adGroups:mutate\` with \`validateOnly: true\`, at most one update per ad group in each request (Google refuses two updates of one ad group in one request), and Google's verdict is the result: the dry run passes only if every request does. Nothing is changed and no confirmation is asked for.
 
 Up to 50 ad groups can be adjusted in a single call.
 
@@ -116,6 +123,7 @@ export const AdjustBidsOutputSchema = z
         previousCpmBidMicros: z.string().optional(),
         newCpcBidMicros: z.string().optional(),
         newCpmBidMicros: z.string().optional(),
+        ...rowChangedValuesShape,
         error: z.string().optional(),
       })
     ),
@@ -138,6 +146,12 @@ export const AdjustBidsOutputSchema = z
       .optional()
       .describe(
         "Dry run only, a preview: one entry per adjustment whose ad group was found, in input order, as the write applies them. `current*` are the ad group's bids before that adjustment: as read, or as an earlier adjustment of the same ad group in this batch leaves them. `projected*` are its bids after it: the new value where one is given, else the `current*` one. Nothing was changed."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per adjustment, in input order, each sent bid (`cpcBidMicros`, `cpmBidMicros`) with its current and new value (`changed`; `[]` when nothing differs, no `previous` when Google returns no such bid), or `error` when the ad group cannot be adjusted or was not read."
       ),
     effect: EffectResultSchema.optional().describe(
       "Effect-class result identity (effectKind `bids_adjusted` + scalar audit summary). Present on a confirmed execute."
@@ -181,7 +195,7 @@ export async function adjustBidsLogic(
   );
 
   if (input.dry_run === true) {
-    const { dryRun, projectedBids } = await runAdjustBidsEffectDryRun(
+    const { dryRun, projectedBids, projectedRows } = await runAdjustBidsEffectDryRun(
       input,
       bulkCapacityDryRunErrors([capacityCheck]),
       gadsService,
@@ -196,6 +210,7 @@ export async function adjustBidsLogic(
       timestamp: new Date().toISOString(),
       dryRun,
       ...(projectedBids ? { projectedBids } : {}),
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -257,6 +272,7 @@ export async function adjustBidsLogic(
         previousCpmBidMicros: r.previousCpmBidMicros,
         newCpcBidMicros: r.newCpcBidMicros,
         newCpmBidMicros: r.newCpmBidMicros,
+        ...(r.changed ? { changed: r.changed } : {}),
         outcome: r.outcome,
         error: r.error,
       })),
@@ -392,6 +408,7 @@ async function runAdjustBidsEffectDryRun(
 ): Promise<{
   dryRun: NativeEffectDryRunResult;
   projectedBids?: NonNullable<AdjustBidsOutput["projectedBids"]>;
+  projectedRows: BulkProjectedRow[];
 }> {
   const { adjustments, customerId } = input;
   const expectedEffect: EffectResult = {
@@ -412,7 +429,17 @@ async function runAdjustBidsEffectDryRun(
     );
 
   const localErrors = [...capacityErrors, ...localBidErrors(adjustments)];
-  if (localErrors.length > 0) return { dryRun: symbolic(localErrors) };
+  if (localErrors.length > 0) {
+    const projectedRows = adjustments.map((a, index) => ({
+      index,
+      entityId: a.adGroupId,
+      projected: true as const,
+      error:
+        localErrors.find((e) => e.field?.startsWith(`adjustments.${index}.`))?.message ??
+        "not read: the batch did not pass its checks",
+    }));
+    return { dryRun: symbolic(localErrors), projectedRows };
+  }
 
   // basis: https://developers.google.com/google-ads/api/fields/v26/ad_group
   // (ad_group.id, name, status, cpc_bid_micros and cpm_bid_micros are selectable).
@@ -422,27 +449,31 @@ async function runAdjustBidsEffectDryRun(
     context
   );
   const projectedBids: NonNullable<AdjustBidsOutput["projectedBids"]> = [];
+  const projectedRows: BulkProjectedRow[] = [];
   const readErrors: DryRunValidationError[] = [];
   // The write applies rows in order, each reading the ad group afresh, so a
   // later row for the same ad group starts from what the earlier rows left:
   // carry each ad group's bids forward from row to row.
   const bidsAfter = new Map<string, { cpc?: string; cpm?: string }>();
   adjustments.forEach((a, i) => {
+    const row = { index: i, entityId: a.adGroupId, projected: true as const };
+    const refuse = (code: string, message: string) => {
+      readErrors.push({ code, message, field: `adjustments.${i}.adGroupId` });
+      projectedRows.push({ ...row, error: message });
+    };
     const bids: AdGroupBids | undefined = current.get(a.adGroupId);
     if (!bids) {
-      readErrors.push({
-        code: "AD_GROUP_NOT_FOUND",
-        message: `Ad group ${a.adGroupId} was not found in customer ${customerId}`,
-        field: `adjustments.${i}.adGroupId`,
-      });
+      refuse(
+        "AD_GROUP_NOT_FOUND",
+        `Ad group ${a.adGroupId} was not found in customer ${customerId}`
+      );
       return;
     }
     if (bids.status === "REMOVED") {
-      readErrors.push({
-        code: "AD_GROUP_REMOVED",
-        message: `Ad group ${a.adGroupId} is removed; Google Ads does not update a removed ad group`,
-        field: `adjustments.${i}.adGroupId`,
-      });
+      refuse(
+        "AD_GROUP_REMOVED",
+        `Ad group ${a.adGroupId} is removed; Google Ads does not update a removed ad group`
+      );
     }
     const before = bidsAfter.get(a.adGroupId) ?? {
       cpc: bids.cpcBidMicros,
@@ -450,6 +481,12 @@ async function runAdjustBidsEffectDryRun(
     };
     const after = { cpc: a.cpcBidMicros ?? before.cpc, cpm: a.cpmBidMicros ?? before.cpm };
     bidsAfter.set(a.adGroupId, after);
+    if (bids.status !== "REMOVED") {
+      projectedRows.push({
+        ...row,
+        ...changedBids({ cpcBidMicros: before.cpc, cpmBidMicros: before.cpm }, a),
+      });
+    }
     projectedBids.push({
       adGroupId: a.adGroupId,
       ...(bids.name !== undefined ? { adGroupName: bids.name } : {}),
@@ -460,7 +497,7 @@ async function runAdjustBidsEffectDryRun(
       ...(after.cpm !== undefined ? { projectedCpmBidMicros: after.cpm } : {}),
     });
   });
-  if (readErrors.length > 0) return { dryRun: symbolic(readErrors), projectedBids };
+  if (readErrors.length > 0) return { dryRun: symbolic(readErrors), projectedBids, projectedRows };
 
   const googleErrors: DryRunValidationError[] = [];
   for (const rows of validationRequestRows(adjustments)) {
@@ -495,6 +532,7 @@ async function runAdjustBidsEffectDryRun(
       DRY_RUN_PROMISES
     ),
     projectedBids,
+    projectedRows,
   };
 }
 
@@ -628,7 +666,13 @@ export const adjustBidsTool = {
   responseFormatter: adjustBidsResponseFormatter,
   // adGroupName, per-item error text and Google's validation messages come from the platform.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.projectedBids", "$.dryRun", "$.writeOutcome.evidence"],
+    structuredPaths: [
+      "$.results",
+      "$.projectedRows",
+      "$.projectedBids",
+      "$.dryRun",
+      "$.writeOutcome.evidence",
+    ],
     contentBlocks: [0],
   },
 };

@@ -8,8 +8,15 @@ import {
   metaBulkBuckets,
   metaBulkCapacityDryRunErrors,
 } from "../utils/bulk-capacity.js";
-import { getEntityTypeEnum } from "../utils/entity-mapping.js";
+import { getEntityTypeEnum, type MetaEntityType } from "../utils/entity-mapping.js";
+import { readMetaChanges } from "../utils/preview-read.js";
 import {
+  BulkProjectedRowSchema,
+  buildAcceptedValues,
+  formatProjectedRows,
+  formatRowChanges,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBulkStatusChangeConfirmation,
   isTerminalStatusValue,
   terminalStatusValuesFor,
@@ -50,7 +57,11 @@ const TOOL_DESCRIPTION = `Batch update status for multiple Meta Ads entities.
 - Can't ARCHIVE entities with active children.
 - ARCHIVED is permanent and cannot be reversed.
 - Max 50 entities per call.
-- Each update consumes 3x rate limit tokens (write operation).`;
+- Each update consumes 3x rate limit tokens (write operation).
+
+Each applied row lists the status it wrote under \`changed\`. Preview change reads each entity and lists
+its current and new status under \`projectedRows\`: one read per entity, on the same rate limit as the
+update, so a large batch can need a pause before it is applied.`;
 
 const EFFECT_KIND = "entity_statuses_updated";
 
@@ -69,7 +80,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the Meta API. No statuses are changed."
+        "When true, validates the batch, reads each entity (GET only) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation or writing. No statuses are changed."
       ),
   })
   .describe("Parameters for bulk status update");
@@ -78,14 +89,25 @@ export const BulkUpdateStatusOutputSchema = z
   .object({
     confirmed: z.boolean(),
     declineReason: z.string().optional(),
-    results: z.array(
-      z.object({
-        entityId: z.string(),
-        success: z.boolean(),
-        error: z.string().optional(),
-        outcome: bulkRowOutcomeSchema,
-      })
-    ),
+    results: z
+      .array(
+        z.object({
+          entityId: z.string(),
+          success: z.boolean(),
+          ...rowChangedValuesShape,
+          error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema,
+        })
+      )
+      .describe(
+        "Per-entity outcome, in request order. An applied row lists `status` under `changed` with its new value (no `previous`, because the entity is not read before the write: a dry run shows it)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, `status` with its current and new value (`changed`; `[]` when it already has the target status), or `error` when it could not be read."
+      ),
     successCount: z.number(),
     failureCount: z.number(),
     timestamp: z.string().datetime(),
@@ -145,18 +167,34 @@ async function runBulkUpdateStatus(
   // run fails as the real call would.
   const { metaService } = resolveSessionServices(sdkContext);
 
-  // Symbolic dry-run: validate the batch and project the would-be effect. No
-  // confirmation prompt, no API call.
+  // Symbolic dry-run: validate the batch, read each entity and project the
+  // would-be effect. No confirmation prompt, no write.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(
-      input,
-      metaBulkCapacityDryRunErrors(
-        TOOL_NAME,
-        input.entityIds.length,
-        metaBulkBuckets.bulkUpdate(metaService.quotaScope),
-        "entityIds"
-      )
+    const capacityErrors = metaBulkCapacityDryRunErrors(
+      TOOL_NAME,
+      input.entityIds.length,
+      metaBulkBuckets.bulkUpdate(metaService.quotaScope),
+      "entityIds"
     );
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.entityIds.map((id, i) => ({
+        entityId: id,
+        invalid: entityIdErrors(id, i)[0]?.message,
+        errorField: `entityIds.${i}`,
+        read: () =>
+          readMetaChanges(
+            metaService,
+            input.entityType as MetaEntityType | undefined,
+            id,
+            { status: input.status },
+            context
+          ),
+      })),
+      capacityErrors.length > 0
+        ? "not read: the batch exceeds the rate limiter's capacity"
+        : undefined
+    );
+    const dryRun = buildBulkEffectDryRun(input, [...capacityErrors, ...readErrors]);
     return {
       confirmed: true,
       results: [],
@@ -164,6 +202,7 @@ async function runBulkUpdateStatus(
       failureCount: 0,
       timestamp: new Date().toISOString(),
       dryRun,
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -200,9 +239,13 @@ async function runBulkUpdateStatus(
 
   markDispatched();
   const result = await metaService.bulkUpdateStatus(input.entityIds, input.status, context);
+  // An applied row reports the status it wrote (#514).
+  const results = result.results.map((r) =>
+    r.success ? { ...r, ...buildAcceptedValues(undefined, { status: input.status }) } : r
+  );
 
-  const successCount = result.results.filter((r) => r.success).length;
-  const failureCount = result.results.length - successCount;
+  const successCount = results.filter((r) => r.success).length;
+  const failureCount = results.length - successCount;
 
   const effect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -218,36 +261,42 @@ async function runBulkUpdateStatus(
 
   return {
     confirmed: true,
-    results: result.results,
+    results,
     successCount,
     failureCount,
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
-    writeOutcome: bulkWriteOutcome(result.results),
+    writeOutcome: bulkWriteOutcome(results),
   };
+}
+
+function entityIdErrors(id: string, i: number): DryRunValidationError[] {
+  if (id && id.trim().length > 0) return [];
+  return [
+    {
+      code: "INVALID_ENTITY_ID",
+      message: `entityIds[${i}] must be a non-empty entity ID`,
+      field: `entityIds.${i}`,
+    },
+  ];
 }
 
 /**
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
  * entity ID must be non-empty) and projects the would-be effect (an N-entity
  * status change to one target status). Meta has no native bulk validate, so both
- * axes are symbolic. Pure (no I/O).
+ * axes are symbolic. Pure (no I/O): `foundErrors` carries what the capacity
+ * check and the reads found.
  */
 function buildBulkEffectDryRun(
   input: BulkUpdateStatusInput,
-  capacityErrors: DryRunValidationError[] = []
+  foundErrors: DryRunValidationError[]
 ): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [...capacityErrors];
-  input.entityIds.forEach((id, i) => {
-    if (!id || id.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] must be a non-empty entity ID`,
-        field: `entityIds.${i}`,
-      });
-    }
-  });
+  const validationErrors: DryRunValidationError[] = [
+    ...foundErrors,
+    ...input.entityIds.flatMap(entityIdErrors),
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -271,6 +320,12 @@ function buildBulkEffectDryRun(
   );
 }
 
+function formatRow(r: BulkUpdateStatusOutput["results"][number]): string {
+  return r.success
+    ? `  ${r.entityId}: SUCCESS (${formatRowChanges(r)})`
+    : `  ${r.entityId}: FAILED (${r.outcome}) - ${r.error}`;
+}
+
 export function bulkUpdateStatusResponseFormatter(
   result: BulkUpdateStatusOutput
 ): McpTextContent[] {
@@ -287,6 +342,7 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -302,7 +358,7 @@ export function bulkUpdateStatusResponseFormatter(
   return [
     {
       type: "text" as const,
-      text: `Bulk status update: ${result.successCount} succeeded, ${result.failureCount} failed\n\n${JSON.stringify(result.results, null, 2)}\n\nTimestamp: ${result.timestamp}`,
+      text: `Bulk status update: ${result.successCount} succeeded, ${result.failureCount} failed\n\n${result.results.map(formatRow).join("\n")}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }
@@ -352,8 +408,9 @@ export const bulkUpdateStatusTool = {
   ],
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
+  // A failed read's platform error text is in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

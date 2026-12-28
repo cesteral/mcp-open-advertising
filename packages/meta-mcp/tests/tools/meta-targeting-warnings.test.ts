@@ -380,7 +380,7 @@ describe("dry runs: identical structured result, warnings in text only", () => {
     expect(duplicateEntityResponseFormatter(clean)[0]!.text).not.toContain(BLOCK_HEADER);
   });
 
-  it("meta_bulk_create_entities: per-item text; dryRun unchanged; no Graph call", async () => {
+  it("meta_bulk_create_entities: per-item text; dryRun unchanged; Graph is only read", async () => {
     const run = (targeting: unknown) =>
       bulkCreateEntitiesLogic(
         BulkCreateEntitiesInputSchema.parse({
@@ -409,7 +409,7 @@ describe("dry runs: identical structured result, warnings in text only", () => {
     ]);
   });
 
-  it("meta_bulk_update_entities: per-item text; dryRun unchanged; no Graph call", async () => {
+  it("meta_bulk_update_entities: per-item text; dryRun unchanged; Graph is only read", async () => {
     const run = (targeting: unknown) =>
       bulkUpdateEntitiesLogic(
         BulkUpdateEntitiesInputSchema.parse({
@@ -426,7 +426,7 @@ describe("dry runs: identical structured result, warnings in text only", () => {
     const risky = await run({ messenger_positions: ["story"] });
     const clean = await run(CLEAN_TARGETING);
     expect(risky.dryRun).toEqual(clean.dryRun);
-    expect(apiRequests()).toEqual([]);
+    expect(writes()).toEqual([]);
     const text = bulkUpdateEntitiesResponseFormatter(risky)[0]!.text;
     expect(text).toContain("items.1.data.targeting.messenger_positions");
     expect(warningCodes(text)).toEqual([CODES.messengerStory]);

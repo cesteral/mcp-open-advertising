@@ -33,11 +33,14 @@ const ctx = { requestId: "r" } as any;
 const sdk = { sessionId: "s" } as any;
 
 describe("amazon_dsp_adjust_bids governance contract (effect class)", () => {
-  let svc: { adjustBids: ReturnType<typeof vi.fn> };
+  let svc: { adjustBids: ReturnType<typeof vi.fn>; getEntitiesByIds: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     vi.clearAllMocks();
     svc = {
+      getEntitiesByIds: vi.fn(async (_type: string, _account: string, ids: string[]) => {
+        return new Map(ids.map((id) => [id, { bid: { baseBid: 1 } }]));
+      }),
       adjustBids: vi.fn().mockResolvedValue({
         results: [
           { lineItemId: "li-1", success: true, outcome: "applied", previousBid: 1, newBid: 1.5 },
@@ -48,7 +51,7 @@ describe("amazon_dsp_adjust_bids governance contract (effect class)", () => {
     mockElicit.mockResolvedValue(true);
   });
 
-  it("dry_run returns a symbolic effect preview, no API call or confirmation", async () => {
+  it("dry_run returns a symbolic effect preview from a read, no write or confirmation", async () => {
     const result = await adjustBidsLogic(
       {
         profileId: "1",
@@ -60,6 +63,10 @@ describe("amazon_dsp_adjust_bids governance contract (effect class)", () => {
     );
     expect(mockElicit).not.toHaveBeenCalled();
     expect(svc.adjustBids).not.toHaveBeenCalled();
+    expect(result.dryRun?.wouldSucceed).toBe(true);
+    expect(result.projectedRows?.[0]?.changed).toEqual([
+      { field: "bid.baseBid", previous: 1, new: 1.5 },
+    ]);
     expect(result.dryRun?.expectedEffect).toEqual({
       effectKind: "bids_adjusted",
       summary: { entity_label: "line_item", requested: 1 },

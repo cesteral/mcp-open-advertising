@@ -1,9 +1,17 @@
 // Copyright (c) Cesteral AB. Licensed under the Apache License, Version 2.0.
 // See LICENSE.md in the project root for full license terms.
 
-import { describe, it, expect } from "vitest";
-import { projectBulkRows, formatRowChanges } from "../../src/utils/mcp/bulk-preview.js";
-import { buildAcceptedValues } from "../../src/utils/mcp/changed-values.js";
+import { describe, it, expect, vi } from "vitest";
+import {
+  batchedEntityReader,
+  projectBulkRows,
+  formatRowChanges,
+} from "../../src/utils/mcp/bulk-preview.js";
+import {
+  buildAcceptedValues,
+  buildReadChangedValues,
+  payloadTopLevelFields,
+} from "../../src/utils/mcp/changed-values.js";
 
 describe("buildAcceptedValues", () => {
   it("takes the answer's value, else the value sent, and never invents null", () => {
@@ -77,5 +85,57 @@ describe("formatRowChanges", () => {
     expect(formatRowChanges({ changed: [{ field: "a", new: 2 }] })).toBe("a = 2");
     expect(formatRowChanges({ changed: [] })).toBe("no change");
     expect(formatRowChanges({})).toBe("");
+  });
+});
+
+describe("buildReadChangedValues", () => {
+  it("gives previous only where the read answered the field", () => {
+    expect(
+      buildReadChangedValues(
+        { name: "Old", budget: null, same: 1 },
+        { name: "New", budget: 5, same: 1, pacing: "EVEN" },
+        ["name", "budget", "same", "pacing"]
+      )
+    ).toEqual({
+      changed: [
+        { field: "name", previous: "Old", new: "New" },
+        { field: "budget", previous: null, new: 5 },
+        { field: "pacing", new: "EVEN" },
+      ],
+    });
+  });
+
+  it("caps the two kinds of field together", () => {
+    const next = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`f${i}`, i]));
+    const current = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`f${i}`, "x"]));
+    const row = buildReadChangedValues(current, next, Object.keys(next));
+    expect(row.changed).toHaveLength(25);
+    expect(row.changedOmitted).toBe(5);
+  });
+});
+
+describe("payloadTopLevelFields", () => {
+  it("names a nested field whole, without the excluded keys", () => {
+    expect(
+      payloadTopLevelFields({ id: "1", targeting: { geo: ["SE"] }, "a.b": 1 }, ["id"])
+    ).toEqual(["targeting"]);
+  });
+});
+
+describe("batchedEntityReader", () => {
+  it("reads each chunk of ids once and reports an id the answer leaves out", async () => {
+    const readChunk = vi.fn(
+      async (ids: string[]) => new Map(ids.filter((id) => id !== "3").map((id) => [id, { id }]))
+    );
+    const read = batchedEntityReader({
+      ids: ["1", "2", "1", "3"],
+      size: 2,
+      readChunk,
+      label: "Campaign",
+    });
+    expect(await read("1")).toEqual({ id: "1" });
+    expect(await read("2")).toEqual({ id: "2" });
+    await expect(read("3")).rejects.toThrow("Campaign 3 not found");
+    expect(readChunk.mock.calls).toEqual([[["1", "2"]], [["3"]]]);
   });
 });

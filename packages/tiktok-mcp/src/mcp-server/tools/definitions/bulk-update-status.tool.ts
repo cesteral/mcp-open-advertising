@@ -4,8 +4,21 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
-import { getEntityTypeEnum, type TikTokEntityType } from "../utils/entity-mapping.js";
 import {
+  getEntityConfig,
+  getEntityTypeEnum,
+  type TikTokEntityType,
+} from "../utils/entity-mapping.js";
+import {
+  BulkProjectedRowSchema,
+  batchedEntityReader,
+  bulkRowOutcomeSchema,
+  buildAcceptedValues,
+  buildReadChangedValues,
+  formatProjectedRows,
+  formatRowChanges,
+  projectBulkRows,
+  rowChangedValuesShape,
   elicitBulkStatusChangeConfirmation,
   isTerminalStatusValue,
   terminalStatusValuesFor,
@@ -45,7 +58,12 @@ const TOOL_DESCRIPTION = `Batch update the status of TikTok Ads entities.
 - **DISABLE** — Pause entities
 - **DELETE** — Delete entities (irreversible)
 
-TikTok's status update API accepts an array of IDs in a single request.`;
+TikTok's status update API accepts an array of IDs in a single request.
+
+Each applied row lists the status it wrote under \`changed\`. Preview change reads the entities and lists
+each one's current and new status under \`projectedRows\`.`;
+
+const MAX_ENTITIES = 20;
 
 export const BulkUpdateStatusInputSchema = z
   .object({
@@ -59,7 +77,7 @@ export const BulkUpdateStatusInputSchema = z
     entityIds: z
       .array(z.string().min(1))
       .min(1)
-      .max(20)
+      .max(MAX_ENTITIES)
       .describe("Array of entity IDs to update (max 20)"),
     operationStatus: z.enum(["ENABLE", "DISABLE", "DELETE"]).describe("Target status to apply"),
     dry_run: z
@@ -67,7 +85,7 @@ export const BulkUpdateStatusInputSchema = z
       .optional()
       .default(false)
       .describe(
-        "When true, symbolically validates the batch and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) without prompting for confirmation or calling the TikTok API. No statuses are changed."
+        "When true, validates the batch, reads the entities (one GET, no write) and returns an EffectDryRunResult under `dryRun` (expected effect = the would-be bulk status change) and the per-entity changes under `projectedRows`, without prompting for confirmation. No statuses are changed."
       ),
   })
   .describe("Parameters for bulk status update of TikTok Ads entities");
@@ -79,13 +97,27 @@ export const BulkUpdateStatusOutputSchema = z
     totalRequested: z.number(),
     successCount: z.number(),
     failureCount: z.number(),
-    results: z.array(
-      z.object({
-        entityId: z.string(),
-        success: z.boolean(),
-        error: z.string().optional(),
-      })
-    ),
+    results: z
+      .array(
+        z.object({
+          entityId: z.string(),
+          success: z.boolean(),
+          ...rowChangedValuesShape,
+          error: z.string().optional(),
+          outcome: bulkRowOutcomeSchema.describe(
+            "What this row's write did: `applied` exactly when `success` is true; a failed row is `refused` (TikTok definitively rejected the request) or `unknown` (the change may have been applied). One request carries the whole batch, so its rows share one outcome."
+          ),
+        })
+      )
+      .describe(
+        "Per-entity outcome, in request order. An applied row lists `operation_status` under `changed` with its new value (no `previous`, because the entity is not read before the write: a dry run shows it)."
+      ),
+    projectedRows: z
+      .array(BulkProjectedRowSchema)
+      .optional()
+      .describe(
+        "Present only on a dry run: per entity, `operation_status` with its current and new value (`changed`; `[]` when it already has the target status; a deleted entity reads as `DELETE`), or `error` when it could not be read."
+      ),
     timestamp: z.string().datetime(),
     dryRun: EffectDryRunResultSchema.optional().describe(
       "Present only when the request was made with `dry_run: true`. No statuses were changed."
@@ -138,10 +170,33 @@ async function runBulkUpdateStatus(
     canonicalEntityKind: null,
   };
 
-  // Symbolic dry-run: validate the batch and project the would-be effect. No
-  // confirmation prompt, no API call.
+  const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
+  const entityType = input.entityType as TikTokEntityType;
+
+  // Symbolic dry-run: validate the batch, read the entities and project the
+  // would-be effect. No confirmation prompt, no write.
   if (input.dry_run === true) {
-    const dryRun = buildBulkEffectDryRun(input);
+    assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
+    const read = batchedEntityReader({
+      ids: input.entityIds.filter((id) => id.trim()),
+      size: MAX_ENTITIES,
+      readChunk: (ids) => tiktokService.getEntitiesByIds(entityType, ids, context),
+      label: getEntityConfig(entityType).displayName,
+    });
+    const { projectedRows, readErrors } = await projectBulkRows(
+      input.entityIds.map((id, i) => ({
+        entityId: id,
+        invalid: entityIdErrors(id, i)[0]?.message,
+        errorField: `entityIds.${i}`,
+        read: async () =>
+          buildReadChangedValues(
+            { operation_status: currentStatus(await read(id)) },
+            { operation_status: input.operationStatus },
+            ["operation_status"]
+          ),
+      }))
+    );
+    const dryRun = buildBulkEffectDryRun(input, readErrors);
     return {
       confirmed: true,
       // The batch size, as on every other path (fleet review 2026-09, tiktok #28).
@@ -151,6 +206,7 @@ async function runBulkUpdateStatus(
       results: [],
       timestamp: new Date().toISOString(),
       dryRun,
+      projectedRows,
       dispatchedCapability,
     };
   }
@@ -178,15 +234,20 @@ async function runBulkUpdateStatus(
     };
   }
 
-  const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
   markDispatched();
   const result = await tiktokService.bulkUpdateStatus(
-    input.entityType as TikTokEntityType,
+    entityType,
     input.entityIds,
     input.operationStatus,
     context
+  );
+  // An applied row reports the status it wrote (#514).
+  const results = result.results.map((r) =>
+    r.success
+      ? { ...r, ...buildAcceptedValues(undefined, { operation_status: input.operationStatus }) }
+      : r
   );
 
   const successCount = result.results.filter((r) => r.success).length;
@@ -209,7 +270,7 @@ async function runBulkUpdateStatus(
     totalRequested: input.entityIds.length,
     successCount,
     failureCount,
-    results: result.results,
+    results,
     timestamp: new Date().toISOString(),
     effect,
     dispatchedCapability,
@@ -218,22 +279,40 @@ async function runBulkUpdateStatus(
 }
 
 /**
+ * The entity's status in the terms the write takes. A deleted entity keeps its
+ * last `operation_status` and says so in `secondary_status` (`*_STATUS_DELETE`).
+ */
+function currentStatus(entity: Record<string, unknown>): unknown {
+  return String(entity.secondary_status ?? "").endsWith("_STATUS_DELETE")
+    ? "DELETE"
+    : entity.operation_status;
+}
+
+function entityIdErrors(id: string, i: number): DryRunValidationError[] {
+  if (id && id.trim().length > 0) return [];
+  return [
+    {
+      code: "INVALID_ENTITY_ID",
+      message: `entityIds[${i}] must be a non-empty entity ID`,
+      field: `entityIds.${i}`,
+    },
+  ];
+}
+
+/**
  * Symbolic effect dry-run for `bulk_update_status`. Validates the batch (every
  * entity ID must be non-empty) and projects the would-be effect (an N-entity
  * status change to one target status). TikTok has no native bulk validate, so
- * both axes are symbolic. Pure (no I/O).
+ * both axes are symbolic. Pure (no I/O): `readErrors` carries what the reads found.
  */
-function buildBulkEffectDryRun(input: BulkUpdateStatusInput): EffectDryRunResult {
-  const validationErrors: DryRunValidationError[] = [];
-  input.entityIds.forEach((id, i) => {
-    if (!id || id.trim().length === 0) {
-      validationErrors.push({
-        code: "INVALID_ENTITY_ID",
-        message: `entityIds[${i}] must be a non-empty entity ID`,
-        field: `entityIds.${i}`,
-      });
-    }
-  });
+function buildBulkEffectDryRun(
+  input: BulkUpdateStatusInput,
+  readErrors: DryRunValidationError[]
+): EffectDryRunResult {
+  const validationErrors: DryRunValidationError[] = [
+    ...input.entityIds.flatMap(entityIdErrors),
+    ...readErrors,
+  ];
 
   const expectedEffect: EffectResult = {
     effectKind: EFFECT_KIND,
@@ -273,6 +352,7 @@ export function bulkUpdateStatusResponseFormatter(
         text:
           `Dry run: bulk status change of ${String(n)} entity(s) to ${String(status)} ${verdict} (validation: ${validationSource}, expected-effect: ${expectedEffectSource}). No statuses were changed.` +
           (errs ? `\n${errs}` : "") +
+          formatProjectedRows(result.projectedRows) +
           `\n\nTimestamp: ${result.timestamp}`,
       },
     ];
@@ -292,7 +372,7 @@ export function bulkUpdateStatusResponseFormatter(
 
   for (const r of result.results) {
     if (r.success) {
-      lines.push(`  ${r.entityId}: SUCCESS`);
+      lines.push(`  ${r.entityId}: SUCCESS (${formatRowChanges(r)})`);
     } else {
       lines.push(`  ${r.entityId}: FAILED - ${r.error}`);
     }
@@ -358,8 +438,9 @@ export const bulkUpdateStatusTool = {
   ],
   logic: bulkUpdateStatusLogic,
   responseFormatter: bulkUpdateStatusResponseFormatter,
+  // A failed read's platform error text is in $.projectedRows and $.dryRun.
   untrustedContent: {
-    structuredPaths: ["$.results", "$.writeOutcome.evidence"],
+    structuredPaths: ["$.results", "$.projectedRows", "$.dryRun", "$.writeOutcome.evidence"],
     contentBlocks: [0],
   },
 };

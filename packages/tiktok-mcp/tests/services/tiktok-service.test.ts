@@ -318,6 +318,7 @@ describe("TikTokService", () => {
         success: true,
         previousBid: 1.5,
         newBid: 2.25,
+        changed: [{ field: "bid_price", previous: 1.5, new: 2.25 }],
         outcome: "applied",
       });
     });

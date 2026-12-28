@@ -19,25 +19,25 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Server | Tools | Live-verified | Changed since test | Partly tested | Not verified | Routed: verified | Routed: partly | Routed: not offered |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [amazon-dsp-mcp](#amazon-dsp-mcp) | 30 | 4 | 0 | 15 | 11 | 0 | 0 | 9 |
+| [amazon-dsp-mcp](#amazon-dsp-mcp) | 30 | 3 | 1 | 15 | 11 | 0 | 0 | 9 |
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 | 0 | 0 | 6 |
 | [dbm-mcp](#dbm-mcp) | 8 | 3 | 5 | 0 | 0 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 15 | 10 | 2 | 0 | 0 | 0 | 2 |
-| [gads-mcp](#gads-mcp) | 20 | 14 | 6 | 0 | 0 | 0 | 0 | 1 |
+| [gads-mcp](#gads-mcp) | 20 | 12 | 8 | 0 | 0 | 0 | 0 | 1 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
 | [meta-mcp](#meta-mcp) | 28 | 10 | 9 | 1 | 8 | 0 | 0 | 7 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 | 0 | 0 | 11 |
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 13 | 3 | 5 | 8 | 0 | 0 | 5 |
+| [tiktok-mcp](#tiktok-mcp) | 29 | 10 | 6 | 5 | 8 | 0 | 0 | 5 |
 | [ttd-mcp](#ttd-mcp) | 46 | 14 | 21 | 3 | 8 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
 
 | Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| `amazon_dsp_adjust_bids` | ✅ Live-verified | 2026-12-11 | Raised a test ad group's base bid from 3.5 to 4 and read it back. | Not run |  |  |
+| `amazon_dsp_adjust_bids` | ⚠️ Changed since test | 2026-12-11 | Raised a test ad group's base bid from 3.5 to 4 and read it back. | Not run |  |  |
 | `amazon_dsp_bulk_create_entities` | ◐ Partly tested | 2026-12-11 | Two ad groups created PAUSED in one call under the test advertiser; each row returned the created entity with its id. Other entity types have not been bulk-created. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
 | `amazon_dsp_bulk_update_entities` | ◐ Partly tested | 2026-12-11 | Renamed the two bulk-created ad groups and read them back. Campaigns and ads have not been bulk-updated. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
 | `amazon_dsp_bulk_update_status` | ◐ Partly tested | 2026-12-11 | Set test ad groups PAUSED (they already were). ENABLED and the other entity types have not been sent. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/amazon-dsp-mcp 6.1.0). |
@@ -144,11 +144,11 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| `gads_adjust_bids` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash: a supervised dry run with two CPC rows for one paused manual-CPC Search ad group (6 to 7, then 7 to 8, major units). projectedBids carried the first row's result into the second (current 6, projected 7; current 7, projected 8), the two updates went to Google in separate validateOnly requests, and Google accepted both (native_validator, wouldSucceed: true). A read-back showed the CPC still at 6. At the previous hash b936655e3436499b2f46a738197962a3a4f5b1ac287f65daaf9c5006d1fb43d9 the same case sent both updates in one request and Google refused it with mutateError ID_EXISTS_IN_MULTIPLE_MUTATES, which the split fixed. Earlier the same day, at dec588feec54f077a4e5999851700d51fef8a473640cf3fbf45ecbe5bdaf061f: a dry run returned current and projected bids with Google's yes; a three-row dry run got one GoogleAdsFailure naming both operations on ad groups under removed campaigns, mapped to their rows (such an ad group reads as PAUSED, so only Google's verdict catches it); and the real adjustment raised a CPC from 5 to 6, captured the previous bid, and a read-back agreed. The real write path is unchanged since that run. | Not run |  |  |
+| `gads_adjust_bids` | ⚠️ Changed since test | 2026-12-11 | On the test account, at this hash: a supervised dry run with two CPC rows for one paused manual-CPC Search ad group (6 to 7, then 7 to 8, major units). projectedBids carried the first row's result into the second (current 6, projected 7; current 7, projected 8), the two updates went to Google in separate validateOnly requests, and Google accepted both (native_validator, wouldSucceed: true). A read-back showed the CPC still at 6. At the previous hash b936655e3436499b2f46a738197962a3a4f5b1ac287f65daaf9c5006d1fb43d9 the same case sent both updates in one request and Google refused it with mutateError ID_EXISTS_IN_MULTIPLE_MUTATES, which the split fixed. Earlier the same day, at dec588feec54f077a4e5999851700d51fef8a473640cf3fbf45ecbe5bdaf061f: a dry run returned current and projected bids with Google's yes; a three-row dry run got one GoogleAdsFailure naming both operations on ad groups under removed campaigns, mapped to their rows (such an ad group reads as PAUSED, so only Google's verdict catches it); and the real adjustment raised a CPC from 5 to 6, captured the previous bid, and a read-back agreed. The real write path is unchanged since that run. | Not run |  |  |
 | `gads_attach_creative` | ✅ Live-verified | 2026-12-11 | On the test account, at this hash: a dry run on a Display ad group with a 300x250 image asset got Google's yes from validateOnly (native_validator); the real call then created the image ad (PAUSED), and a read-back showed an IMAGE_AD referencing the asset. An earlier dry run at this hash, on an ad group whose campaign had been removed, returned Google's GoogleAdsFailure (OPERATION_NOT_PERMITTED_FOR_REMOVED_RESOURCE, field path operations[0] only) as native_validator, wouldSucceed: false, with no input field. Before the native dry run and the size guidance, at 08ea9682d1483675a1c783e54be50c071bc7f2a6508508b924f805a4b0da9a10, the create needed a fix that sends the display URL Google requires (display_url REQUIRED); a 1200x628 asset is refused by Google as UNEXPECTED_SIZE for a classic image ad. | Not run |  |  |
 | `gads_bulk_create_entities` | ✅ Live-verified | 2026-12-11 | On the test account: two exact-match keywords created in one call. | Not run |  |  |
 | `gads_bulk_mutate` | ✅ Live-verified | 2026-12-11 | On the test account: one atomic call updating a keyword's status and removing another keyword. | Not run |  |  |
-| `gads_bulk_update_status` | ✅ Live-verified | 2026-12-11 | On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live. | Not run |  |  |
+| `gads_bulk_update_status` | ⚠️ Changed since test | 2026-12-11 | On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live. | Not run |  |  |
 | `gads_create_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account: campaign budget; Search and Display campaigns (PAUSED, manual CPC, EU political advertising declared); Search and Display ad groups; a responsive search ad. Dry-run expected post-state, the after snapshot and a read-back agreed. The ad dry run threw before a fix in the same branch; re-checked live after it. | Not run |  |  |
 | `gads_duplicate_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account, at this hash (the reworded description): a dry run duplicating a PAUSED manual-CPC Search campaign with a non-shared budget got Google's yes from validateOnly and listed both copyAdjustments (start date omitted, a new budget with the source's daily amount). The real call then created the copy (PAUSED) and its own non-shared budget in one atomic googleAds:mutate; the after snapshot and a read-back agreed (same amount, explicitlyShared false). The same behaviour was first verified earlier that day at ee6bd5f8bfa50967fcdb0cec3831329b3df12dc635b441e35366c9fb184fa170, after fixes for four maximize_* bid fields v26 prohibits in SELECT and for Google refusing to reuse a non-shared budget (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS). | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: noAdmittedCapabilities (@cesteral/gads-mcp 5.0.0). |
 | `gads_gaql_search` | ✅ Live-verified | 2026-12-11 | Customer, customer client, campaign, ad group and billing setup queries. | Not run |  |  |
@@ -345,10 +345,10 @@ A result covers the tool's definition, not its implementation, and only the inpu
 
 | Tool | Status | Date | What ran | Through Cesteral | Date | Routed notes |
 | --- | --- | --- | --- | --- | --- | --- |
-| `tiktok_adjust_bids` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group bid raised twice, with the previous bid reported. | Not run |  |  |
+| `tiktok_adjust_bids` | ⚠️ Changed since test | 2026-12-09 | On the test advertiser: one ad group bid raised twice, with the previous bid reported. | Not run |  |  |
 | `tiktok_bulk_create_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups created disabled. Ad groups only. | Not run |  |  |
-| `tiktok_bulk_update_entities` | ✅ Live-verified | 2026-12-09 | On the test advertiser: two ad groups renamed. Ad groups only. | Not run |  |  |
-| `tiktok_bulk_update_status` | ✅ Live-verified | 2026-12-09 | On the test advertiser: one ad group set ENABLE, then DISABLE. | Not run |  |  |
+| `tiktok_bulk_update_entities` | ⚠️ Changed since test | 2026-12-09 | On the test advertiser: two ad groups renamed. Ad groups only. | Not run |  |  |
+| `tiktok_bulk_update_status` | ⚠️ Changed since test | 2026-12-09 | On the test advertiser: one ad group set ENABLE, then DISABLE. | Not run |  |  |
 | `tiktok_check_report_status` | Not verified |  | Never run: needs a task from tiktok_submit_report, which is allowlist-only. | Not run |  |  |
 | `tiktok_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: campaign and ad group created disabled on the test advertiser. Ad creation never ran (no creative or identity on the account), so the tool is not promoted. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0). |
 | `tiktok_create_smart_plus_entity` | Not verified |  | Never run. Upgraded Smart+ campaign management is allowlist-only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/tiktok-mcp 4.4.0). |
