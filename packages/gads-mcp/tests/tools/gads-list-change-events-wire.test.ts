@@ -8,7 +8,9 @@
  * basis: Google Ads API v26 field references
  *   https://developers.google.com/google-ads/api/fields/v26/change_event
  * and https://developers.google.com/google-ads/api/docs/change-event (date
- * filter within the past 30 days, LIMIT of at most 10,000).
+ * filter within the past 30 days, LIMIT of at most 10,000). Neither names a time
+ * zone; the Google Ads API team does, for `change_date_time`:
+ * https://groups.google.com/g/adwords-api/c/ajtFPMP97Js
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -37,6 +39,7 @@ const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperC
 function search(rows: Array<Record<string, any>>, nextPageToken?: string) {
   return (req: WireRequest) => {
     const { query } = req.body as { query: string };
+    if (query === ZONE_QUERY) return { results: [{ customer: { timeZone } }] };
     const [, resource] = /FROM (\w+)/.exec(query)!;
     const fields = /SELECT (.+) FROM/
       .exec(query)![1]
@@ -57,10 +60,16 @@ let session: WireSession;
 
 const sdk = () => ({ sessionId: session.sessionId });
 const ctx = () => createRequestContext({ operation: "test" });
-const searches = () => stub.requests.filter((r) => r.path.endsWith("googleAds:search"));
-const queryOf = (i = 0) => (searches()[i]!.body as { query: string }).query;
+const ZONE_QUERY = "SELECT customer.time_zone FROM customer";
+const queryIn = (r: WireRequest) => (r.body as { query: string }).query;
+const allSearches = () => stub.requests.filter((r) => r.path.endsWith("googleAds:search"));
+/** The change queries, without the read of the account's time zone. */
+const searches = () => allSearches().filter((r) => queryIn(r) !== ZONE_QUERY);
+let timeZone: string;
+const queryOf = (i = 0) => queryIn(searches()[i]!);
 
 beforeEach(() => {
+  timeZone = "UTC";
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-03-10T23:30:00Z"));
   stub = installFetchStub();
@@ -110,8 +119,8 @@ describe("gads_list_change_events", () => {
     expect(searches()[0]).toMatchObject({ method: "POST", path: PATH });
     expect(searches()[0]!.body).toEqual({
       query:
-        `${EVENT_SELECT} WHERE change_event.change_date_time >= '2026-03-03' ` +
-        "AND change_event.change_date_time < '2026-03-12' " +
+        `${EVENT_SELECT} WHERE change_event.change_date_time >= '2026-03-04' ` +
+        "AND change_event.change_date_time < '2026-03-11' " +
         "ORDER BY change_event.change_date_time DESC LIMIT 50",
     });
     expect(result.changes).toEqual([
@@ -130,11 +139,58 @@ describe("gads_list_change_events", () => {
       },
     ]);
     expect(result).toMatchObject({
-      startDate: "2026-03-03",
-      endDate: "2026-03-11",
+      startDate: "2026-03-04",
+      endDate: "2026-03-10",
       limitReached: false,
     });
     ListChangeEventsOutputSchema.parse(result);
+  });
+
+  it.each([
+    // [time, zone, first day, last day]: seven dates ending on the account's today.
+    ["2026-03-10T23:30:00Z", "Asia/Tokyo", "2026-03-05", "2026-03-11"],
+    ["2026-03-10T14:59:59Z", "Asia/Tokyo", "2026-03-04", "2026-03-10"],
+    ["2026-03-10T15:00:00Z", "Asia/Tokyo", "2026-03-05", "2026-03-11"],
+    ["2026-03-11T00:30:00Z", "America/Los_Angeles", "2026-03-04", "2026-03-10"],
+    // The US clock change on 8 March is inside the window and moves no date.
+    ["2026-03-11T06:59:59Z", "America/Los_Angeles", "2026-03-04", "2026-03-10"],
+    ["2026-03-11T07:00:00Z", "America/Los_Angeles", "2026-03-05", "2026-03-11"],
+  ])("at %s in %s shows and asks for %s to %s", async (now, zone, startDate, endDate) => {
+    vi.setSystemTime(new Date(now));
+    timeZone = zone;
+    stub.route({ path: PATH, response: search([]) });
+
+    const result = await events();
+
+    const dayAfter = `2026-03-${Number(endDate.slice(-2)) + 1}`;
+    expect(result).toMatchObject({ startDate, endDate });
+    expect(listChangeEventsResponseFormatter(result)[0]!.text).toContain(
+      `for ${startDate} to ${endDate} (both included, account time zone)`
+    );
+    expect(queryOf()).toContain(
+      `change_event.change_date_time >= '${startDate}' AND change_event.change_date_time < '${dayAfter}'`
+    );
+  });
+
+  it("ends a range with only a startDate on the account's today", async () => {
+    timeZone = "Asia/Tokyo";
+    stub.route({ path: PATH, response: search([]) });
+
+    expect(await events({ startDate: "2026-03-01" })).toMatchObject({
+      startDate: "2026-03-01",
+      endDate: "2026-03-11",
+    });
+    expect(await events({ startDate: "2026-03-12" })).toMatchObject({
+      startDate: "2026-03-12",
+      endDate: "2026-03-12",
+    });
+  });
+
+  it("refuses to guess the default dates when the time zone cannot be read", async () => {
+    stub.route({ path: PATH, response: { results: [] } });
+
+    await expect(events()).rejects.toThrow("time_zone");
+    expect(searches()).toEqual([]);
   });
 
   it("filters by dates, campaign, resource types and maxResults", async () => {
@@ -155,6 +211,8 @@ describe("gads_list_change_events", () => {
         "AND change_event.change_resource_type IN ('CAMPAIGN', 'AD_GROUP_AD') " +
         "ORDER BY change_event.change_date_time DESC LIMIT 10000"
     );
+    // Both dates given: the account's time zone is not needed, so not read.
+    expect(allSearches()).toHaveLength(1);
   });
 
   it("reads nested, repeated and false values, and omits what is absent", async () => {
@@ -212,7 +270,7 @@ describe("gads_list_change_events", () => {
 
   it.each([
     // [endDate, expected startDate]; today is 2026-03-10, so 29 days ago is 02-09.
-    ["2026-03-01", "2026-02-22"],
+    ["2026-03-01", "2026-02-23"],
     ["2026-02-12", "2026-02-09"],
     ["2026-02-01", "2026-02-01"],
   ])("with only endDate %s starts at %s", async (endDate, startDate) => {

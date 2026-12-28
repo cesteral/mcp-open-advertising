@@ -102,7 +102,7 @@ Change history of one account (GAQL `change_event`), newest first: time, resourc
 **Parameters:**
 
 - `customerId` (string): Google Ads customer ID
-- `startDate`, `endDate` (string, optional): `YYYY-MM-DD`; `startDate` defaults to 7 days before `endDate`, or the last 7 days
+- `startDate`, `endDate` (string, optional): `YYYY-MM-DD` in the account's time zone, both days included. The default is the 7 days ending on `endDate` (fewer near the 30-day limit), and `endDate` defaults to today
 - `campaignId` (string, optional): Only events naming this campaign; shared budget changes may not
 - `resourceTypes` (string[], optional): `ChangeEventResourceType` values
 - `maxResults` (number, optional): Default 50, max 10000; `limitReached` says there may be more

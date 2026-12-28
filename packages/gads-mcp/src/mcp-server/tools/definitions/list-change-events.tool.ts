@@ -42,9 +42,9 @@ export const ListChangeEventsInputSchema = z
   .object({
     customerId: CustomerIdSchema,
     startDate: DateSchema.optional().describe(
-      "YYYY-MM-DD; default 7 days before endDate, or the last 7 days"
+      "YYYY-MM-DD, account time zone; default the 7 days ending on endDate (fewer near the 30-day limit)"
     ),
-    endDate: DateSchema.optional().describe("YYYY-MM-DD, inclusive; default now"),
+    endDate: DateSchema.optional().describe("YYYY-MM-DD, inclusive; default today"),
     campaignId: z
       .string()
       .regex(/^\d+$/)
@@ -108,28 +108,52 @@ const FIELDS = [
   .map((field) => `change_event.${field}`)
   .join(", ");
 
+function dateInTimeZone(at: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(at);
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 function addDays(date: string, days: number): string {
   const time = Date.parse(`${date}T00:00:00Z`) + days * 86_400_000;
   return new Date(time).toISOString().slice(0, 10);
 }
 
 /**
- * The account's time zone is not read, so the defaults are wide enough for any:
- * "now" is tomorrow in UTC, which covers accounts ahead of it.
+ * The inclusive dates to ask for. "Today" is the account's: Google's API team says
+ * `change_date_time` is in the account's time zone
+ * (https://groups.google.com/g/adwords-api/c/ajtFPMP97Js), and the filter is taken
+ * to be too. The zone is read only when a date is left out.
  */
-function dateRange(input: ListChangeEventsInput): { startDate: string; endDate: string } {
-  const today = new Date().toISOString().slice(0, 10);
-  const endDate = input.endDate ?? addDays(today, 1);
-  let startDate = input.startDate;
-  if (!startDate) {
-    const weekBefore = addDays(input.endDate ?? today, -7);
-    // Google refuses a start older than 30 days; 29 holds in any time zone. An
-    // endDate older than that is left for Google to refuse.
-    const earliest = addDays(today, -29);
-    startDate = weekBefore < earliest ? earliest : weekBefore;
-    if (startDate > endDate) startDate = endDate;
+async function resolveDates(
+  input: ListChangeEventsInput,
+  gadsService: ReturnType<typeof resolveSessionServices>["gadsService"],
+  context: RequestContext
+): Promise<{ startDate: string; endDate: string }> {
+  if (input.startDate && input.endDate) {
+    return { startDate: input.startDate, endDate: input.endDate };
   }
-  return { startDate, endDate };
+  const timeZone = await gadsService.getCustomerTimeZone(input.customerId, context);
+  const today = dateInTimeZone(new Date(), timeZone);
+  if (input.startDate) {
+    // A start after the account's today must not come back as a reversed range.
+    return {
+      startDate: input.startDate,
+      endDate: input.startDate > today ? input.startDate : today,
+    };
+  }
+  const endDate = input.endDate ?? today;
+  const weekStart = addDays(endDate, -6);
+  // Google refuses a start older than 30 days. An endDate older than that is
+  // left for Google to refuse.
+  const earliest = addDays(today, -29);
+  const startDate = weekStart < earliest ? earliest : weekStart;
+  return { startDate: startDate > endDate ? endDate : startDate, endDate };
 }
 
 function buildQuery(input: ListChangeEventsInput, startDate: string, endDate: string): string {
@@ -206,7 +230,7 @@ export async function listChangeEventsLogic(
   sdkContext?: SdkContext
 ): Promise<ListChangeEventsOutput> {
   const { gadsService } = resolveSessionServices(sdkContext);
-  const { startDate, endDate } = dateRange(input);
+  const { startDate, endDate } = await resolveDates(input, gadsService, context);
 
   const result = await gadsService.gaqlSearch(
     input.customerId,
@@ -230,7 +254,7 @@ export async function listChangeEventsLogic(
 export function listChangeEventsResponseFormatter(
   result: ListChangeEventsOutput
 ): McpTextContent[] {
-  const summary = `${result.changes.length} change(s) returned for ${result.startDate} to ${result.endDate}.`;
+  const summary = `${result.changes.length} change(s) returned for ${result.startDate} to ${result.endDate} (both included, account time zone).`;
   const limit = result.limitReached
     ? "\nLimit reached: there may be more. Raise maxResults or narrow the dates."
     : "";
