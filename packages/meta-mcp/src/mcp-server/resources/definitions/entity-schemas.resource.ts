@@ -24,6 +24,7 @@ const ENTITY_SCHEMAS: Record<MetaEntityType, string> = {
 ## Optional Fields
 - \`status\` (string) — ACTIVE, PAUSED (default: PAUSED)
 - \`configured_status\` (string) — The status set by the advertiser (vs effective status)
+- \`effective_status\` (string) — Delivery status, including what a parent or review imposes (read-only)
 - \`daily_budget\` (integer) — Daily budget in cents
 - \`lifetime_budget\` (integer) — Lifetime budget in cents
 - \`budget_remaining\` (string) — Remaining budget (read-only)
@@ -48,6 +49,7 @@ const ENTITY_SCHEMAS: Record<MetaEntityType, string> = {
 - \`daily_budget\` (integer) — Budget in cents (if not using CBO)
 - \`lifetime_budget\` (integer) — Lifetime budget in cents
 - \`budget_remaining\` (string) — Remaining budget (read-only)
+- \`effective_status\` (string) — Delivery status, including what a parent or review imposes (read-only)
 - \`bid_amount\` (integer) — Bid cap in cents
 - \`bid_strategy\` (string) — LOWEST_COST_WITHOUT_CAP, LOWEST_COST_WITH_BID_CAP, COST_CAP
 - \`bid_constraints\` (object) — Bid constraints (e.g., roas_average_floor for MIN_ROAS)
@@ -88,7 +90,8 @@ const ENTITY_SCHEMAS: Record<MetaEntityType, string> = {
 - \`bid_amount\` (integer) — Override bid in cents
 - \`tracking_specs\` (array) — Conversion tracking specs
 - \`conversion_domain\` (string) — Domain for conversion tracking (iOS 14.5+)
-- \`preview_shareable_link\` (string) — Shareable preview link (read-only)`,
+- \`preview_shareable_link\` (string) — Shareable preview link (read-only)
+- \`effective_status\` (string) — Delivery status, including what a parent or review imposes (read-only)`,
 
   adCreative: `# Ad Creative Schema
 

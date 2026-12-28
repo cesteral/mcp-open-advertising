@@ -5,14 +5,16 @@ import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { computeMetaRowMetrics } from "../utils/computed-metrics.js";
 import {
+  buildMetaInsightsMetricContext,
   createMetaInsightsView,
   fetchInsightPages,
   formatInsightsCursorHint,
   formatMetaInsightsView,
   getMetaInsightsFetchLimit,
+  metaAccountCurrencyRequest,
+  metaMissingActionsWarnings,
 } from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
-import { buildMetricContext } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import { ReportViewInputSchema, ReportViewOutputSchema } from "@cesteral/shared";
 
@@ -102,12 +104,14 @@ export async function getInsightsLogic(
   // One page: this tool makes no Graph call the view does not need. Meta's
   // /insights edge gives no total count, so totalRows is a lower bound
   // whenever a cursor comes back.
+  const currencyRequest = metaAccountCurrencyRequest(input);
   const result = await fetchInsightPages(
     (page) =>
       metaInsightsService.getInsights(
         input.entityId,
         {
           fields: input.fields,
+          extraFields: currencyRequest.extraFields,
           datePreset: input.datePreset,
           timeRange: input.timeRange,
           timeIncrement: input.timeIncrement,
@@ -120,7 +124,8 @@ export async function getInsightsLogic(
     { limit: getMetaInsightsFetchLimit(input), after: input.after, maxPages: 1 }
   );
 
-  let rows = result.data as Record<string, unknown>[];
+  const fetched = result.data as Record<string, unknown>[];
+  let rows = currencyRequest.strip(fetched);
   if (input.includeComputedMetrics) {
     rows = rows.map((row) => ({ ...row, computedMetrics: computeMetaRowMetrics(row) }));
   }
@@ -130,10 +135,18 @@ export async function getInsightsLogic(
       rows,
       nextCursor: result.nextCursor,
       input,
-      // `datePreset` is expanded by Meta server-side, so it yields no window here.
-      metricContext: buildMetricContext({
-        source: "meta_ads",
-        dateRange: { start: input.timeRange?.since, end: input.timeRange?.until },
+      metricContext: buildMetaInsightsMetricContext({
+        rows: fetched,
+        nextCursor: result.nextCursor,
+        datePreset: input.datePreset,
+        timeRange: input.timeRange,
+        timeIncrement: input.timeIncrement,
+      }),
+      dataWarnings: metaMissingActionsWarnings({
+        rows,
+        fields: input.fields,
+        after: input.after,
+        nextCursor: result.nextCursor,
       }),
     }),
     nextCursor: result.nextCursor,
