@@ -44,6 +44,9 @@ export type { MetaCampaign, MetaAdSet, MetaAd, MetaAdCreative, MetaCustomAudienc
 export const META_READ_TOKENS = 1;
 export const META_WRITE_TOKENS = 3;
 
+/** How long list calls go without rereading a currency that could not be read. */
+export const META_LIST_CURRENCY_RETRY_MS = 5 * 60 * 1000;
+
 interface MetaEntityMap {
   campaign: MetaCampaign;
   adSet: MetaAdSet;
@@ -69,6 +72,7 @@ export interface AccountEdgePage {
  */
 export class MetaService {
   private readonly currencies = new CurrencyCache();
+  private readonly listCurrencyFailedAt = new Map<string, number>();
 
   constructor(
     private readonly rateLimiter: RateLimiter,
@@ -338,6 +342,29 @@ export class MetaService {
   }
 
   /**
+   * The account currency for labelling a list, `undefined` when it cannot be
+   * read. A failure is remembered for a while, so that paging through a list
+   * does not repeat the read and its retries each time; not for the whole
+   * session, so that a passing error does not outlast it. Governed snapshots
+   * use `getAccountCurrency`, which forgets a failure at once.
+   */
+  async getListCurrency(accountId: string, context?: RequestContext): Promise<string | undefined> {
+    const actId = normalizeMetaAdAccountId(accountId);
+    const failedAt = this.listCurrencyFailedAt.get(actId);
+    if (failedAt !== undefined && Date.now() - failedAt < META_LIST_CURRENCY_RETRY_MS) {
+      return undefined;
+    }
+    try {
+      const currency = await this.getAccountCurrency(actId, context);
+      this.listCurrencyFailedAt.delete(actId);
+      return currency;
+    } catch {
+      this.listCurrencyFailedAt.set(actId, Date.now());
+      return undefined;
+    }
+  }
+
+  /**
    * List ad accounts accessible to the authenticated user.
    */
   async listAdAccounts(
@@ -356,6 +383,9 @@ export class MetaService {
       "timezone_name",
       "amount_spent",
       "balance",
+      "spend_cap",
+      "disable_reason",
+      "timezone_offset_hours_utc",
     ];
 
     const params: Record<string, string> = {

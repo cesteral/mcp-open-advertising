@@ -318,6 +318,13 @@
       "note": "Same gap as dv360 (#513): checked on every server. Before the synonyms the query matched no tool's name on its operation word."
     },
     {
+      "server": "gads-mcp",
+      "platform": "gads",
+      "query": "change history",
+      "expectTop": "gads_list_change_events",
+      "outranks": ["gads_update_entity"]
+    },
+    {
       "server": "pinterest-mcp",
       "platform": "pinterest",
       "query": "pause a campaign",

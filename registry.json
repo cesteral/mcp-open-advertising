@@ -513,7 +513,8 @@
         "gads_upload_image",
         "gads_upload_video",
         "gads_search_tools",
-        "gads_attach_creative"
+        "gads_attach_creative",
+        "gads_list_change_events"
       ],
       "resources": [
         "entity-hierarchy://gads",

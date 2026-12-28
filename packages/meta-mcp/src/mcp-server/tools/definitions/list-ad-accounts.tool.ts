@@ -24,7 +24,7 @@ export const ListAdAccountsInputSchema = z
       .array(z.string())
       .optional()
       .describe(
-        "Fields to return (defaults: id, name, account_status, currency, timezone_name, amount_spent, balance)"
+        "Fields to return (defaults: id, name, account_status, currency, timezone_name, amount_spent, balance, spend_cap, disable_reason, timezone_offset_hours_utc)"
       ),
     limit: z.number().min(1).max(100).optional().describe("Number of accounts to return"),
     after: z

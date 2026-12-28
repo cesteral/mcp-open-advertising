@@ -22,9 +22,12 @@ import {
 const ctx = { requestId: "req-1", timestamp: new Date().toISOString(), operation: "test" } as any;
 const sdk = { sessionId: "s-1" } as any;
 
+/** Rows with actions, so the missing-actions warning stays out of the paging ones. */
+const actions = [{ action_type: "link_click", value: "1" }];
+
 /** An age x gender report: 6 x 3 = 18 rows. */
 const ALL_ROWS = ["18-24", "25-34", "35-44", "45-54", "55-64", "65+"].flatMap((age) =>
-  ["female", "male", "unknown"].map((gender) => ({ age, gender, impressions: "10" }))
+  ["female", "male", "unknown"].map((gender) => ({ age, gender, impressions: "10", actions }))
 );
 
 /**
