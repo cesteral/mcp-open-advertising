@@ -108,6 +108,7 @@
     "gads_get_insights": "2743905572fc836ceed08a9662e556e38f767dab8bf68e799b6c4c2dfd11563d",
     "gads_get_pacing_status": "dac07a7c25dabf0ebc8ca42d79d81941c4a57db9a4cafeb8841332c3ab910283",
     "gads_list_accounts": "07c94232c9e275d77140a7a158075b81460773d4595ff2f3f3183171a96c5976",
+    "gads_list_change_events": "9d4cb1f293883e2f872b0a8129bee8132b149828daa4d588e79bc97e2650f9c2",
     "gads_list_entities": "38b39216b310fdac9510c0c74d19208228607391edc694a5350ca76456aeb998",
     "gads_remove_entity": "d5557ef9d748e4e33b30172db15ad757b15cc03375c22c0b0abf64cd9590396b",
     "gads_search_tools": "c8a8101f2a6df122a0693bcda87f0e56d652b57aefebf7706a1109c7e7cfa228",

@@ -4,8 +4,9 @@
 /**
  * Tool definitions barrel export
  *
- * 19 tools total:
- *   5 read:  gaql search, list accounts, get entity, list entities, get insights
+ * 20 tools total:
+ *   6 read:  gaql search, list accounts, get entity, list entities, get insights,
+ *            list change events
  *   8 write: create entity, update entity, remove entity, duplicate entity, bulk mutate, bulk create entities, bulk update status, adjust bids
  *   1 validate: validate entity (dry-run via validateOnly)
  *   1 preview: get ad preview
@@ -18,6 +19,7 @@ export { listAccountsTool } from "./list-accounts.tool.js";
 export { getEntityTool } from "./get-entity.tool.js";
 export { listEntitiesTool } from "./list-entities.tool.js";
 export { getInsightsTool } from "./get-insights.tool.js";
+export { listChangeEventsTool } from "./list-change-events.tool.js";
 export { createEntityTool } from "./create-entity.tool.js";
 export { updateEntityTool } from "./update-entity.tool.js";
 export { removeEntityTool } from "./remove-entity.tool.js";
@@ -38,6 +40,7 @@ import { listAccountsTool } from "./list-accounts.tool.js";
 import { getEntityTool } from "./get-entity.tool.js";
 import { listEntitiesTool } from "./list-entities.tool.js";
 import { getInsightsTool } from "./get-insights.tool.js";
+import { listChangeEventsTool } from "./list-change-events.tool.js";
 import { createEntityTool } from "./create-entity.tool.js";
 import { updateEntityTool } from "./update-entity.tool.js";
 import { removeEntityTool } from "./remove-entity.tool.js";
@@ -65,6 +68,7 @@ const productionTools: ToolDefinitionForFactory[] = [
   getEntityTool,
   listEntitiesTool,
   getInsightsTool,
+  listChangeEventsTool,
   // ── Write Tools ──
   createEntityTool,
   updateEntityTool,

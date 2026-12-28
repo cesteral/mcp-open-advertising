@@ -201,14 +201,29 @@
     "you_tube_video_upload": "Resources__YouTubeVideoUpload"
   },
   "schemas": {
-    "Common__AgeRangeInfo": { "type": null },
-    "Common__AppDeepLinkAsset": { "appDeepLinkUri": null },
-    "Common__AppPaymentModelInfo": { "type": null },
-    "Common__AudienceInfo": { "audience": null },
+    "Common__AgeRangeInfo": {
+      "type": null
+    },
+    "Common__AppDeepLinkAsset": {
+      "appDeepLinkUri": null
+    },
+    "Common__AppPaymentModelInfo": {
+      "type": null
+    },
+    "Common__AudienceInfo": {
+      "audience": null
+    },
     "Common__BookOnGoogleAsset": {},
-    "Common__BrandListInfo": { "sharedSet": null },
-    "Common__BudgetNetworkEligibility": { "eligible": null, "ineligibleReasons": null },
-    "Common__BudgetNetworkSettings": { "settings": "Common__BudgetNetworkSetting" },
+    "Common__BrandListInfo": {
+      "sharedSet": null
+    },
+    "Common__BudgetNetworkEligibility": {
+      "eligible": null,
+      "ineligibleReasons": null
+    },
+    "Common__BudgetNetworkSettings": {
+      "settings": "Common__BudgetNetworkSetting"
+    },
     "Common__BusinessMessageAsset": {
       "callToAction": "Common__BusinessMessageCallToActionInfo",
       "facebookMessengerInfo": "Common__FacebookMessengerBusinessMessageInfo",
@@ -226,7 +241,9 @@
       "countryCode": null,
       "phoneNumber": null
     },
-    "Common__CallToActionAsset": { "callToAction": null },
+    "Common__CallToActionAsset": {
+      "callToAction": null
+    },
     "Common__CalloutAsset": {
       "adScheduleTargets": "Common__AdScheduleInfo",
       "calloutText": null,
@@ -240,12 +257,25 @@
       "reachIntegrationPartners": "Common__CampaignThirdPartyReachIntegrationPartner",
       "viewabilityIntegrationPartners": "Common__CampaignThirdPartyViewabilityIntegrationPartner"
     },
-    "Common__CombinedAudienceInfo": { "combinedAudience": null },
-    "Common__Commission": { "commissionRateMicros": null },
-    "Common__CustomAffinityInfo": { "customAffinity": null },
-    "Common__CustomAudienceInfo": { "customAudience": null },
-    "Common__CustomIntentInfo": { "customIntent": null },
-    "Common__CustomParameter": { "key": null, "value": null },
+    "Common__CombinedAudienceInfo": {
+      "combinedAudience": null
+    },
+    "Common__Commission": {
+      "commissionRateMicros": null
+    },
+    "Common__CustomAffinityInfo": {
+      "customAffinity": null
+    },
+    "Common__CustomAudienceInfo": {
+      "customAudience": null
+    },
+    "Common__CustomIntentInfo": {
+      "customIntent": null
+    },
+    "Common__CustomParameter": {
+      "key": null,
+      "value": null
+    },
     "Common__DemandGenCarouselCardAsset": {
       "callToActionText": null,
       "headline": null,
@@ -394,25 +424,48 @@
       "similarDestinationIds": null,
       "title": null
     },
-    "Common__EntityBid": { "itemCode": null },
-    "Common__ExtendedDemographicInfo": { "extendedDemographicId": null },
+    "Common__EntityBid": {
+      "itemCode": null
+    },
+    "Common__ExtendedDemographicInfo": {
+      "extendedDemographicId": null
+    },
     "Common__FixedCpm": {
       "goal": null,
       "targetFrequencyInfo": "Common__FixedCpmTargetFrequencyGoalInfo"
     },
-    "Common__FrequencyCapEntry": { "cap": null, "key": "Common__FrequencyCapKey" },
-    "Common__GenderInfo": { "type": null },
-    "Common__HotelCalloutAsset": { "languageCode": null, "text": null },
-    "Common__HotelPropertyAsset": { "hotelAddress": null, "hotelName": null, "placeId": null },
+    "Common__FrequencyCapEntry": {
+      "cap": null,
+      "key": "Common__FrequencyCapKey"
+    },
+    "Common__GenderInfo": {
+      "type": null
+    },
+    "Common__HotelCalloutAsset": {
+      "languageCode": null,
+      "text": null
+    },
+    "Common__HotelPropertyAsset": {
+      "hotelAddress": null,
+      "hotelName": null,
+      "placeId": null
+    },
     "Common__ImageAsset": {
       "data": null,
       "fileSize": null,
       "fullSize": "Common__ImageDimension",
       "mimeType": null
     },
-    "Common__IncomeRangeInfo": { "type": null },
-    "Common__KeywordInfo": { "matchType": null, "text": null },
-    "Common__LanguageInfo": { "languageConstant": null },
+    "Common__IncomeRangeInfo": {
+      "type": null
+    },
+    "Common__KeywordInfo": {
+      "matchType": null,
+      "text": null
+    },
+    "Common__LanguageInfo": {
+      "languageConstant": null
+    },
     "Common__LeadFormAsset": {
       "backgroundImageAsset": null,
       "businessName": null,
@@ -430,7 +483,9 @@
       "postSubmitHeadline": null,
       "privacyPolicyUrl": null
     },
-    "Common__LifeEventInfo": { "lifeEventId": null },
+    "Common__LifeEventInfo": {
+      "lifeEventId": null
+    },
     "Common__ListingGroupInfo": {
       "caseValue": "Common__ListingDimensionInfo",
       "parentAdGroupCriterion": null,
@@ -442,9 +497,13 @@
       "locationOwnershipType": null,
       "placeId": null
     },
-    "Common__LocationInfo": { "geoTargetConstant": null },
+    "Common__LocationInfo": {
+      "geoTargetConstant": null
+    },
     "Common__ManualCpa": {},
-    "Common__ManualCpc": { "enhancedCpcEnabled": null },
+    "Common__ManualCpc": {
+      "enhancedCpcEnabled": null
+    },
     "Common__ManualCpm": {},
     "Common__ManualCpv": {},
     "Common__MaximizeConversionValue": {
@@ -458,7 +517,9 @@
       "cpcBidFloorMicros": null,
       "targetCpaMicros": null
     },
-    "Common__MediaBundleAsset": { "data": null },
+    "Common__MediaBundleAsset": {
+      "data": null
+    },
     "Common__Metrics": {
       "absoluteBrandLift": null,
       "absoluteBrandLiftP90LowerBound": null,
@@ -841,12 +902,27 @@
       "linkText": null,
       "startDate": null
     },
-    "Common__MobileAppCategoryInfo": { "mobileAppCategoryConstant": null },
-    "Common__MobileApplicationInfo": { "appId": null, "name": null },
-    "Common__PageFeedAsset": { "labels": null, "pageUrl": null },
-    "Common__ParentalStatusInfo": { "type": null },
-    "Common__PercentCpc": { "cpcBidCeilingMicros": null, "enhancedCpcEnabled": null },
-    "Common__PlacementInfo": { "url": null },
+    "Common__MobileAppCategoryInfo": {
+      "mobileAppCategoryConstant": null
+    },
+    "Common__MobileApplicationInfo": {
+      "appId": null,
+      "name": null
+    },
+    "Common__PageFeedAsset": {
+      "labels": null,
+      "pageUrl": null
+    },
+    "Common__ParentalStatusInfo": {
+      "type": null
+    },
+    "Common__PercentCpc": {
+      "cpcBidCeilingMicros": null,
+      "enhancedCpcEnabled": null
+    },
+    "Common__PlacementInfo": {
+      "url": null
+    },
     "Common__PriceAsset": {
       "languageCode": null,
       "priceOfferings": "Common__PriceOffering",
@@ -873,8 +949,12 @@
       "termsAndConditionsText": null,
       "termsAndConditionsUri": null
     },
-    "Common__RealTimeBiddingSetting": { "optIn": null },
-    "Common__RetailFilterBundle": { "sharedSet": null },
+    "Common__RealTimeBiddingSetting": {
+      "optIn": null
+    },
+    "Common__RetailFilterBundle": {
+      "sharedSet": null
+    },
     "Common__Segments": {
       "activityAccountId": null,
       "activityCity": null,
@@ -1058,7 +1138,10 @@
       "linkText": null,
       "startDate": null
     },
-    "Common__StructuredSnippetAsset": { "header": null, "values": null },
+    "Common__StructuredSnippetAsset": {
+      "header": null,
+      "values": null
+    },
     "Common__SyntheticContentInfo": {
       "advertiserAttestation": "Common__SyntheticContentAttestation",
       "systemAttestation": "Common__SyntheticContentAttestation"
@@ -1068,8 +1151,12 @@
       "cpcBidFloorMicros": null,
       "targetCpaMicros": null
     },
-    "Common__TargetCpc": { "targetCpcMicros": null },
-    "Common__TargetCpm": { "targetFrequencyGoal": "Common__TargetCpmTargetFrequencyGoal" },
+    "Common__TargetCpc": {
+      "targetCpcMicros": null
+    },
+    "Common__TargetCpm": {
+      "targetFrequencyGoal": "Common__TargetCpmTargetFrequencyGoal"
+    },
     "Common__TargetCpv": {},
     "Common__TargetImpressionShare": {
       "cpcBidCeilingMicros": null,
@@ -1082,27 +1169,52 @@
       "targetRoas": null,
       "targetRoasTolerancePercentMillis": null
     },
-    "Common__TargetSpend": { "cpcBidCeilingMicros": null, "targetSpendMicros": null },
+    "Common__TargetSpend": {
+      "cpcBidCeilingMicros": null,
+      "targetSpendMicros": null
+    },
     "Common__TargetingSetting": {
       "targetRestrictionOperations": "Common__TargetRestrictionOperation",
       "targetRestrictions": "Common__TargetRestriction"
     },
-    "Common__TextAsset": { "text": null },
-    "Common__TopicInfo": { "path": null, "topicConstant": null },
-    "Common__UserInterestInfo": { "userInterestCategory": null },
-    "Common__UserListInfo": { "userList": null },
-    "Common__VerticalAdsItemGroupRuleListInfo": { "sharedSet": null },
-    "Common__VideoLineupInfo": { "videoLineupId": null },
+    "Common__TextAsset": {
+      "text": null
+    },
+    "Common__TopicInfo": {
+      "path": null,
+      "topicConstant": null
+    },
+    "Common__UserInterestInfo": {
+      "userInterestCategory": null
+    },
+    "Common__UserListInfo": {
+      "userList": null
+    },
+    "Common__VerticalAdsItemGroupRuleListInfo": {
+      "sharedSet": null
+    },
+    "Common__VideoLineupInfo": {
+      "videoLineupId": null
+    },
     "Common__WebpageInfo": {
       "conditions": "Common__WebpageConditionInfo",
       "coveragePercentage": null,
       "criterionName": null,
       "sample": "Common__WebpageSampleInfo"
     },
-    "Common__YouTubeChannelInfo": { "channelId": null },
-    "Common__YouTubeVideoInfo": { "videoId": null },
-    "Common__YouTubeVideoListAsset": { "youtubeVideos": "Common__AdVideoAsset" },
-    "Common__YoutubeVideoAsset": { "youtubeVideoId": null, "youtubeVideoTitle": null },
+    "Common__YouTubeChannelInfo": {
+      "channelId": null
+    },
+    "Common__YouTubeVideoInfo": {
+      "videoId": null
+    },
+    "Common__YouTubeVideoListAsset": {
+      "youtubeVideos": "Common__AdVideoAsset"
+    },
+    "Common__YoutubeVideoAsset": {
+      "youtubeVideoId": null,
+      "youtubeVideoTitle": null
+    },
     "Resources_AdGroupCriterion_PositionEstimates": {
       "estimatedAddClicksAtFirstPositionCpc": null,
       "estimatedAddCostAtFirstPositionCpc": null,
@@ -1116,8 +1228,12 @@
       "qualityScore": null,
       "searchPredictedCtr": null
     },
-    "Resources_AdGroup_AiMaxAdGroupSetting": { "disableSearchTermMatching": null },
-    "Resources_AdGroup_AudienceSetting": { "useAudienceGrouped": null },
+    "Resources_AdGroup_AiMaxAdGroupSetting": {
+      "disableSearchTermMatching": null
+    },
+    "Resources_AdGroup_AudienceSetting": {
+      "useAudienceGrouped": null
+    },
     "Resources_AdGroup_DemandGenAdGroupSettings": {
       "channelControls": "Resources_AdGroupDemandGenAdGroupSettings_DemandGenChannelControls"
     },
@@ -1129,7 +1245,10 @@
     "Resources_AdGroup_VideoAdGroupSettings": {
       "videoAdSequence": "Resources_AdGroupVideoAdGroupSettings_VideoAdSequenceStepSetting"
     },
-    "Resources_Campaign_AiMaxSetting": { "bundlingRequired": null, "enableAiMax": null },
+    "Resources_Campaign_AiMaxSetting": {
+      "bundlingRequired": null,
+      "enableAiMax": null
+    },
     "Resources_Campaign_AppCampaignSetting": {
       "appId": null,
       "appStore": null,
@@ -1140,13 +1259,17 @@
       "assetAutomationType": null,
       "automatedVideoCrawlSetting": "Resources_CampaignAssetAutomationSetting_AutomatedVideoCrawlSetting"
     },
-    "Resources_Campaign_AudienceSetting": { "useAudienceGrouped": null },
+    "Resources_Campaign_AudienceSetting": {
+      "useAudienceGrouped": null
+    },
     "Resources_Campaign_BrandGuidelines": {
       "accentColor": null,
       "mainColor": null,
       "predefinedFontFamily": null
     },
-    "Resources_Campaign_DemandGenCampaignSettings": { "upgradedTargeting": null },
+    "Resources_Campaign_DemandGenCampaignSettings": {
+      "upgradedTargeting": null
+    },
     "Resources_Campaign_DynamicSearchAdsSetting": {
       "domainName": null,
       "languageCode": null,
@@ -1156,8 +1279,13 @@
       "negativeGeoTargetType": null,
       "positiveGeoTargetType": null
     },
-    "Resources_Campaign_HotelSettingInfo": { "disableHotelSetting": null, "hotelCenterId": null },
-    "Resources_Campaign_LocalCampaignSetting": { "locationSourceType": null },
+    "Resources_Campaign_HotelSettingInfo": {
+      "disableHotelSetting": null,
+      "hotelCenterId": null
+    },
+    "Resources_Campaign_LocalCampaignSetting": {
+      "locationSourceType": null
+    },
     "Resources_Campaign_LocalServicesCampaignSettings": {
       "categoryBids": "Resources_Campaign_CategoryBid"
     },
@@ -1169,7 +1297,9 @@
       "targetSearchNetwork": null,
       "targetYoutube": null
     },
-    "Resources_Campaign_OptimizationGoalSetting": { "optimizationGoalTypes": null },
+    "Resources_Campaign_OptimizationGoalSetting": {
+      "optimizationGoalTypes": null
+    },
     "Resources_Campaign_PerformanceMaxUpgrade": {
       "performanceMaxCampaign": null,
       "preUpgradeCampaign": null,
@@ -1180,7 +1310,9 @@
       "localServicesEnabled": null,
       "localServicesPmaxCampaignSettings": "Resources_Campaign_LocalServicesPmaxCampaignSettings"
     },
-    "Resources_Campaign_SelectiveOptimization": { "conversionActions": null },
+    "Resources_Campaign_SelectiveOptimization": {
+      "conversionActions": null
+    },
     "Resources_Campaign_ShoppingSetting": {
       "advertisingPartnerIds": null,
       "campaignPriority": null,
@@ -1195,8 +1327,12 @@
       "messagingRestrictions": "Resources_Campaign_MessagingRestriction",
       "termExclusions": null
     },
-    "Resources_Campaign_TrackingSetting": { "trackingUrl": null },
-    "Resources_Campaign_TravelCampaignSettings": { "travelAccountId": null },
+    "Resources_Campaign_TrackingSetting": {
+      "trackingUrl": null
+    },
+    "Resources_Campaign_TravelCampaignSettings": {
+      "travelAccountId": null
+    },
     "Resources_Campaign_VanityPharma": {
       "vanityPharmaDisplayUrlMode": null,
       "vanityPharmaText": null
@@ -1319,7 +1455,9 @@
       "policyTopicEntries": "Common__PolicyTopicEntry",
       "reviewStatus": null
     },
-    "Resources__AdGroupAudienceView": { "resourceName": null },
+    "Resources__AdGroupAudienceView": {
+      "resourceName": null
+    },
     "Resources__AdGroupCriterion": {
       "adGroup": null,
       "ageRange": "Common__AgeRangeInfo",
@@ -1547,14 +1685,20 @@
       "totalAmountMicros": null,
       "type": null
     },
-    "Resources__ConversionTrackingSetting": {
-      "acceptedCustomerDataTerms": null,
-      "conversionTrackingId": null,
-      "conversionTrackingStatus": null,
-      "crossAccountConversionTrackingId": null,
-      "effectiveEnablementSetting": null,
-      "enablementSetting": null,
-      "googleAdsConversionCustomer": null
+    "Resources__ChangeEvent": {
+      "adGroup": null,
+      "asset": null,
+      "campaign": null,
+      "changeDateTime": null,
+      "changedFields": null,
+      "changeResourceName": null,
+      "changeResourceType": null,
+      "clientType": null,
+      "newResource": "Resources_ChangeEvent_ChangedResource",
+      "oldResource": "Resources_ChangeEvent_ChangedResource",
+      "resourceChangeOperation": null,
+      "resourceName": null,
+      "userEmail": null
     },
     "Resources__Customer": {
       "autoTaggingEnabled": null,
@@ -1622,6 +1766,15 @@
       "sizeRangeForDisplay": null,
       "sizeRangeForSearch": null,
       "type": null
+    },
+    "Resources__ConversionTrackingSetting": {
+      "acceptedCustomerDataTerms": null,
+      "conversionTrackingId": null,
+      "conversionTrackingStatus": null,
+      "crossAccountConversionTrackingId": null,
+      "effectiveEnablementSetting": null,
+      "enablementSetting": null,
+      "googleAdsConversionCustomer": null
     }
   }
 }
