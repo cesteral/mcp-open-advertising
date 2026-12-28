@@ -47,8 +47,8 @@ export interface GAdsEntityConfig {
   supportedMutateOps: readonly MutateOp[];
   /**
    * Whether this entity type can be duplicated via the read+create clone
-   * pattern. Only `campaign` is supported — its default SELECT fields are all
-   * writable-on-create, so stripping the id/resourceName yields a valid create.
+   * pattern. Only `campaign` is supported — the fields its duplicate read
+   * copies are all writable-on-create, so stripping the id/resourceName yields a valid create.
    */
   supportsDuplicate?: boolean;
 }
