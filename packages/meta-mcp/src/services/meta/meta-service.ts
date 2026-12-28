@@ -52,6 +52,14 @@ interface MetaEntityMap {
   customAudience: MetaCustomAudience;
 }
 
+/** One page of an ad account edge. */
+export interface AccountEdgePage {
+  rows: Record<string, unknown>[];
+  nextCursor?: string;
+  /** Meta linked a next page but gave no cursor to ask for it. */
+  moreWithoutCursor: boolean;
+}
+
 /**
  * Meta Service — Generic CRUD operations for Meta Ads entities,
  * plus bulk operations and entity duplication.
@@ -531,5 +539,65 @@ export class MetaService {
   ): Promise<unknown> {
     await consumeMetaAccountQuota(this.rateLimiter, this.httpClient, adAccountId, META_READ_TOKENS);
     return this.httpClient.get(`/${videoId}`, { fields: "status" }, context);
+  }
+
+  // ─── Pixels and account activity ───────────────────────────────
+
+  /** `GET /act_{id}/adspixels`: the pixels of an ad account. */
+  async listPixels(
+    adAccountId: string,
+    fields: readonly string[],
+    limit?: number,
+    after?: string,
+    context?: RequestContext
+  ): Promise<AccountEdgePage> {
+    return this.listAccountEdge(
+      adAccountId,
+      "adspixels",
+      { fields: fields.join(","), ...(limit && { limit: String(limit) }), ...(after && { after }) },
+      context
+    );
+  }
+
+  /** `GET /act_{id}/activities`: the ad account's change history. */
+  async listActivities(
+    adAccountId: string,
+    params: Record<string, string>,
+    context?: RequestContext
+  ): Promise<AccountEdgePage> {
+    return this.listAccountEdge(adAccountId, "activities", params, context);
+  }
+
+  private async listAccountEdge(
+    adAccountId: string,
+    edge: string,
+    params: Record<string, string>,
+    context?: RequestContext
+  ): Promise<AccountEdgePage> {
+    await consumeMetaAccountQuota(this.rateLimiter, this.httpClient, adAccountId, META_READ_TOKENS);
+
+    const result = (await this.httpClient.get(
+      `/${normalizeMetaAdAccountId(adAccountId)}/${edge}`,
+      params,
+      context
+    )) as Record<string, unknown>;
+
+    // A reply with no list is not an empty list.
+    const data = result?.data;
+    if (!Array.isArray(data)) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        `Meta's ${edge} response carried no data array`
+      );
+    }
+    const nextCursor = nextPageCursor(result.paging);
+    const next = (result.paging as { next?: unknown } | null | undefined)?.next;
+    return {
+      rows: data.map((row) =>
+        row && typeof row === "object" ? (row as Record<string, unknown>) : {}
+      ),
+      nextCursor,
+      moreWithoutCursor: !nextCursor && typeof next === "string" && next.length > 0,
+    };
   }
 }

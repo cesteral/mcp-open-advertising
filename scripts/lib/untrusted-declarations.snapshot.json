@@ -733,12 +733,20 @@
       "structuredPaths": ["$.options"],
       "contentBlocks": [0]
     },
+    "meta_list_activities": {
+      "structuredPaths": ["$.activities"],
+      "contentBlocks": [0]
+    },
     "meta_list_ad_accounts": {
       "structuredPaths": ["$.accounts"],
       "contentBlocks": [0]
     },
     "meta_list_entities": {
       "structuredPaths": ["$.entities"],
+      "contentBlocks": [0]
+    },
+    "meta_list_pixels": {
+      "structuredPaths": ["$.pixels"],
       "contentBlocks": [0]
     },
     "meta_manage_budget_schedule": {

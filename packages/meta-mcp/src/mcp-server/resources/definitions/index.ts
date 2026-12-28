@@ -26,7 +26,7 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
   namespace: "meta",
   allTools,
   toolGroups: {
-    account: ["meta_list_ad_accounts"],
+    account: ["meta_list_ad_accounts", "meta_list_pixels", "meta_list_activities"],
     crud: [
       "meta_list_entities",
       "meta_get_entity",

@@ -670,7 +670,9 @@
         "meta_get_pacing_status",
         "meta_submit_report",
         "meta_search_tools",
-        "meta_attach_creative"
+        "meta_attach_creative",
+        "meta_list_activities",
+        "meta_list_pixels"
       ],
       "resources": [
         "entity-hierarchy://meta",
