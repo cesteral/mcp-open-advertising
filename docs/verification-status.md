@@ -23,9 +23,9 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 | 0 | 0 | 6 |
 | [dbm-mcp](#dbm-mcp) | 8 | 3 | 5 | 0 | 0 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 15 | 10 | 2 | 0 | 0 | 0 | 2 |
-| [gads-mcp](#gads-mcp) | 20 | 14 | 6 | 0 | 0 | 0 | 0 | 1 |
+| [gads-mcp](#gads-mcp) | 21 | 14 | 6 | 0 | 1 | 0 | 0 | 1 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
-| [meta-mcp](#meta-mcp) | 29 | 10 | 9 | 1 | 9 | 0 | 0 | 7 |
+| [meta-mcp](#meta-mcp) | 31 | 8 | 11 | 1 | 11 | 0 | 0 | 7 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 | 0 | 0 | 11 |
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
@@ -157,6 +157,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `gads_get_insights` | ✅ Live-verified | 2026-12-11 | Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised. | Not run |  |  |
 | `gads_get_pacing_status` | ⚠️ Changed since test | 2026-12-11 | Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash. | Not run |  |  |
 | `gads_list_accounts` | ✅ Live-verified | 2026-12-11 | Accessible customers listed with OAuth user credentials and no developer token. | Not run |  |  |
+| `gads_list_change_events` | Not verified |  |  | Not run |  |  |
 | `gads_list_entities` | ✅ Live-verified | 2026-12-11 | An empty account; keywords after a remove (the removed one is not listed); campaigns filtered by channel type with orderBy. | Not run |  |  |
 | `gads_remove_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account: a campaign copy removed; read back as REMOVED. | Not run |  |  |
 | `gads_search_tools` | ✅ Live-verified | 2026-12-11 | Several queries. Ranking caveat: "pause a campaign" ranks pacing first and misses gads_update_entity (the fleet-wide ranking issue #513). | Not run |  |  |
@@ -215,9 +216,11 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `meta_get_insights_breakdowns` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 | `meta_get_pacing_status` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 | `meta_get_targeting_options` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02; returned about 200k characters (open). | Not run |  |  |
-| `meta_list_ad_accounts` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's ad accounts, including the test account with its currency and status. | Not run |  |  |
+| `meta_list_activities` | Not verified |  |  | Not run |  |  |
+| `meta_list_ad_accounts` | ⚠️ Changed since test | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the token's ad accounts, including the test account with its currency and status. | Not run |  |  |
 | `meta_list_budget_schedules` | Not verified |  |  | Not run |  |  |
-| `meta_list_entities` | ✅ Live-verified | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the test account's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0). | Not run |  |  |
+| `meta_list_entities` | ⚠️ Changed since test | 2026-12-09 | 2026-12-09 live run at v1.17.1 (1072703d), read-only: listed the test account's campaigns with explicit fields before, during and after the run (0, then 1 with its name, status and daily budget, then 0). | Not run |  |  |
+| `meta_list_pixels` | Not verified |  |  | Not run |  |  |
 | `meta_manage_budget_schedule` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: list, create and list again on a test campaign. | Not run |  |  |
 | `meta_search_targeting` | ⚠️ Changed since test | 2026-12-02 | Ran on 2026-12-02. adinterestsuggestion and adinterestvalid failed, and were confirmed live with the #429 fix, which also changed the definition. Bound to the definition from before that fix. | Not run |  |  |
 | `meta_search_tools` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |

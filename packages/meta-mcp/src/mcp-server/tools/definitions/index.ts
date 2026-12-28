@@ -4,8 +4,9 @@
 /**
  * Tool definitions barrel export
  *
- * 28 tools total:
+ * 30 tools total:
  *   6 core: list entities, get entity, create entity, update entity, delete entity, list ad accounts
+ *   2 account reads: list pixels, list account activity
  *   3 insights: get insights, get insights breakdowns, get available metrics
  *   3 async reporting: submit report, check report status, download report
  *   2 targeting: search targeting, get targeting options
@@ -23,6 +24,8 @@ export { createEntityTool } from "./create-entity.tool.js";
 export { updateEntityTool } from "./update-entity.tool.js";
 export { deleteEntityTool } from "./delete-entity.tool.js";
 export { listAdAccountsTool } from "./list-ad-accounts.tool.js";
+export { listPixelsTool } from "./list-pixels.tool.js";
+export { listActivitiesTool } from "./list-activities.tool.js";
 export { getInsightsTool } from "./get-insights.tool.js";
 export { getInsightsBreakdownsTool } from "./get-insights-breakdowns.tool.js";
 export { getAvailableMetricsTool } from "./get-available-metrics.tool.js";
@@ -52,6 +55,8 @@ import { createEntityTool } from "./create-entity.tool.js";
 import { updateEntityTool } from "./update-entity.tool.js";
 import { deleteEntityTool } from "./delete-entity.tool.js";
 import { listAdAccountsTool } from "./list-ad-accounts.tool.js";
+import { listPixelsTool } from "./list-pixels.tool.js";
+import { listActivitiesTool } from "./list-activities.tool.js";
 import { getInsightsTool } from "./get-insights.tool.js";
 import { getInsightsBreakdownsTool } from "./get-insights-breakdowns.tool.js";
 import { getAvailableMetricsTool } from "./get-available-metrics.tool.js";
@@ -89,6 +94,8 @@ const productionTools: ToolDefinitionForFactory[] = [
   deleteEntityTool,
   // ── Account ──
   listAdAccountsTool,
+  listPixelsTool,
+  listActivitiesTool,
   // ── Insights ──
   getInsightsTool,
   getInsightsBreakdownsTool,

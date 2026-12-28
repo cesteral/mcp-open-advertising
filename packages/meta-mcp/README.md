@@ -24,7 +24,7 @@ Meta Ads MCP server: campaign management, insights, targeting discovery, bulk op
 
 ## MCP Tools
 
-29 tools, listed in registration order. Every write tool accepts `dry_run` (boolean, default `false`): it validates the request and returns the would-be result under `dryRun` without calling Meta.
+31 tools, listed in registration order. Every write tool accepts `dry_run` (boolean, default `false`): it validates the request and returns the would-be result under `dryRun` without calling Meta.
 
 ### Core CRUD
 
@@ -95,11 +95,37 @@ List ad accounts accessible to the authenticated user.
 - `limit` (number, optional): Number of accounts to return (1-100)
 - `after` (string, optional): Pagination cursor from previous response
 
+#### 7. `meta_list_pixels`
+
+List an ad account's Meta Pixels (`GET /act_{id}/adspixels`), to check whether tracking is set up and when each pixel last fired. It returns id, name, creation_time, last_fired_time, is_unavailable, enable_automatic_matching and first_party_cookie_status. A pixel without `last_fired_time` is not known to have fired.
+
+**Parameters:**
+
+- `adAccountId` (string, required): Ad Account ID (with or without `act_` prefix)
+- `limit` (number, optional): 1-100
+- `after` (string, optional): Pagination cursor
+
+#### 8. `meta_list_activities`
+
+List an ad account's change history (`GET /act_{id}/activities`). The result states the window asked for. An empty answer means none was returned for that window and says nothing about other times; for an account in a business, Meta may need `businessId`. `extra_data` is parsed when it is JSON; amounts in it are unconverted, as Meta reports them. `actor_name` is a person's name.
+
+**Parameters:**
+
+- `adAccountId` (string, required): Ad Account ID (with or without `act_` prefix)
+- `since`, `until` (string, optional): ISO 8601 with offset. `until` defaults to now, `since` to 7 days before `until`
+- `category` (string, optional): `ACCOUNT`, `AD`, `AD_KEYWORDS`, `AD_SET`, `AUDIENCE`, `BID`, `BUDGET`, `CAMPAIGN`, `DATE`, `STATUS` or `TARGETING`
+- `objectId` (string, optional): Sent as `oid`. It is in Meta's generated spec, but Meta's reference pages do not describe it, so check `object_id` on the entries returned
+- `businessId` (string, optional): Sent as `business_id`. Meta's ad set activity reference says it is required once the ad account is associated with a business; the ad account edge's page says nothing
+- `limit` (number, optional): 1-100
+- `after` (string, optional): Pagination cursor. Pass `since` and `until` as the first page reported them
+
+**Permissions for both:** Meta's reference pages for these two edges name none. Meta's [authorization page](https://developers.facebook.com/documentation/ads-commerce/marketing-api/get-started/authorization) gives `ads_read` for reading ad accounts you own or were granted. A refusal comes back as Graph error 200.
+
 ### Insights
 
 > The Meta reporting tools (`meta_get_insights`, `meta_get_insights_breakdowns`, `meta_download_report`) return data using the shared bounded report-view contract: `mode` (`"summary"` default — headers + counts + 10-row preview, or `"rows"` for a paginated rows page), `columns` (project to selected columns), `offset` (zero-based pagination; not on `meta_download_report`, which pages by `cursor`), `maxRows` (page size; default 10 for summary, 50 for rows; hard cap 200), and `aggregateBy` / `aggregateMetrics` (group rows and aggregate the other columns with `sum`, `avg`, `count`, `min` or `max`). The upstream Meta page size is derived from these. `includeComputedMetrics` (boolean, default `false`) appends `cpa`, `roas`, `cpm`, `ctr` and `cpc` columns computed from the raw metrics.
 
-#### 7. `meta_get_insights`
+#### 9. `meta_get_insights`
 
 Get performance insights for a Meta Ads entity (account, campaign, ad set, or ad).
 
@@ -114,7 +140,7 @@ Get performance insights for a Meta Ads entity (account, campaign, ad set, or ad
 - `after` (string, optional): Cursor for next upstream page
 - `includeComputedMetrics`, `mode`, `columns`, `offset`, `maxRows`, `aggregateBy`, `aggregateMetrics` (optional): see note above
 
-#### 8. `meta_get_insights_breakdowns`
+#### 10. `meta_get_insights_breakdowns`
 
 Get performance insights broken down by dimension (age, gender, country, device, etc.).
 
@@ -131,7 +157,7 @@ Get performance insights broken down by dimension (age, gender, country, device,
 - `after` (string, optional): Cursor for next upstream page
 - `includeComputedMetrics`, `mode`, `columns`, `offset`, `maxRows`, `aggregateBy`, `aggregateMetrics` (optional): see note above
 
-#### 9. `meta_get_available_metrics`
+#### 11. `meta_get_available_metrics`
 
 List the Insights metrics, breakdowns and action breakdowns available (static catalog), grouped by category. Use it to discover valid `fields` before calling the insights tools.
 
@@ -141,7 +167,7 @@ List the Insights metrics, breakdowns and action breakdowns available (static ca
 
 ### Async Reporting
 
-#### 10. `meta_submit_report`
+#### 12. `meta_submit_report`
 
 Submit an async insights report (`POST /{id}/insights` with `async=1`) and return a `reportRunId` immediately.
 
@@ -151,7 +177,7 @@ Submit an async insights report (`POST /{id}/insights` with `async=1`) and retur
 - `fields`, `datePreset`, `timeRange`, `timeIncrement`, `level`, `breakdowns` (optional): As for `meta_get_insights` (`datePreset` and `timeRange` are mutually exclusive)
 - `dry_run` (boolean, optional): Validate without submitting
 
-#### 11. `meta_check_report_status`
+#### 13. `meta_check_report_status`
 
 Poll an async report. Meta's `async_status` is mapped to canonical states — `"Job Completed"` → `complete`, `"Job Failed"` → `failed`; the raw string is returned as `rawStatus`.
 
@@ -159,7 +185,7 @@ Poll an async report. Meta's `async_status` is mapped to canonical states — `"
 
 - `reportRunId` (string, required): Report run ID from `meta_submit_report`
 
-#### 12. `meta_download_report`
+#### 14. `meta_download_report`
 
 Download rows from a completed async report (bounded report-view contract).
 
@@ -171,7 +197,7 @@ Download rows from a completed async report (bounded report-view contract).
 
 ### Bulk Operations
 
-#### 13. `meta_bulk_update_status`
+#### 15. `meta_bulk_update_status`
 
 Batch update status for multiple Meta Ads entities.
 
@@ -182,7 +208,7 @@ Batch update status for multiple Meta Ads entities.
 - `status` (string, required): `ACTIVE`, `PAUSED`, or `ARCHIVED`
 - `dry_run` (boolean, optional)
 
-#### 14. `meta_bulk_create_entities`
+#### 16. `meta_bulk_create_entities`
 
 Batch create multiple entities of the same type.
 
@@ -193,7 +219,7 @@ Batch create multiple entities of the same type.
 - `items` (array, required): Array of entity data objects (max 50)
 - `dry_run` (boolean, optional)
 
-#### 15. `meta_bulk_update_entities`
+#### 17. `meta_bulk_update_entities`
 
 Batch update multiple entities with individual data payloads.
 
@@ -205,7 +231,7 @@ Batch update multiple entities with individual data payloads.
 
 ### Targeting
 
-#### 16. `meta_search_targeting`
+#### 18. `meta_search_targeting`
 
 Search for targeting options (interests, behaviors, demographics) by keyword.
 
@@ -216,7 +242,7 @@ Search for targeting options (interests, behaviors, demographics) by keyword.
 - `limit` (number, optional): Max results per page (1-100, default 25)
 - `after` (string, optional): `pagination.nextCursor` from a previous response
 
-#### 17. `meta_get_targeting_options`
+#### 19. `meta_get_targeting_options`
 
 Browse available targeting categories for an ad account.
 
@@ -227,7 +253,7 @@ Browse available targeting categories for an ad account.
 
 ### Specialized
 
-#### 18. `meta_duplicate_entity`
+#### 20. `meta_duplicate_entity`
 
 Duplicate a campaign, ad set, or ad via `POST /{id}/copies`.
 
@@ -239,7 +265,7 @@ Duplicate a campaign, ad set, or ad via `POST /{id}/copies`.
 - `statusOption` (string, optional): Status for copy (`ACTIVE`, `PAUSED`, `INHERITED_FROM_SOURCE`; default `PAUSED`)
 - `dry_run` (boolean, optional)
 
-#### 19. `meta_get_delivery_estimate`
+#### 21. `meta_get_delivery_estimate`
 
 Get estimated audience size and delivery estimates for a targeting spec.
 
@@ -249,7 +275,7 @@ Get estimated audience size and delivery estimates for a targeting spec.
 - `targetingSpec` (object, required): Targeting specification (must include `geo_locations` or `custom_audiences`)
 - `optimizationGoal` (string, optional): Optimization goal (e.g., `LINK_CLICKS`, `REACH`, `OFFSITE_CONVERSIONS`)
 
-#### 20. `meta_get_ad_preview`
+#### 22. `meta_get_ad_preview`
 
 Get preview HTML for an ad in a specific format.
 
@@ -258,7 +284,7 @@ Get preview HTML for an ad in a specific format.
 - `adId` (string, required): Ad ID to preview
 - `adFormat` (string, required): Ad format (e.g., `DESKTOP_FEED_STANDARD`, `MOBILE_FEED_STANDARD`, `INSTAGRAM_STANDARD`)
 
-#### 21. `meta_adjust_bids`
+#### 23. `meta_adjust_bids`
 
 Batch set new bid amounts on ad sets.
 
@@ -268,7 +294,7 @@ Batch set new bid amounts on ad sets.
 - `reason` (string, optional): Reason for the adjustment
 - `dry_run` (boolean, optional)
 
-#### 22. `meta_upload_image`
+#### 24. `meta_upload_image`
 
 Upload an image to the ad account's image library (`/act_{id}/adimages`). Returns the image hash for creative payloads.
 
@@ -279,7 +305,7 @@ Upload an image to the ad account's image library (`/act_{id}/adimages`). Return
 - `name` (string, optional): Name in the media library
 - `dry_run` (boolean, optional): Validate without downloading or uploading
 
-#### 23. `meta_upload_video`
+#### 25. `meta_upload_video`
 
 Upload a video to `/act_{id}/advideos` and poll until processing completes.
 
@@ -290,7 +316,7 @@ Upload a video to `/act_{id}/advideos` and poll until processing completes.
 - `title`, `description` (string, optional): Video metadata
 - `dry_run` (boolean, optional): Validate without downloading or uploading
 
-#### 24. `meta_attach_creative`
+#### 26. `meta_attach_creative`
 
 Attach media uploaded by `meta_upload_image` / `meta_upload_video` to an ad set: one `POST /act_{id}/ads` that creates a **PAUSED** ad with the creative written inline (`object_story_spec` with `link_data` for an image, `video_data` for a video). Effect-class governed write (`meta.attach_creative.v1`).
 
@@ -303,7 +329,7 @@ Attach media uploaded by `meta_upload_image` / `meta_upload_video` to an ad set:
 - `message`, `headline`, `description`, `callToActionType` (string, optional); a video always carries a call to action (default `LEARN_MORE`)
 - `dry_run` (boolean, optional): Validate without creating
 
-#### 25. `meta_manage_budget_schedule`
+#### 27. `meta_manage_budget_schedule`
 
 Create or list budget schedules (high-demand periods) on a campaign via `/{campaignId}/budget_schedules`.
 
@@ -314,7 +340,7 @@ Create or list budget schedules (high-demand periods) on a campaign via `/{campa
 - `data` (object, required for create): `budget_value` (integer), `budget_value_type` (`ABSOLUTE` or `MULTIPLIER`), `time_start` and `time_end` (Unix timestamps in seconds)
 - `dry_run` (boolean, optional): Validate without creating
 
-#### 26. `meta_list_budget_schedules`
+#### 28. `meta_list_budget_schedules`
 
 List a campaign's budget schedules (`GET /{campaignId}/budget_schedules`), read-only. It returns id, budget_value, budget_value_type, recurrence_type, time_start and time_end as Meta reports them. A `MULTIPLIER` value is a multiplier, not money. Meta's [reference](https://developers.facebook.com/documentation/ads-commerce/marketing-api/reference/high-demand-period) does not state the unit of an `ABSOLUTE` value, so it is not converted. It lists no status field. Meta says budget scheduling needs the `CAN_USE_BUDGET_SCHEDULING_API` account capability; a refusal comes back as a Graph error.
 
@@ -326,7 +352,7 @@ List a campaign's budget schedules (`GET /{campaignId}/budget_schedules`), read-
 
 `limit` and `after` are the Graph API's general paging parameters. Meta's page for this edge documents `paging` in the answer but does not list them.
 
-#### 27. `meta_get_pacing_status`
+#### 29. `meta_get_pacing_status`
 
 Client-side pacing calculator (no Meta API call): actual vs expected spend for a flight.
 
@@ -339,7 +365,7 @@ Client-side pacing calculator (no Meta API call): actual vs expected spend for a
 
 ### Validation
 
-#### 28. `meta_validate_entity`
+#### 30. `meta_validate_entity`
 
 Client-side validation of entity payloads without making API calls.
 
@@ -352,7 +378,7 @@ Client-side validation of entity payloads without making API calls.
 
 ### Discovery
 
-#### 29. `meta_search_tools`
+#### 31. `meta_search_tools`
 
 Rank this server's tools against a natural-language query.
 

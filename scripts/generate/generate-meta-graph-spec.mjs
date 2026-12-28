@@ -21,6 +21,8 @@ const NODES = [
   "AdCreative",
   "CustomAudience",
   "AdsInsights",
+  "AdsPixel",
+  "AdActivity",
   "HighDemandPeriod",
 ];
 const ENUMS = [

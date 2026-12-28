@@ -46,12 +46,14 @@ Fetch these resources for detailed schema information:
 | \`insights-reference://meta\` | Metrics, breakdowns, date presets |
 | \`targeting-reference://meta\` | Targeting spec structure |
 
-## Tool Categories (29 tools)
+## Tool Categories (31 tools)
 
 ### Read Operations
 - \`meta_list_ad_accounts\` — Discover accessible accounts
 - \`meta_list_entities\` — List entities with filters
 - \`meta_get_entity\` — Get single entity
+- \`meta_list_pixels\` — Pixels of an account and when each last fired
+- \`meta_list_activities\` — Account change history
 - \`meta_list_budget_schedules\` — Budget schedules of a campaign
 
 ### Write Operations

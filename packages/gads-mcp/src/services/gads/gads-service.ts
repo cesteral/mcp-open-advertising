@@ -13,7 +13,11 @@ import {
   type GAdsEntityType,
   type MutateOp,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
-import { buildListQuery, buildGetByIdQuery } from "../../mcp-server/tools/utils/gaql-helpers.js";
+import {
+  buildListQuery,
+  buildGetByIdQuery,
+  buildCampaignDuplicateQuery,
+} from "../../mcp-server/tools/utils/gaql-helpers.js";
 import {
   CAMPAIGN_BIDDING_SELECT_FIELDS,
   CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
@@ -206,6 +210,41 @@ export class GAdsService {
     private readonly rateLimiter: RateLimiter,
     private readonly httpClient: GAdsHttpClient
   ) {}
+
+  /** Customer time zone reads, one per customer per session. */
+  private readonly customerTimeZones = new Map<string, Promise<string>>();
+
+  /**
+   * The customer account's IANA time zone, the one reporting dates are
+   * evaluated in. Read once per customer and kept for the session; a failed
+   * read is not kept.
+   *
+   * basis: `customer.time_zone` ("Immutable. The local timezone ID of the
+   * customer."), Google Ads API v26 Discovery document, `Resources__Customer`.
+   */
+  getCustomerTimeZone(customerId: string, context?: RequestContext): Promise<string> {
+    const cached = this.customerTimeZones.get(customerId);
+    if (cached) return cached;
+    const pending = this.gaqlSearch(
+      customerId,
+      "SELECT customer.time_zone FROM customer",
+      1,
+      undefined,
+      context
+    ).then(({ results }) => {
+      const zone = (results[0] as Record<string, any> | undefined)?.customer?.timeZone;
+      if (typeof zone !== "string" || zone.length === 0) {
+        throw new McpError(
+          JsonRpcErrorCode.InternalError,
+          `Google Ads returned no time_zone for customer ${customerId}`
+        );
+      }
+      return zone;
+    });
+    this.customerTimeZones.set(customerId, pending);
+    pending.catch(() => this.customerTimeZones.delete(customerId));
+    return pending;
+  }
 
   /** Customer currency reads, one per customer per session. */
   private readonly customerCurrencies = new Map<string, Promise<string>>();
@@ -410,17 +449,18 @@ export class GAdsService {
   }
 
   /**
-   * Read a campaign for `gads_duplicate_entity`: the default fields plus its
+   * Read a campaign for `gads_duplicate_entity`: the base fields plus its
    * bidding strategy type, portfolio strategy and standard-scheme parameters,
    * and whether its budget is explicitly shared (with what a new budget needs).
-   * Kept separate from `getEntity` so `gads_get_entity` reads are unchanged.
+   * Kept separate from `getEntity`: what that read shows about delivery must
+   * not enter the copy's create body.
    */
   async getCampaignForDuplicate(
     customerId: string,
     entityId: string,
     context?: RequestContext
   ): Promise<GoogleAdsQueryRow> {
-    const query = buildGetByIdQuery("campaign", entityId, [
+    const query = buildCampaignDuplicateQuery(entityId, [
       ...CAMPAIGN_BIDDING_SELECT_FIELDS,
       ...CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
     ]);

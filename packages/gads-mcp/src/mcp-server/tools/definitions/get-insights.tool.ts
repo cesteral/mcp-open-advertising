@@ -55,6 +55,34 @@ const DEFAULT_METRICS = [
   "metrics.average_cpc",
 ];
 
+// The levels above each entity, selected so a row says where it belongs. Each is
+// an "Attributed resource" of the FROM resource in the v26 field reference.
+const PARENT_FIELDS_MAP: Record<string, string[]> = {
+  campaign: [],
+  adGroup: ["campaign.id", "campaign.name"],
+  ad: ["ad_group.id", "ad_group.name", "campaign.id", "campaign.name"],
+  keyword: ["ad_group.id", "ad_group.name", "campaign.id", "campaign.name"],
+};
+
+// The row keys PARENT_FIELDS_MAP adds, as the REST answer names them.
+const PARENT_ROW_KEYS_MAP: Record<string, string[]> = {
+  campaign: [],
+  adGroup: ["campaign"],
+  ad: ["adGroup", "campaign"],
+  keyword: ["adGroup", "campaign"],
+};
+
+// Account facts for `metricContext` and the conversion warning. Read in the same
+// query (`customer` is attributed to all four resources) and removed from rows.
+const CUSTOMER_FIELDS = [
+  "customer.currency_code",
+  "customer.time_zone",
+  "customer.conversion_tracking_setting.conversion_tracking_status",
+];
+
+const NO_CONVERSION_TRACKING_WARNING =
+  "This account does not use conversion tracking, so 0 conversions (and any CPA or ROAS) is not a measured zero.";
+
 const GAQL_RESOURCE_MAP: Record<string, string> = {
   campaign: "campaign",
   adGroup: "ad_group",
@@ -160,27 +188,100 @@ export const GetInsightsOutputSchema = z
 
 type GetInsightsInput = z.infer<typeof GetInsightsInputSchema>;
 type GetInsightsOutput = z.infer<typeof GetInsightsOutputSchema>;
+type DatePreset = (typeof DATE_RANGE_ENUM)[number];
+type DateWindow = { start: string; end: string };
 
-function buildGaqlQuery(input: GetInsightsInput, fetchLimit: number): string {
+/**
+ * The dates a preset covers, with "today" taken in the account's time zone, as
+ * Google evaluates them (LAST_N_DAYS excludes today). THIS_MONTH ends today: no
+ * later day of the month has data. Throws `RangeError` for an unknown zone.
+ *
+ * basis: https://developers.google.com/google-ads/api/docs/query/date-ranges
+ */
+function resolvePresetWindow(preset: DatePreset, timeZone: string, now: Date): DateWindow {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+  const [year, month, day] = [part("year"), part("month"), part("day")];
+  // UTC arithmetic on the calendar date, so no DST shift can move a day.
+  const date = (m: number, d: number) =>
+    new Date(Date.UTC(year, m - 1, d)).toISOString().slice(0, 10);
+  const daysAgo = (n: number) => date(month, day - n);
+
+  switch (preset) {
+    case "TODAY":
+      return { start: daysAgo(0), end: daysAgo(0) };
+    case "YESTERDAY":
+      return { start: daysAgo(1), end: daysAgo(1) };
+    case "LAST_7_DAYS":
+      return { start: daysAgo(7), end: daysAgo(1) };
+    case "LAST_30_DAYS":
+      return { start: daysAgo(30), end: daysAgo(1) };
+    case "THIS_MONTH":
+      return { start: date(month, 1), end: daysAgo(0) };
+    case "LAST_MONTH":
+      return { start: date(month - 1, 1), end: date(month, 0) };
+    case "LAST_90_DAYS":
+      return { start: daysAgo(90), end: daysAgo(1) };
+  }
+}
+
+/**
+ * GAQL has no LAST_90_DAYS literal, so that preset is sent as explicit dates,
+ * which needs the account's time zone first. Never guesses one.
+ */
+async function resolveLast90Days(
+  gadsService: ReturnType<typeof resolveSessionServices>["gadsService"],
+  customerId: string,
+  context: RequestContext
+): Promise<DateWindow & { timeZone: string }> {
+  try {
+    const timeZone = await gadsService.getCustomerTimeZone(customerId, context);
+    return { ...resolvePresetWindow("LAST_90_DAYS", timeZone, new Date()), timeZone };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new McpError(
+      error instanceof McpError ? error.code : JsonRpcErrorCode.InternalError,
+      `Cannot resolve LAST_90_DAYS without the account's time zone (${reason}). Pass startDate and endDate instead.`,
+      error instanceof McpError ? error.data : undefined,
+      { cause: error }
+    );
+  }
+}
+
+function metricFieldsFor(input: GetInsightsInput): string[] {
+  if (!input.metrics || input.metrics.length === 0) return DEFAULT_METRICS;
+  return input.metrics.map((m) => {
+    if (!METRIC_NAME_PATTERN.test(m)) {
+      throw new McpError(JsonRpcErrorCode.InvalidParams, `Invalid metric name: ${m}`);
+    }
+    return m.startsWith("metrics.") ? m : `metrics.${m}`;
+  });
+}
+
+/** `window`, when given, replaces the preset with explicit dates. */
+function buildGaqlQuery(input: GetInsightsInput, fetchLimit: number, window?: DateWindow): string {
   const resource = GAQL_RESOURCE_MAP[input.entityType];
   const idField = ENTITY_ID_FIELD_MAP[input.entityType];
   const nameField = ENTITY_NAME_FIELD_MAP[input.entityType];
 
-  const metricFields =
-    input.metrics && input.metrics.length > 0
-      ? input.metrics.map((m) => {
-          if (!METRIC_NAME_PATTERN.test(m)) {
-            throw new McpError(JsonRpcErrorCode.InvalidParams, `Invalid metric name: ${m}`);
-          }
-          return m.startsWith("metrics.") ? m : `metrics.${m}`;
-        })
-      : DEFAULT_METRICS;
-
-  const selectFields = [idField, nameField, ...metricFields].join(", ");
+  const selectFields = [
+    idField,
+    nameField,
+    ...PARENT_FIELDS_MAP[input.entityType]!,
+    ...metricFieldsFor(input),
+    ...CUSTOMER_FIELDS,
+  ].join(", ");
 
   const whereClauses: string[] = [];
 
-  if (input.dateRange) {
+  if (window) {
+    whereClauses.push(`segments.date BETWEEN '${window.start}' AND '${window.end}'`);
+  } else if (input.dateRange) {
     whereClauses.push(`segments.date DURING ${input.dateRange}`);
   } else if (input.startDate && input.endDate) {
     whereClauses.push(`segments.date BETWEEN '${input.startDate}' AND '${input.endDate}'`);
@@ -206,7 +307,15 @@ export async function getInsightsLogic(
   const { gadsService } = resolveSessionServices(sdkContext);
   const fetchLimit = getReportViewFetchLimit(input);
 
-  const query = buildGaqlQuery(input, fetchLimit);
+  // Rejects a bad metric name before anything is read.
+  const metricFields = metricFieldsFor(input);
+  const last90 =
+    input.dateRange === "LAST_90_DAYS"
+      ? await resolveLast90Days(gadsService, input.customerId, context)
+      : undefined;
+  const requestedAt = new Date();
+
+  const query = buildGaqlQuery(input, fetchLimit, last90);
 
   const result = await gadsService.gaqlSearch(
     input.customerId,
@@ -216,10 +325,54 @@ export async function getInsightsLogic(
     context
   );
 
-  let results = result.results as unknown as Record<string, any>[];
+  const rawRows = result.results as unknown as Record<string, any>[];
+  // One account per query, so any row's `customer` speaks for all of them.
+  const customer = rawRows.find((row) => row.customer)?.customer;
+  let results: Record<string, any>[] = rawRows.map(({ customer: _customer, ...row }) => row);
+
+  // Parents are context, not metrics: aggregation would turn each into a 0
+  // column, so they take part only when the caller groups by them.
+  const aggregateBy = input.aggregateBy;
+  if (aggregateBy?.length) {
+    const ungrouped = PARENT_ROW_KEYS_MAP[input.entityType]!.filter(
+      (key) => !aggregateBy.includes(key)
+    );
+    for (const row of results) {
+      for (const key of ungrouped) delete row[key];
+    }
+  }
 
   if (input.includeComputedMetrics) {
     results = results.map(addComputedMetrics);
+  }
+
+  const timeZone: string | undefined = customer?.timeZone ?? last90?.timeZone;
+
+  let window: { start?: string; end?: string } = {
+    start: input.startDate,
+    end: input.endDate,
+  };
+  if (last90) {
+    window = last90;
+  } else if (input.dateRange && timeZone) {
+    try {
+      window = resolvePresetWindow(input.dateRange, timeZone, requestedAt);
+    } catch {
+      // A zone this runtime does not know: the window stays unknown.
+    }
+  }
+
+  const warnings: string[] = [];
+  if (
+    customer?.conversionTrackingSetting?.conversionTrackingStatus === "NOT_CONVERSION_TRACKED" &&
+    metricFields.some((field) => field.includes("conversion"))
+  ) {
+    warnings.push(NO_CONVERSION_TRACKING_WARNING);
+  }
+  if (result.nextPageToken) {
+    warnings.push(
+      "More rows are available. Use gads_gaql_search with the returned page token to continue."
+    );
   }
 
   const dateRangeLabel = input.dateRange || `${input.startDate} to ${input.endDate}`;
@@ -229,17 +382,13 @@ export async function getInsightsLogic(
       rows: results,
       totalRows: results.length + (result.nextPageToken ? 1 : 0),
       input,
-      // `input.dateRange` is an unresolved preset string, so the concrete
-      // window is only known when the caller supplied both dates.
       metricContext: buildMetricContext({
         source: "google_ads",
-        dateRange: { start: input.startDate, end: input.endDate },
+        currency: customer?.currencyCode,
+        timezone: timeZone,
+        dateRange: window,
       }),
-      warnings: result.nextPageToken
-        ? [
-            "More rows are available. Use gads_gaql_search with the returned page token to continue.",
-          ]
-        : [],
+      warnings,
     }),
     totalResults: results.length,
     dateRange: dateRangeLabel,

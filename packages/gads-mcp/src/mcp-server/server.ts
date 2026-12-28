@@ -20,6 +20,7 @@ export const gadsWorkflowIdByToolName: Record<string, string> = {
   // Read tools
   gads_gaql_search: "mcp.execute.gads_entity_read",
   gads_list_accounts: "mcp.execute.gads_entity_read",
+  gads_list_change_events: "mcp.execute.gads_entity_read",
   gads_get_entity: "mcp.execute.gads_entity_read",
   gads_list_entities: "mcp.execute.gads_entity_read",
   gads_get_insights: "mcp.execute.gads_entity_read",

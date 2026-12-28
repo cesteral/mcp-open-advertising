@@ -5,19 +5,18 @@ import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { computeMetaRowMetrics } from "../utils/computed-metrics.js";
 import {
+  buildMetaInsightsMetricContext,
   createMetaInsightsView,
   fetchInsightPages,
   formatInsightsCursorHint,
   formatMetaInsightsView,
   getMetaInsightsFetchLimit,
+  metaAccountCurrencyRequest,
+  metaMissingActionsWarnings,
 } from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
-import {
-  ReportViewInputSchema,
-  ReportViewOutputSchema,
-  buildMetricContext,
-} from "@cesteral/shared";
+import { ReportViewInputSchema, ReportViewOutputSchema } from "@cesteral/shared";
 
 const TOOL_NAME = "meta_get_insights_breakdowns";
 const TOOL_TITLE = "Get Meta Ads Insights with Breakdowns";
@@ -95,6 +94,7 @@ export async function getInsightsBreakdownsLogic(
 
   // Meta's /insights edge gives no total count. Following the cursor to count
   // it costs a Graph call per page, so it happens only when asked.
+  const currencyRequest = metaAccountCurrencyRequest(input);
   const result = await fetchInsightPages(
     (page) =>
       metaInsightsService.getInsightsBreakdowns(
@@ -102,6 +102,7 @@ export async function getInsightsBreakdownsLogic(
         {
           breakdowns: input.breakdowns,
           fields: input.fields,
+          extraFields: currencyRequest.extraFields,
           datePreset: input.datePreset,
           timeRange: input.timeRange,
           timeIncrement: input.timeIncrement,
@@ -119,7 +120,8 @@ export async function getInsightsBreakdownsLogic(
     }
   );
 
-  let rows = result.data as Record<string, unknown>[];
+  const fetched = result.data as Record<string, unknown>[];
+  let rows = currencyRequest.strip(fetched);
   if (input.includeComputedMetrics) {
     rows = rows.map((row) => ({ ...row, computedMetrics: computeMetaRowMetrics(row) }));
   }
@@ -132,16 +134,19 @@ export async function getInsightsBreakdownsLogic(
       exactCountHint: input.countAllRows
         ? "Narrow the date range or breakdowns to get an exact count."
         : "Set countAllRows to page through and count every row.",
-      // `datePreset` is NOT resolved here — Meta expands it server-side, so the
-      // concrete window is unknown to us and the field stays absent. The
-      // attribution window is only known when the caller named one; otherwise
-      // Meta applies an account default we cannot see.
-      metricContext: buildMetricContext({
-        source: "meta_ads",
-        dateRange: { start: input.timeRange?.since, end: input.timeRange?.until },
-        attributionWindow: input.actionAttributionWindows?.length
-          ? input.actionAttributionWindows.join(",")
-          : undefined,
+      metricContext: buildMetaInsightsMetricContext({
+        rows: fetched,
+        nextCursor: result.nextCursor,
+        datePreset: input.datePreset,
+        timeRange: input.timeRange,
+        timeIncrement: input.timeIncrement,
+        actionAttributionWindows: input.actionAttributionWindows,
+      }),
+      dataWarnings: metaMissingActionsWarnings({
+        rows,
+        fields: input.fields,
+        after: input.after,
+        nextCursor: result.nextCursor,
       }),
     }),
     nextCursor: result.nextCursor,

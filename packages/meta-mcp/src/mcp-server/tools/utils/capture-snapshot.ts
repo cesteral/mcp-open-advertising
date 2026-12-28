@@ -93,6 +93,11 @@ function offsetOf(offset: 1 | 100, codes: string): Array<[string, 1 | 100]> {
   return codes.split(" ").map((code) => [code, offset]);
 }
 
+/** Meta's units to one of `currency`, or `undefined` for a code its table does not list. */
+export function metaCurrencyOffset(currency: string): 1 | 100 | undefined {
+  return META_CURRENCY_OFFSETS.get(currency);
+}
+
 /**
  * A Meta budget integer → canonical money. The number is never rescaled. It is
  * labelled with the account's currency only where Meta lists the currency and

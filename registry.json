@@ -513,7 +513,8 @@
         "gads_upload_image",
         "gads_upload_video",
         "gads_search_tools",
-        "gads_attach_creative"
+        "gads_attach_creative",
+        "gads_list_change_events"
       ],
       "resources": [
         "entity-hierarchy://gads",
@@ -671,6 +672,8 @@
         "meta_submit_report",
         "meta_search_tools",
         "meta_attach_creative",
+        "meta_list_activities",
+        "meta_list_pixels",
         "meta_list_budget_schedules"
       ],
       "resources": [

@@ -44,12 +44,23 @@ export type { MetaCampaign, MetaAdSet, MetaAd, MetaAdCreative, MetaCustomAudienc
 export const META_READ_TOKENS = 1;
 export const META_WRITE_TOKENS = 3;
 
+/** How long list calls go without rereading a currency that could not be read. */
+export const META_LIST_CURRENCY_RETRY_MS = 5 * 60 * 1000;
+
 interface MetaEntityMap {
   campaign: MetaCampaign;
   adSet: MetaAdSet;
   ad: MetaAd;
   adCreative: MetaAdCreative;
   customAudience: MetaCustomAudience;
+}
+
+/** One page of an ad account edge. */
+export interface AccountEdgePage {
+  rows: Record<string, unknown>[];
+  nextCursor?: string;
+  /** Meta linked a next page but gave no cursor to ask for it. */
+  moreWithoutCursor: boolean;
 }
 
 /**
@@ -61,6 +72,7 @@ interface MetaEntityMap {
  */
 export class MetaService {
   private readonly currencies = new CurrencyCache();
+  private readonly listCurrencyFailedAt = new Map<string, number>();
 
   constructor(
     private readonly rateLimiter: RateLimiter,
@@ -330,6 +342,29 @@ export class MetaService {
   }
 
   /**
+   * The account currency for labelling a list, `undefined` when it cannot be
+   * read. A failure is remembered for a while, so that paging through a list
+   * does not repeat the read and its retries each time; not for the whole
+   * session, so that a passing error does not outlast it. Governed snapshots
+   * use `getAccountCurrency`, which forgets a failure at once.
+   */
+  async getListCurrency(accountId: string, context?: RequestContext): Promise<string | undefined> {
+    const actId = normalizeMetaAdAccountId(accountId);
+    const failedAt = this.listCurrencyFailedAt.get(actId);
+    if (failedAt !== undefined && Date.now() - failedAt < META_LIST_CURRENCY_RETRY_MS) {
+      return undefined;
+    }
+    try {
+      const currency = await this.getAccountCurrency(actId, context);
+      this.listCurrencyFailedAt.delete(actId);
+      return currency;
+    } catch {
+      this.listCurrencyFailedAt.set(actId, Date.now());
+      return undefined;
+    }
+  }
+
+  /**
    * List ad accounts accessible to the authenticated user.
    */
   async listAdAccounts(
@@ -348,6 +383,9 @@ export class MetaService {
       "timezone_name",
       "amount_spent",
       "balance",
+      "spend_cap",
+      "disable_reason",
+      "timezone_offset_hours_utc",
     ];
 
     const params: Record<string, string> = {
@@ -535,5 +573,65 @@ export class MetaService {
   ): Promise<unknown> {
     await consumeMetaAccountQuota(this.rateLimiter, this.httpClient, adAccountId, META_READ_TOKENS);
     return this.httpClient.get(`/${videoId}`, { fields: "status" }, context);
+  }
+
+  // ─── Pixels and account activity ───────────────────────────────
+
+  /** `GET /act_{id}/adspixels`: the pixels of an ad account. */
+  async listPixels(
+    adAccountId: string,
+    fields: readonly string[],
+    limit?: number,
+    after?: string,
+    context?: RequestContext
+  ): Promise<AccountEdgePage> {
+    return this.listAccountEdge(
+      adAccountId,
+      "adspixels",
+      { fields: fields.join(","), ...(limit && { limit: String(limit) }), ...(after && { after }) },
+      context
+    );
+  }
+
+  /** `GET /act_{id}/activities`: the ad account's change history. */
+  async listActivities(
+    adAccountId: string,
+    params: Record<string, string>,
+    context?: RequestContext
+  ): Promise<AccountEdgePage> {
+    return this.listAccountEdge(adAccountId, "activities", params, context);
+  }
+
+  private async listAccountEdge(
+    adAccountId: string,
+    edge: string,
+    params: Record<string, string>,
+    context?: RequestContext
+  ): Promise<AccountEdgePage> {
+    await consumeMetaAccountQuota(this.rateLimiter, this.httpClient, adAccountId, META_READ_TOKENS);
+
+    const result = (await this.httpClient.get(
+      `/${normalizeMetaAdAccountId(adAccountId)}/${edge}`,
+      params,
+      context
+    )) as Record<string, unknown>;
+
+    // A reply with no list is not an empty list.
+    const data = result?.data;
+    if (!Array.isArray(data)) {
+      throw new McpError(
+        JsonRpcErrorCode.InternalError,
+        `Meta's ${edge} response carried no data array`
+      );
+    }
+    const nextCursor = nextPageCursor(result.paging);
+    const next = (result.paging as { next?: unknown } | null | undefined)?.next;
+    return {
+      rows: data.map((row) =>
+        row && typeof row === "object" ? (row as Record<string, unknown>) : {}
+      ),
+      nextCursor,
+      moreWithoutCursor: !nextCursor && typeof next === "string" && next.length > 0,
+    };
   }
 }

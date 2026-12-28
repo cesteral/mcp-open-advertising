@@ -28,7 +28,7 @@ Management and reporting server for Google Ads. Provides CRUD on Google Ads camp
 
 ## MCP Tools
 
-20 tools.
+21 tools.
 
 ### Read Tools
 
@@ -87,19 +87,39 @@ Get performance insights for Google Ads entities using preset parameters. Conven
 - `includeComputedMetrics` (boolean, optional): Add derived CPA, ROAS, CPM (default false)
 - `mode`, `columns`, `offset`, `maxRows` (optional): Bounded report-view params — `mode` is `"summary"` (default) or `"rows"`; `columns` projects to selected columns; `offset` paginates; `maxRows` caps page size (default 10/50; hard cap 200).
 
-#### 6. `gads_get_ad_preview`
+**Returns:**
+
+- Rows with the entity and its parents: ad group rows also carry `campaign` (id, name); ad and keyword rows also `adGroup` and `campaign` (id, name).
+- `metricContext`: the account's `currency` and `timezone` and the resolved `dateRange`. An absent field is unknown (with no rows, currency is absent, and so are the time zone and preset dates except for `LAST_90_DAYS`).
+- A warning when the account does not use conversion tracking and a conversion metric was requested: 0 conversions (and CPA/ROAS) is then not a measured zero.
+
+Presets are evaluated in the account's time zone, and `LAST_N_DAYS` excludes today. GAQL has no `LAST_90_DAYS` literal, so for that preset the tool reads `customer.time_zone` once per session and sends `BETWEEN` dates; if the zone cannot be read it fails and asks for `startDate` / `endDate`.
+
+#### 6. `gads_list_change_events`
+
+Change history of one account (GAQL `change_event`), newest first: time, resource, operation, client type, user email, changed fields, and their old and new values. Google's limits: the last 30 days only, up to 3 minutes delay, and Google Ads Editor changes are not included. `userEmail` is personal data.
+
+**Parameters:**
+
+- `customerId` (string): Google Ads customer ID
+- `startDate`, `endDate` (string, optional): `YYYY-MM-DD` in the account's time zone, both days included. The default is the 7 days ending on `endDate` (fewer near the 30-day limit), and `endDate` defaults to today
+- `campaignId` (string, optional): Only events naming this campaign; shared budget changes may not
+- `resourceTypes` (string[], optional): `ChangeEventResourceType` values
+- `maxResults` (number, optional): Default 50, max 10000; `limitReached` says there may be more
+
+#### 7. `gads_get_ad_preview`
 
 Preview information for an ad (type, final URLs, resource name).
 
 **Parameters:** `customerId`, `adId`
 
-#### 7. `gads_get_pacing_status`
+#### 8. `gads_get_pacing_status`
 
 Client-side pacing calculation from budget, spend and flight dates you supply (no API call).
 
 ### Write Tools
 
-#### 8. `gads_create_entity`
+#### 9. `gads_create_entity`
 
 Create a new Google Ads entity via the :mutate API.
 
@@ -109,7 +129,7 @@ Create a new Google Ads entity via the :mutate API.
 - `customerId` (string): Google Ads customer ID
 - `data` (object): Entity data fields
 
-#### 9. `gads_update_entity`
+#### 10. `gads_update_entity`
 
 Update an existing entity with updateMask discipline.
 
@@ -121,7 +141,7 @@ Update an existing entity with updateMask discipline.
 - `data` (object): Fields to update
 - `updateMask` (string): Comma-separated list of fields to update
 
-#### 10. `gads_remove_entity`
+#### 11. `gads_remove_entity`
 
 Remove an entity via the :mutate API (sets status to REMOVED).
 
@@ -131,7 +151,7 @@ Remove an entity via the :mutate API (sets status to REMOVED).
 - `customerId` (string): Google Ads customer ID
 - `entityId` (string): The entity ID
 
-#### 11. `gads_bulk_mutate`
+#### 12. `gads_bulk_mutate`
 
 Execute multiple create/update/remove operations in a single API call.
 
@@ -142,7 +162,7 @@ Execute multiple create/update/remove operations in a single API call.
 - `operations` (array): Array of mutate operation objects
 - `partialFailure` (boolean, optional): Allow partial success (default: false)
 
-#### 12. `gads_bulk_update_status`
+#### 13. `gads_bulk_update_status`
 
 Batch update statuses for multiple entities.
 
@@ -153,7 +173,7 @@ Batch update statuses for multiple entities.
 - `entityIds` (string[]): Entity IDs to update (max 100)
 - `status` (string): `ENABLED`, `PAUSED`, or `REMOVED`
 
-#### 13. `gads_adjust_bids`
+#### 14. `gads_adjust_bids`
 
 Batch adjust ad group bids with safe read-modify-write pattern.
 
@@ -163,31 +183,31 @@ Batch adjust ad group bids with safe read-modify-write pattern.
 - `adjustments` (array): Array of bid adjustments (max 50), each with `adGroupId` and optional `cpcBidMicros`/`cpmBidMicros`
 - `reason` (string, optional): Reason for the bid adjustment (for audit trail)
 
-#### 14. `gads_bulk_create_entities`
+#### 15. `gads_bulk_create_entities`
 
 Create up to 50 entities of one type in a single API call.
 
 **Parameters:** `entityType`, `customerId`, `items` (array)
 
-#### 15. `gads_duplicate_entity`
+#### 16. `gads_duplicate_entity`
 
 Copy a campaign (GAQL read + create; there is no native copy). The copy is always created `PAUSED`; adjustments the copy needed are listed in `copyAdjustments`.
 
 **Parameters:** `entityType` (`campaign`), `customerId`, `entityId`, `options` (optional overrides such as a new name or `endDateTime`)
 
-#### 16. `gads_upload_image`
+#### 17. `gads_upload_image`
 
 Create an image asset from a public URL or a media-library asset.
 
 **Parameters:** `customerId`, `name`, and exactly one of `mediaUrl` or `asset` (a media-library asset reference whose bytes are fetched only on a real execute; see [creative asset resolution](../../docs/architecture/creative-asset-resolution.md))
 
-#### 17. `gads_upload_video`
+#### 18. `gads_upload_video`
 
 Create a video asset from a YouTube video ID.
 
 **Parameters:** `customerId`, `name`, `youtubeVideoId`
 
-#### 18. `gads_attach_creative`
+#### 19. `gads_attach_creative`
 
 Create one `PAUSED` image ad in an ad group from an image asset uploaded with `gads_upload_image`. The image must be one of Google's [uploaded display ad sizes](https://support.google.com/google-ads/answer/1722096) (e.g. 300x250); `dry_run` asks Google with `validateOnly: true`, so a wrong size shows up there.
 
@@ -197,7 +217,7 @@ Every write tool also takes `dry_run` (default `false`).
 
 ### Validate Tools
 
-#### 19. `gads_validate_entity`
+#### 20. `gads_validate_entity`
 
 Dry-run validate an entity payload via the Google Ads API with `validateOnly: true`.
 
@@ -212,7 +232,7 @@ Dry-run validate an entity payload via the Google Ads API with `validateOnly: tr
 
 ### Discovery
 
-#### 20. `gads_search_tools`
+#### 21. `gads_search_tools`
 
 Search this server's tools by keyword (`query`).
 
