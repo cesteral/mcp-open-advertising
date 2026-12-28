@@ -13,7 +13,11 @@ import {
   type GAdsEntityType,
   type MutateOp,
 } from "../../mcp-server/tools/utils/entity-mapping.js";
-import { buildListQuery, buildGetByIdQuery } from "../../mcp-server/tools/utils/gaql-helpers.js";
+import {
+  buildListQuery,
+  buildGetByIdQuery,
+  buildCampaignDuplicateQuery,
+} from "../../mcp-server/tools/utils/gaql-helpers.js";
 import {
   CAMPAIGN_BIDDING_SELECT_FIELDS,
   CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
@@ -410,17 +414,18 @@ export class GAdsService {
   }
 
   /**
-   * Read a campaign for `gads_duplicate_entity`: the default fields plus its
+   * Read a campaign for `gads_duplicate_entity`: the base fields plus its
    * bidding strategy type, portfolio strategy and standard-scheme parameters,
    * and whether its budget is explicitly shared (with what a new budget needs).
-   * Kept separate from `getEntity` so `gads_get_entity` reads are unchanged.
+   * Kept separate from `getEntity`: what that read shows about delivery must
+   * not enter the copy's create body.
    */
   async getCampaignForDuplicate(
     customerId: string,
     entityId: string,
     context?: RequestContext
   ): Promise<GoogleAdsQueryRow> {
-    const query = buildGetByIdQuery("campaign", entityId, [
+    const query = buildCampaignDuplicateQuery(entityId, [
       ...CAMPAIGN_BIDDING_SELECT_FIELDS,
       ...CAMPAIGN_DUPLICATE_BUDGET_SELECT_FIELDS,
     ]);

@@ -146,6 +146,26 @@ WHERE segments.date DURING LAST_7_DAYS
   AND campaign.status = 'ENABLED'
 \`\`\`
 
+### Campaigns That Use One Budget
+\`\`\`
+SELECT campaign.id, campaign.name, campaign.status,
+       campaign_budget.name, campaign_budget.explicitly_shared,
+       campaign_budget.reference_count
+FROM campaign
+WHERE campaign.campaign_budget = 'customers/1234567890/campaignBudgets/123456789'
+  AND campaign.status != 'REMOVED'
+\`\`\`
+
+### Why a Campaign Is Not Serving
+\`status\` is what was configured. \`primary_status\` says whether it serves, and
+\`primary_status_reasons\` why not.
+\`\`\`
+SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status,
+       campaign.primary_status, campaign.primary_status_reasons
+FROM campaign
+WHERE campaign.id = 123456789
+\`\`\`
+
 ## Important Notes
 
 - **Micros**: All monetary values are in micros. Divide by 1,000,000 for display currency.

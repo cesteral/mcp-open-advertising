@@ -224,6 +224,9 @@ export function buildGAdsDuplicateCopy(
     "status",
     // Output only.
     "biddingStrategyType",
+    "primaryStatus",
+    "primaryStatusReasons",
+    "servingStatus",
     // Re-derived by copyBidding / copyDates.
     "biddingStrategy",
     "startDateTime",
