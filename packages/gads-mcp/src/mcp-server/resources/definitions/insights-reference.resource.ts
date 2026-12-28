@@ -65,10 +65,18 @@ Where \`cost = cost_micros / 1,000,000\`.
 - \`LAST_MONTH\` — Previous calendar month
 - \`LAST_90_DAYS\` — Past 90 days
 
+Every preset is evaluated in the account's time zone, and \`LAST_N_DAYS\` excludes today. GAQL has no \`LAST_90_DAYS\` literal (do not write \`DURING LAST_90_DAYS\` in \`gads_gaql_search\`): this tool reads the account's time zone and sends explicit \`BETWEEN\` dates. If the zone cannot be read it fails; pass \`startDate\` and \`endDate\` instead.
+
 ### Custom Ranges
 Provide \`startDate\` and \`endDate\` in YYYY-MM-DD format instead of \`dateRange\`.
 
 Example: \`startDate: "2026-01-01", endDate: "2026-03-31"\`
+
+## Result context
+
+- Ad group rows also carry \`campaign\` (id, name); ad and keyword rows also \`adGroup\` and \`campaign\` (id, name)
+- \`metricContext\` gives the account's \`currency\` and \`timezone\` and the resolved \`dateRange\`. A field that is absent is unknown; with no rows, currency is absent, and so are the time zone and preset dates (except for \`LAST_90_DAYS\`)
+- If the account does not use conversion tracking and a conversion metric was requested, a warning says that 0 conversions (and CPA/ROAS) is not a measured zero
 
 ## Default Metrics
 
