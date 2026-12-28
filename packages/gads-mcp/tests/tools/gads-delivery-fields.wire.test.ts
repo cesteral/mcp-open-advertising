@@ -27,6 +27,7 @@ import {
   duplicateEntityLogic,
   DuplicateEntityInputSchema,
 } from "../../src/mcp-server/tools/definitions/duplicate-entity.tool.js";
+import { buildListQuery } from "../../src/mcp-server/tools/utils/gaql-helpers.js";
 import { buildGAdsDuplicateCopy } from "../../src/mcp-server/tools/utils/duplicate-copy.js";
 import { gaqlReferenceResource } from "../../src/mcp-server/resources/definitions/gaql-reference.resource.js";
 import {
@@ -47,7 +48,7 @@ const END = "PARAMETERS omit_unselected_resource_names=true";
 
 const SELECT = {
   campaign:
-    "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.start_date_time, campaign.end_date_time, campaign.contains_eu_political_advertising, campaign.campaign_budget, campaign.resource_name, campaign_budget.amount_micros, campaign_budget.period, campaign_budget.total_amount_micros, campaign.primary_status, campaign.primary_status_reasons, campaign.serving_status, campaign.bidding_strategy_type, campaign_budget.id, campaign_budget.name, campaign_budget.explicitly_shared, campaign_budget.reference_count, campaign_budget.delivery_method FROM campaign",
+    "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.start_date_time, campaign.end_date_time, campaign.contains_eu_political_advertising, campaign.campaign_budget, campaign.resource_name, campaign_budget.amount_micros, campaign_budget.period, campaign_budget.total_amount_micros, campaign.primary_status, campaign.primary_status_reasons, campaign.bidding_strategy_type, campaign_budget.id, campaign_budget.name, campaign_budget.explicitly_shared, campaign_budget.reference_count, campaign_budget.delivery_method FROM campaign",
   adGroup:
     "SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.type, ad_group.campaign, ad_group.cpc_bid_micros, ad_group.cpm_bid_micros, ad_group.resource_name, ad_group.primary_status, ad_group.primary_status_reasons, campaign.id, campaign.name, campaign.status FROM ad_group",
   ad: "SELECT ad_group_ad.ad.id, ad_group_ad.ad.name, ad_group_ad.ad.type, ad_group_ad.status, ad_group_ad.ad_group, ad_group_ad.ad.final_urls, ad_group_ad.resource_name, ad_group_ad.primary_status, ad_group_ad.primary_status_reasons, ad_group_ad.policy_summary.approval_status, ad_group_ad.policy_summary.review_status, ad_group.id, ad_group.name, campaign.id, campaign.name FROM ad_group_ad",
@@ -95,7 +96,6 @@ const campaign = {
   campaignBudget: `customers/${CID}/campaignBudgets/444`,
   primaryStatus: "LIMITED",
   primaryStatusReasons: ["BUDGET_CONSTRAINED"],
-  servingStatus: "SERVING",
   biddingStrategyType: "MANUAL_CPC",
   manualCpc: {},
 };
@@ -352,10 +352,24 @@ describe("gads_duplicate_entity is unaffected", () => {
   });
 
   it("drops the output-only fields even from a row that carries them", () => {
-    const { payload } = buildGAdsDuplicateCopy("campaign", { campaign });
+    const { payload } = buildGAdsDuplicateCopy("campaign", {
+      campaign: { ...campaign, servingStatus: "SERVING" },
+    });
     for (const key of ["primaryStatus", "primaryStatusReasons", "servingStatus"]) {
       expect(payload).not.toHaveProperty(key);
     }
+  });
+});
+
+// basis: a live default read on 2026-12-28, where campaign.serving_status was SERVING on paused and
+// removed campaigns while primary_status was right for each.
+describe("campaign.serving_status", () => {
+  it("is not asked for by a default read or by the not-serving example", () => {
+    expect(buildListQuery("campaign")).not.toContain("serving_status");
+    expect(buildListQuery("campaign")).toContain("campaign.primary_status");
+    const text = gaqlReferenceResource.getContent() as string;
+    expect(text).not.toMatch(/SELECT[^`]*serving_status/);
+    expect(text).toContain("Do not judge delivery by `campaign.serving_status`");
   });
 });
 

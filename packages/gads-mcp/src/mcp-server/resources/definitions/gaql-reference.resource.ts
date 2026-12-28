@@ -158,9 +158,10 @@ WHERE campaign.campaign_budget = 'customers/1234567890/campaignBudgets/123456789
 
 ### Why a Campaign Is Not Serving
 \`status\` is what was configured. \`primary_status\` says whether it serves, and
-\`primary_status_reasons\` why not.
+\`primary_status_reasons\` why not. Do not judge delivery by \`campaign.serving_status\`: it can say
+\`SERVING\` for a paused or removed campaign.
 \`\`\`
-SELECT campaign.id, campaign.name, campaign.status, campaign.serving_status,
+SELECT campaign.id, campaign.name, campaign.status,
        campaign.primary_status, campaign.primary_status_reasons
 FROM campaign
 WHERE campaign.id = 123456789

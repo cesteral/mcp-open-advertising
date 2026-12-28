@@ -89,12 +89,14 @@ const BASE_SELECT_FIELDS: Record<GAdsEntityType, string[]> = {
  * of its FROM resource (https://developers.google.com/google-ads/api/fields/v26/
  * campaign, ad_group, ad_group_ad, ad_group_criterion, campaign_budget). One
  * field GAQL cannot select fails the whole query.
+ *
+ * `campaign.serving_status` is left out on purpose: it says SERVING for paused
+ * and removed campaigns too, so only `primary_status` tells whether one serves.
  */
 const DELIVERY_SELECT_FIELDS: Partial<Record<GAdsEntityType, string[]>> = {
   campaign: [
     "campaign.primary_status",
     "campaign.primary_status_reasons",
-    "campaign.serving_status",
     "campaign.bidding_strategy_type",
     "campaign_budget.id",
     "campaign_budget.name",
