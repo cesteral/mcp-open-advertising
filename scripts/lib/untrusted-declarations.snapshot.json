@@ -500,6 +500,10 @@
       "structuredPaths": [],
       "contentBlocks": []
     },
+    "gads_list_change_events": {
+      "structuredPaths": ["$.changes"],
+      "contentBlocks": [0]
+    },
     "gads_list_entities": {
       "structuredPaths": ["$.entities"],
       "contentBlocks": [0]

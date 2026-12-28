@@ -1547,6 +1547,21 @@
       "totalAmountMicros": null,
       "type": null
     },
+    "Resources__ChangeEvent": {
+      "adGroup": null,
+      "asset": null,
+      "campaign": null,
+      "changeDateTime": null,
+      "changedFields": null,
+      "changeResourceName": null,
+      "changeResourceType": null,
+      "clientType": null,
+      "newResource": "Resources_ChangeEvent_ChangedResource",
+      "oldResource": "Resources_ChangeEvent_ChangedResource",
+      "resourceChangeOperation": null,
+      "resourceName": null,
+      "userEmail": null
+    },
     "Resources__Customer": {
       "autoTaggingEnabled": null,
       "callReportingSetting": "Resources__CallReportingSetting",

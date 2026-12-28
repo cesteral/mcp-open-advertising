@@ -23,7 +23,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 | 0 | 0 | 6 |
 | [dbm-mcp](#dbm-mcp) | 8 | 3 | 5 | 0 | 0 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 15 | 10 | 2 | 0 | 0 | 0 | 2 |
-| [gads-mcp](#gads-mcp) | 20 | 14 | 6 | 0 | 0 | 0 | 0 | 1 |
+| [gads-mcp](#gads-mcp) | 21 | 14 | 6 | 0 | 1 | 0 | 0 | 1 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
 | [meta-mcp](#meta-mcp) | 28 | 10 | 9 | 1 | 8 | 0 | 0 | 7 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 | 0 | 0 | 11 |
@@ -157,6 +157,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `gads_get_insights` | ✅ Live-verified | 2026-12-11 | Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised. | Not run |  |  |
 | `gads_get_pacing_status` | ⚠️ Changed since test | 2026-12-11 | Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash. | Not run |  |  |
 | `gads_list_accounts` | ✅ Live-verified | 2026-12-11 | Accessible customers listed with OAuth user credentials and no developer token. | Not run |  |  |
+| `gads_list_change_events` | Not verified |  |  | Not run |  |  |
 | `gads_list_entities` | ✅ Live-verified | 2026-12-11 | An empty account; keywords after a remove (the removed one is not listed); campaigns filtered by channel type with orderBy. | Not run |  |  |
 | `gads_remove_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account: a campaign copy removed; read back as REMOVED. | Not run |  |  |
 | `gads_search_tools` | ✅ Live-verified | 2026-12-11 | Several queries. Ranking caveat: "pause a campaign" ranks pacing first and misses gads_update_entity (the fleet-wide ranking issue #513). | Not run |  |  |

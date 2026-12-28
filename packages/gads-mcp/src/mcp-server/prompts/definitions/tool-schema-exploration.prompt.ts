@@ -92,13 +92,14 @@ Inspect the output, then iterate with more specific calls.
 
 ---
 
-## Available Tools Summary (20 tools)
+## Available Tools Summary (21 tools)
 
 ### Read Tools
 | Tool | Purpose | Notes |
 |------|---------|-------|
 | \`gads_gaql_search\` | Execute GAQL queries for ad-hoc reporting | Most flexible read tool |
 | \`gads_list_accounts\` | List accessible customer accounts | No arguments needed |
+| \`gads_list_change_events\` | Who changed what | Last 30 days only |
 | \`gads_get_entity\` | Get a single entity by type/ID | Returns full entity |
 | \`gads_list_entities\` | List entities with optional GAQL filters | Supports pagination |
 | \`gads_get_insights\` | Performance insights with preset params | Convenience wrapper |
