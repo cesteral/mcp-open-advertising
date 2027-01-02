@@ -58,6 +58,39 @@ export function getApiVersion(): string {
   return apiVersion;
 }
 
+/**
+ * What an ad group delivers to, where and for what: the settings a person checks before a launch.
+ * Without them a read says when an ad group runs and what it costs, but not which country it
+ * reaches. Names as in TikTok's "Get ad groups" response
+ * (https://business-api.tiktok.com/portal/docs/get-ad-groups/v1.3).
+ */
+const AD_GROUP_DELIVERY_FIELDS = [
+  "campaign_automation_type",
+  "promotion_type",
+  "optimization_goal",
+  "optimization_event",
+  "custom_conversion_id",
+  "pixel_id",
+  "billing_event",
+  "pacing",
+  "dayparting",
+  "frequency",
+  "frequency_schedule",
+  "placement_type",
+  "placements",
+  "location_ids",
+  "zipcode_ids",
+  "languages",
+  "gender",
+  "age_groups",
+  "operating_systems",
+  "audience_ids",
+  "excluded_audience_ids",
+  "interest_category_ids",
+  "interest_keyword_ids",
+  "actions",
+];
+
 function buildEntityConfigs(): Record<TikTokEntityType, TikTokEntityConfig> {
   const v = apiVersion;
   return {
@@ -76,6 +109,11 @@ function buildEntityConfigs(): Record<TikTokEntityType, TikTokEntityConfig> {
         "operation_status",
         "secondary_status",
         "objective_type",
+        "sales_destination",
+        "campaign_automation_type",
+        "is_search_campaign",
+        "special_industries",
+        "budget_optimize_on",
         "budget",
         "budget_mode",
         "create_time",
@@ -107,6 +145,10 @@ function buildEntityConfigs(): Record<TikTokEntityType, TikTokEntityConfig> {
         // tiktok_adjust_bids reads the current bid through getEntity.
         "bid_type",
         "bid_price",
+        "conversion_bid_price",
+        "deep_cpa_bid",
+        "roas_bid",
+        ...AD_GROUP_DELIVERY_FIELDS,
         "create_time",
       ],
       supportsStatusUpdate: true,
@@ -129,9 +171,20 @@ function buildEntityConfigs(): Record<TikTokEntityType, TikTokEntityConfig> {
         "ad_name",
         "operation_status",
         "secondary_status",
+        "campaign_automation_type",
+        "smart_plus_ad_id",
         "creative_type",
+        "ad_format",
         "image_ids",
         "video_id",
+        "tiktok_item_id",
+        "identity_type",
+        "identity_id",
+        "ad_text",
+        "call_to_action",
+        "landing_page_url",
+        "page_id",
+        "deeplink",
         "create_time",
       ],
       supportsStatusUpdate: true,

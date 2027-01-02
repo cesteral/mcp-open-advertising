@@ -30,6 +30,7 @@ import {
   ENTITY_KIND_MAP,
   type TiktokServiceLike,
 } from "./capture-snapshot.js";
+import { smartPlusTypeOf, routedUpdateFieldErrors } from "./smart-plus-mapping.js";
 import { adUpdateShapeErrors } from "../../../services/tiktok/tiktok-service.js";
 import {
   campaignCopyOptionErrors,
@@ -273,6 +274,9 @@ export async function runTiktokUpdateDryRun(
       | Record<string, unknown>
       | undefined;
     if (current && typeof current === "object") {
+      validationErrors.push(
+        ...routedUpdateFieldErrors(smartPlusTypeOf(input.entityType, current), input.data)
+      );
       const currency = await resolveTiktokCurrency(
         service,
         input.entityType,

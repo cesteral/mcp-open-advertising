@@ -98,6 +98,48 @@ describe("default read fields feed the snapshot", () => {
   });
 });
 
+// basis: the response fields of TikTok's "Get campaigns", "Get ad groups" and "Get ads" v1.3 pages
+// (https://business-api.tiktok.com/portal/docs/get-ad-groups/v1.3 and its siblings).
+describe("default read fields say what a launch would deliver", () => {
+  it("a campaign asks who owns the budget and how it is automated", () => {
+    expect(getEntityConfig("campaign").defaultFields).toEqual(
+      expect.arrayContaining([
+        "budget_optimize_on",
+        "campaign_automation_type",
+        "sales_destination",
+      ])
+    );
+  });
+
+  it("an ad group asks for its places, placements, frequency and conversion event", () => {
+    expect(getEntityConfig("adGroup").defaultFields).toEqual(
+      expect.arrayContaining([
+        "location_ids",
+        "zipcode_ids",
+        "placement_type",
+        "placements",
+        "frequency",
+        "frequency_schedule",
+        "optimization_goal",
+        "optimization_event",
+      ])
+    );
+  });
+
+  it("an ad asks for its creative and where it leads", () => {
+    expect(getEntityConfig("ad").defaultFields).toEqual(
+      expect.arrayContaining(["video_id", "image_ids", "tiktok_item_id", "landing_page_url"])
+    );
+  });
+
+  it("names no field twice", () => {
+    for (const type of ["campaign", "adGroup", "ad"] as const) {
+      const fields = getEntityConfig(type).defaultFields;
+      expect(new Set(fields).size).toBe(fields.length);
+    }
+  });
+});
+
 describe("snapshot account, budget mode, schedule and parents", () => {
   const campaign = {
     campaign_id: "c1",

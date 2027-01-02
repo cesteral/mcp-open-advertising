@@ -15,7 +15,8 @@ const TOOL_DESCRIPTION = `List the TikTok advertisers this connection can use.
 When the session carries the TikTok app's credentials (\`X-TikTok-App-Id\` + \`X-TikTok-App-Secret\`,
 or \`TIKTOK_APP_ID\` + \`TIKTOK_APP_SECRET\`), calls \`oauth2/advertiser/get/\` and returns every
 advertiser the token is authorized for (\`advertiser_id\`, \`advertiser_name\`), in one response
-(\`source: "authorized"\`). This runs before an advertiser is chosen.
+(\`source: "authorized"\`). This runs before an advertiser is chosen. In a session bound to one of them,
+that advertiser's row also carries the details below.
 
 Otherwise calls \`advertiser/info/\` for the advertiser the session is bound to
 (\`X-TikTok-Advertiser-Id\` / \`TIKTOK_ADVERTISER_ID\`) and returns its name, status, currency,
@@ -55,7 +56,27 @@ export async function listAdvertisersLogic(
   let result: { list?: unknown[] } | undefined;
   if (canListAuthorizedAdvertisers) {
     source = "authorized";
-    result = await tiktokService.listAuthorizedAdvertisers(context);
+    // oauth2/advertiser/get/ names no currency or time zone. Extra detail, so a failed
+    // read leaves the listing as it is.
+    const [authorized, info] = await Promise.all([
+      tiktokService.listAuthorizedAdvertisers(context),
+      boundAdvertiserId
+        ? tiktokService.listAdvertisers([boundAdvertiserId], context).catch(() => undefined)
+        : undefined,
+    ]);
+    result = authorized;
+    if (boundAdvertiserId) {
+      const isBound = (row: unknown) =>
+        (row as { advertiser_id?: unknown } | null)?.advertiser_id === boundAdvertiserId;
+      const details = info?.list?.find(isBound);
+      if (details) {
+        result = {
+          list: result.list?.map((row) =>
+            isBound(row) ? { ...(details as object), ...(row as object) } : row
+          ),
+        };
+      }
+    }
   } else if (boundAdvertiserId) {
     source = "bound";
     result = await tiktokService.listAdvertisers([boundAdvertiserId], context);

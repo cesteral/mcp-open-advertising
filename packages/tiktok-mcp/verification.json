@@ -69,7 +69,7 @@
       "status": "live-verified",
       "verifiedDefinitionHash": "9e482a70865a4e68a634f9d7f5c89da5fa478a20ae45247d24bf075c70e4070a",
       "verifiedAt": "2026-12-09",
-      "evidence": "Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only."
+      "evidence": "Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only. The fields added on 2027-01-02 have not been read live."
     },
     "tiktok_get_pacing_status": {
       "status": "live-verified",
@@ -98,19 +98,19 @@
       "status": "live-verified",
       "verifiedDefinitionHash": "73d886007c0211958d254959bdbc95f3650b8f0ad841e93510ddb5b8fd7bf2dd",
       "verifiedAt": "2026-12-09",
-      "evidence": "LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added."
+      "evidence": "LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. LOCATION_INFO has not run live."
     },
     "tiktok_list_advertisers": {
       "status": "live-verified",
       "verifiedDefinitionHash": "3e24364ee3cd553a7c3d35763449882f192ca0ede9a094a3236f7bf5802d1c3e",
       "verifiedAt": "2026-12-09",
-      "evidence": "Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them."
+      "evidence": "Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. The bound advertiser's detail beside the authorized list has not run live."
     },
     "tiktok_list_entities": {
       "status": "live-verified",
       "verifiedDefinitionHash": "146f2e9cda181c0e4066e45fa65b9ee4e9c8884a417262f547ad015ad8ff72f7",
       "verifiedAt": "2026-12-09",
-      "evidence": "Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL."
+      "evidence": "Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL. The fields added on 2027-01-02 have not been read live."
     },
     "tiktok_search_targeting": {
       "status": "declared",
@@ -132,7 +132,7 @@
       "status": "live-verified",
       "verifiedDefinitionHash": "50e898c581c5eea9d8590e702dc12c83864727fbdf3ccc00898bb99e7ecf4b4a",
       "verifiedAt": "2026-12-09",
-      "evidence": "On the test advertiser: campaign rename and budget; ad group schedule and budget. Ads not updated."
+      "evidence": "On the test advertiser: campaign rename and budget; ad group schedule and budget. Ads not updated. Sending an Upgraded Smart+ change to /smart_plus/ has not run live."
     },
     "tiktok_update_smart_plus_entity": {
       "status": "declared",

@@ -100,6 +100,10 @@ import {
   SearchTargetingInputSchema,
 } from "../../src/mcp-server/tools/definitions/search-targeting.tool.js";
 import {
+  getTargetingOptionsLogic,
+  GetTargetingOptionsInputSchema,
+} from "../../src/mcp-server/tools/definitions/get-targeting-options.tool.js";
+import {
   getAudienceEstimateLogic,
   GetAudienceEstimateInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-audience-estimate.tool.js";
@@ -619,6 +623,144 @@ describe("tiktok_update_entity with data.operation_status → {entity}/status/up
     expect(out.updated).toBe(true);
     expect(out.dispatchedCapability.operation).toBe("pause");
     expect(remaining()).toBe(LIMIT - 3 * TIKTOK_READ_TOKENS - TIKTOK_WRITE_TOKENS);
+  });
+
+  // basis: business-api.tiktok.com/portal/docs/update-the-operation-statuses-of-upgraded-smart-campaigns/v1.3
+  // — POST smart_plus/campaign/status/update/, [advertiser_id, campaign_ids, operation_status];
+  // yml_files/smart_plus_{adgroup_status,campaign}_update.yml. TikTok's compatibility guide (doc id
+  // 1854112742370306): the legacy get endpoints return these entities, the legacy updates refuse them.
+  it.each([
+    [
+      "campaign",
+      { operation_status: "ENABLE" },
+      "campaign/status/update/",
+      { campaign_ids: ["1800000000000001"], operation_status: "ENABLE" },
+    ],
+    [
+      "adGroup",
+      { operation_status: "DISABLE" },
+      "adgroup/status/update/",
+      { adgroup_ids: ["1800000000000001"], operation_status: "DISABLE" },
+    ],
+    [
+      "campaign",
+      { budget: 200 },
+      "campaign/update/",
+      { campaign_id: "1800000000000001", budget: 200 },
+    ],
+  ])("Upgraded Smart+ %s %o → POST smart_plus/%s", async (entityType, data, path, body) => {
+    routeAdvertiserCurrency();
+    const level = entityType === "campaign" ? "campaign" : "adgroup";
+    stub.route({
+      method: "GET",
+      path: `${V}/${level}/get/`,
+      data: {
+        list: [
+          {
+            [`${level}_id`]: "1800000000000001",
+            campaign_automation_type: "UPGRADED_SMART_PLUS",
+            operation_status: "DISABLE",
+          },
+        ],
+        page_info: { page: 1, page_size: 1, total_number: 1, total_page: 1 },
+      },
+    });
+    // The update answers with the entity; the status update with a list (yml as above).
+    const list = `${level}_list`;
+    const answer = path.includes("status")
+      ? { [list]: [{ [`${level}_id`]: "1800000000000001", status: data.operation_status }] }
+      : { campaign_id: "1800000000000001", budget: 200 };
+    stub.route({ method: "POST", path: `${V}/smart_plus/${path}`, data: answer });
+
+    const out = await updateEntityLogic(
+      UpdateEntityInputSchema.parse({
+        entityType,
+        advertiserId: ADV,
+        entityId: "1800000000000001",
+        data,
+      }),
+      ctx,
+      sdk
+    );
+
+    const req = onlyWrite();
+    expect(req.url).toBe(`${API}/smart_plus/${path}`);
+    expect(req.body).toEqual({ advertiser_id: ADV, ...body });
+    expect(out.updated).toBe(true);
+    expect(out.before?.status.canonical).toBe("paused");
+    expect(out.writeOutcome?.state).toBe("applied");
+  });
+
+  const smartPlusRead = (level: "campaign" | "adgroup" | "ad", id: string) =>
+    stub.route({
+      method: "GET",
+      path: `${V}/${level}/get/`,
+      data: {
+        list: [
+          {
+            [`${level}_id`]: id,
+            campaign_automation_type: "UPGRADED_SMART_PLUS",
+            operation_status: "ENABLE",
+          },
+        ],
+        page_info: { page: 1, page_size: 1, total_number: 1, total_page: 1 },
+      },
+    });
+  const update = (entityType: string, data: Record<string, unknown>, dry_run = false) =>
+    updateEntityLogic(
+      UpdateEntityInputSchema.parse({
+        entityType,
+        advertiserId: ADV,
+        entityId: "1800000000000001",
+        data,
+        dry_run,
+      }),
+      ctx,
+      sdk
+    );
+
+  it("does not report a Smart+ pause that TikTok lists an error for", async () => {
+    routeAdvertiserCurrency();
+    smartPlusRead("campaign", "1800000000000001");
+    // basis: yml_files/smart_plus_campaign_status_update.yml: data.error_list[] {campaign_id, error_message}
+    stub.route({
+      method: "POST",
+      path: `${V}/smart_plus/campaign/status/update/`,
+      data: {
+        campaign_list: [],
+        error_list: [{ campaign_id: "1800000000000001", error_message: "not allowed" }],
+      },
+    });
+    const out = await update("campaign", { operation_status: "DISABLE" });
+    expect(out.updated).toBe(false);
+    expect(out.writeOutcome?.state).toBe("unknown");
+    expect(JSON.stringify(out.writeOutcome)).toContain("not allowed");
+  });
+
+  it.each([
+    ["adGroup", { location_ids: ["2661886"] }, "location_ids"],
+    ["campaign", { budget: 200, budget_mode: "BUDGET_MODE_DAY" }, "budget_mode"],
+  ])("refuses a Smart+ %s update with %o, dry run and real", async (entityType, data, field) => {
+    routeAdvertiserCurrency();
+    smartPlusRead(entityType === "campaign" ? "campaign" : "adgroup", "1800000000000001");
+    const { dryRun } = await update(entityType, data, true);
+    expect(dryRun).toMatchObject({
+      wouldSucceed: false,
+      validationErrors: [{ code: "NOT_A_SMART_PLUS_FIELD", field: `data.${field}` }],
+    });
+    await expect(update(entityType, data)).rejects.toThrow(field);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("keeps a Smart+ ad, and a campaign it could not read, on the legacy endpoint", async () => {
+    smartPlusRead("ad", "1800000000000001");
+    stub.route({ method: "GET", path: `${V}/campaign/get/`, data: { list: [] } });
+    await update("ad", { operation_status: "DISABLE" });
+    await update("campaign", { operation_status: "DISABLE" });
+    expect(writes().map((request) => request.url)).toEqual([
+      `${API}/ad/status/update/`,
+      `${API}/campaign/status/update/`,
+    ]);
   });
 
   it("ad ENABLE → POST ad/status/update/ with ad_ids, no adgroup_id lookup", async () => {
@@ -1292,6 +1434,74 @@ describe("tiktok_search_targeting → POST tool/targeting/search/", () => {
     });
     expect(out.count).toBe(1);
     expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS);
+  });
+});
+
+describe("tiktok_get_targeting_options LOCATION_INFO → POST tool/targeting/info/", () => {
+  const input = (extra: Record<string, unknown> = {}) =>
+    GetTargetingOptionsInputSchema.parse({
+      advertiserId: ADV,
+      optionType: "LOCATION_INFO",
+      locationIds: ["2661886", "9100001"],
+      placements: ["PLACEMENT_TIKTOK"],
+      objectiveType: "TRAFFIC",
+      promotionType: "WEBSITE",
+      ...extra,
+    });
+
+  it("resolves location and zip code ids to the tags that name their country", async () => {
+    const tags = [
+      { name: "Sweden", geo: { geo_id: "2661886", geo_type: "COUNTRY", region_code: "SE" } },
+      { name: "10001", geo: { geo_id: "9100001", geo_type: "ZIP_CODE", region_code: "US" } },
+    ];
+    stub.route({
+      method: "POST",
+      path: `${V}/tool/targeting/info/`,
+      data: { targeting_tag_list: tags },
+    });
+    const out = await getTargetingOptionsLogic(input(), ctx, sdk);
+    const req = onlyWrite();
+    // basis: business-api.tiktok.com/portal/docs/obtain-details-about-location-targeting-tags-by-id/v1.3
+    // and yml_files/tool_targeting_info.yml — POST application/json, required
+    // [advertiser_id, targeting_ids (max 1,000)]; placements and objective_type required when
+    // scene is GEO, promotion_type unless REACH, VIDEO_VIEWS or ENGAGEMENT.
+    expect(req.url).toBe(`${API}/tool/targeting/info/`);
+    expectJsonAuth(req);
+    expect(req.body).toEqual({
+      advertiser_id: ADV,
+      scene: "GEO",
+      targeting_ids: ["2661886", "9100001"],
+      placements: ["PLACEMENT_TIKTOK"],
+      objective_type: "TRAFFIC",
+      promotion_type: "WEBSITE",
+    });
+    expect(out.options.targeting_tag_list).toEqual(tags);
+    expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS);
+  });
+
+  it.each([
+    [{ locationIds: [] }, "locationIds"],
+    [{ placements: undefined }, "placements"],
+    [{ objectiveType: undefined }, "objectiveType"],
+    [{ promotionType: undefined }, "promotionType"],
+    [{ locationIds: Array.from({ length: 1001 }, (_, i) => String(i + 1)) }, "at most 1000"],
+  ])("refuses %o before any request", async (extra, named) => {
+    await expect(getTargetingOptionsLogic(input(extra), ctx, sdk)).rejects.toThrow(named);
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  it("needs no promotion type for a reach campaign", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/tool/targeting/info/`,
+      data: { targeting_tag_list: [] },
+    });
+    await getTargetingOptionsLogic(
+      input({ objectiveType: "REACH", promotionType: undefined }),
+      ctx,
+      sdk
+    );
+    expect(onlyWrite().body).not.toHaveProperty("promotion_type");
   });
 });
 

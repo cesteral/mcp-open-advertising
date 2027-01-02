@@ -164,10 +164,29 @@ describe("tiktok_list_advertisers", () => {
     ]);
   });
 
-  it("a bound session with the app's credentials still lists the whole grant", async () => {
-    const result = await call(openSession(TEST_ADVERTISER_ID, APP));
-    expect(stub.requests.map((r) => r.path)).toEqual([LIST_PATH]);
-    expect(result.source).toBe("authorized");
+  describe("a bound session with the app's credentials", () => {
+    const GRANT = [
+      { advertiser_id: TEST_ADVERTISER_ID, advertiser_name: "Bound" },
+      { advertiser_id: "7000000000000000002", advertiser_name: "Brand B" },
+    ];
+
+    it("lists the whole grant, its own advertiser with currency and time zone", async () => {
+      stub.route({ method: "GET", path: LIST_PATH, data: { list: GRANT } });
+      const result = await call(openSession(TEST_ADVERTISER_ID, APP));
+      expect(stub.requests.map((r) => r.path)).toEqual([LIST_PATH, INFO_PATH]);
+      expect(result.source).toBe("authorized");
+      expect(result.advertisers).toEqual([
+        { ...GRANT[0], name: "Bound", currency: "EUR" },
+        GRANT[1],
+      ]);
+    });
+
+    it("still lists the grant when the details cannot be read", async () => {
+      stub.route({ method: "GET", path: LIST_PATH, data: { list: GRANT } });
+      stub.route({ method: "GET", path: INFO_PATH, status: 400, data: {} });
+      const result = await call(openSession(TEST_ADVERTISER_ID, APP));
+      expect(result.advertisers).toEqual(GRANT);
+    });
   });
 
   it("a bound session without them reads its own advertiser, as before", async () => {

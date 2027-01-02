@@ -37,7 +37,7 @@ Keep each evidence line to what ran. Use "the test account" or "the test adverti
 
 - **`gads_update_entity`**: rename a campaign created for the run; change a campaign budget amount (for example 10 to 12 in major units). Check the before and after snapshots and a read-back.
 - **`dv360_update_entity`**: update a line item or insertion order created for the run (a name and a budget or bid field). Check the dry run's previous values, the write, and a read-back. Record any kind you did not run.
-- **`tiktok_update_entity`**: campaign rename and budget; ad group schedule and budget. Say plainly that ads were not updated if that is still true.
+- **`tiktok_update_entity`**: campaign rename and budget; ad group schedule and budget. Say plainly that ads were not updated if that is still true. The tool also sends an Upgraded Smart+ campaign's or ad group's change to TikTok's `/smart_plus/` endpoints: run a status and a budget change on one of each, or leave the tool `declared` with a note.
 - **The other demoted tools**: run what the earlier ledger evidence describes for that tool (the old evidence text is in the ledger and in git history). A path you do not run is recorded as such, not left out; a tool whose run leaves a path unexercised stays `declared` with a `testedAt` and a note.
 
 ## Record the result

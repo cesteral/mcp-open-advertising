@@ -16,6 +16,10 @@ import type { SdkContext } from "@cesteral/shared";
 
 const TOOL_NAME = "tiktok_get_targeting_options";
 const TOOL_TITLE = "Get TikTok Targeting Options";
+/** TikTok's own cap on `targeting_ids` in one `/tool/targeting/info/` request. */
+const MAX_LOCATION_INFO_IDS = 1000;
+/** The objectives for which `/tool/targeting/info/` takes no `promotion_type`. */
+const OBJECTIVES_WITHOUT_PROMOTION = new Set(["REACH", "VIDEO_VIEWS", "ENGAGEMENT"]);
 const TOOL_DESCRIPTION = `Browse available TikTok targeting metadata using official \`/tool/*\` endpoints.
 
 Use this to discover valid targeting values before creating or updating ad groups.
@@ -23,7 +27,12 @@ This tool dispatches to the documented TikTok list endpoints instead of the olde
 generic targeting routes.
 
 **Supported option types:** ACTION_CATEGORY, CARRIER, DEVICE_MODEL, INTEREST_CATEGORY,
-INTEREST_KEYWORD, ISP, LANGUAGE, LOCATION
+INTEREST_KEYWORD, ISP, LANGUAGE, LOCATION, LOCATION_INFO
+
+**LOCATION_INFO** resolves up to ${MAX_LOCATION_INFO_IDS} known location or zip/postal code ids (an ad group's
+\`location_ids\` / \`zipcode_ids\`) to their name, type and country (\`targeting_tag_list[].geo.region_code\`),
+without downloading the full LOCATION list. Pass \`locationIds\`, \`placements\`, \`objectiveType\` and, unless the
+objective is REACH, VIDEO_VIEWS or ENGAGEMENT, \`promotionType\`.
 
 **Output is bounded.** TikTok's \`/tool/*\` endpoints answer in full (LOCATION alone is about 60,000 entries, 10 MB), so
 the result is filtered and paged here: every list in the answer returns at most \`limit\` entries (default ${DEFAULT_OPTION_LIMIT},
@@ -44,28 +53,38 @@ export const GetTargetingOptionsInputSchema = z
         "ISP",
         "LANGUAGE",
         "LOCATION",
+        "LOCATION_INFO",
       ])
       .describe("Which official TikTok targeting endpoint to query"),
     keyword: z.string().optional().describe("Keyword for INTEREST_KEYWORD lookups"),
     placements: z
       .array(z.string())
       .optional()
-      .describe("Placements required by LOCATION lookups, e.g. ['PLACEMENT_TIKTOK']"),
+      .describe(
+        "Placements required by LOCATION and LOCATION_INFO lookups, e.g. ['PLACEMENT_TIKTOK']"
+      ),
     objectiveType: z
       .string()
       .optional()
-      .describe("Objective type used by LOCATION lookups, e.g. TRAFFIC or APP_PROMOTION"),
+      .describe(
+        "Objective type used by LOCATION and LOCATION_INFO lookups, e.g. TRAFFIC or APP_PROMOTION"
+      ),
     promotionType: z
       .string()
       .optional()
       .describe(
-        "Promotion target type for LOCATION lookups (sent as `promotion_target_type`, the /tool/region/ parameter)"
+        "Promotion type for LOCATION (sent as `promotion_target_type`) and LOCATION_INFO (sent as `promotion_type`) lookups"
       ),
     operatingSystem: z
       .enum(["ANDROID", "IOS"])
       .optional()
-      .describe("Optional OS filter used by LOCATION lookups"),
-    locationIds: z.array(z.string()).optional().describe("Location IDs used by ISP lookups"),
+      .describe("Optional OS filter used by LOCATION and LOCATION_INFO lookups"),
+    locationIds: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Location IDs used by ISP lookups; the location or zip code IDs LOCATION_INFO resolves"
+      ),
     scene: z
       .enum(["ISP"])
       .optional()
@@ -140,6 +159,31 @@ export const GetTargetingOptionsOutputSchema = z
 type GetTargetingOptionsInput = z.infer<typeof GetTargetingOptionsInputSchema>;
 type GetTargetingOptionsOutput = z.infer<typeof GetTargetingOptionsOutputSchema>;
 
+/** What TikTok requires to resolve ids (scene GEO); refused here rather than upstream. */
+function assertLocationInfoInput(input: GetTargetingOptionsInput): void {
+  const missing = [
+    !input.locationIds?.length && "locationIds",
+    !input.placements?.length && "placements",
+    !input.objectiveType && "objectiveType",
+    input.objectiveType &&
+      !OBJECTIVES_WITHOUT_PROMOTION.has(input.objectiveType) &&
+      !input.promotionType &&
+      "promotionType",
+  ].filter(Boolean);
+  if (missing.length > 0) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidParams,
+      `LOCATION_INFO lookups require ${missing.map((name) => `\`${name}\``).join(", ")}`
+    );
+  }
+  if (input.locationIds!.length > MAX_LOCATION_INFO_IDS) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidParams,
+      `LOCATION_INFO resolves at most ${MAX_LOCATION_INFO_IDS} ids in one call`
+    );
+  }
+}
+
 export async function getTargetingOptionsLogic(
   input: GetTargetingOptionsInput,
   context: RequestContext,
@@ -158,6 +202,8 @@ export async function getTargetingOptionsLogic(
     );
   }
 
+  if (input.optionType === "LOCATION_INFO") assertLocationInfoInput(input);
+
   const raw = (await tiktokService.getTargetingOptions(
     input.optionType,
     {
@@ -165,10 +211,18 @@ export async function getTargetingOptionsLogic(
       ...(input.placements ? { placements: input.placements } : {}),
       ...(input.objectiveType ? { objective_type: input.objectiveType } : {}),
       // /tool/region/ names this `promotion_target_type` (python_sdk ToolApi.tool_region
-      // all_params); `promotion_type` is not one of its parameters.
-      ...(input.promotionType ? { promotion_target_type: input.promotionType } : {}),
+      // all_params); `promotion_type` is /tool/targeting/info/'s name for it.
+      ...(input.promotionType
+        ? input.optionType === "LOCATION_INFO"
+          ? { promotion_type: input.promotionType }
+          : { promotion_target_type: input.promotionType }
+        : {}),
       ...(input.operatingSystem ? { operating_system: input.operatingSystem } : {}),
-      ...(input.locationIds ? { location_ids: input.locationIds } : {}),
+      ...(input.locationIds
+        ? input.optionType === "LOCATION_INFO"
+          ? { targeting_ids: input.locationIds }
+          : { location_ids: input.locationIds }
+        : {}),
       ...(input.scene ? { scene: input.scene } : {}),
       ...(input.specialIndustries ? { special_industries: input.specialIndustries } : {}),
     },
@@ -245,6 +299,18 @@ export const getTargetingOptionsTool = {
         objectiveType: "TRAFFIC",
         query: "sweden",
         limit: 50,
+      },
+    },
+    {
+      label: "Resolve an ad group's location ids to countries",
+      input: {
+        advertiserId: "1234567890",
+        optionType: "LOCATION_INFO",
+        locationIds: ["2661886"],
+        placements: ["PLACEMENT_TIKTOK"],
+        objectiveType: "TRAFFIC",
+        promotionType: "WEBSITE",
+        limit: 1000,
       },
     },
     {
