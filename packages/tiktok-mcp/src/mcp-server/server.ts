@@ -5,7 +5,13 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { allTools } from "./tools/index.js";
 import { allResources } from "./resources/index.js";
 import { promptRegistry } from "./prompts/index.js";
-import { createPlatformMcpServer, NUMERIC_ID, OPAQUE_TOKEN, PLAIN_ID } from "@cesteral/shared";
+import {
+  createPlatformMcpServer,
+  idForm,
+  NUMERIC_ID,
+  OPAQUE_TOKEN,
+  PLAIN_ID,
+} from "@cesteral/shared";
 import { reportCsvStore, sessionServiceStore } from "../services/session-services.js";
 import type { Logger } from "pino";
 import packageJson from "../../package.json" with { type: "json" };
@@ -42,6 +48,7 @@ export const tiktokWorkflowIdByToolName: Record<string, string> = {
   tiktok_search_targeting: "mcp.execute.tiktok_entity_read",
   tiktok_get_targeting_options: "mcp.execute.tiktok_entity_read",
   tiktok_list_videos: "mcp.execute.tiktok_entity_read",
+  tiktok_list_images: "mcp.execute.tiktok_entity_read",
   // Specialized
   tiktok_duplicate_entity: "mcp.execute.tiktok_entity_update",
   tiktok_get_audience_estimate: "mcp.execute.tiktok_entity_read",
@@ -61,6 +68,12 @@ export const tiktokWorkflowIdByToolName: Record<string, string> = {
 /**
  * Create and configure MCP server instance
  */
+// An image id may hold one slash ("ad-site-i18n-sg/2027..."). It is only ever sent in a query.
+const IMAGE_ID = idForm(
+  /[A-Za-z0-9_~:-]+(?:\/[A-Za-z0-9_~:-]+)?/,
+  "letters, digits, _ ~ : - and one /"
+);
+
 export async function createMcpServer(
   logger: Logger,
   sessionId?: string,
@@ -82,6 +95,8 @@ export async function createMcpServer(
         locationIds: PLAIN_ID,
         // A video id is not a number ("v0703...").
         videoIds: PLAIN_ID,
+        // Nor is an image id.
+        imageIds: IMAGE_ID,
       },
     },
     version: packageJson.version,

@@ -104,6 +104,10 @@ import {
   ListVideosInputSchema,
 } from "../../src/mcp-server/tools/definitions/list-videos.tool.js";
 import {
+  listImagesLogic,
+  ListImagesInputSchema,
+} from "../../src/mcp-server/tools/definitions/list-images.tool.js";
+import {
   getTargetingOptionsLogic,
   GetTargetingOptionsInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-targeting-options.tool.js";
@@ -201,6 +205,53 @@ function routeAdvertiserCurrency(): void {
 }
 
 describe("tiktok_create_entity → {campaign,adgroup,ad}/create/", () => {
+  it("snapshots the created ad from the ad list TikTok answers with", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/ad/create/`,
+      data: {
+        ad_ids: ["1800000000000009"],
+        creatives: [{ ad_id: "1800000000000009", ad_name: "Winter", operation_status: "DISABLE" }],
+      },
+    });
+
+    const out = await createEntityLogic(
+      CreateEntityInputSchema.parse({
+        entityType: "ad",
+        advertiserId: ADV,
+        data: { adgroup_id: "1800000000000002", creatives: [{ ad_name: "Winter" }] },
+      }),
+      ctx,
+      sdk
+    );
+
+    expect(out.after).toMatchObject({
+      platformEntityId: "1800000000000009",
+      status: { platformRaw: "DISABLE" },
+    });
+  });
+
+  it("projects the one new ad of a dry run as paused, under its own name", async () => {
+    const out = await createEntityLogic(
+      CreateEntityInputSchema.parse({
+        entityType: "ad",
+        advertiserId: ADV,
+        data: {
+          adgroup_id: "1800000000000002",
+          creatives: [{ ad_name: "Winter", operation_status: "DISABLE" }],
+        },
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+
+    expect(out.dryRun?.expectedPostState).toMatchObject({
+      displayName: "Winter",
+      status: { platformRaw: "DISABLE" },
+    });
+  });
+
   it("campaign → POST campaign/create/ with advertiser_id and the caller's fields", async () => {
     stub.route({
       method: "POST",
@@ -1989,5 +2040,31 @@ describe("tiktok_list_videos → GET file/video/ad/search/", () => {
     expect(url.searchParams.get("filtering")).toBe('{"video_ids":["v1"]}');
     expect(url.searchParams.get("page_size")).toBe("100");
     expect(out.videos).toEqual([{ video_id: "v1", signature: "abc" }]);
+  });
+});
+
+describe("tiktok_list_images → GET file/image/ad/search/", () => {
+  it("asks for one page, filtered to the given images", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/file/image/ad/search/`,
+      data: {
+        list: [{ image_id: "i1", signature: "abc" }],
+        page_info: { page: 1, page_size: 100, total_number: 1, total_page: 1 },
+      },
+    });
+    const out = await listImagesLogic(
+      ListImagesInputSchema.parse({ advertiserId: ADV, imageIds: ["i1"], pageSize: 100 }),
+      ctx,
+      sdk
+    );
+    // basis: TikTok "Search for images" v1.3 — GET /open_api/v1.3/file/image/ad/search/,
+    // query advertiser_id, filtering {image_ids}, page, page_size.
+    const url = new URL(stub.requests.at(-1)!.url);
+    expect(url.pathname).toMatch(/\/v1\.3\/file\/image\/ad\/search\/$/);
+    expect(url.searchParams.get("advertiser_id")).toBe(ADV);
+    expect(url.searchParams.get("filtering")).toBe('{"image_ids":["i1"]}');
+    expect(url.searchParams.get("page_size")).toBe("100");
+    expect(out.images).toEqual([{ image_id: "i1", signature: "abc" }]);
   });
 });

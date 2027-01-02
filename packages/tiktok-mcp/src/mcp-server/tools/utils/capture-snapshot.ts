@@ -172,6 +172,20 @@ export async function resolveTiktokCurrency(
 }
 
 /**
+ * The one new ad of an `ad/create/` body or answer, both of which list ads under `creatives`.
+ * Anything else, or more than one ad, is returned as it is.
+ */
+export function newAdOf(
+  entityType: string,
+  record: Record<string, unknown>
+): Record<string, unknown> {
+  const ads = record?.creatives;
+  if (entityType !== "ad" || !Array.isArray(ads) || ads.length !== 1) return record;
+  const { creatives: _ads, ...rest } = record;
+  return { ...rest, ...(ads[0] as Record<string, unknown>) };
+}
+
+/**
  * Pure builder: combine `current` + `patch` into a canonical snapshot. TikTok
  * updates are POST overlays, so the patch is a shallow overlay (mirrors the
  * platform's own write semantics).

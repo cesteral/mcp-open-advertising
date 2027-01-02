@@ -52,7 +52,8 @@ export async function listVideosLogic(
   const { tiktokService, boundAdvertiserId } = resolveSessionServices(sdkContext);
   assertAccountScope(input.advertiserId, boundAdvertiserId, "advertiserId");
 
-  const { videos, pageInfo } = await tiktokService.searchVideos(
+  const { assets: videos, pageInfo } = await tiktokService.searchAssets(
+    "video",
     input.videoIds,
     input.page,
     input.pageSize,

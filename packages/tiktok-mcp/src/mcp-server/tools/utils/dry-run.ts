@@ -29,6 +29,7 @@ import {
   resolveTiktokCurrency,
   ENTITY_KIND_MAP,
   type TiktokServiceLike,
+  newAdOf,
 } from "./capture-snapshot.js";
 import { smartPlusTypeOf, routedUpdateFieldErrors } from "./smart-plus-mapping.js";
 import { adUpdateShapeErrors } from "../../../services/tiktok/tiktok-service.js";
@@ -215,7 +216,7 @@ export async function runTiktokCreateDryRun(
       args.entityType,
       "",
       {},
-      args.data,
+      newAdOf(args.entityType, args.data),
       currency,
       service.advertiserId
     );
