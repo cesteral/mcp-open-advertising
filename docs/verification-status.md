@@ -30,7 +30,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 13 | 3 | 5 | 8 | 0 | 0 | 5 |
+| [tiktok-mcp](#tiktok-mcp) | 29 | 11 | 5 | 5 | 8 | 0 | 0 | 5 |
 | [ttd-mcp](#ttd-mcp) | 46 | 14 | 21 | 3 | 8 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
@@ -366,8 +366,8 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `tiktok_get_report` | ✅ Live-verified | 2026-12-09 | Synchronous report at campaign and ad group level, with truncation and nextOffset. | Not run |  |  |
 | `tiktok_get_report_breakdowns` | ✅ Live-verified | 2026-12-09 | Campaign level, broken down by gender and age. | Not run |  |  |
 | `tiktok_get_smart_plus_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: only the not-found path ran; neither account has an Upgraded Smart+ campaign. | Not run |  |  |
-| `tiktok_get_targeting_options` | ✅ Live-verified | 2026-12-09 | LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. | Not run |  |  |
-| `tiktok_list_advertisers` | ✅ Live-verified | 2026-12-09 | Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. | Not run |  |  |
+| `tiktok_get_targeting_options` | ⚠️ Changed since test | 2026-12-09 | LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. LOCATION_INFO has not run live. | Not run |  |  |
+| `tiktok_list_advertisers` | ⚠️ Changed since test | 2026-12-09 | Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. | Not run |  |  |
 | `tiktok_list_entities` | ✅ Live-verified | 2026-12-09 | Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL. | Not run |  |  |
 | `tiktok_search_targeting` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No result has been returned. | Not run |  |  |
 | `tiktok_search_tools` | ✅ Live-verified | 2026-12-09 | One search by intent. | Not run |  |  |

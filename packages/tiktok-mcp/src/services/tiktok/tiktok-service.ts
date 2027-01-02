@@ -1102,6 +1102,16 @@ export class TikTokService {
           this.stringifyParams(params),
           context
         );
+      case "LOCATION_INFO":
+        // Ids to name, type and country: basis
+        // business-api.tiktok.com/portal/docs/obtain-details-about-location-targeting-tags-by-id/v1.3
+        return this.httpClient.post(
+          `/open_api/${this.apiVersion}/tool/targeting/info/`,
+          { ...params, scene: "GEO" },
+          context,
+          // A lookup by id; it writes nothing.
+          { readOnly: true }
+        );
       case "ISP":
         return this.httpClient.get(
           `/open_api/${this.apiVersion}/tool/targeting/list/`,

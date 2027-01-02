@@ -100,6 +100,10 @@ import {
   SearchTargetingInputSchema,
 } from "../../src/mcp-server/tools/definitions/search-targeting.tool.js";
 import {
+  getTargetingOptionsLogic,
+  GetTargetingOptionsInputSchema,
+} from "../../src/mcp-server/tools/definitions/get-targeting-options.tool.js";
+import {
   getAudienceEstimateLogic,
   GetAudienceEstimateInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-audience-estimate.tool.js";
@@ -1292,6 +1296,74 @@ describe("tiktok_search_targeting → POST tool/targeting/search/", () => {
     });
     expect(out.count).toBe(1);
     expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS);
+  });
+});
+
+describe("tiktok_get_targeting_options LOCATION_INFO → POST tool/targeting/info/", () => {
+  const input = (extra: Record<string, unknown> = {}) =>
+    GetTargetingOptionsInputSchema.parse({
+      advertiserId: ADV,
+      optionType: "LOCATION_INFO",
+      locationIds: ["2661886", "9100001"],
+      placements: ["PLACEMENT_TIKTOK"],
+      objectiveType: "TRAFFIC",
+      promotionType: "WEBSITE",
+      ...extra,
+    });
+
+  it("resolves location and zip code ids to the tags that name their country", async () => {
+    const tags = [
+      { name: "Sweden", geo: { geo_id: "2661886", geo_type: "COUNTRY", region_code: "SE" } },
+      { name: "10001", geo: { geo_id: "9100001", geo_type: "ZIP_CODE", region_code: "US" } },
+    ];
+    stub.route({
+      method: "POST",
+      path: `${V}/tool/targeting/info/`,
+      data: { targeting_tag_list: tags },
+    });
+    const out = await getTargetingOptionsLogic(input(), ctx, sdk);
+    const req = onlyWrite();
+    // basis: business-api.tiktok.com/portal/docs/obtain-details-about-location-targeting-tags-by-id/v1.3
+    // and yml_files/tool_targeting_info.yml — POST application/json, required
+    // [advertiser_id, targeting_ids (max 1,000)]; placements and objective_type required when
+    // scene is GEO, promotion_type unless REACH, VIDEO_VIEWS or ENGAGEMENT.
+    expect(req.url).toBe(`${API}/tool/targeting/info/`);
+    expectJsonAuth(req);
+    expect(req.body).toEqual({
+      advertiser_id: ADV,
+      scene: "GEO",
+      targeting_ids: ["2661886", "9100001"],
+      placements: ["PLACEMENT_TIKTOK"],
+      objective_type: "TRAFFIC",
+      promotion_type: "WEBSITE",
+    });
+    expect(out.options.targeting_tag_list).toEqual(tags);
+    expect(remaining()).toBe(LIMIT - TIKTOK_READ_TOKENS);
+  });
+
+  it.each([
+    [{ locationIds: [] }, "locationIds"],
+    [{ placements: undefined }, "placements"],
+    [{ objectiveType: undefined }, "objectiveType"],
+    [{ promotionType: undefined }, "promotionType"],
+    [{ locationIds: Array.from({ length: 1001 }, (_, i) => String(i + 1)) }, "at most 1000"],
+  ])("refuses %o before any request", async (extra, named) => {
+    await expect(getTargetingOptionsLogic(input(extra), ctx, sdk)).rejects.toThrow(named);
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  it("needs no promotion type for a reach campaign", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/tool/targeting/info/`,
+      data: { targeting_tag_list: [] },
+    });
+    await getTargetingOptionsLogic(
+      input({ objectiveType: "REACH", promotionType: undefined }),
+      ctx,
+      sdk
+    );
+    expect(onlyWrite().body).not.toHaveProperty("promotion_type");
   });
 });
 

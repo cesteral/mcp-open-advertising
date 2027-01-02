@@ -98,7 +98,7 @@
       "status": "live-verified",
       "verifiedDefinitionHash": "73d886007c0211958d254959bdbc95f3650b8f0ad841e93510ddb5b8fd7bf2dd",
       "verifiedAt": "2026-12-09",
-      "evidence": "LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added."
+      "evidence": "LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. LOCATION_INFO has not run live."
     },
     "tiktok_list_advertisers": {
       "status": "live-verified",
