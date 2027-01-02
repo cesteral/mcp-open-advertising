@@ -16,7 +16,11 @@ import {
   symbolicValidate,
 } from "../utils/dry-run.js";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
-import { resolveTiktokCurrency, snapshotFromTiktokEntity } from "../utils/capture-snapshot.js";
+import {
+  resolveTiktokCurrency,
+  snapshotFromTiktokEntity,
+  newAdOf,
+} from "../utils/capture-snapshot.js";
 import {
   DryRunResultSchema,
   NormalizedEntitySnapshotSchema,
@@ -178,12 +182,7 @@ export async function createEntityLogic(
     // The created entity's own id field: an ad group or ad response also carries
     // its parents' ids (campaign_id first would name the campaign).
     // An out-of-scope kind (no entity config) gets no snapshot and must not throw.
-    // `ad/create/` answers `{ ad_ids, creatives: [the new ads] }`, so one new ad is read from there.
-    const ads = entity?.creatives;
-    const made =
-      input.entityType === "ad" && Array.isArray(ads) && ads.length === 1
-        ? (ads[0] as Record<string, unknown>)
-        : entity;
+    const made = newAdOf(input.entityType, entity);
     const config = getSupportedEntityTypes().includes(input.entityType as TikTokEntityType)
       ? getEntityConfig(input.entityType as TikTokEntityType)
       : undefined;

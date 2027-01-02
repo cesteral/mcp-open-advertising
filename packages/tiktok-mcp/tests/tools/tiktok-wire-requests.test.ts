@@ -231,6 +231,27 @@ describe("tiktok_create_entity → {campaign,adgroup,ad}/create/", () => {
     });
   });
 
+  it("projects the one new ad of a dry run as paused, under its own name", async () => {
+    const out = await createEntityLogic(
+      CreateEntityInputSchema.parse({
+        entityType: "ad",
+        advertiserId: ADV,
+        data: {
+          adgroup_id: "1800000000000002",
+          creatives: [{ ad_name: "Winter", operation_status: "DISABLE" }],
+        },
+        dry_run: true,
+      }),
+      ctx,
+      sdk
+    );
+
+    expect(out.dryRun?.expectedPostState).toMatchObject({
+      displayName: "Winter",
+      status: { platformRaw: "DISABLE" },
+    });
+  });
+
   it("campaign → POST campaign/create/ with advertiser_id and the caller's fields", async () => {
     stub.route({
       method: "POST",
