@@ -178,15 +178,21 @@ export async function createEntityLogic(
     // The created entity's own id field: an ad group or ad response also carries
     // its parents' ids (campaign_id first would name the campaign).
     // An out-of-scope kind (no entity config) gets no snapshot and must not throw.
-    const idField = getSupportedEntityTypes().includes(input.entityType as TikTokEntityType)
-      ? getEntityConfig(input.entityType as TikTokEntityType).idField
+    // `ad/create/` answers `{ ad_ids, creatives: [the new ads] }`, so one new ad is read from there.
+    const ads = entity?.creatives;
+    const made =
+      input.entityType === "ad" && Array.isArray(ads) && ads.length === 1
+        ? (ads[0] as Record<string, unknown>)
+        : entity;
+    const config = getSupportedEntityTypes().includes(input.entityType as TikTokEntityType)
+      ? getEntityConfig(input.entityType as TikTokEntityType)
       : undefined;
-    const createdId = String((idField ? entity?.[idField] : undefined) ?? entity?.id ?? "");
+    const createdId = String((config ? made?.[config.idField] : undefined) ?? made?.id ?? "");
     const after: NormalizedEntitySnapshot | undefined = snapshotFromTiktokEntity(
       input.entityType,
       createdId,
-      entity,
-      await resolveTiktokCurrency(tiktokService, input.entityType, entity, context),
+      made,
+      await resolveTiktokCurrency(tiktokService, input.entityType, made, context),
       tiktokService.advertiserId
     );
 

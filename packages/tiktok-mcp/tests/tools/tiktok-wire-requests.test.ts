@@ -205,6 +205,32 @@ function routeAdvertiserCurrency(): void {
 }
 
 describe("tiktok_create_entity → {campaign,adgroup,ad}/create/", () => {
+  it("snapshots the created ad from the ad list TikTok answers with", async () => {
+    stub.route({
+      method: "POST",
+      path: `${V}/ad/create/`,
+      data: {
+        ad_ids: ["1800000000000009"],
+        creatives: [{ ad_id: "1800000000000009", ad_name: "Winter", operation_status: "DISABLE" }],
+      },
+    });
+
+    const out = await createEntityLogic(
+      CreateEntityInputSchema.parse({
+        entityType: "ad",
+        advertiserId: ADV,
+        data: { adgroup_id: "1800000000000002", creatives: [{ ad_name: "Winter" }] },
+      }),
+      ctx,
+      sdk
+    );
+
+    expect(out.after).toMatchObject({
+      platformEntityId: "1800000000000009",
+      status: { platformRaw: "DISABLE" },
+    });
+  });
+
   it("campaign → POST campaign/create/ with advertiser_id and the caller's fields", async () => {
     stub.route({
       method: "POST",
