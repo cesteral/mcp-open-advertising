@@ -15,5 +15,10 @@ accounts used for testing (IDs, account names, identifying currency or
 country), in code, docs, tests, commit messages or PR descriptions. The
 full rule is "Public Repository: Name Only the Ad Platforms" in CLAUDE.md.
 
+**Before changing anything**, read "Security and Authorization Rules" in
+CLAUDE.md. Security findings stay private, and publishing, live verification
+and deployment each need their own approval from the repository owner. Those rules do not restrict running your own copy
+under the license.
+
 This file exists so agents following the AGENTS.md convention
 (e.g. non-Claude tooling) can find the guidance without guessing.

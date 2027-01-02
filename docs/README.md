@@ -21,6 +21,10 @@ Navigation index for the `docs/` directory. Every file under `docs/` is reachabl
 
 ---
 
+## Rules moved out of CLAUDE.md
+
+[Server and tool patterns](architecture/server-patterns.md), [auth modes](architecture/auth-modes.md), [entity snapshots](architecture/entity-snapshots.md) and [development notes](guides/development-notes.md).
+
 ## Navigation by Audience
 
 ### Getting started
