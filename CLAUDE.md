@@ -53,18 +53,19 @@ cd packages/<server-name> && pnpm run dev:http   # Or run directly
 
 ## MCP Server Architecture Pattern
 
-One file per tool in `src/mcp-server/tools/definitions/`, registered through `tools/definitions/index.ts`; each server's `mcp-server/server.ts` holds only its data and calls `createPlatformMcpServer()`. Full rules: [server and tool patterns](docs/architecture/server-patterns.md). Read them before adding or changing a tool. In short:
+One file per tool in `src/mcp-server/tools/definitions/`, registered through `tools/definitions/index.ts`; each server's `mcp-server/server.ts` holds only its data and calls `createPlatformMcpServer()`. Full rules: [server and tool patterns](docs/architecture/server-patterns.md). Read them before changing tools, prompts, resources, `server.ts`, services or API clients. In short:
 
 - A tool's input schema is a `z.object`, never a top-level union.
 - A write tool refuses a free-form payload that names another target than its arguments.
 - An id argument must be in its platform's id form.
 - Fleet-wide prompts come only from `@cesteral/shared`; every resource URI is namespaced by the server's tool prefix.
+- A tool that touches an account is never added to `ACCOUNT_LISTING_TOOLS`: that list bypasses the account allowlist.
 - The fleet is on Zod 4. Auth adapters live in each server package, never in `shared`.
 
 ## Auth, snapshots and money
 
-- Read [auth mode configuration](docs/architecture/auth-modes.md) before touching authentication, sessions, account selection, cache hints or Host and Origin checks.
-- Read [entity snapshots and parents](docs/architecture/entity-snapshots.md) before touching a read partner or a snapshot. Never default a currency to `USD` (unknown is `XXX`), and absent `parents` means unknown, never "none".
+- Read [auth mode configuration](docs/architecture/auth-modes.md) before touching authentication, sessions, account selection, cache hints, server cards, server-to-client messages or Host and Origin checks.
+- Read [entity snapshots and parents](docs/architecture/entity-snapshots.md) before touching a read partner or a snapshot. Never default a currency to `USD` (unknown is `XXX`; the one documented exception is an Amazon DSP create payload), and absent `parents` means unknown, never "none".
 
 ## Server-Specific Notes
 
@@ -120,4 +121,4 @@ Each of these has a CI ratchet or a runtime guarantee that a change can trip. Re
 
 ## Testing, releases and deployment
 
-Read [development, testing and deployment notes](docs/guides/development-notes.md). In short: a write tool needs a wire-request test; change a fleet-wide check in `@cesteral/shared/testkit`, never in one server's copy; a suite in the root scripts tests must not boot servers itself; a changed tool definition needs `pnpm sync:tool-definition-hashes`.
+Read [development, testing and deployment notes](docs/guides/development-notes.md). In short: a write tool needs a wire-request test; change a fleet-wide check in `@cesteral/shared/testkit`, never in one server's copy; a suite in the root scripts tests must not boot servers just to read what they advertise; a changed tool definition needs `pnpm sync:tool-definition-hashes`.

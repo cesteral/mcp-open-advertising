@@ -8,7 +8,7 @@ Read in this order:
 
 1. [README.md](README.md) (2 min) — what this project is and how it's structured
 2. This file (5 min) — how to contribute, code standards, PR process
-3. [CLAUDE.md](CLAUDE.md) sections "Essential Commands" + "MCP Server Architecture Pattern" (10 min) — how the code works
+3. [CLAUDE.md](CLAUDE.md) section "Essential Commands" + [server and tool patterns](docs/architecture/server-patterns.md) (10 min) — how the code works
 4. Your target package's README (e.g. `packages/gads-mcp/README.md`) — server-specific tools, auth, and setup
 
 ## License
