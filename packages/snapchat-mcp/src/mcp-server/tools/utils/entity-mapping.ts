@@ -44,6 +44,12 @@ export interface SnapchatEntityConfig {
    * own fields (i.e. needs no extra parent ID) are marked duplicable.
    */
   supportsDuplicate?: boolean;
+  /** Query parameters every read (get, and each list page) sends. */
+  readParams?: Readonly<Record<string, string>>;
+  /** Fields a read returns that an update must not send back. */
+  omitOnUpdate?: readonly string[];
+  /** The fields holding this kind's budget; absent for a kind that has none. */
+  budgetFields?: Readonly<{ daily: string; lifetime: string }>;
 }
 
 const ENTITY_CONFIGS: Record<SnapchatEntityType, SnapchatEntityConfig> = {
@@ -58,6 +64,7 @@ const ENTITY_CONFIGS: Record<SnapchatEntityType, SnapchatEntityConfig> = {
     entityKey: "campaign",
     displayName: "Campaign",
     supportsDuplicate: true,
+    budgetFields: { daily: "daily_budget_micro", lifetime: "lifetime_spend_cap_micro" },
     defaultFields: [
       "id",
       "name",
@@ -80,6 +87,11 @@ const ENTITY_CONFIGS: Record<SnapchatEntityType, SnapchatEntityConfig> = {
     responseKey: "adsquads",
     entityKey: "adsquad",
     displayName: "Ad Squad",
+    // Snap returns `placement_v2` only when asked (Ad Squads, "Get a Specific Ad Squad").
+    readParams: { return_placement_v2: "true" },
+    // Deprecated bid settings: returned on read, rejected on update (Ad Squads, "Bid Strategy").
+    omitOnUpdate: ["auto_bid", "target_bid"],
+    budgetFields: { daily: "daily_budget_micro", lifetime: "lifetime_budget_micro" },
     defaultFields: [
       "id",
       "name",
@@ -134,6 +146,11 @@ export function getEntityConfig(entityType: SnapchatEntityType): SnapchatEntityC
     );
   }
   return config;
+}
+
+/** The budget fields of an entity type; undefined for one with no budget or an unknown type. */
+export function getBudgetFields(entityType: string): SnapchatEntityConfig["budgetFields"] {
+  return ENTITY_CONFIGS[entityType as SnapchatEntityType]?.budgetFields;
 }
 
 export function getSupportedEntityTypes(): SnapchatEntityType[] {

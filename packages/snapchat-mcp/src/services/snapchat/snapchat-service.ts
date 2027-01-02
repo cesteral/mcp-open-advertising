@@ -89,27 +89,68 @@ function getSubrequestStatus(item: SnapchatSubrequest): string | undefined {
   return typeof statusValue === "string" ? statusValue.toUpperCase() : undefined;
 }
 
-/**
- * Unwrap array of entity items from Snapchat response envelope.
- * Input: { request_status, <responseKey>: [{ sub_request_status, <entityKey>: {...} }] }
- * Output: array of inner entity objects
- */
-function unwrapEntities(responseKey: string, entityKey: string, response: unknown): unknown[] {
-  const envelope = response as Record<string, unknown>;
-  const items = envelope[responseKey];
-  if (!Array.isArray(items)) return [];
-  return items
-    .filter((rawItem) => {
-      const item = rawItem as SnapchatSubrequest;
-      const status = getSubrequestStatus(item);
-      return status === undefined || status === "SUCCESS";
-    })
-    .map((item: Record<string, unknown>) => item[entityKey] ?? item);
+/** The reason Snapchat gives on a sub-request it did not carry out. */
+function subrequestReason(item: SnapchatSubrequest): string | undefined {
+  const reason = item["sub_request_error_message"] ?? item["sub_request_error_reason"];
+  return reason === undefined || reason === null ? undefined : String(reason);
 }
 
-function unwrapSingleEntity(responseKey: string, entityKey: string, response: unknown): unknown {
-  const entities = unwrapEntities(responseKey, entityKey, response);
-  return entities[0];
+/**
+ * The rows of a read answer, `{ <responseKey>: [{ sub_request_status,
+ * <entityKey>: {...} }] }`, or undefined when it holds no array. A row without
+ * `entity` failed: it is not SUCCESS, or carries no entity object. The status
+ * is only read off a row that wraps an entity, so an entity's own `status`
+ * never passes for a sub-request status.
+ */
+function readRows(responseKey: string, entityKey: string, response: unknown) {
+  const items = (response as Record<string, unknown>)[responseKey];
+  if (!Array.isArray(items)) return undefined;
+  return items.map((rawItem) => {
+    const item = (rawItem ?? {}) as SnapchatSubrequest;
+    const entity = item[entityKey];
+    const ok =
+      typeof entity === "object" && entity !== null && getSubrequestStatus(item) === "SUCCESS";
+    return ok ? { entity } : { reason: subrequestReason(item) };
+  });
+}
+
+/** Every entity of a list answer. Throws rather than return a list with rows missing. */
+function unwrapEntities(responseKey: string, entityKey: string, response: unknown): unknown[] {
+  const rows = readRows(responseKey, entityKey, response);
+  const failed = rows?.filter((row) => !("entity" in row)) ?? [];
+  if (rows && failed.length === 0) return rows.map((row) => row.entity);
+
+  const reasons = [...new Set(failed.flatMap((row) => row.reason ?? []))].slice(0, 3);
+  const what = rows
+    ? `${failed.length} of ${rows.length} rows failed${reasons.length ? `: ${reasons.join("; ")}` : ""}`
+    : `the answer holds no '${responseKey}' array`;
+  throw new McpError(
+    JsonRpcErrorCode.InvalidRequest,
+    `Snapchat ${responseKey} list is incomplete: ${what}`,
+    { requestId: envelopeRequestId(response) }
+  );
+}
+
+/**
+ * The entity of a get answer. No row at all is `NotFound`; a failed row is
+ * Snapchat's refusal, in its own words when it gives any.
+ */
+function unwrapSingleEntity(
+  responseKey: string,
+  entityKey: string,
+  response: unknown,
+  what: string
+): unknown {
+  const [row] = readRows(responseKey, entityKey, response) ?? [];
+  if (!row) throw new McpError(JsonRpcErrorCode.NotFound, `${what} not found`);
+  if (!("entity" in row)) {
+    throw new McpError(
+      JsonRpcErrorCode.InvalidRequest,
+      `Snapchat did not return ${what}: ${row.reason ?? "its sub-request failed, with no reason given"}`,
+      { requestId: envelopeRequestId(response) }
+    );
+  }
+  return row.entity;
 }
 
 /**
@@ -195,8 +236,8 @@ type BulkWriteRow = {
 
 /**
  * Unwrap bulk write response preserving positional alignment with input items.
- * Unlike unwrapEntities(), failed subrequests are NOT dropped — they produce
- * { success: false, error } at the same index, keeping 1:1 mapping with inputs.
+ * Unlike unwrapEntities(), a failed subrequest does not fail the whole answer: it
+ * is { success: false, error } at the same index, keeping 1:1 mapping with inputs.
  *
  * A row is `applied` (and `success`) only when Snapchat's `sub_request_status`
  * is SUCCESS and the sub-request carries the entity: the platform's answer
@@ -220,8 +261,7 @@ function unwrapBulkResults(
       return { success: true, entity, outcome: "applied" as const };
     }
     const errorMsg =
-      item["sub_request_error_message"] ??
-      item["sub_request_error_reason"] ??
+      subrequestReason(item) ??
       (status === "SUCCESS"
         ? "Snapchat answered SUCCESS without the entity, so the write is not confirmed"
         : (item["sub_request_status"] ?? "Snapchat did not confirm this item"));
@@ -241,12 +281,10 @@ type BulkUpdateRow = {
 };
 
 /**
- * Unwrap the single sub-request of a create/update response. Unlike
- * `unwrapSingleEntity`, a failed sub-request is surfaced as an error carrying
- * Snapchat's `sub_request_error_message` / `sub_request_error_reason` instead of being filtered out (which
- * returned `undefined` and hid the reason the write was rejected). A
- * sub-request that is not confirmed (SUCCESS with its entity) is an error too:
- * its write outcome is `unknown`, never `applied`.
+ * Unwrap the single sub-request of a create/update response. A failed
+ * sub-request is an error carrying Snapchat's `sub_request_error_message` /
+ * `sub_request_error_reason`. One that is not confirmed (SUCCESS with its
+ * entity) is an error too: its write outcome is `unknown`, never `applied`.
  */
 function unwrapSingleWriteResult(
   responseKey: string,
@@ -392,11 +430,13 @@ export class SnapchatService {
   }> {
     const currentEntity = await this.getEntity(entityType, entityId, context);
     const pathParams = this.resolveUpdatePathParams(entityType, entityId, currentEntity, filters);
-    const mergedItem: Record<string, unknown> = {
+    // What the read returned but an update must not send. A field the caller
+    // names in `data` is still sent, for Snapchat to refuse rather than vanish.
+    const carried: Record<string, unknown> = {
       ...(currentEntity as unknown as Record<string, unknown>),
-      ...data,
-      id: entityId,
     };
+    for (const field of getEntityConfig(entityType).omitOnUpdate ?? []) delete carried[field];
+    const mergedItem: Record<string, unknown> = { ...carried, ...data, id: entityId };
 
     // The route is the entity's own parent (resolveUpdatePathParams), but the
     // body's parent field can still differ when `data` patches it: an update
@@ -682,9 +722,19 @@ export class SnapchatService {
 
     const interpolatedPath = interpolatePath(config.listPath, pathParams);
 
-    const response = cursor?.startsWith("http")
-      ? await this.httpClient.get(cursor, {}, context)
-      : await this.httpClient.get(interpolatedPath, cursor ? { cursor } : {}, context);
+    // A later page needs the same read parameters as the first.
+    let response: unknown;
+    if (cursor?.startsWith("http")) {
+      const linked = URL.canParse(cursor) ? new URL(cursor).searchParams : undefined;
+      const missing = Object.entries(config.readParams ?? {}).filter(([k]) => !linked?.has(k));
+      response = await this.httpClient.get(cursor, Object.fromEntries(missing), context);
+    } else {
+      response = await this.httpClient.get(
+        interpolatedPath,
+        { ...config.readParams, ...(cursor ? { cursor } : {}) },
+        context
+      );
+    }
     const entities = unwrapEntities(
       config.responseKey,
       config.entityKey,
@@ -727,17 +777,14 @@ export class SnapchatService {
     const config = getEntityConfig(entityType);
     const interpolatedPath = interpolatePath(config.getPath, { entityId });
 
-    const response = await this.httpClient.get(interpolatedPath, undefined, context);
+    const response = await this.httpClient.get(interpolatedPath, config.readParams, context);
 
-    const entity = unwrapSingleEntity(config.responseKey, config.entityKey, response);
-    if (!entity) {
-      throw new McpError(
-        JsonRpcErrorCode.NotFound,
-        `${config.displayName} with ID ${entityId} not found`
-      );
-    }
-
-    return entity as SnapchatEntityMap[T];
+    return unwrapSingleEntity(
+      config.responseKey,
+      config.entityKey,
+      response,
+      `${config.displayName} with ID ${entityId}`
+    ) as SnapchatEntityMap[T];
   }
 
   async createEntity<T extends SnapchatEntityType>(

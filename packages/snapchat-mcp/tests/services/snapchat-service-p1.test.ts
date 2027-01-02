@@ -263,7 +263,7 @@ describe("SnapchatService P1 fixes", () => {
       expect(mockHttpClient.get).toHaveBeenNthCalledWith(
         2,
         "/v1/adsquads/sq1",
-        undefined,
+        { return_placement_v2: "true" },
         undefined
       );
       expect(mockHttpClient.get).toHaveBeenNthCalledWith(

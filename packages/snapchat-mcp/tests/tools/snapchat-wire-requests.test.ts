@@ -1399,3 +1399,89 @@ describe.each([
     });
   }
 );
+
+// ─── Ad squad reads ─────────────────────────────────────────────────────────
+
+describe("ad squad reads ask for placement_v2", () => {
+  // basis: Snapchat Marketing API "Ad Squads", "Fetch All Ad Squads under a
+  // Campaign" / "Get a Specific Ad Squad"
+  // (https://developers.snap.com/api/marketing-api/Ads-API/ad-squads):
+  // `return_placement_v2=true` retrieves the placement_v2 attribute.
+  it("GET /v1/adsquads/{id}?return_placement_v2=true, and on every list page", async () => {
+    const list = `${API}/v1/campaigns/${CAMP}/adsquads`;
+    stub.route({
+      method: "GET",
+      host: API_HOST,
+      path: `/v1/campaigns/${CAMP}/adsquads`,
+      response: {
+        ...envelope("adsquads", "adsquad", [SQUAD_ENTITY]),
+        paging: { next_link: `${list}?cursor=p2` },
+      },
+    });
+    const service = session.services.snapchatService;
+
+    await service.getEntity("adGroup", SQUAD);
+    const { nextCursor } = await service.listEntities("adGroup", { campaignId: CAMP });
+    await service.listEntities("adGroup", { campaignId: CAMP }, nextCursor);
+
+    const squadReads = snapRequests().filter((r) => r.path.includes("adsquads"));
+    expect(squadReads.map((r) => r.url)).toEqual([
+      `${API}/v1/adsquads/${SQUAD}?return_placement_v2=true`,
+      `${list}?return_placement_v2=true`,
+      `${list}?cursor=p2&return_placement_v2=true`,
+    ]);
+  });
+});
+
+// ─── Ad squad update bodies ─────────────────────────────────────────────────
+
+describe("ad squad updates do not send back auto_bid / target_bid", () => {
+  // basis: Snapchat Marketing API "Ad Squads", "Bid Strategy"
+  // (https://developers.snap.com/api/marketing-api/Ads-API/ad-squads): the API
+  // returns `auto_bid` / `target_bid` on read, and they "should be stripped out
+  // for any update AdSquad requests you make or the API will reject your
+  // requests".
+  beforeEach(() => {
+    store.set(SQUAD, { ...SQUAD_ENTITY, auto_bid: false, target_bid: false });
+  });
+
+  const update = (data: Record<string, unknown>) =>
+    updateEntityLogic(
+      UpdateEntityInputSchema.parse({
+        entityType: "adGroup",
+        adAccountId: ACCOUNT,
+        campaignId: CAMP,
+        entityId: SQUAD,
+        data,
+      }),
+      ctx,
+      sdk
+    );
+
+  it("single update", async () => {
+    await update({ name: "US 25-54" });
+
+    expect(onlyWrite().body).toEqual({ adsquads: [{ ...SQUAD_ENTITY, name: "US 25-54" }] });
+  });
+
+  it("bulk update", async () => {
+    await bulkUpdateEntitiesLogic(
+      BulkUpdateEntitiesInputSchema.parse({
+        entityType: "adGroup",
+        adAccountId: ACCOUNT,
+        campaignId: CAMP,
+        items: [{ entityId: SQUAD, data: { name: "US 25-54" } }],
+      }),
+      ctx,
+      sdk
+    );
+
+    expect(onlyWrite().body).toEqual({ adsquads: [{ ...SQUAD_ENTITY, name: "US 25-54" }] });
+  });
+
+  it("keeps one the caller names, for Snapchat to refuse", async () => {
+    await update({ auto_bid: true });
+
+    expect(onlyWrite().body).toEqual({ adsquads: [{ ...SQUAD_ENTITY, auto_bid: true }] });
+  });
+});
