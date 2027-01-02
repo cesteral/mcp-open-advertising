@@ -1488,10 +1488,6 @@
       "structuredPaths": ["$.creativeName", "$.clickUrl", "$.previewUrl", "$.adFormat"],
       "contentBlocks": [0]
     },
-    "ttd_get_campaign_spend": {
-      "structuredPaths": ["$.campaigns"],
-      "contentBlocks": [0]
-    },
     "ttd_get_context": {
       "structuredPaths": ["$.partners"],
       "contentBlocks": [0]
@@ -1526,6 +1522,10 @@
     },
     "ttd_get_report_type_schema": {
       "structuredPaths": ["$.reportTypeName", "$.fields", "$.metrics"],
+      "contentBlocks": [0]
+    },
+    "ttd_get_spend": {
+      "structuredPaths": ["$.campaigns"],
       "contentBlocks": [0]
     },
     "ttd_graphql_bulk_job": {

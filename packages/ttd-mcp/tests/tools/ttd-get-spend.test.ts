@@ -1,7 +1,8 @@
 // basis: TTD GraphQL reference, Query.campaigns (CampaignFilterInput.advertiserId, cursor paging),
 // Campaign.reporting.generalReporting ("depending on the selected dimension fields ... hourly, daily,
 // or lifetime") and CurrencyMetric.advertiserCurrency (open.thetradedesk.com/advertiser, API schema),
-// read 2027-01-02.
+// read 2027-01-02. The date filter's description: no maximum range, and lifetime metrics, when the
+// `time` dimension is excluded; `eq` of the advertiserId filter takes a String.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { graphqlQuery } = vi.hoisted(() => ({ graphqlQuery: vi.fn() }));
@@ -11,10 +12,10 @@ vi.mock("../../src/mcp-server/tools/utils/resolve-session.js", () => ({
 }));
 
 import {
-  CAMPAIGN_SPEND_QUERY,
-  GetCampaignSpendOutputSchema,
-  getCampaignSpendLogic,
-} from "../../src/mcp-server/tools/definitions/get-campaign-spend.tool.js";
+  SPEND_QUERY,
+  GetSpendOutputSchema,
+  getSpendLogic,
+} from "../../src/mcp-server/tools/definitions/get-spend.tool.js";
 
 const node = (id: string, ...spends: Array<number | null>) => ({
   id,
@@ -31,26 +32,26 @@ const page = (nodes: unknown[], pageInfo: Record<string, unknown> = { hasNextPag
 });
 
 const run = async (pageToken?: string) => {
-  const result = await getCampaignSpendLogic(
+  const result = await getSpendLogic(
     { advertiserId: "adv123abc", ...(pageToken ? { pageToken } : {}) },
     { requestId: "r", timestamp: "t", operation: "test" } as never
   );
-  return GetCampaignSpendOutputSchema.parse(result);
+  return GetSpendOutputSchema.parse(result);
 };
 
 beforeEach(() => graphqlQuery.mockReset());
 
-describe("ttd_get_campaign_spend", () => {
+describe("ttd_get_spend", () => {
   it("asks for one advertiser's campaigns and their all-time spend", async () => {
     graphqlQuery.mockResolvedValueOnce(page([node("camp1", 125.5)]));
 
     const result = await run();
 
     expect(graphqlQuery.mock.calls[0]!.slice(0, 2)).toEqual([
-      CAMPAIGN_SPEND_QUERY,
+      SPEND_QUERY,
       { advertiserId: "adv123abc", first: 25, after: null },
     ]);
-    expect(CAMPAIGN_SPEND_QUERY).toContain("spend { advertiserCurrency }");
+    expect(SPEND_QUERY).toContain("spend { advertiserCurrency }");
     expect(result.campaigns).toEqual([{ campaignId: "camp1", spend: 125.5 }]);
     expect(result.nextPageToken).toBeUndefined();
   });
@@ -72,12 +73,23 @@ describe("ttd_get_campaign_spend", () => {
           },
         },
         node("zero", 0),
+        node("blank", " " as never),
+        node("false", false as never),
       ])
     );
 
     const result = await run();
 
-    expect(result.campaigns.map((c) => c.spend)).toEqual([null, null, null, null, null, 0]);
+    expect(result.campaigns.map((c) => c.spend)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      0,
+      null,
+      null,
+    ]);
   });
 
   it("hands on the cursor while more campaigns follow", async () => {
@@ -92,6 +104,7 @@ describe("ttd_get_campaign_spend", () => {
   it.each([
     ["no campaign list", { data: { campaigns: null } }],
     ["no page marker", page([node("c", 1)], {})],
+    ["a null page marker", page([node("c", 1)], { hasNextPage: null })],
     ["more pages and no cursor", page([node("c", 1)], { hasNextPage: true })],
     ["a campaign without an id", page([{ reporting: null }])],
   ])("fails where TTD returns %s, so no list is taken for whole", async (_what, answer) => {

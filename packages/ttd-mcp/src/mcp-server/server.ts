@@ -23,7 +23,7 @@ export const ttdWorkflowIdByToolName: Record<string, string> = {
   ttd_get_entity: "mcp.execute.ttd_entity_read",
   ttd_get_pacing_status: "mcp.execute.ttd_entity_read",
   ttd_get_ad_group_locations: "mcp.execute.ttd_entity_read",
-  ttd_get_campaign_spend: "mcp.execute.ttd_entity_read",
+  ttd_get_spend: "mcp.execute.ttd_entity_read",
   // Write operations
   ttd_create_entity: "mcp.execute.ttd_entity_update",
   ttd_update_entity: "mcp.execute.ttd_entity_update",

@@ -180,7 +180,7 @@ This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foun
 |------|---------|-----------|
 | \`ttd_manage_bid_list\` | Create/get/update a single bid list | Read/Write |
 | \`ttd_get_ad_group_locations\` | List the places an ad group targets or excludes, from every bid list applied to it | Read |
-| \`ttd_get_campaign_spend\` | Read all-time spend per campaign of an advertiser, without creating a report | Read |
+| \`ttd_get_spend\` | Read all-time spend per campaign of an advertiser, without creating a report | Read |
 | \`ttd_bulk_manage_bid_lists\` | Batch get/update bid lists (up to 50) | Read/Write |
 | \`ttd_manage_seed\` | Manage audience seeds via GraphQL | Read/Write |
 

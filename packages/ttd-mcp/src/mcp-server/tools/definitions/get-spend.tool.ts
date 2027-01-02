@@ -12,10 +12,11 @@ import {
 } from "@cesteral/shared";
 import { throwIfGraphqlErrors } from "../utils/graphql-errors.js";
 
-const TOOL_NAME = "ttd_get_campaign_spend";
-const TOOL_TITLE = "Get TTD Campaign Spend (GraphQL)";
-const TOOL_DESCRIPTION = `Read what each of an advertiser's campaigns has spent over its whole life, in the advertiser's currency. Reads only: no report is created.
+const TOOL_NAME = "ttd_get_spend";
+const TOOL_TITLE = "Get TTD Spend (GraphQL)";
+const TOOL_DESCRIPTION = `Read what an advertiser has spent per campaign, all time, in the advertiser's currency. Reads only: no report is made.
 
+- The currency code is not returned: it is the one on the campaign's \`Budget\` (\`ttd_get_entity\`).
 - \`spend\` is null where TTD states no single figure for a campaign. Null is not zero.
 - Pass \`nextPageToken\` back as \`pageToken\` until it is absent to read every campaign.
 - For spend by day or by another dimension, use a report.`;
@@ -23,7 +24,7 @@ const TOOL_DESCRIPTION = `Read what each of an advertiser's campaigns has spent 
 /** Small, because each campaign carries a reporting read and TTD limits query complexity. */
 const PAGE_SIZE = 25;
 
-export const CAMPAIGN_SPEND_QUERY = `query CampaignSpend($advertiserId: String!, $first: Int, $after: String) {
+export const SPEND_QUERY = `query CampaignSpend($advertiserId: String!, $first: Int, $after: String) {
   campaigns(first: $first, after: $after, where: { advertiserId: { eq: $advertiserId } }) {
     pageInfo { hasNextPage endCursor }
     nodes {
@@ -38,14 +39,14 @@ export const CAMPAIGN_SPEND_QUERY = `query CampaignSpend($advertiserId: String!,
   }
 }`;
 
-export const GetCampaignSpendInputSchema = z
+export const GetSpendInputSchema = z
   .object({
     advertiserId: z.string().min(1).describe("The advertiser ID"),
     pageToken: z.string().optional().describe("nextPageToken of the page before"),
   })
   .describe("Parameters for reading TTD campaign spend");
 
-export const GetCampaignSpendOutputSchema = z
+export const GetSpendOutputSchema = z
   .object({
     advertiserId: z.string(),
     campaigns: z.array(
@@ -59,8 +60,8 @@ export const GetCampaignSpendOutputSchema = z
   })
   .describe("All-time spend per campaign");
 
-type GetCampaignSpendInput = z.infer<typeof GetCampaignSpendInputSchema>;
-type GetCampaignSpendOutput = z.infer<typeof GetCampaignSpendOutputSchema>;
+type GetSpendInput = z.infer<typeof GetSpendInputSchema>;
+type GetSpendOutput = z.infer<typeof GetSpendOutputSchema>;
 
 interface CampaignSpendNode {
   id?: string;
@@ -89,19 +90,20 @@ function spendOf(campaign: CampaignSpendNode): number | null {
   const report = campaign.reporting?.generalReporting;
   if (report?.pageInfo?.hasNextPage !== false || report.nodes?.length !== 1) return null;
   const value = report.nodes[0]?.metrics?.spend?.advertiserCurrency;
-  if (value === null || value === undefined || value === "") return null;
-  const spend = Number(value);
+  // Only a number, or text that states one: anything else would coerce to zero.
+  const stated = typeof value === "number" || (typeof value === "string" && value.trim() !== "");
+  const spend = stated ? Number(value) : NaN;
   return Number.isFinite(spend) ? spend : null;
 }
 
-export async function getCampaignSpendLogic(
-  input: GetCampaignSpendInput,
+export async function getSpendLogic(
+  input: GetSpendInput,
   context: RequestContext,
   sdkContext?: SdkContext
-): Promise<GetCampaignSpendOutput> {
+): Promise<GetSpendOutput> {
   const { ttdService } = resolveSessionServices(sdkContext);
   const raw = (await ttdService.graphqlQuery(
-    CAMPAIGN_SPEND_QUERY,
+    SPEND_QUERY,
     { advertiserId: input.advertiserId, first: PAGE_SIZE, after: input.pageToken ?? null },
     context
   )) as Record<string, unknown>;
@@ -116,7 +118,7 @@ export async function getCampaignSpendLogic(
 
   // Without a page marker it is not known whether more follow.
   const { hasNextPage, endCursor } = connection.pageInfo ?? {};
-  if (hasNextPage === undefined) throw notReadable("whether more campaigns follow");
+  if (typeof hasNextPage !== "boolean") throw notReadable("whether more campaigns follow");
   if (hasNextPage && !endCursor) throw notReadable("where the next page of campaigns starts");
 
   return {
@@ -127,9 +129,7 @@ export async function getCampaignSpendLogic(
   };
 }
 
-export function getCampaignSpendResponseFormatter(
-  result: GetCampaignSpendOutput
-): McpTextContent[] {
+export function getSpendResponseFormatter(result: GetSpendOutput): McpTextContent[] {
   const more = result.nextPageToken
     ? `\nMore campaigns follow: pageToken ${result.nextPageToken}`
     : "";
@@ -141,12 +141,12 @@ export function getCampaignSpendResponseFormatter(
   ];
 }
 
-export const getCampaignSpendTool = {
+export const getSpendTool = {
   name: TOOL_NAME,
   title: TOOL_TITLE,
   description: TOOL_DESCRIPTION,
-  inputSchema: GetCampaignSpendInputSchema,
-  outputSchema: GetCampaignSpendOutputSchema,
+  inputSchema: GetSpendInputSchema,
+  outputSchema: GetSpendOutputSchema,
   annotations: {
     readOnlyHint: true,
     openWorldHint: true,
@@ -159,8 +159,8 @@ export const getCampaignSpendTool = {
       input: { advertiserId: "adv123abc" },
     },
   ],
-  logic: getCampaignSpendLogic,
-  responseFormatter: getCampaignSpendResponseFormatter,
+  logic: getSpendLogic,
+  responseFormatter: getSpendResponseFormatter,
   untrustedContent: {
     structuredPaths: ["$.campaigns"],
     contentBlocks: [0],
