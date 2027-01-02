@@ -31,13 +31,21 @@ import {
   ENTITY_KIND_MAP,
   type SnapchatServiceLike,
 } from "./capture-snapshot.js";
+import { getBudgetFields, getSupportedEntityTypes } from "./entity-mapping.js";
 
 export type { SnapchatServiceLike };
 
 const VALID_STATUSES = ["ACTIVE", "PAUSED"];
 const PAUSED_STATUSES = ["PAUSED"];
 const ACTIVE_STATUSES = ["ACTIVE"];
-const BUDGET_FIELDS = ["daily_budget_micro", "lifetime_budget_micro"];
+/**
+ * Every kind's budget fields. Validation and classification take all of them for
+ * every kind: a budget change must not read as a plain update because the field
+ * is another kind's. Only the snapshot is per kind.
+ */
+const BUDGET_FIELDS = [
+  ...new Set(getSupportedEntityTypes().flatMap((t) => Object.values(getBudgetFields(t) ?? {}))),
+];
 
 /** Symbolic validation of the requested patch. Pure (no I/O). */
 export function symbolicValidate(data: Record<string, unknown>): DryRunValidationError[] {

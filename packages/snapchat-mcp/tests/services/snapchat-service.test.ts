@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPlatformRateLimiter } from "@cesteral/shared";
+import { createPlatformRateLimiter, JsonRpcErrorCode } from "@cesteral/shared";
 import { SnapchatService } from "../../src/services/snapchat/snapchat-service.js";
 
 const mockHttpClient = {
@@ -182,8 +182,8 @@ describe("SnapchatService", () => {
     mockHttpClient.get.mockResolvedValueOnce({
       request_status: "SUCCESS",
       adaccounts: [
-        { adaccount: { id: "acct_1", name: "Account 1" } },
-        { adaccount: { id: "acct_2", name: "Account 2" } },
+        { sub_request_status: "SUCCESS", adaccount: { id: "acct_1", name: "Account 1" } },
+        { sub_request_status: "SUCCESS", adaccount: { id: "acct_2", name: "Account 2" } },
       ],
       paging: {
         next_link: "https://adsapi.snapchat.com/v1/organizations/org_123/adaccounts?cursor=2",
@@ -482,5 +482,121 @@ describe("SnapchatService", () => {
         entity: expect.objectContaining({ status: "PAUSED" }),
       }))
     );
+  });
+
+  describe("reads never drop rows", () => {
+    const ok = { sub_request_status: "SUCCESS", campaign: { id: "c1" } };
+    const failed = {
+      sub_request_status: "ERROR",
+      sub_request_error_reason: "Error code: E1000, message: row unavailable",
+    };
+    const answer = (rows: unknown) => ({ request_status: "SUCCESS", campaigns: rows });
+    const list = () => service.listEntities("campaign", { adAccountId: "acct_456" });
+
+    it.each([
+      ["a failed row", [ok, failed], /incomplete.*1 of 2 rows.*E1000, message: row unavailable/],
+      ["a row with no entity", [ok, { sub_request_status: "SUCCESS" }], /incomplete.*1 of 2 rows/],
+      [
+        "a row whose entity is not an object",
+        [{ sub_request_status: "SUCCESS", campaign: "c1" }],
+        /incomplete.*1 of 1 rows/,
+      ],
+      ["a row with no status", [{ campaign: { id: "c1" } }], /incomplete.*1 of 1 rows/],
+      ["no array under the response key", undefined, /incomplete.*no 'campaigns' array/],
+    ])("refuses a list with %s", async (_name, rows, message) => {
+      mockHttpClient.get.mockResolvedValueOnce(answer(rows));
+
+      await expect(list()).rejects.toThrow(message);
+    });
+
+    it("does not read an entity's own status as a sub-request status", async () => {
+      // A row that is the entity itself: its PAUSED is not a sub-request status.
+      mockHttpClient.get.mockResolvedValueOnce(answer([{ id: "c1", status: "PAUSED" }]));
+
+      const error = await list().then(
+        () => undefined,
+        (e: Error) => e
+      );
+
+      expect(error?.message).toMatch(/incomplete.*1 of 1 rows/);
+      expect(error?.message).not.toContain("PAUSED");
+    });
+
+    it("keeps an entity whose own status is not SUCCESS", async () => {
+      mockHttpClient.get.mockResolvedValueOnce(
+        answer([{ sub_request_status: "SUCCESS", campaign: { id: "c1", status: "PAUSED" } }])
+      );
+
+      await expect(list()).resolves.toMatchObject({ entities: [{ id: "c1", status: "PAUSED" }] });
+    });
+
+    it("refuses an incomplete ad-account list", async () => {
+      mockHttpClient.get.mockResolvedValueOnce({
+        request_status: "SUCCESS",
+        adaccounts: [failed],
+      });
+
+      await expect(service.listAdAccounts()).rejects.toThrow(/incomplete.*1 of 1 rows.*E1000/);
+    });
+
+    it("gives the platform's reason when a single get's row failed", async () => {
+      mockHttpClient.get.mockResolvedValueOnce(answer([failed]));
+
+      await expect(service.getEntity("campaign", "c1")).rejects.toThrow(
+        /Campaign with ID c1.*E1000, message: row unavailable/
+      );
+    });
+
+    it.each([
+      ["an empty array", []],
+      ["no array", undefined],
+    ])("reports a get answered with %s as NotFound", async (_name, rows) => {
+      mockHttpClient.get.mockResolvedValueOnce(answer(rows));
+
+      await expect(service.getEntity("campaign", "c1")).rejects.toMatchObject({
+        code: JsonRpcErrorCode.NotFound,
+      });
+    });
+  });
+
+  describe("ad squad reads ask for placement_v2", () => {
+    const squads = {
+      request_status: "SUCCESS",
+      adsquads: [{ sub_request_status: "SUCCESS", adsquad: { id: "s1" } }],
+    };
+    const route = "/v1/campaigns/c1/adsquads";
+    const list = (cursor?: string) => service.listEntities("adGroup", { campaignId: "c1" }, cursor);
+    beforeEach(() => mockHttpClient.get.mockResolvedValue(squads));
+
+    it("on the get", async () => {
+      await service.getEntity("adGroup", "s1");
+
+      expect(mockHttpClient.get).toHaveBeenCalledWith(
+        "/v1/adsquads/s1",
+        { return_placement_v2: "true" },
+        undefined
+      );
+    });
+
+    it("on the first page", async () => {
+      await list();
+
+      expect(mockHttpClient.get).toHaveBeenCalledWith(
+        route,
+        { return_placement_v2: "true" },
+        undefined
+      );
+    });
+
+    it.each([
+      ["lacks it", "cursor=abc", { return_placement_v2: "true" }],
+      ["already carries it", "cursor=abc&return_placement_v2=true", {}],
+    ])("on a later page whose next_link %s", async (_name, query, params) => {
+      const link = `https://adsapi.snapchat.com${route}?${query}`;
+
+      await list(link);
+
+      expect(mockHttpClient.get).toHaveBeenCalledWith(link, params, undefined);
+    });
   });
 });

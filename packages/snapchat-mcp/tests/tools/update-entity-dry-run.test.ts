@@ -285,3 +285,44 @@ describe("captureSnapchotSnapshot", () => {
     expect(snapshot).toBeUndefined();
   });
 });
+
+describe("lifetime amounts are read from the field of the entity's kind", () => {
+  it.each([
+    ["campaign", "lifetime_spend_cap_micro", campaignEntity],
+    ["adGroup", "lifetime_budget_micro", adSquadEntity],
+  ])("%s: %s shows in the preview, before and after", async (entityType, field, entity) => {
+    const current = entity({ daily_budget_micro: undefined, [field]: 300_000_000 });
+    const lifetime = (amountMinor: number) => ({ amountMinor, currency: "USD" });
+
+    const dry = await runSnapchatUpdateDryRun(
+      { entityType, entityId: "e1", data: { [field]: 500_000_000 } },
+      fakeService(current),
+      ctx
+    );
+    expect(dry.expectedPostState!.budget.lifetime).toEqual(lifetime(50_000));
+
+    const before = await captureSnapchotSnapshot(fakeService(current), entityType, "e1", ctx);
+    expect(before!.budget.lifetime).toEqual(lifetime(30_000));
+
+    const after = snapshotFromSnapchatEntity(entityType, "e1", { [field]: 500_000_000 }, "USD");
+    expect(after!.budget.lifetime).toEqual(lifetime(50_000));
+
+    expect(resolveSnapchatDispatchedCapability(entityType, { [field]: 1 }).operation).toBe(
+      "update_budget"
+    );
+  });
+
+  it.each([
+    ["campaign", "lifetime_budget_micro"],
+    ["adGroup", "lifetime_spend_cap_micro"],
+    ["ad", "daily_budget_micro"],
+  ])("%s: %s is not shown as its budget, but is still a budget change", (entityType, field) => {
+    const snapshot = applySnapchatPatch(entityType, "e1", {}, { [field]: 500_000_000 });
+
+    expect(snapshot!.budget).toEqual({ daily: null, lifetime: null });
+    // Classification must not get easier for a field the kind does not document.
+    expect(resolveSnapchatDispatchedCapability(entityType, { [field]: 1 }).operation).toBe(
+      "update_budget"
+    );
+  });
+});

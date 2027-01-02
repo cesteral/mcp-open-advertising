@@ -53,6 +53,24 @@ describe("snapchat_get_entity as a governance read partner", () => {
     expect(parsed.budget.daily).toEqual({ amountMinor: 1500, currency: "JPY" });
   });
 
+  it.each([
+    ["campaign", "lifetime_spend_cap_micro", "lifetime_budget_micro"],
+    ["adGroup", "lifetime_budget_micro", "lifetime_spend_cap_micro"],
+  ])("states a %s's lifetime amount from %s", async (entityType, field, other) => {
+    const result = await read(entityType, {
+      getEntity: vi.fn().mockResolvedValue({ id: "c1", status: "PAUSED", [field]: 2_000_000_000 }),
+      getAccountCurrency: vi.fn().mockResolvedValue("USD"),
+    });
+    expect(result.budget?.lifetime).toEqual({ amountMinor: 200_000, currency: "USD" });
+
+    // The other kind's field is not this kind's budget.
+    const wrong = await read(entityType, {
+      getEntity: vi.fn().mockResolvedValue({ id: "c1", status: "PAUSED", [other]: 2_000_000_000 }),
+      getAccountCurrency: vi.fn().mockResolvedValue("USD"),
+    });
+    expect(wrong.budget?.lifetime).toBeNull();
+  });
+
   it("says XXX, never USD, when the currency cannot be read", async () => {
     const result = await read("campaign", {
       getEntity: vi.fn().mockResolvedValue(campaign),

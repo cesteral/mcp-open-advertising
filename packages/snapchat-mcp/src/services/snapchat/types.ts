@@ -80,7 +80,7 @@ export interface SnapchatCampaign {
   start_time?: string;
   end_time?: string;
   daily_budget_micro?: number;
-  lifetime_budget_micro?: number;
+  lifetime_spend_cap_micro?: number;
   created_at: string;
   updated_at: string;
 }
@@ -96,6 +96,7 @@ export interface SnapchatAdSquad {
   billing_event: SnapchatBillingEvent;
   bid_micro?: number;
   daily_budget_micro?: number;
+  lifetime_budget_micro?: number;
   start_time?: string;
   end_time?: string;
   targeting?: SnapchatTargeting;
@@ -174,7 +175,7 @@ export interface CreateSnapchatCampaignRequest {
   start_time?: string;
   end_time?: string;
   daily_budget_micro?: number;
-  lifetime_budget_micro?: number;
+  lifetime_spend_cap_micro?: number;
 }
 
 export type UpdateSnapchatCampaignRequest = Partial<CreateSnapchatCampaignRequest>;

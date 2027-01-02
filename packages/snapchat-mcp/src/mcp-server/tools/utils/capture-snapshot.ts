@@ -28,6 +28,7 @@ import type {
   NormalizedEntitySnapshot,
   RequestContext,
 } from "@cesteral/shared";
+import { getBudgetFields } from "./entity-mapping.js";
 
 export interface SnapchatServiceLike {
   // Loosened from `SnapchatService.getEntity` (generic over the entity-type
@@ -58,8 +59,10 @@ function normalizeStatus(raw: unknown): { canonical: CanonicalStatus; platformRa
   return { canonical: STATUS_MAP[platformRaw] ?? "unknown", platformRaw };
 }
 
-/** The entity fields that carry an amount, and so need a currency. */
-const AMOUNT_FIELDS = ["daily_budget_micro", "lifetime_budget_micro"] as const;
+/** The entity fields that carry an amount of this kind's budget, and so need a currency. */
+function amountFields(entityType: string): string[] {
+  return Object.values(getBudgetFields(entityType) ?? {});
+}
 
 /**
  * The currency a snapshot of `entity` is stated in: the ad account's, or XXX when
@@ -72,7 +75,7 @@ export async function resolveSnapchatCurrency(
   entity: Record<string, unknown>,
   context?: RequestContext
 ): Promise<string> {
-  const hasAmount = AMOUNT_FIELDS.some((field) => entity[field] != null);
+  const hasAmount = amountFields(entityType).some((field) => entity[field] != null);
   if (!ENTITY_KIND_MAP[entityType] || !hasAmount) return UNKNOWN_CURRENCY;
   const lookup = service.getAccountCurrency?.bind(service);
   return resolveSnapshotCurrency(lookup && (() => lookup(context)));
@@ -99,10 +102,11 @@ export function buildSnapchatSnapshot(
 
   const merged = { ...current, ...patch } as Record<string, any>;
 
-  // Budget lives only on campaign / ad squad; ads carry no budget. Both
-  // budget tiers are micro-currency fields on the entity.
-  const dailyMinor = microsToMinorUnits(merged.daily_budget_micro, currency);
-  const lifetimeMinor = microsToMinorUnits(merged.lifetime_budget_micro, currency);
+  // Budget lives only on campaign / ad squad, under a different lifetime field
+  // on each (`getBudgetFields`). Both tiers are micro-currency.
+  const fields = getBudgetFields(entityType);
+  const dailyMinor = fields && microsToMinorUnits(merged[fields.daily], currency);
+  const lifetimeMinor = fields && microsToMinorUnits(merged[fields.lifetime], currency);
 
   return {
     schemaVersion: 1,
@@ -168,8 +172,7 @@ export function snapshotFromSnapchatEntity(
     !entity ||
     (entity.status == null &&
       entity.name == null &&
-      entity.daily_budget_micro == null &&
-      entity.lifetime_budget_micro == null)
+      amountFields(entityType).every((field) => entity[field] == null))
   ) {
     return undefined;
   }
