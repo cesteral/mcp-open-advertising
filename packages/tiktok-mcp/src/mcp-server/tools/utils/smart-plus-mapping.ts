@@ -154,7 +154,7 @@ const ROUTED_UPDATE_FIELDS: Record<"campaign" | "adGroup", ReadonlySet<string>> 
 };
 
 /** What stops a legacy-shaped update of a Smart+ entity; empty for any other entity. Pure. */
-export function smartPlusUpdateErrors(
+export function routedUpdateFieldErrors(
   type: "campaign" | "adGroup" | null,
   data: Record<string, unknown>
 ): DryRunValidationError[] {
@@ -163,7 +163,7 @@ export function smartPlusUpdateErrors(
     .filter((field) => !ROUTED_UPDATE_FIELDS[type].has(field))
     .map((field) => ({
       code: "NOT_A_SMART_PLUS_FIELD",
-      message: `This is an Upgraded Smart+ ${type}, whose update is not known to take \`${field}\` at the top level. Targeting goes in \`targeting_spec\`; for other fields use tiktok_update_smart_plus_entity.`,
+      message: `This is an Upgraded Smart+ ${type}, whose update is not known to take \`${field}\`${type === "adGroup" ? " at the top level (targeting goes in `targeting_spec`)" : ""}. tiktok_update_smart_plus_entity lists the fields it can take.`,
       field: `data.${field}`,
     }));
 }

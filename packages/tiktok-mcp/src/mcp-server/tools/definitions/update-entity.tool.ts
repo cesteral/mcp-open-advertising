@@ -40,7 +40,7 @@ import {
   outcomeOfSuccessData,
   tiktokWriteOutcomeOptions,
 } from "../../../services/tiktok/write-outcome.js";
-import { smartPlusTypeOf, smartPlusUpdateErrors } from "../utils/smart-plus-mapping.js";
+import { smartPlusTypeOf, routedUpdateFieldErrors } from "../utils/smart-plus-mapping.js";
 import type { DryRunValidationError, RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -191,7 +191,7 @@ export async function updateEntityLogic(
     // TikTok's legacy update endpoints refuse an Upgraded Smart+ entity that the
     // legacy read returns, so its change goes to the Smart+ one.
     const smartPlusType = smartPlusTypeOf(input.entityType, pre?.entity);
-    refuseInvalid(smartPlusUpdateErrors(smartPlusType, input.data));
+    refuseInvalid(routedUpdateFieldErrors(smartPlusType, input.data));
 
     // A status change (pause / resume) goes to {entity}/status/update/: TikTok's
     // update bodies have no operation_status (updateStatusShapeErrors), so sent
