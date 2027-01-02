@@ -142,6 +142,46 @@ describe("ttd_get_ad_group_locations", () => {
     expect((await run()).complete).toBe(false);
   });
 
+  it("reports a list of geofences or zip code groups, with no country for its places", async () => {
+    for (const dimension of [
+      "HAS_GEOFENCE_THIRD_PARTY_DATA_AND_BRAND",
+      "HAS_EXTENDED_ZIP_CODE_GROUP_SEGMENT_THIRD_PARTY_DATA_ID",
+    ]) {
+      graphqlQuery
+        .mockResolvedValueOnce(
+          adGroup([geoList({ dimensions: [dimension, "HAS_DEVICE_TYPE_ID"] })])
+        )
+        .mockResolvedValueOnce({ data: { bidList: { bidLines: [{ geoSegment: null }] } } });
+      const result = await run();
+      expect(result.lists).toMatchObject([
+        { dimensions: [dimension, "HAS_DEVICE_TYPE_ID"], places: [{ countries: null }] },
+      ]);
+      expect(getAdGroupLocationsResponseFormatter(result)[0]!.text).toContain("is limited by");
+    }
+  });
+
+  it("stops after five pages, and then does not say that nothing limits the ad group", async () => {
+    graphqlQuery.mockResolvedValue(adGroup([], { hasNextPage: true, endCursor: "c" }));
+    const result = await run();
+    expect(graphqlQuery).toHaveBeenCalledTimes(5);
+    expect(result).toMatchObject({ complete: false, lists: [] });
+    const text = getAdGroupLocationsResponseFormatter(result)[0]!.text;
+    expect(text).toContain("It is not known whether");
+    expect(text).not.toContain("has no list");
+  });
+
+  it("says that nothing limits the ad group only when every list was read", async () => {
+    graphqlQuery.mockResolvedValueOnce(adGroup([]));
+    expect(getAdGroupLocationsResponseFormatter(await run())[0]!.text).toContain("has no list");
+  });
+
+  it("fails on a list that does not say what it is about", async () => {
+    for (const node of [null, geoList({ dimensions: null })]) {
+      graphqlQuery.mockResolvedValueOnce(adGroup([node]));
+      await expect(run()).rejects.toThrow("did not return");
+    }
+  });
+
   it("fails on a GraphQL error or a missing answer, and never reports no limits", async () => {
     graphqlQuery.mockResolvedValueOnce({ data: null, errors: [{ message: "Not found" }] });
     await expect(run()).rejects.toThrow("Not found");

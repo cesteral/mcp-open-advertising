@@ -52,9 +52,7 @@
         "modes": ["google-headers", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "reporting", "dv360", "bid-manager", "google"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalOperations": []
       },
@@ -206,9 +204,7 @@
         "programmatic",
         "self-hosted"
       ],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["ENTITY_STATUS_ARCHIVED"],
         "terminalOperations": [
@@ -404,9 +400,7 @@
         "programmatic",
         "graphql"
       ],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["Archived"],
         "terminalOperations": [
@@ -551,9 +545,7 @@
         "modes": ["gads-headers", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "google-ads", "campaign-management", "gaql", "search", "self-hosted"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["REMOVED"],
         "terminalOperations": [
@@ -721,9 +713,7 @@
         "social",
         "self-hosted"
       ],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["ARCHIVED", "DELETED"],
         "terminalOperations": [
@@ -840,9 +830,7 @@
         "modes": ["linkedin-bearer", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "linkedin", "campaign-management", "social", "b2b"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["CANCELED", "PENDING_DELETION"],
         "terminalOperations": [
@@ -965,9 +953,7 @@
         "modes": ["tiktok-bearer", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "tiktok", "campaign-management", "social", "video"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["DELETE"],
         "terminalOperations": [
@@ -1130,9 +1116,7 @@
         "modes": ["google-headers", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "cm360", "google", "campaign-management", "ad-serving"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["PERMANENTLY_ARCHIVED", "PLACEMENT_STATUS_PERMANENTLY_ARCHIVED"],
         "terminalOperations": [
@@ -1289,9 +1273,7 @@
         "modes": ["snapchat-bearer", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "snapchat", "campaign-management", "social", "video"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalOperations": [
           {
@@ -1433,9 +1415,7 @@
         "modes": ["sa360-headers", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "sa360", "google", "search", "conversions", "reporting"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalOperations": []
       },
@@ -1565,9 +1545,7 @@
         "modes": ["pinterest-bearer", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "pinterest", "campaign-management", "social", "visual"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["ARCHIVED"],
         "terminalOperations": [
@@ -1701,9 +1679,7 @@
         "modes": ["amazon-dsp-bearer", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "amazon", "dsp", "campaign-management", "programmatic", "ecommerce"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalOperations": [
           {
@@ -1853,9 +1829,7 @@
         "modes": ["msads-bearer", "jwt", "oauth", "none"]
       },
       "tags": ["advertising", "microsoft", "bing", "campaign-management", "search", "import"],
-      "untrustedContent": {
-        "pathReporting": "per-response"
-      },
+      "untrustedContent": { "pathReporting": "per-response" },
       "operational": {
         "terminalStatusValues": ["Deleted"],
         "terminalOperations": [
