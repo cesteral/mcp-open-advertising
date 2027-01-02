@@ -36,6 +36,7 @@ const LOOSE = {
   "sa360-mcp conversionId": "free text, sent in the body",
   "sa360-mcp reportId": "opaque handle, encoded into the path",
   "snapchat-mcp taskId": "opaque handle, sent as an encoded query parameter",
+  "tiktok-mcp imageIds": "TikTok image ids hold a slash; sent as an encoded query parameter",
   "tiktok-mcp taskId": "opaque handle, sent as an encoded query parameter",
   "ttd-mcp executionId": "GraphQL variable",
   "ttd-mcp jobId": "GraphQL variable",

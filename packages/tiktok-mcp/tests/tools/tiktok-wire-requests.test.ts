@@ -104,6 +104,10 @@ import {
   ListVideosInputSchema,
 } from "../../src/mcp-server/tools/definitions/list-videos.tool.js";
 import {
+  listImagesLogic,
+  ListImagesInputSchema,
+} from "../../src/mcp-server/tools/definitions/list-images.tool.js";
+import {
   getTargetingOptionsLogic,
   GetTargetingOptionsInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-targeting-options.tool.js";
@@ -1989,5 +1993,31 @@ describe("tiktok_list_videos → GET file/video/ad/search/", () => {
     expect(url.searchParams.get("filtering")).toBe('{"video_ids":["v1"]}');
     expect(url.searchParams.get("page_size")).toBe("100");
     expect(out.videos).toEqual([{ video_id: "v1", signature: "abc" }]);
+  });
+});
+
+describe("tiktok_list_images → GET file/image/ad/search/", () => {
+  it("asks for one page, filtered to the given images", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/file/image/ad/search/`,
+      data: {
+        list: [{ image_id: "i1", signature: "abc" }],
+        page_info: { page: 1, page_size: 100, total_number: 1, total_page: 1 },
+      },
+    });
+    const out = await listImagesLogic(
+      ListImagesInputSchema.parse({ advertiserId: ADV, imageIds: ["i1"], pageSize: 100 }),
+      ctx,
+      sdk
+    );
+    // basis: TikTok "Search for images" v1.3 — GET /open_api/v1.3/file/image/ad/search/,
+    // query advertiser_id, filtering {image_ids}, page, page_size.
+    const url = new URL(stub.requests.at(-1)!.url);
+    expect(url.pathname).toMatch(/\/v1\.3\/file\/image\/ad\/search\/$/);
+    expect(url.searchParams.get("advertiser_id")).toBe(ADV);
+    expect(url.searchParams.get("filtering")).toBe('{"image_ids":["i1"]}');
+    expect(url.searchParams.get("page_size")).toBe("100");
+    expect(out.images).toEqual([{ image_id: "i1", signature: "abc" }]);
   });
 });

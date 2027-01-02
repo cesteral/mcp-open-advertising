@@ -60,8 +60,8 @@ const tiktokService = {
     })),
   })),
   searchTargeting: vi.fn(async () => ({ targeting_tag_list: [{ name: "Stockholm" }] })),
-  searchVideos: vi.fn(async () => ({
-    videos: [{ video_id: "v1" }],
+  searchAssets: vi.fn(async () => ({
+    assets: [{ video_id: "v1" }],
     pageInfo: { page: 1, page_size: 20, total_number: 1, total_page: 1 },
   })),
   getTargetingOptions: vi.fn(async () => ({ list: [{ id: "targeting-option-1" }] })),
@@ -148,7 +148,7 @@ describe("TikTok MCP definitions coverage", () => {
 
   it("exposes expected definitions", () => {
     const conformanceEnabled = process.env.MCP_INCLUDE_CONFORMANCE_TOOLS === "true";
-    expect(allTools).toHaveLength(conformanceEnabled ? 36 : 30); // 28 business + 1 dynamic search_tools + 6 conformance when enabled
+    expect(allTools).toHaveLength(conformanceEnabled ? 37 : 31); // 28 business + 1 dynamic search_tools + 6 conformance when enabled
     expect(allResources.length).toBeGreaterThan(4);
     expect(getAllPrompts()).toHaveLength(11);
     expect(promptRegistry.size).toBe(11);
