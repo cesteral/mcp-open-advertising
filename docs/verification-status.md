@@ -30,7 +30,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 9 | 7 | 5 | 8 | 0 | 0 | 5 |
+| [tiktok-mcp](#tiktok-mcp) | 30 | 9 | 7 | 5 | 9 | 0 | 0 | 5 |
 | [ttd-mcp](#ttd-mcp) | 48 | 14 | 21 | 3 | 10 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
@@ -369,6 +369,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `tiktok_get_targeting_options` | ⚠️ Changed since test | 2026-12-09 | LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. LOCATION_INFO has not run live. | Not run |  |  |
 | `tiktok_list_advertisers` | ⚠️ Changed since test | 2026-12-09 | Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. The bound advertiser's detail beside the authorized list has not run live. | Not run |  |  |
 | `tiktok_list_entities` | ✅ Live-verified | 2026-12-09 | Campaigns, ad groups and ads; ad groups filtered by id and by primary_status STATUS_ALL. The fields added on 2027-01-02 have not been read live. | Not run |  |  |
+| `tiktok_list_videos` | Not verified |  |  | Not run |  |  |
 | `tiktok_search_targeting` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No result has been returned. | Not run |  |  |
 | `tiktok_search_tools` | ✅ Live-verified | 2026-12-09 | One search by intent. | Not run |  |  |
 | `tiktok_submit_report` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40118): asynchronous reports are allowlist-only and the app is not allowlisted. | Not run |  |  |

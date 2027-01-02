@@ -54,7 +54,7 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
       "tiktok_adjust_bids",
     ],
     targeting: ["tiktok_search_targeting", "tiktok_get_targeting_options"],
-    media: ["tiktok_upload_image", "tiktok_upload_video"],
+    media: ["tiktok_upload_image", "tiktok_upload_video", "tiktok_list_videos"],
     specialized: [
       "tiktok_duplicate_entity",
       "tiktok_get_audience_estimate",

@@ -36,6 +36,7 @@ export { bulkUpdateEntitiesTool } from "./bulk-update-entities.tool.js";
 export { adjustBidsTool } from "./adjust-bids.tool.js";
 export { searchTargetingTool } from "./search-targeting.tool.js";
 export { getTargetingOptionsTool } from "./get-targeting-options.tool.js";
+export { listVideosTool } from "./list-videos.tool.js";
 export { createSmartPlusEntityTool } from "./create-smart-plus-entity.tool.js";
 export { updateSmartPlusEntityTool } from "./update-smart-plus-entity.tool.js";
 export { updateSmartPlusStatusTool } from "./update-smart-plus-status.tool.js";
@@ -65,6 +66,7 @@ import { bulkUpdateEntitiesTool } from "./bulk-update-entities.tool.js";
 import { adjustBidsTool } from "./adjust-bids.tool.js";
 import { searchTargetingTool } from "./search-targeting.tool.js";
 import { getTargetingOptionsTool } from "./get-targeting-options.tool.js";
+import { listVideosTool } from "./list-videos.tool.js";
 import { createSmartPlusEntityTool } from "./create-smart-plus-entity.tool.js";
 import { updateSmartPlusEntityTool } from "./update-smart-plus-entity.tool.js";
 import { updateSmartPlusStatusTool } from "./update-smart-plus-status.tool.js";
@@ -111,6 +113,7 @@ const productionTools: ToolDefinitionForFactory[] = [
   // ── Targeting ──
   searchTargetingTool,
   getTargetingOptionsTool,
+  listVideosTool,
   // ── Specialized ──
   duplicateEntityTool,
   getAudienceEstimateTool,
