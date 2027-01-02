@@ -1361,6 +1361,10 @@
       "structuredPaths": ["$.entities"],
       "contentBlocks": [0]
     },
+    "tiktok_list_videos": {
+      "structuredPaths": ["$.videos"],
+      "contentBlocks": [0]
+    },
     "tiktok_search_targeting": {
       "structuredPaths": ["$.results"],
       "contentBlocks": [0]

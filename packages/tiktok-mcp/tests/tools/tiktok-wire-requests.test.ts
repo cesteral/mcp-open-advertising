@@ -100,6 +100,10 @@ import {
   SearchTargetingInputSchema,
 } from "../../src/mcp-server/tools/definitions/search-targeting.tool.js";
 import {
+  listVideosLogic,
+  ListVideosInputSchema,
+} from "../../src/mcp-server/tools/definitions/list-videos.tool.js";
+import {
   getTargetingOptionsLogic,
   GetTargetingOptionsInputSchema,
 } from "../../src/mcp-server/tools/definitions/get-targeting-options.tool.js";
@@ -1959,5 +1963,31 @@ describe("tiktok_submit_report → report/task/create/", () => {
     expect(out.dryRun?.wouldSucceed).toBe(true);
     expect(stub.requests).toHaveLength(0);
     expect(reportingRemaining()).toBe(LIMIT);
+  });
+});
+
+describe("tiktok_list_videos → GET file/video/ad/search/", () => {
+  it("asks for one page, filtered to the given videos", async () => {
+    stub.route({
+      method: "GET",
+      path: `${V}/file/video/ad/search/`,
+      data: {
+        list: [{ video_id: "v1", signature: "abc" }],
+        page_info: { page: 1, page_size: 100, total_number: 1, total_page: 1 },
+      },
+    });
+    const out = await listVideosLogic(
+      ListVideosInputSchema.parse({ advertiserId: ADV, videoIds: ["v1"], pageSize: 100 }),
+      ctx,
+      sdk
+    );
+    // basis: TikTok "Search for videos" v1.3 — GET /open_api/v1.3/file/video/ad/search/,
+    // query advertiser_id, filtering {video_ids}, page, page_size.
+    const url = new URL(stub.requests.at(-1)!.url);
+    expect(url.pathname).toMatch(/\/v1\.3\/file\/video\/ad\/search\/$/);
+    expect(url.searchParams.get("advertiser_id")).toBe(ADV);
+    expect(url.searchParams.get("filtering")).toBe('{"video_ids":["v1"]}');
+    expect(url.searchParams.get("page_size")).toBe("100");
+    expect(out.videos).toEqual([{ video_id: "v1", signature: "abc" }]);
   });
 });

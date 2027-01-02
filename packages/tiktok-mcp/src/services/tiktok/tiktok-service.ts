@@ -1196,6 +1196,35 @@ export class TikTokService {
     );
   }
 
+  /**
+   * The videos of the ad account's asset library, one page.
+   *
+   * basis: business-api.tiktok.com/portal/docs/search-for-videos/v1.3, read 2027-01-02;
+   * `file_api.py` `ad_video_search` — GET `/open_api/v1.3/file/video/ad/search/`, query
+   * `advertiser_id`, `filtering` (a JSON object, `video_ids` max 100), `page`, `page_size` (1-100).
+   */
+  async searchVideos(
+    videoIds: string[] | undefined,
+    page: number,
+    pageSize: number,
+    context?: RequestContext
+  ): Promise<{ videos: Record<string, unknown>[]; pageInfo: TikTokPageInfoShape }> {
+    await consumeTikTokQuota(this.rateLimiter, this.httpClient);
+    const result = (await this.httpClient.get(
+      this.httpClient.versionedPath("file/video/ad/search/"),
+      {
+        page: String(page),
+        page_size: String(pageSize),
+        ...(videoIds?.length ? { filtering: JSON.stringify({ video_ids: videoIds }) } : {}),
+      },
+      context
+    )) as TikTokListData<Record<string, unknown>>;
+    return {
+      videos: result?.list ?? [],
+      pageInfo: result?.page_info ?? { page, page_size: pageSize, total_number: 0, total_page: 0 },
+    };
+  }
+
   // ─── Audience Estimate ──────────────────────────────────────────
 
   /**

@@ -41,6 +41,7 @@ export const tiktokWorkflowIdByToolName: Record<string, string> = {
   // Targeting
   tiktok_search_targeting: "mcp.execute.tiktok_entity_read",
   tiktok_get_targeting_options: "mcp.execute.tiktok_entity_read",
+  tiktok_list_videos: "mcp.execute.tiktok_entity_read",
   // Specialized
   tiktok_duplicate_entity: "mcp.execute.tiktok_entity_update",
   tiktok_get_audience_estimate: "mcp.execute.tiktok_entity_read",
@@ -79,6 +80,8 @@ export async function createMcpServer(
         taskId: OPAQUE_TOKEN,
         // Country codes are accepted beside numeric location ids.
         locationIds: PLAIN_ID,
+        // A video id is not a number ("v0703...").
+        videoIds: PLAIN_ID,
       },
     },
     version: packageJson.version,
