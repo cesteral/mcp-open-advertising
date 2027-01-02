@@ -138,6 +138,11 @@ describe("ttd_get_ad_group_locations", () => {
       .mockResolvedValueOnce(lines([{ shortName: "SE" }]));
     expect((await run()).complete).toBe(false);
 
+    graphqlQuery
+      .mockResolvedValueOnce(adGroup([geoList()]))
+      .mockResolvedValueOnce({ data: { bidList: { bidLines: [null] } } });
+    expect((await run()).complete).toBe(false);
+
     graphqlQuery.mockResolvedValueOnce(adGroup([], {}));
     expect((await run()).complete).toBe(false);
   });

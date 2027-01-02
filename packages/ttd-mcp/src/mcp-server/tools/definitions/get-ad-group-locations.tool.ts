@@ -18,9 +18,9 @@ const TOOL_DESCRIPTION = `Read where a TTD ad group is set to deliver: every geo
 
 On The Trade Desk, geography is a bid list of geo segments, set on the ad group or inherited from its campaign or advertiser. \`ttd_get_entity\` returns only the IDs of the lists.
 
-- \`adjustmentType\`: an \`INCLUSION\` list limits delivery to what it names, and an impression must meet every one. An \`EXCLUSION\` list blocks what it names. The others adjust bids; the size of an adjustment is not returned.
+- \`adjustmentType\`: an \`INCLUSION\` list limits delivery to what it names, and an impression must meet every one. An \`EXCLUSION\` list blocks what it names. The others adjust bids, which can also block delivery; the size of an adjustment is not returned.
 - \`dimensions\`: a list with more than the place in it, such as place and device, applies to the combination.
-- \`countries\` is null for a place whose country is not known here, such as a metro area, a geofence or a place with too many parts.
+- \`countries\` is null for a place whose country is not known here, such as a metro area or a place with too many parts. A geofence or zip code group is returned without its name or type.
 - \`complete\` is false when not every list or line was read. Only when it is true does the absence of an \`INCLUSION\` list mean that no place limits the ad group.
 - Whether a list means the user's current or home location is not returned.`;
 
@@ -28,8 +28,9 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 5;
 /** `bidLines` is not paginated, so a longer list is reported and not read. */
 const MAX_BID_LINES = 1000;
+const GEO_SEGMENT = "HAS_GEO_SEGMENT_ID";
 const PLACE_DIMENSIONS = [
-  "HAS_GEO_SEGMENT_ID",
+  GEO_SEGMENT,
   "HAS_GEOFENCE_THIRD_PARTY_DATA_AND_BRAND",
   "HAS_EXTENDED_ZIP_CODE_GROUP_SEGMENT_THIRD_PARTY_DATA_ID",
 ];
@@ -208,7 +209,10 @@ export async function getAdGroupLocationsLogic(
       }>(BID_LIST_PLACES_QUERY, { id: list.id, first: PAGE_SIZE });
       const lines = data.bidList?.bidLines;
       if (!lines) throw notReadable("the lines of a bid list");
-      if (lines.length !== list.bidLinesCount) complete = false;
+      // A list of geo segments whose line names none was not read whole.
+      const unnamed =
+        list.dimensions?.includes(GEO_SEGMENT) && lines.some((line) => !line?.geoSegment);
+      if (unnamed || lines.length !== list.bidLinesCount) complete = false;
       places = lines.map((line) => ({
         geoSegmentId: line?.geoSegment?.id ?? null,
         name: line?.geoSegment?.name ?? null,
