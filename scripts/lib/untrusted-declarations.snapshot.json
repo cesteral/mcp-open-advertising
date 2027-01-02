@@ -1480,6 +1480,10 @@
       "structuredPaths": ["$.userErrors", "$.rawResponse", "$.writeOutcome.evidence"],
       "contentBlocks": [0]
     },
+    "ttd_get_ad_group_locations": {
+      "structuredPaths": ["$.lists"],
+      "contentBlocks": [0]
+    },
     "ttd_get_ad_preview": {
       "structuredPaths": ["$.creativeName", "$.clickUrl", "$.previewUrl", "$.adFormat"],
       "contentBlocks": [0]

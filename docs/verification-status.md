@@ -31,7 +31,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
 | [tiktok-mcp](#tiktok-mcp) | 29 | 11 | 5 | 5 | 8 | 0 | 0 | 5 |
-| [ttd-mcp](#ttd-mcp) | 46 | 14 | 21 | 3 | 8 | 0 | 0 | 18 |
+| [ttd-mcp](#ttd-mcp) | 47 | 14 | 21 | 3 | 9 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
 
@@ -400,6 +400,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `ttd_download_report` | ◐ Partly tested | 2026-12-07 | Only an empty file; real rows have never been parsed. | Not run |  |  |
 | `ttd_duplicate_entity` | ⚠️ Changed since test | 2026-12-07 | One campaign. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
 | `ttd_execute_entity_report` | ⚠️ Changed since test | 2026-12-07 | Ad group report. | Not run |  |  |
+| `ttd_get_ad_group_locations` | Not verified |  |  | Not run |  |  |
 | `ttd_get_ad_preview` | ✅ Live-verified | 2026-12-07 | One creative. | Not run |  |  |
 | `ttd_get_context` | ✅ Live-verified | 2026-12-07 | Resolved the partner for the credential. | Not run |  |  |
 | `ttd_get_entity` | ⚠️ Changed since test | 2026-12-07 | All five entity types, and test objects after writes. | Not run |  |  |
