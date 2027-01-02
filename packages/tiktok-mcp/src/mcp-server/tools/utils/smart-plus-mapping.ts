@@ -107,6 +107,19 @@ export function getSmartPlusEntityConfig(entityType: SmartPlusEntityType): Smart
   return config;
 }
 
+/**
+ * The Smart+ type of an entity the legacy read returned, or null for any other.
+ * Never an ad: its legacy `ad_id` is not the `smart_plus_ad_id` the Smart+
+ * endpoints take.
+ */
+export function smartPlusTypeOf(
+  entityType: string,
+  entity: Record<string, unknown> | undefined
+): SmartPlusEntityType | null {
+  if (entity?.campaign_automation_type !== "UPGRADED_SMART_PLUS") return null;
+  return entityType === "campaign" || entityType === "adGroup" ? entityType : null;
+}
+
 export function getSmartPlusEntityTypeEnum(): [string, ...string[]] {
   return SMART_PLUS_ENTITY_TYPE_KEYS as [string, ...string[]];
 }

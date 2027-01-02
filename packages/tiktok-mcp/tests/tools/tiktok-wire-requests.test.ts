@@ -625,6 +625,66 @@ describe("tiktok_update_entity with data.operation_status → {entity}/status/up
     expect(remaining()).toBe(LIMIT - 3 * TIKTOK_READ_TOKENS - TIKTOK_WRITE_TOKENS);
   });
 
+  // basis: business-api.tiktok.com/portal/docs/update-the-operation-statuses-of-upgraded-smart-campaigns/v1.3
+  // — POST smart_plus/campaign/status/update/, [advertiser_id, campaign_ids, operation_status];
+  // yml_files/smart_plus_{adgroup_status,campaign}_update.yml. TikTok's compatibility guide (doc id
+  // 1854112742370306): the legacy get endpoints return these entities, the legacy updates refuse them.
+  it.each([
+    [
+      "campaign",
+      { operation_status: "ENABLE" },
+      "campaign/status/update/",
+      { campaign_ids: ["1800000000000001"], operation_status: "ENABLE" },
+    ],
+    [
+      "adGroup",
+      { operation_status: "DISABLE" },
+      "adgroup/status/update/",
+      { adgroup_ids: ["1800000000000001"], operation_status: "DISABLE" },
+    ],
+    [
+      "campaign",
+      { budget: 200 },
+      "campaign/update/",
+      { campaign_id: "1800000000000001", budget: 200 },
+    ],
+  ])("Upgraded Smart+ %s %o → POST smart_plus/%s", async (entityType, data, path, body) => {
+    routeAdvertiserCurrency();
+    const level = entityType === "campaign" ? "campaign" : "adgroup";
+    stub.route({
+      method: "GET",
+      path: `${V}/${level}/get/`,
+      data: {
+        list: [
+          {
+            [`${level}_id`]: "1800000000000001",
+            campaign_automation_type: "UPGRADED_SMART_PLUS",
+            operation_status: "DISABLE",
+          },
+        ],
+        page_info: { page: 1, page_size: 1, total_number: 1, total_page: 1 },
+      },
+    });
+    stub.route({ method: "POST", path: `${V}/smart_plus/${path}`, data: { budget: 200 } });
+
+    const out = await updateEntityLogic(
+      UpdateEntityInputSchema.parse({
+        entityType,
+        advertiserId: ADV,
+        entityId: "1800000000000001",
+        data,
+      }),
+      ctx,
+      sdk
+    );
+
+    const req = onlyWrite();
+    expect(req.url).toBe(`${API}/smart_plus/${path}`);
+    expect(req.body).toEqual({ advertiser_id: ADV, ...body });
+    expect(out.updated).toBe(true);
+    expect(out.before?.status.canonical).toBe("paused");
+  });
+
   it("ad ENABLE → POST ad/status/update/ with ad_ids, no adgroup_id lookup", async () => {
     const AD_ID = "1600000000000001";
     await updateEntityLogic(

@@ -40,6 +40,7 @@ import {
   outcomeOfSuccessData,
   tiktokWriteOutcomeOptions,
 } from "../../../services/tiktok/write-outcome.js";
+import { smartPlusTypeOf } from "../utils/smart-plus-mapping.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
@@ -186,6 +187,9 @@ export async function updateEntityLogic(
     // entity types and read failures leave `before` undefined.
     const pre = await captureTiktokEntity(tiktokService, input.entityType, input.entityId, context);
     const before = pre?.snapshot;
+    // TikTok's legacy update endpoints refuse an Upgraded Smart+ entity that the
+    // legacy read returns, so its change goes to the Smart+ one.
+    const smartPlusType = smartPlusTypeOf(input.entityType, pre?.entity);
 
     // A status change (pause / resume) goes to {entity}/status/update/: TikTok's
     // update bodies have no operation_status (updateStatusShapeErrors), so sent
@@ -194,12 +198,20 @@ export async function updateEntityLogic(
     if (isStatusChange) {
       dispatched = true;
       writeStart = markUpstreamRecords();
-      const answer = await tiktokService.updateEntityStatus(
-        input.entityType as TikTokEntityType,
-        [input.entityId],
-        input.data.operation_status as "ENABLE" | "DISABLE",
-        context
-      );
+      const status = input.data.operation_status as "ENABLE" | "DISABLE";
+      const answer = smartPlusType
+        ? await tiktokService.updateSmartPlusStatus(
+            smartPlusType,
+            [input.entityId],
+            status,
+            context
+          )
+        : await tiktokService.updateEntityStatus(
+            input.entityType as TikTokEntityType,
+            [input.entityId],
+            status,
+            context
+          );
       const writeOutcome = outcomeOfSuccessData(answer, "the status change");
       const after = await captureTiktokSnapshot(
         tiktokService,
@@ -225,15 +237,22 @@ export async function updateEntityLogic(
     const preAdgroupId = pre?.entity.adgroup_id;
     dispatched = true;
     writeStart = markUpstreamRecords();
-    const updated = await tiktokService.updateEntity(
-      input.entityType as TikTokEntityType,
-      input.entityId,
-      input.data,
-      context,
-      input.entityType === "ad" && preAdgroupId != null && String(preAdgroupId)
-        ? { adgroupId: String(preAdgroupId) }
-        : undefined
-    );
+    const updated = smartPlusType
+      ? await tiktokService.updateSmartPlusEntity(
+          smartPlusType,
+          input.entityId,
+          input.data,
+          context
+        )
+      : await tiktokService.updateEntity(
+          input.entityType as TikTokEntityType,
+          input.entityId,
+          input.data,
+          context,
+          input.entityType === "ad" && preAdgroupId != null && String(preAdgroupId)
+            ? { adgroupId: String(preAdgroupId) }
+            : undefined
+        );
     const writeOutcome = outcomeOfSuccessData(updated, "the update");
 
     // R3-U4: the TikTok update POST returns the updated entity — normalize it
