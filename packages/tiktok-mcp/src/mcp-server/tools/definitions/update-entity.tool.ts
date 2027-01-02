@@ -40,8 +40,8 @@ import {
   outcomeOfSuccessData,
   tiktokWriteOutcomeOptions,
 } from "../../../services/tiktok/write-outcome.js";
-import { smartPlusTypeOf } from "../utils/smart-plus-mapping.js";
-import type { RequestContext, McpTextContent } from "@cesteral/shared";
+import { smartPlusTypeOf, smartPlusUpdateErrors } from "../utils/smart-plus-mapping.js";
+import type { DryRunValidationError, RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext, CesteralWriteToolAnnotations } from "@cesteral/shared";
 
 const TOOL_NAME = "tiktok_update_entity";
@@ -169,19 +169,20 @@ export async function updateEntityLogic(
       );
     }
     const isStatusChange = "operation_status" in input.data;
-    const updateValidationErrors = [
+    const refuseInvalid = (errors: DryRunValidationError[]) => {
+      if (errors.length === 0) return;
+      throw new McpError(
+        JsonRpcErrorCode.InvalidParams,
+        `Invalid update payload: ${errors.map((e) => e.message).join("; ")}`
+      );
+    };
+    refuseInvalid([
       ...symbolicValidate(input.data),
       ...updateStatusShapeErrors(input.data),
       ...(input.entityType === "ad" && !isStatusChange
         ? adUpdateShapeErrors(input.entityId, input.data)
         : []),
-    ];
-    if (updateValidationErrors.length > 0) {
-      throw new McpError(
-        JsonRpcErrorCode.InvalidParams,
-        `Invalid update payload: ${updateValidationErrors.map((e) => e.message).join("; ")}`
-      );
-    }
+    ]);
 
     // R3-U4: capture pre-state before mutating. Best-effort — out-of-scope
     // entity types and read failures leave `before` undefined.
@@ -190,6 +191,7 @@ export async function updateEntityLogic(
     // TikTok's legacy update endpoints refuse an Upgraded Smart+ entity that the
     // legacy read returns, so its change goes to the Smart+ one.
     const smartPlusType = smartPlusTypeOf(input.entityType, pre?.entity);
+    refuseInvalid(smartPlusUpdateErrors(smartPlusType, input.data));
 
     // A status change (pause / resume) goes to {entity}/status/update/: TikTok's
     // update bodies have no operation_status (updateStatusShapeErrors), so sent
@@ -318,7 +320,7 @@ export function updateEntityResponseFormatter(result: UpdateEntityOutput): McpTe
   return [
     {
       type: "text" as const,
-      text: `${result.entityType} ${result.entityId} updated successfully\n\nTimestamp: ${result.timestamp}`,
+      text: `${result.entityType} ${result.entityId} ${result.updated ? "updated successfully" : "was sent the update, but TikTok did not confirm it"}\n\nTimestamp: ${result.timestamp}`,
     },
   ];
 }

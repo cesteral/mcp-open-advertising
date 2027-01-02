@@ -145,15 +145,35 @@ export function createdEntityId(data: unknown): string | undefined {
 }
 
 /**
+ * The entities a `code: 0` answer names in `data.error_list`, with what TikTok
+ * says of each. The Smart+ campaign and ad group status endpoints answer this
+ * way (`yml_files/smart_plus_{campaign,adgroup}_status_update.yml`).
+ */
+export function namedErrors(data: unknown): Map<string, string> {
+  const list = (data as { error_list?: unknown } | null | undefined)?.error_list;
+  const named = new Map<string, string>();
+  for (const entry of Array.isArray(list) ? list : []) {
+    const { campaign_id, adgroup_id, error_message } = (entry ?? {}) as Record<string, unknown>;
+    named.set(String(campaign_id ?? adgroup_id ?? ""), String(error_message ?? "no reason given"));
+  }
+  return named;
+}
+
+/**
  * The outcome of a write TikTok answered with the success envelope (`code: 0`),
  * for an endpoint that returns no id of what it wrote (an update, a status
  * change, a report task). The client treats `code: 0` as success and unwraps
  * `data`; the answer confirms the write only when `data` is an object. Anything
  * else (no `data`, `null`, a scalar) is a 2xx that does not show the write, so
- * `unknown`. `operationId` is not on a success: the client drops the envelope's
+ * `unknown`, and so is an object that lists an error (`namedErrors`): nothing
+ * published says the entity was left as it was. `operationId` is not on a success: the client drops the envelope's
  * `request_id` when it unwraps `data`.
  */
 export function outcomeOfSuccessData(data: unknown, what: string): WriteOutcome {
+  const [error] = namedErrors(data).values();
+  if (error !== undefined) {
+    return writeOutcomeUnknown(`TikTok answered code 0 with an error for ${what}: ${error}`);
+  }
   return typeof data === "object" && data !== null
     ? writeOutcomeApplied()
     : writeOutcomeUnknown(

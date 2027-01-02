@@ -20,6 +20,7 @@ import {
 } from "@cesteral/shared";
 import type { BulkRowOutcome } from "@cesteral/shared";
 import {
+  namedErrors,
   tiktokRowFailureOutcome,
   tiktokWriteOutcomeOptions,
 } from "../../../services/tiktok/write-outcome.js";
@@ -196,6 +197,7 @@ async function runUpdateSmartPlusStatus(
   // One request carries the whole batch, so every row shares its answer.
   let error: string | undefined;
   let rowOutcome: BulkRowOutcome = "applied";
+  let rowErrors = new Map<string, string>();
   markDispatched();
   try {
     const answer = await tiktokService.updateSmartPlusStatus(
@@ -204,7 +206,8 @@ async function runUpdateSmartPlusStatus(
       input.operationStatus,
       context
     );
-    // `code: 0` with a data object is TikTok's confirmation of the whole batch.
+    // `code: 0` with a data object is TikTok's confirmation of every id it lists no error for.
+    rowErrors = namedErrors(answer);
     if (typeof answer !== "object" || answer === null) {
       error =
         "TikTok answered code 0 without confirming the batch (see its outcome); it may have been applied";
@@ -214,12 +217,18 @@ async function runUpdateSmartPlusStatus(
     error = e instanceof Error ? e.message : String(e);
     rowOutcome = tiktokRowFailureOutcome(e);
   }
-  const results = input.entityIds.map((entityId) =>
-    error === undefined
+  // An error that names none of the ids may concern any of them.
+  const unplaced = [...rowErrors].find(([id]) => !input.entityIds.includes(id))?.[1];
+  const results = input.entityIds.map((entityId) => {
+    const named = rowErrors.get(entityId) ?? unplaced;
+    if (named !== undefined) {
+      return { entityId, success: false, error: named, outcome: "unknown" as const };
+    }
+    return error === undefined
       ? { entityId, success: true, outcome: rowOutcome }
-      : { entityId, success: false, error, outcome: rowOutcome }
-  );
-  const successCount = error === undefined ? input.entityIds.length : 0;
+      : { entityId, success: false, error, outcome: rowOutcome };
+  });
+  const successCount = results.filter((row) => row.success).length;
   const failureCount = input.entityIds.length - successCount;
 
   const effect: EffectResult = {
@@ -229,7 +238,7 @@ async function runUpdateSmartPlusStatus(
       requested: input.entityIds.length,
       succeeded: successCount,
       failed: failureCount,
-      partial_success: false,
+      partial_success: successCount > 0 && failureCount > 0,
       target_status: input.operationStatus,
     },
   };

@@ -56,13 +56,16 @@ export async function listAdvertisersLogic(
   let result: { list?: unknown[] } | undefined;
   if (canListAuthorizedAdvertisers) {
     source = "authorized";
-    result = await tiktokService.listAuthorizedAdvertisers(context);
+    // oauth2/advertiser/get/ names no currency or time zone. Extra detail, so a failed
+    // read leaves the listing as it is.
+    const [authorized, info] = await Promise.all([
+      tiktokService.listAuthorizedAdvertisers(context),
+      boundAdvertiserId
+        ? tiktokService.listAdvertisers([boundAdvertiserId], context).catch(() => undefined)
+        : undefined,
+    ]);
+    result = authorized;
     if (boundAdvertiserId) {
-      // oauth2/advertiser/get/ names no currency or time zone. Extra detail, so a failed
-      // read leaves the listing as it is.
-      const info = await tiktokService
-        .listAdvertisers([boundAdvertiserId], context)
-        .catch(() => undefined);
       const isBound = (row: unknown) =>
         (row as { advertiser_id?: unknown } | null)?.advertiser_id === boundAdvertiserId;
       const details = info?.list?.find(isBound);

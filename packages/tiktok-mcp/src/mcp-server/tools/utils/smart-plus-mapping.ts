@@ -2,6 +2,7 @@
 // See LICENSE.md in the project root for full license terms.
 
 import { JsonRpcErrorCode, McpError } from "@cesteral/shared";
+import type { DryRunValidationError } from "@cesteral/shared";
 import { getApiVersion } from "./entity-mapping.js";
 
 /**
@@ -115,9 +116,56 @@ export function getSmartPlusEntityConfig(entityType: SmartPlusEntityType): Smart
 export function smartPlusTypeOf(
   entityType: string,
   entity: Record<string, unknown> | undefined
-): SmartPlusEntityType | null {
+): "campaign" | "adGroup" | null {
   if (entity?.campaign_automation_type !== "UPGRADED_SMART_PLUS") return null;
   return entityType === "campaign" || entityType === "adGroup" ? entityType : null;
+}
+
+/**
+ * The fields `tiktok_update_entity` sends to a Smart+ update endpoint. The body
+ * differs from the legacy one (targeting sits in `targeting_spec`, and several
+ * legacy fields do not exist), and TikTok does not say what it does with a field
+ * it does not know. `tiktok_update_smart_plus_entity` takes every other field.
+ *
+ * basis: business-api.tiktok.com/portal/docs/update-an-upgraded-smart-ad-group/v1.3,
+ * read 2027-01-02; yml_files/smart_plus_campaign_update.yml.
+ */
+const ROUTED_UPDATE_FIELDS: Record<"campaign" | "adGroup", ReadonlySet<string>> = {
+  campaign: new Set(["advertiser_id", "campaign_id", "campaign_name", "budget", "po_number"]),
+  adGroup: new Set([
+    "advertiser_id",
+    "adgroup_id",
+    "adgroup_name",
+    "budget",
+    "budget_mode",
+    "bid_price",
+    "conversion_bid_price",
+    "roas_bid",
+    "schedule_type",
+    "schedule_start_time",
+    "schedule_end_time",
+    "dayparting",
+    "comment_disabled",
+    "share_disabled",
+    "targeting_optimization_mode",
+    "suggestion_audience_enabled",
+    "targeting_spec",
+  ]),
+};
+
+/** What stops a legacy-shaped update of a Smart+ entity; empty for any other entity. Pure. */
+export function smartPlusUpdateErrors(
+  type: "campaign" | "adGroup" | null,
+  data: Record<string, unknown>
+): DryRunValidationError[] {
+  if (!type || "operation_status" in data) return [];
+  return Object.keys(data)
+    .filter((field) => !ROUTED_UPDATE_FIELDS[type].has(field))
+    .map((field) => ({
+      code: "NOT_A_SMART_PLUS_FIELD",
+      message: `This is an Upgraded Smart+ ${type}, whose update is not known to take \`${field}\` at the top level. Targeting goes in \`targeting_spec\`; for other fields use tiktok_update_smart_plus_entity.`,
+      field: `data.${field}`,
+    }));
 }
 
 export function getSmartPlusEntityTypeEnum(): [string, ...string[]] {

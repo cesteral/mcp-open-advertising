@@ -525,6 +525,31 @@ describe("tiktok_update_smart_plus_status → /smart_plus/{campaign,adgroup,ad}/
     expect(remaining()).toBe(LIMIT - TIKTOK_WRITE_TOKENS);
   });
 
+  it.each([
+    ["one campaign", "1800000000000002", 1],
+    ["no campaign it was sent", undefined, 0],
+  ])("reports an error TikTok lists for %s", async (_, campaign_id, succeeded) => {
+    // basis: smart_plus_campaign_status_update.yml: data.error_list[] {campaign_id, error_message}
+    stub.route({
+      method: "POST",
+      path: `${V}/smart_plus/campaign/status/update/`,
+      data: { error_list: [{ campaign_id, error_message: "not allowed" }] },
+    });
+    const out = await updateSmartPlusStatusLogic(
+      UpdateSmartPlusStatusInputSchema.parse({
+        entityType: "campaign",
+        advertiserId: ADV,
+        entityIds: ["1800000000000001", "1800000000000002"],
+        operationStatus: "DISABLE",
+      }),
+      ctx,
+      sdk
+    );
+    expect(out.successCount).toBe(succeeded);
+    expect(out.results[1]).toMatchObject({ error: "not allowed", outcome: "unknown" });
+    expect(out.writeOutcome?.state).toBe("unknown");
+  });
+
   it("adGroup → POST smart_plus/adgroup/status/update/ with adgroup_ids", async () => {
     stub.route({ method: "POST", path: `${V}/smart_plus/adgroup/status/update/`, data: {} });
     await updateSmartPlusStatusLogic(

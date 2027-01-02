@@ -665,7 +665,12 @@ describe("tiktok_update_entity with data.operation_status → {entity}/status/up
         page_info: { page: 1, page_size: 1, total_number: 1, total_page: 1 },
       },
     });
-    stub.route({ method: "POST", path: `${V}/smart_plus/${path}`, data: { budget: 200 } });
+    // The update answers with the entity; the status update with a list (yml as above).
+    const list = `${level}_list`;
+    const answer = path.includes("status")
+      ? { [list]: [{ [`${level}_id`]: "1800000000000001", status: data.operation_status }] }
+      : { campaign_id: "1800000000000001", budget: 200 };
+    stub.route({ method: "POST", path: `${V}/smart_plus/${path}`, data: answer });
 
     const out = await updateEntityLogic(
       UpdateEntityInputSchema.parse({
@@ -683,6 +688,79 @@ describe("tiktok_update_entity with data.operation_status → {entity}/status/up
     expect(req.body).toEqual({ advertiser_id: ADV, ...body });
     expect(out.updated).toBe(true);
     expect(out.before?.status.canonical).toBe("paused");
+    expect(out.writeOutcome?.state).toBe("applied");
+  });
+
+  const smartPlusRead = (level: "campaign" | "adgroup" | "ad", id: string) =>
+    stub.route({
+      method: "GET",
+      path: `${V}/${level}/get/`,
+      data: {
+        list: [
+          {
+            [`${level}_id`]: id,
+            campaign_automation_type: "UPGRADED_SMART_PLUS",
+            operation_status: "ENABLE",
+          },
+        ],
+        page_info: { page: 1, page_size: 1, total_number: 1, total_page: 1 },
+      },
+    });
+  const update = (entityType: string, data: Record<string, unknown>, dry_run = false) =>
+    updateEntityLogic(
+      UpdateEntityInputSchema.parse({
+        entityType,
+        advertiserId: ADV,
+        entityId: "1800000000000001",
+        data,
+        dry_run,
+      }),
+      ctx,
+      sdk
+    );
+
+  it("does not report a Smart+ pause that TikTok lists an error for", async () => {
+    routeAdvertiserCurrency();
+    smartPlusRead("campaign", "1800000000000001");
+    // basis: yml_files/smart_plus_campaign_status_update.yml: data.error_list[] {campaign_id, error_message}
+    stub.route({
+      method: "POST",
+      path: `${V}/smart_plus/campaign/status/update/`,
+      data: {
+        campaign_list: [],
+        error_list: [{ campaign_id: "1800000000000001", error_message: "not allowed" }],
+      },
+    });
+    const out = await update("campaign", { operation_status: "DISABLE" });
+    expect(out.updated).toBe(false);
+    expect(out.writeOutcome?.state).toBe("unknown");
+    expect(JSON.stringify(out.writeOutcome)).toContain("not allowed");
+  });
+
+  it.each([
+    ["adGroup", { location_ids: ["2661886"] }, "location_ids"],
+    ["campaign", { budget: 200, budget_mode: "BUDGET_MODE_DAY" }, "budget_mode"],
+  ])("refuses a Smart+ %s update with %o, dry run and real", async (entityType, data, field) => {
+    routeAdvertiserCurrency();
+    smartPlusRead(entityType === "campaign" ? "campaign" : "adgroup", "1800000000000001");
+    const { dryRun } = await update(entityType, data, true);
+    expect(dryRun).toMatchObject({
+      wouldSucceed: false,
+      validationErrors: [{ code: "NOT_A_SMART_PLUS_FIELD", field: `data.${field}` }],
+    });
+    await expect(update(entityType, data)).rejects.toThrow(field);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("keeps a Smart+ ad, and a campaign it could not read, on the legacy endpoint", async () => {
+    smartPlusRead("ad", "1800000000000001");
+    stub.route({ method: "GET", path: `${V}/campaign/get/`, data: { list: [] } });
+    await update("ad", { operation_status: "DISABLE" });
+    await update("campaign", { operation_status: "DISABLE" });
+    expect(writes().map((request) => request.url)).toEqual([
+      `${API}/ad/status/update/`,
+      `${API}/campaign/status/update/`,
+    ]);
   });
 
   it("ad ENABLE → POST ad/status/update/ with ad_ids, no adgroup_id lookup", async () => {
