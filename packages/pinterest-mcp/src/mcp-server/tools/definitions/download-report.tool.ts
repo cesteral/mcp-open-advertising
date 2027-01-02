@@ -15,6 +15,7 @@ import {
   StoredReportBodyOutputSchema,
   spillBodyToGcs,
 } from "@cesteral/shared";
+import { PINTEREST_COMPUTED_METRIC_ALIASES } from "../utils/computed-metric-aliases.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 
@@ -65,17 +66,6 @@ export const DownloadReportOutputSchema = z
 
 type DownloadInput = z.infer<typeof DownloadReportInputSchema>;
 type DownloadOutput = z.infer<typeof DownloadReportOutputSchema>;
-
-const PINTEREST_COMPUTED_METRIC_ALIASES = {
-  cost: ["SPEND_IN_DOLLAR", "SPEND_IN_MICRO_DOLLAR"],
-  impressions: ["IMPRESSION_1", "IMPRESSION_2", "IMPRESSIONS"],
-  clicks: ["CLICKTHROUGH_1", "CLICKTHROUGH_2", "CLICKS"],
-  conversions: ["TOTAL_CONVERSIONS", "TOTAL_CHECKOUT", "CONVERSIONS"],
-  conversionValue: [
-    "TOTAL_CONVERSIONS_VALUE_IN_MICRO_DOLLAR",
-    "TOTAL_CHECKOUT_VALUE_IN_MICRO_DOLLAR",
-  ],
-};
 
 export async function downloadReportLogic(
   input: DownloadInput,

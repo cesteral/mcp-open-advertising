@@ -1318,6 +1318,34 @@
       "codeRefs": ["packages/ttd-mcp/src/mcp-server/tools/utils/graphql-bulk-job.ts:247"]
     },
     {
+      "id": "meta.insights_settle_after_28_days",
+      "package": "meta-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Meta Insights figures are refreshed every 15 minutes and do not change after 28 days of being reported. meta-mcp marks figures younger than that as provisional in metricContext.maturity. The page was last read on 2026-12-21; a new read on 2027-01-02 failed, so this is unverified here.",
+      "value": "days: 28",
+      "sourceUrl": "https://developers.facebook.com/docs/marketing-api/insights/best-practices",
+      "status": "unverified",
+      "verifiedAt": null,
+      "verifyBy": "2027-06-30",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/meta-mcp/src/mcp-server/tools/utils/insights-view.ts:92"]
+    },
+    {
+      "id": "google_ads.conversions_up_to_90_days_late",
+      "package": "gads-mcp",
+      "class": "behavioral-constraint",
+      "claim": "Google Ads can report a conversion up to 90 days after the click, depending on the conversion action's own window. gads-mcp does not read that window, so it marks figures as provisional in metricContext.maturity for the longest one.",
+      "value": "days: 90",
+      "sourceUrl": "https://support.google.com/google-ads/answer/6239119",
+      "status": "verified",
+      "verifiedAt": "2027-01-02",
+      "verifyBy": "2027-06-30",
+      "refreshDue": null,
+      "loadBearing": true,
+      "codeRefs": ["packages/gads-mcp/src/mcp-server/tools/definitions/get-insights.tool.ts:92"]
+    },
+    {
       "id": "meta.budget_currency_offset",
       "package": "meta-mcp",
       "class": "behavioral-constraint",

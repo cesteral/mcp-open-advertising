@@ -6,7 +6,8 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
 import {
   arrayRowsToRecords,
-  computeMetrics,
+  appendComputedMetricColumns,
+  buildMetricContext,
   createReportView,
   formatReportViewResponse,
   getReportViewFetchLimit,
@@ -15,6 +16,7 @@ import {
   ReportViewInputSchema,
   ReportViewOutputSchema,
 } from "@cesteral/shared";
+import { PINTEREST_COMPUTED_METRIC_ALIASES } from "../utils/computed-metric-aliases.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import { PINTEREST_REPORT_TARGETING_TYPES } from "../../../services/pinterest/pinterest-reporting-service.js";
@@ -131,9 +133,14 @@ export async function getReportBreakdownsLogic(
 
   let headers = result.headers;
   let rows = result.rows;
+  let conversionEvent: string | undefined;
 
   if (input.includeComputedMetrics) {
-    ({ headers, rows } = appendComputedMetricsToRows(headers, rows));
+    ({ headers, rows, conversionEvent } = appendComputedMetricColumns(
+      headers,
+      rows,
+      PINTEREST_COMPUTED_METRIC_ALIASES
+    ));
   }
 
   return {
@@ -146,47 +153,16 @@ export async function getReportBreakdownsLogic(
       // extra CSV columns whose header names are Pinterest's, not the request's,
       // so projecting to the requested metric columns would drop them.
       input: { ...input, columns: undefined },
+      metricContext: buildMetricContext({
+        source: "pinterest",
+        dateRange: { start: resolvedStartDate, end: resolvedEndDate },
+        conversionEvent,
+      }),
     }),
     appliedColumns: input.columns,
     appliedBreakdowns: input.breakdowns,
     timestamp: new Date().toISOString(),
   };
-}
-
-function appendComputedMetricsToRows(
-  headers: string[],
-  rows: string[][]
-): { headers: string[]; rows: string[][] } {
-  const idx = (name: string) => headers.findIndex((h) => h.toUpperCase() === name.toUpperCase());
-  const spendIdx = idx("SPEND_IN_DOLLAR");
-  const impIdx = idx("IMPRESSION_1");
-  const clickIdx = idx("CLICKTHROUGH_1");
-  const convIdx = idx("TOTAL_CONVERSIONS");
-
-  const newHeaders = [
-    ...headers,
-    "computed_cpa",
-    "computed_roas",
-    "computed_cpm",
-    "computed_ctr",
-    "computed_cpc",
-  ];
-  const newRows = rows.map((row) => {
-    const cost = spendIdx >= 0 ? Number(row[spendIdx] || 0) : 0;
-    const impressions = impIdx >= 0 ? Number(row[impIdx] || 0) : 0;
-    const clicks = clickIdx >= 0 ? Number(row[clickIdx] || 0) : 0;
-    const conversions = convIdx >= 0 ? Number(row[convIdx] || 0) : 0;
-    const m = computeMetrics({ cost, impressions, clicks, conversions, conversionValue: 0 });
-    return [
-      ...row,
-      m.cpa !== null ? String(m.cpa) : "",
-      m.roas !== null ? String(m.roas) : "",
-      m.cpm !== null ? String(m.cpm) : "",
-      m.ctr !== null ? String(m.ctr) : "",
-      m.cpc !== null ? String(m.cpc) : "",
-    ];
-  });
-  return { headers: newHeaders, rows: newRows };
 }
 
 export function getReportBreakdownsResponseFormatter(

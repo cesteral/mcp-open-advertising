@@ -4,7 +4,10 @@
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { reportCsvStore } from "../../../services/session-services.js";
-import { SNAPCHAT_MICROS_PER_CURRENCY_UNIT } from "../utils/computed-metrics.js";
+import {
+  SNAPCHAT_COMPUTED_METRIC_ALIASES,
+  SNAPCHAT_MICROS_PER_CURRENCY_UNIT,
+} from "../utils/computed-metrics.js";
 import {
   assertSafeDownloadUrl,
   ComputedMetricsFlagSchema,
@@ -62,15 +65,6 @@ export const DownloadReportOutputSchema = z
 
 type DownloadInput = z.infer<typeof DownloadReportInputSchema>;
 type DownloadOutput = z.infer<typeof DownloadReportOutputSchema>;
-
-// Snapchat-specific alias: "swipes" is Snapchat's term for clicks; "spend" is cost.
-const SNAPCHAT_COMPUTED_METRIC_ALIASES = {
-  cost: ["spend", "cost"],
-  impressions: ["impressions"],
-  clicks: ["swipes", "clicks"],
-  conversions: ["conversion_purchases", "conversions"],
-  conversionValue: ["conversion_purchases_value", "conversion_value"],
-};
 
 export async function downloadReportLogic(
   input: DownloadInput,

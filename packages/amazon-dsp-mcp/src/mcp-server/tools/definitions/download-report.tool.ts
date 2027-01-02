@@ -15,6 +15,7 @@ import {
   StoredReportBodyOutputSchema,
   spillBodyToGcs,
 } from "@cesteral/shared";
+import { AMAZON_DSP_COMPUTED_METRIC_ALIASES } from "../utils/computed-metric-aliases.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 import { AMAZON_DSP_REPORT_DOWNLOAD_HOST_SUFFIXES } from "../../../services/amazon-dsp/amazon-dsp-reporting-service.js";
@@ -68,14 +69,6 @@ export const DownloadReportOutputSchema = z
 
 type DownloadInput = z.infer<typeof DownloadReportInputSchema>;
 type DownloadOutput = z.infer<typeof DownloadReportOutputSchema>;
-
-const AMAZON_DSP_COMPUTED_METRIC_ALIASES = {
-  cost: ["totalCost", "cost", "spend"],
-  impressions: ["impressions"],
-  clicks: ["clickThroughs", "clicks"],
-  conversions: ["purchases14d", "purchases", "totalPurchases"],
-  conversionValue: ["sales14d", "totalSales", "purchasesValue14d"],
-};
 
 export async function downloadReportLogic(
   input: DownloadInput,

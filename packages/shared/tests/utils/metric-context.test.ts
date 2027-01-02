@@ -168,3 +168,66 @@ describe("createReportView + metricContext", () => {
     expect(view.metricContext).toEqual(metricContext);
   });
 });
+
+describe("maturity", () => {
+  const settling = { days: 28, note: "It can still change." };
+  const week = { start: "2026-09-01", end: "2026-09-07" };
+  const at = (now: string, more: Partial<Parameters<typeof buildMetricContext>[0]> = {}) =>
+    buildMetricContext({
+      source: "meta_ads",
+      timezone: "Europe/Stockholm",
+      dateRange: week,
+      settling,
+      now: new Date(now),
+      ...more,
+    }).maturity;
+
+  it.each([
+    ["2026-09-07T21:59:00Z", "incomplete"], // 23:59 on the 7th in Stockholm
+    ["2026-09-07T22:00:00Z", "provisional"],
+    ["2026-10-05T21:59:00Z", "provisional"],
+    ["2026-10-05T22:00:00Z", "settled"],
+  ])("at %s is %s", (now, state) => {
+    expect(at(now)).toMatchObject({ state, finalAfter: "2026-10-05" });
+  });
+
+  it("without a time zone waits until the day is over everywhere, and says why", () => {
+    const early = at("2026-09-08T11:59:00Z", { timezone: undefined });
+    expect(early?.state).toBe("incomplete");
+    expect(early?.note).toContain("time zone is not known");
+    expect(at("2026-09-08T12:00:00Z", { timezone: undefined })?.state).toBe("provisional");
+  });
+
+  it("marks a part day on a platform whose settling time is not known, and claims no more", () => {
+    expect(at("2026-09-07T12:00:00Z", { settling: undefined })).toEqual({
+      state: "incomplete",
+      note: expect.any(String),
+    });
+    expect(at("2026-09-20T12:00:00Z", { settling: undefined })).toBeUndefined();
+  });
+
+  it("is absent where the last day is not known", () => {
+    expect(at("2026-09-20T12:00:00Z", { dateRange: undefined })).toBeUndefined();
+    expect(at("2026-09-20T12:00:00Z", { dateRange: undefined, lastDay: "2026-09-07" })?.state).toBe(
+      "provisional"
+    );
+  });
+
+  it("keeps eight late conversions from passing as a cost rise", () => {
+    // Two weeks at the same spend. Read on Monday the later week has 56 conversions; eight arrive late.
+    const cpa = (conversions: number) =>
+      computeMetrics({
+        cost: 50_000,
+        conversions,
+        impressions: null,
+        clicks: null,
+        conversionValue: null,
+      }).cpa!;
+    const rise = (conversions: number) => (cpa(conversions) / cpa(111) - 1) * 100;
+    expect(rise(56)).toBeCloseTo(98.21, 1);
+    expect(rise(64)).toBeCloseTo(73.44, 1);
+    const read = at("2026-09-08T08:00:00Z");
+    expect(read?.state).toBe("provisional");
+    expect(read?.note).toContain("a rise in CPA between them can be delay");
+  });
+});

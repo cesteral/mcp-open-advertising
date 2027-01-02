@@ -4,8 +4,8 @@
 import { z } from "zod";
 import { CustomerIdSchema } from "../utils/customer-id.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { addComputedMetrics } from "../utils/computed-metrics.js";
 import {
+  computeGoogleRowMetrics,
   createReportView,
   formatReportViewResponse,
   getReportViewFetchLimit,
@@ -82,6 +82,16 @@ const CUSTOMER_FIELDS = [
 
 const NO_CONVERSION_TRACKING_WARNING =
   "This account does not use conversion tracking, so 0 conversions (and any CPA or ROAS) is not a measured zero.";
+
+const CONVERSION_EVENT =
+  "All conversion actions in this account's Conversions column, added up by Google. To name or separate them, query segments.conversion_action_name with metrics.conversions in gads_gaql_search.";
+
+// basis: https://support.google.com/google-ads/answer/6239119 ("conversions can be reported up
+// to 90 days after the click"). An action's own window can be shorter; it is not read here.
+const SETTLING = {
+  days: 90,
+  note: "Google can report a conversion up to 90 days after the click, depending on each conversion action's window, so conversions can still be added.",
+};
 
 const GAQL_RESOURCE_MAP: Record<string, string> = {
   campaign: "campaign",
@@ -342,8 +352,18 @@ export async function getInsightsLogic(
     }
   }
 
+  const readsConversions = metricFields.some((field) => field.includes("conversion"));
+  const readsColumn = metricFields.some((field) => /\bconversions(_value)?$/.test(field));
+  const untracked =
+    customer?.conversionTrackingSetting?.conversionTrackingStatus === "NOT_CONVERSION_TRACKED";
+
   if (input.includeComputedMetrics) {
-    results = results.map(addComputedMetrics);
+    results = results.map((row) => ({
+      ...row,
+      computedMetrics: computeGoogleRowMetrics(row.metrics ?? {}, {
+        conversionsMeasured: !untracked,
+      }),
+    }));
   }
 
   const timeZone: string | undefined = customer?.timeZone ?? last90?.timeZone;
@@ -363,10 +383,7 @@ export async function getInsightsLogic(
   }
 
   const warnings: string[] = [];
-  if (
-    customer?.conversionTrackingSetting?.conversionTrackingStatus === "NOT_CONVERSION_TRACKED" &&
-    metricFields.some((field) => field.includes("conversion"))
-  ) {
+  if (untracked && readsConversions) {
     warnings.push(NO_CONVERSION_TRACKING_WARNING);
   }
   if (result.nextPageToken) {
@@ -387,6 +404,10 @@ export async function getInsightsLogic(
         currency: customer?.currencyCode,
         timezone: timeZone,
         dateRange: window,
+        ...(readsConversions && !untracked
+          ? { conversionEvent: readsColumn ? CONVERSION_EVENT : undefined, settling: SETTLING }
+          : {}),
+        now: requestedAt,
       }),
       warnings,
     }),

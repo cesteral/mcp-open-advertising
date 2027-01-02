@@ -506,11 +506,15 @@ The template defines the dimensions and metrics; find one with \`ttd_list_report
   "tool": "meta_get_insights",
   "params": {
     "entityId": "{metaCampaignId}",
-    "fields": ["impressions", "clicks", "spend", "cpm", "ctr", "cpc", "actions", "cost_per_action_type"],
+    "fields": ["impressions", "clicks", "spend", "actions", "action_values"],
+    "includeComputedMetrics": true,
+    "conversionActionType": "{metaActionType}",
     ${metaDate}
   }
 }
 \`\`\`
+
+\`{metaActionType}\` is the one action type that is the campaign's result, such as \`omni_purchase\`. \`actions\` also lists clicks and views, in no fixed order, and one sale under several types: never take its first entry or add types up.
 
 ### Other platforms
 
@@ -536,9 +540,22 @@ SA360 already unifies the search engines it manages; do not add its rows on top 
 Each platform reports metrics differently. Normalize to a common format:
 
 - **Spend units**: Use the unit the reporting tool documents. Google Ads and SA360 report cost as \`cost_micros\` — divide by 1,000,000. Where a platform's report returns spend in a unit other than major currency units, convert it first.
-- **Currency**: Spend is reported in the account's (advertiser's) own currency unless the tool documents otherwise (LinkedIn analytics also returns \`costInUsd\`). Convert everything to one currency before comparing.
+- **Currency**: Spend is reported in the account's (advertiser's) own currency unless the tool documents otherwise (LinkedIn analytics also returns \`costInUsd\`). Never add or rank amounts in different currencies. Convert only at a rate and date the user gives, and state both.
 - **Ratios**: Recompute CTR, CPM, CPC, CPA and ROAS yourself from raw impressions, clicks, spend, conversions and revenue rather than comparing each platform's own ratio fields — platforms express ratios differently (fraction vs percentage).
-- **Conversions**: Each platform counts conversions under its own attribution model and name (e.g. Meta returns them inside \`actions\`).
+- **Conversions**: Name the event behind every count, CPA and ROAS, with its attribution window. Never add conversions of different events or platforms.
+- **Missing is not zero**: Show a figure the platform did not give as "not reported", and leave it out of ratios.
+
+### Before comparing CPA or ROAS
+
+Compare them between platforms only when all of these are known and match. \`metricContext\` states them where the server can tell, and a field it leaves out is unknown, not a match:
+
+1. The same named conversion event
+2. The same attribution window
+3. The same currency
+4. The same dates, each in its account's own time zone
+5. Settled figures. Recent days still gain conversions, so their CPA looks too high and falls later
+
+Otherwise show the platforms side by side, say what differs, and do not rank them.
 
 ### Normalization formulas:
 
@@ -553,21 +570,21 @@ Each platform reports metrics differently. Normalize to a common format:
 
 ## Step 3: Compare in Normalized Table
 
-Present results in a unified format, in one currency:
+Present results in a unified format, each in its own currency:
 
-| Platform | Campaign | Impressions | Clicks | CTR | Spend | CPM | CPA | ROAS |
-|----------|----------|-------------|--------|-----|-------|-----|-----|------|
-| DV360 | {name} | {n} | {n} | {%} | {n} | {n} | {n} | {n}x |
-| TTD | {name} | {n} | {n} | {%} | {n} | {n} | {n} | {n}x |
-| Google Ads | {name} | {n} | {n} | {%} | {n} | {n} | {n} | {n}x |
-| Meta | {name} | {n} | {n} | {%} | {n} | {n} | {n} | {n}x |
-| … | | | | | | | | |
+| Platform | Campaign | Impressions | Clicks | CTR | Spend (currency) | CPM | Conversion event, window | CPA | ROAS |
+|----------|----------|-------------|--------|-----|------------------|-----|--------------------------|-----|------|
+| DV360 | {name} | {n} | {n} | {%} | {n} | {n} | {event, window} | {n} | {n}x |
+| TTD | {name} | {n} | {n} | {%} | {n} | {n} | {event, window} | {n} | {n}x |
+| Google Ads | {name} | {n} | {n} | {%} | {n} | {n} | {event, window} | {n} | {n}x |
+| Meta | {name} | {n} | {n} | {%} | {n} | {n} | {event, window} | {n} | {n}x |
+| … | | | | | | | | | |
 
 ---
 
 ## Step 4: Identify Winners and Losers
 
-Rank platforms by key efficiency metrics:
+Rank platforms by CPA or ROAS only where step 2 allows the comparison. Otherwise judge each platform against its own target and its own earlier period of the same length:
 
 ### By CPA (lower is better)
 1. Best CPA platform → candidate for budget increase
@@ -617,8 +634,8 @@ CM360 and SA360 do not hold media budgets; reallocate on the buying platform.
 ## Gotchas
 
 - **Date ranges differ by platform**: each reporting tool takes its own date format (Bid Manager explicit dates, TTD presets like \`Last7Days\`, Google Ads/SA360 presets like \`LAST_7_DAYS\` or explicit dates, Meta \`datePreset\` or \`timeRange\`). Align the actual dates, not just the preset names.
-- **Currency differences**: Ensure all platforms' spend is in the same currency before comparing — each reports in its own account currency.
-- **Attribution models differ**: Each platform attributes conversions differently. Cross-platform CPA comparisons are directional, not exact.
+- **Currency differences**: Each platform reports in its own account currency; amounts in different currencies are not comparable as they stand.
+- **Attribution models differ**: Each platform attributes conversions differently. A cross-platform CPA comparison is valid only under the conditions in step 2.
 - **Data freshness varies**: Several platforms report asynchronously (submit → poll → download) and recent days may still be incomplete. Compare data from the same, settled time window.
 - **Impression counting differs**: Viewability standards vary by platform. CPM comparisons should account for this.
 - **Not all campaigns are comparable**: Only compare campaigns targeting similar audiences, geos, and objectives. A brand awareness campaign on DV360 shouldn't be compared with a direct response campaign on Google Ads.

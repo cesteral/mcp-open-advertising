@@ -5,7 +5,8 @@ import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import {
   arrayRowsToRecords,
-  computeMetrics,
+  appendComputedMetricColumns,
+  buildMetricContext,
   createReportView,
   formatReportViewResponse,
   getReportViewFetchLimit,
@@ -15,6 +16,7 @@ import {
   ReportViewOutputSchema,
 } from "@cesteral/shared";
 import { AMAZON_DSP_REPORTING_CONTRACT } from "../../../services/amazon-dsp/amazon-dsp-api-contract.js";
+import { AMAZON_DSP_COMPUTED_METRIC_ALIASES } from "../utils/computed-metric-aliases.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 
@@ -132,9 +134,14 @@ export async function getReportLogic(
 
   let headers = result.headers;
   let rows = result.rows;
+  let conversionEvent: string | undefined;
 
   if (input.includeComputedMetrics) {
-    ({ headers, rows } = appendComputedMetricsToRows(headers, rows));
+    ({ headers, rows, conversionEvent } = appendComputedMetricColumns(
+      headers,
+      rows,
+      AMAZON_DSP_COMPUTED_METRIC_ALIASES
+    ));
   }
 
   return {
@@ -144,45 +151,14 @@ export async function getReportLogic(
       rows: arrayRowsToRecords(headers, rows),
       totalRows: result.totalRows,
       input,
+      metricContext: buildMetricContext({
+        source: "amazon_dsp",
+        dateRange: { start: resolvedStartDate, end: resolvedEndDate },
+        conversionEvent,
+      }),
     }),
     timestamp: new Date().toISOString(),
   };
-}
-
-function appendComputedMetricsToRows(
-  headers: string[],
-  rows: string[][]
-): { headers: string[]; rows: string[][] } {
-  const idx = (name: string) => headers.findIndex((h) => h.toLowerCase() === name.toLowerCase());
-  const costIdx = idx("totalCost");
-  const impIdx = idx("impressions");
-  const clickIdx = idx("clickThroughs");
-  const convIdx = idx("purchases14d");
-
-  const newHeaders = [
-    ...headers,
-    "computed_cpa",
-    "computed_roas",
-    "computed_cpm",
-    "computed_ctr",
-    "computed_cpc",
-  ];
-  const newRows = rows.map((row) => {
-    const cost = costIdx >= 0 ? Number(row[costIdx] || 0) : 0;
-    const impressions = impIdx >= 0 ? Number(row[impIdx] || 0) : 0;
-    const clicks = clickIdx >= 0 ? Number(row[clickIdx] || 0) : 0;
-    const conversions = convIdx >= 0 ? Number(row[convIdx] || 0) : 0;
-    const m = computeMetrics({ cost, impressions, clicks, conversions, conversionValue: 0 });
-    return [
-      ...row,
-      m.cpa !== null ? String(m.cpa) : "",
-      m.roas !== null ? String(m.roas) : "",
-      m.cpm !== null ? String(m.cpm) : "",
-      m.ctr !== null ? String(m.ctr) : "",
-      m.cpc !== null ? String(m.cpc) : "",
-    ];
-  });
-  return { headers: newHeaders, rows: newRows };
 }
 
 export function getReportResponseFormatter(result: GetReportOutput): McpTextContent[] {

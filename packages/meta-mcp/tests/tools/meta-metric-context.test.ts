@@ -89,16 +89,30 @@ describe("meta_get_insights_breakdowns metricContext", () => {
         entityId: "act_1",
         breakdowns: ["country"],
         datePreset: "last_7d",
-        actionAttributionWindows: ["1d_click", "7d_click"],
+        actionAttributionWindows: ["1d_click"],
       } as any,
       context,
       sdkContext
     );
 
     expect(out.metricContext.conversionBasis).toEqual({
-      attributionWindow: "1d_click,7d_click",
+      attributionWindow: "1d_click",
       appliesTo: ["cpa", "roas"],
     });
+  });
+
+  it("names no window for several, since CPA and ROAS are then of Meta's default one", async () => {
+    const out: any = await getInsightsBreakdownsLogic(
+      {
+        entityId: "act_1",
+        breakdowns: ["country"],
+        datePreset: "last_7d",
+        actionAttributionWindows: ["1d_click", "7d_click"],
+      } as any,
+      context,
+      sdkContext
+    );
+    expect("conversionBasis" in out.metricContext).toBe(false);
   });
 
   it("omits conversionBasis when the caller named no window", async () => {
@@ -130,6 +144,7 @@ describe("meta_get_insights_breakdowns metricContext", () => {
       source: "meta_ads",
       dateRange: { start: "2026-08-01", end: "2026-08-31" },
       conversionBasis: { attributionWindow: "7d_click", appliesTo: ["cpa", "roas"] },
+      maturity: expect.objectContaining({ finalAfter: "2026-09-28" }),
     });
   });
 

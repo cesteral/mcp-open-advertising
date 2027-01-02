@@ -66,6 +66,7 @@ describe("the shipped ledger", () => {
   // reviewed act of claiming a fact is verified; it is never inferred from the
   // ledger's own `status`, which is what a wrong claim would edit.
   const VERIFIED = new Map([
+    ["google_ads.conversions_up_to_90_days_late", "2027-01-02"],
     ["snapchat.stats_report_dimension", "2026-09-30"],
     ["snapchat.stats_day_bounds_account_timezone", "2026-09-30"],
     ["snapchat.campaign_objective_v2", "2026-09-30"],

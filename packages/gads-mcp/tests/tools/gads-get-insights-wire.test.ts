@@ -187,6 +187,12 @@ describe("LAST_90_DAYS", () => {
       source: "google_ads",
       timezone: "Europe/Stockholm",
       dateRange: { start: "2026-03-17", end: "2026-06-14" },
+      conversionEvent: expect.stringContaining("Conversions column"),
+      maturity: {
+        state: "provisional",
+        finalAfter: "2026-09-12",
+        note: expect.stringContaining("up to 90 days after the click"),
+      },
     });
   });
 
@@ -226,6 +232,8 @@ describe("metricContext", () => {
       currency: "SEK",
       timezone: "Europe/Stockholm",
       dateRange: { start: "2026-03-03", end: "2026-03-09" },
+      conversionEvent: expect.stringContaining("Conversions column"),
+      maturity: { state: "provisional", finalAfter: "2026-06-07", note: expect.any(String) },
     });
     expect(out.headers).toEqual(["campaign", "metrics"]);
     expect(out.rows![0]).not.toHaveProperty("customer");
@@ -248,7 +256,10 @@ describe("metricContext", () => {
   it("leaves unknown fields absent when there are no rows", async () => {
     route({}, 0);
     const out = await run({ dateRange: "LAST_30_DAYS" });
-    expect(out.metricContext).toEqual({ source: "google_ads" });
+    expect(out.metricContext).toEqual({
+      source: "google_ads",
+      conversionEvent: expect.any(String),
+    });
     expect(out.warnings).toEqual([]);
   });
 
@@ -256,7 +267,10 @@ describe("metricContext", () => {
     at("2026-03-10T12:00:00Z");
     route({ "customer.time_zone": undefined, "customer.currency_code": undefined });
     const out = await run({ dateRange: "TODAY" });
-    expect(out.metricContext).toEqual({ source: "google_ads" });
+    expect(out.metricContext).toEqual({
+      source: "google_ads",
+      conversionEvent: expect.any(String),
+    });
   });
 
   it("keeps caller dates", async () => {
@@ -277,6 +291,46 @@ describe("conversion tracking", () => {
     route({ [STATUS]: "NOT_CONVERSION_TRACKED" });
     const out = await run({ dateRange: "LAST_30_DAYS", ...input });
     expect(out.warnings).toEqual([CONVERSION_WARNING]);
+    expect(out.metricContext).not.toHaveProperty("conversionEvent");
+  });
+
+  it("gives no CPA or ROAS, rather than one from an unmeasured 0, for an untracked account", async () => {
+    const figures = { "metrics.conversions": 2, "metrics.conversions_value": 50 };
+    const input = {
+      dateRange: "LAST_30_DAYS",
+      metrics: ["cost_micros", "impressions", "conversions", "conversions_value"],
+      includeComputedMetrics: true,
+    };
+    route(figures);
+    expect((await run(input)).previewRows![0]!.computedMetrics).toEqual({
+      cpa: 2.5,
+      roas: 10,
+      cpm: 5,
+    });
+    route({ ...figures, [STATUS]: "NOT_CONVERSION_TRACKED" });
+    expect((await run(input)).previewRows![0]!.computedMetrics).toEqual({
+      cpa: null,
+      roas: null,
+      cpm: 5,
+    });
+  });
+
+  it("does not call all_conversions the Conversions column", async () => {
+    at("2026-03-10T12:00:00Z");
+    route();
+    const out = await run({ dateRange: "LAST_7_DAYS", metrics: ["all_conversions"] });
+    expect(out.metricContext).not.toHaveProperty("conversionEvent");
+    expect(out.metricContext?.maturity?.state).toBe("provisional");
+  });
+
+  it("marks a window that holds today as incomplete", async () => {
+    at("2026-03-10T12:00:00Z");
+    route();
+    const out = await run({ dateRange: "THIS_MONTH" });
+    expect(out.metricContext?.maturity).toMatchObject({
+      state: "incomplete",
+      finalAfter: "2026-06-08",
+    });
   });
 
   it("says nothing when no conversion metric was asked for", async () => {

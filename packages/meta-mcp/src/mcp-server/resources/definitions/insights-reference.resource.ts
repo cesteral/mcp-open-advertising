@@ -26,7 +26,7 @@ export const insightsReferenceResource: Resource = {
 | ctr | Click-through rate |
 | reach | Unique people reached |
 | frequency | Average frequency |
-| actions | Action totals (purchases, leads, etc.) |
+| actions | Counts by action_type: clicks, views, purchases, leads and more, in no fixed order |
 | action_values | Monetary values of actions |
 | conversions | Total conversions |
 | cost_per_action_type | Cost per action by type |
@@ -106,9 +106,17 @@ Use \`time_range\` parameter:
 | Window | Description |
 |--------|-------------|
 | 1d_click | 1-day click attribution |
-| 7d_click | 7-day click attribution (default) |
+| 7d_click | 7-day click attribution |
 | 1d_view | 1-day view attribution |
-| 7d_view | 7-day view attribution |
+
+Without a window Meta uses each ad set's own setting, returned in \`attribution_setting\`.
+
+## Counting Conversions
+
+- Pick one \`action_type\` by name, never by its place in the list, and say which one it is
+- Never add types up: one sale can appear as \`purchase\`, \`omni_purchase\` and \`offsite_conversion.fb_pixel_purchase\`
+- For CPA and ROAS, pass that type as \`conversionActionType\` with \`includeComputedMetrics\`
+- Conversions keep arriving for recent days (see \`metricContext.maturity\`), so CPA first looks too high
 
 ## Gotchas
 

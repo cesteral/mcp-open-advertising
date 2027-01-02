@@ -6,7 +6,8 @@ import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
 import {
   arrayRowsToRecords,
-  computeMetrics,
+  appendComputedMetricColumns,
+  buildMetricContext,
   createReportView,
   formatReportViewResponse,
   getReportViewFetchLimit,
@@ -15,6 +16,7 @@ import {
   ReportViewInputSchema,
   ReportViewOutputSchema,
 } from "@cesteral/shared";
+import { TIKTOK_COMPUTED_METRIC_ALIASES } from "../utils/computed-metric-aliases.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import {
   TIKTOK_REPORT_DATA_LEVELS,
@@ -106,42 +108,6 @@ export const GetReportOutputSchema = z
 type GetReportInput = z.infer<typeof GetReportInputSchema>;
 type GetReportOutput = z.infer<typeof GetReportOutputSchema>;
 
-function appendComputedMetricsToRows(
-  headers: string[],
-  rows: string[][]
-): { headers: string[]; rows: string[][] } {
-  const idx = (name: string) => headers.findIndex((h) => h.toLowerCase() === name.toLowerCase());
-  const spendIdx = idx("spend");
-  const impIdx = idx("impressions");
-  const clickIdx = idx("clicks");
-  const convIdx = idx("conversions");
-
-  const newHeaders = [
-    ...headers,
-    "computed_cpa",
-    "computed_roas",
-    "computed_cpm",
-    "computed_ctr",
-    "computed_cpc",
-  ];
-  const newRows = rows.map((row) => {
-    const cost = spendIdx >= 0 ? Number(row[spendIdx] || 0) : 0;
-    const impressions = impIdx >= 0 ? Number(row[impIdx] || 0) : 0;
-    const clicks = clickIdx >= 0 ? Number(row[clickIdx] || 0) : 0;
-    const conversions = convIdx >= 0 ? Number(row[convIdx] || 0) : 0;
-    const m = computeMetrics({ cost, impressions, clicks, conversions, conversionValue: 0 });
-    return [
-      ...row,
-      m.cpa !== null ? String(m.cpa) : "",
-      m.roas !== null ? String(m.roas) : "",
-      m.cpm !== null ? String(m.cpm) : "",
-      m.ctr !== null ? String(m.ctr) : "",
-      m.cpc !== null ? String(m.cpc) : "",
-    ];
-  });
-  return { headers: newHeaders, rows: newRows };
-}
-
 export async function getReportLogic(
   input: GetReportInput,
   context: RequestContext,
@@ -176,9 +142,14 @@ export async function getReportLogic(
 
   let headers = result.headers;
   let rows = result.rows;
+  let conversionEvent: string | undefined;
 
   if (input.includeComputedMetrics) {
-    ({ headers, rows } = appendComputedMetricsToRows(headers, rows));
+    ({ headers, rows, conversionEvent } = appendComputedMetricColumns(
+      headers,
+      rows,
+      TIKTOK_COMPUTED_METRIC_ALIASES
+    ));
   }
 
   return {
@@ -187,6 +158,11 @@ export async function getReportLogic(
       rows: arrayRowsToRecords(headers, rows),
       totalRows: result.totalRows,
       input,
+      metricContext: buildMetricContext({
+        source: "tiktok",
+        dateRange: { start: resolvedStartDate, end: resolvedEndDate },
+        conversionEvent,
+      }),
     }),
     timestamp: new Date().toISOString(),
   };

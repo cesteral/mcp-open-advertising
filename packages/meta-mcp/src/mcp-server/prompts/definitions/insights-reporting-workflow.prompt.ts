@@ -70,6 +70,22 @@ meta_get_insights_breakdowns({
 })
 \`\`\`
 
+## Step 5: Cost per Conversion
+
+Choose the one action type that is the campaign's result, by name:
+
+\`\`\`json
+meta_get_insights({
+  "entityId": "${adAccountId}",
+  "datePreset": "last_7d",
+  "level": "${entityLevel}",
+  "includeComputedMetrics": true,
+  "conversionActionType": "omni_purchase"
+})
+\`\`\`
+
+\`actions\` also lists clicks and views, in no fixed order, and one sale under several types. Never take its first entry and never add types up.
+
 ## Resource References
 
 - Fetch \`insights-reference://meta\` for full metrics and breakdowns list
@@ -77,7 +93,7 @@ meta_get_insights_breakdowns({
 
 ## Tips
 
-- Data may lag up to **48 hours**
+- Data may lag up to **48 hours**, and conversions keep arriving for longer: say so when \`metricContext.maturity\` is not settled
 - Use \`last_7d\` or \`last_30d\` for most analyses
 - Limit to ~20 metrics per call for best performance
 - Valid breakdown combos: age+gender, device+publisher (NOT country+region)

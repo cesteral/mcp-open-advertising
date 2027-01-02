@@ -23,14 +23,14 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [cm360-mcp](#cm360-mcp) | 22 | 0 | 0 | 0 | 22 | 0 | 0 | 6 |
 | [dbm-mcp](#dbm-mcp) | 8 | 3 | 5 | 0 | 0 | 0 | 0 | 0 |
 | [dv360-mcp](#dv360-mcp) | 27 | 15 | 10 | 2 | 0 | 0 | 0 | 2 |
-| [gads-mcp](#gads-mcp) | 21 | 14 | 6 | 0 | 1 | 0 | 0 | 1 |
+| [gads-mcp](#gads-mcp) | 21 | 12 | 8 | 0 | 1 | 0 | 0 | 1 |
 | [linkedin-mcp](#linkedin-mcp) | 23 | 0 | 0 | 0 | 23 | 0 | 0 | 7 |
-| [meta-mcp](#meta-mcp) | 31 | 8 | 11 | 1 | 11 | 0 | 0 | 7 |
+| [meta-mcp](#meta-mcp) | 31 | 6 | 13 | 1 | 11 | 0 | 0 | 7 |
 | [msads-mcp](#msads-mcp) | 28 | 0 | 0 | 0 | 28 | 0 | 0 | 11 |
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 13 | 3 | 5 | 8 | 0 | 0 | 5 |
+| [tiktok-mcp](#tiktok-mcp) | 29 | 11 | 5 | 5 | 8 | 0 | 0 | 5 |
 | [ttd-mcp](#ttd-mcp) | 46 | 14 | 21 | 3 | 8 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
@@ -151,10 +151,10 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `gads_bulk_update_status` | ✅ Live-verified | 2026-12-11 | On the test account: an ad group moved to ENABLED and back to PAUSED, a campaign kept PAUSED. The dry run reported the wrong count; fixed in the same branch and re-checked live. | Not run |  |  |
 | `gads_create_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account: campaign budget; Search and Display campaigns (PAUSED, manual CPC, EU political advertising declared); Search and Display ad groups; a responsive search ad. Dry-run expected post-state, the after snapshot and a read-back agreed. The ad dry run threw before a fix in the same branch; re-checked live after it. | Not run |  |  |
 | `gads_duplicate_entity` | ⚠️ Changed since test | 2026-12-11 | On the test account, at this hash (the reworded description): a dry run duplicating a PAUSED manual-CPC Search campaign with a non-shared budget got Google's yes from validateOnly and listed both copyAdjustments (start date omitted, a new budget with the source's daily amount). The real call then created the copy (PAUSED) and its own non-shared budget in one atomic googleAds:mutate; the after snapshot and a read-back agreed (same amount, explicitlyShared false). The same behaviour was first verified earlier that day at ee6bd5f8bfa50967fcdb0cec3831329b3df12dc635b441e35366c9fb184fa170, after fixes for four maximize_* bid fields v26 prohibits in SELECT and for Google refusing to reuse a non-shared budget (CANNOT_USE_IMPLICITLY_SHARED_CAMPAIGN_BUDGET_WITH_MULTIPLE_CAMPAIGNS). | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: noAdmittedCapabilities (@cesteral/gads-mcp 5.0.0). |
-| `gads_gaql_search` | ✅ Live-verified | 2026-12-11 | Customer, customer client, campaign, ad group and billing setup queries. | Not run |  |  |
+| `gads_gaql_search` | ⚠️ Changed since test | 2026-12-11 | Customer, customer client, campaign, ad group and billing setup queries. | Not run |  |  |
 | `gads_get_ad_preview` | ✅ Live-verified | 2026-12-11 | One responsive search ad. | Not run |  |  |
 | `gads_get_entity` | ⚠️ Changed since test | 2026-12-11 | Campaign, campaign budget, ad group, ad, keyword and asset. The campaign snapshot's budget was fixed in the same branch to come from the referenced campaign budget and re-checked live (daily budget in minor units). | Not run |  |  |
-| `gads_get_insights` | ✅ Live-verified | 2026-12-11 | Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised. | Not run |  |  |
+| `gads_get_insights` | ⚠️ Changed since test | 2026-12-11 | Campaign and ad group reports by entity id, with computed metrics requested. The test account had no delivery, so ctr and average CPC were absent from the rows and computed values on delivered rows were not exercised. | Not run |  |  |
 | `gads_get_pacing_status` | ⚠️ Changed since test | 2026-12-11 | Pacing computed client-side. Run after the change that removed the USD currency default (no currency given: XXX), at this hash. | Not run |  |  |
 | `gads_list_accounts` | ✅ Live-verified | 2026-12-11 | Accessible customers listed with OAuth user credentials and no developer token. | Not run |  |  |
 | `gads_list_change_events` | Not verified |  |  | Not run |  |  |
@@ -206,13 +206,13 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `meta_check_report_status` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: async runs polled to Job Completed. | Not run |  |  |
 | `meta_create_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09 at the current hash: two PAUSED campaigns (one with a campaign budget, one without) and a PAUSED ad set with a daily budget and bid cap created on the test account, each read back. Live 2026-12-02: campaign, ad set and creative. Ad creation (Graph subcode 1359188, no payment method) and custom audience creation (terms not accepted) were refused by the account on 2026-12-02 and did not run on 2026-12-09, so the tool is not promoted. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
 | `meta_delete_entity` | ⚠️ Changed since test | 2026-12-09 | 2026-12-09 supervised live run on the test ad account at v1.17.1 (1072703d), each write approved by the owner: the run's PAUSED ad set and two campaigns deleted, each after the connector's confirmation was accepted for that call; confirmed and success true, and a list read afterwards returned no campaigns. No creative was deleted in this run. | Not run |  |  |
-| `meta_download_report` | ✅ Live-verified | 2026-12-02 | 2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix. | Not run |  |  |
+| `meta_download_report` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: rows downloaded; paging confirmed with the #429 fix. | Not run |  |  |
 | `meta_duplicate_entity` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: campaign duplicated PAUSED on the test account. Campaign only. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/meta-mcp 5.2.1). |
 | `meta_get_ad_preview` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 | `meta_get_available_metrics` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 | `meta_get_delivery_estimate` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 | `meta_get_entity` | ⚠️ Changed since test | 2026-12-02 | 2026-12-02 live run: campaign, ad set, ad and creative reads, and each test object after its write. | Not run |  |  |
-| `meta_get_insights` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open). | Not run |  |  |
+| `meta_get_insights` | ⚠️ Changed since test | 2026-12-02 | Ran on 2026-12-02. Level id and name default fields (#429) confirmed live. A computed ROAS is 0 when there is no conversion value (open). | Not run |  |  |
 | `meta_get_insights_breakdowns` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 | `meta_get_pacing_status` | Not verified |  | The 2026-12-02 report lists it as run but records no inputs or result, so it needs verifying. | Not run |  |  |
 | `meta_get_targeting_options` | ✅ Live-verified | 2026-12-02 | Ran on 2026-12-02; returned about 200k characters (open). | Not run |  |  |
@@ -363,8 +363,8 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `tiktok_get_audience_estimate` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: TikTok refused it (40001) for a token whose user holds the Analyst role on the account. No estimate has been returned. | Not run |  |  |
 | `tiktok_get_entity` | ⚠️ Changed since test | 2026-12-09 | Campaigns and ad groups, including the snapshot of each test object after its write and of a deleted ad group. Ads were read through tiktok_list_entities only. | Not run |  |  |
 | `tiktok_get_pacing_status` | ⚠️ Changed since test | 2026-12-09 | Campaign pacing against a supplied spend and budget, before the definition gained the optional currency. | Not run |  |  |
-| `tiktok_get_report` | ✅ Live-verified | 2026-12-09 | Synchronous report at campaign and ad group level, with truncation and nextOffset. | Not run |  |  |
-| `tiktok_get_report_breakdowns` | ✅ Live-verified | 2026-12-09 | Campaign level, broken down by gender and age. | Not run |  |  |
+| `tiktok_get_report` | ⚠️ Changed since test | 2026-12-09 | Synchronous report at campaign and ad group level, with truncation and nextOffset. | Not run |  |  |
+| `tiktok_get_report_breakdowns` | ⚠️ Changed since test | 2026-12-09 | Campaign level, broken down by gender and age. | Not run |  |  |
 | `tiktok_get_smart_plus_entity` | ◐ Partly tested | 2026-12-09 | Live 2026-12-09: only the not-found path ran; neither account has an Upgraded Smart+ campaign. | Not run |  |  |
 | `tiktok_get_targeting_options` | ✅ Live-verified | 2026-12-09 | LOCATION bounded by query and region codes. LANGUAGE, INTEREST_KEYWORD, ISP and CARRIER also ran, before the bounding parameters were added. | Not run |  |  |
 | `tiktok_list_advertisers` | ✅ Live-verified | 2026-12-09 | Listed the advertisers the token is authorized for (app id and secret supplied), and the bound advertiser's info without them. | Not run |  |  |

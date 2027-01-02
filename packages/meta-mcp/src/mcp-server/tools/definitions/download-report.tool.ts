@@ -3,7 +3,12 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { appendMetaComputedMetricsToRows } from "../utils/computed-metrics.js";
+import {
+  appendMetaComputedMetricsToRows,
+  metaConversionWarnings,
+  MetaComputedMetricsInputSchema,
+} from "../utils/computed-metrics.js";
+import { buildMetaInsightsMetricContext } from "../utils/insights-view.js";
 import {
   ComputedMetricsFlagSchema,
   createReportView,
@@ -35,6 +40,7 @@ export const DownloadReportInputSchema = z
   })
   .merge(ReportViewInputSchema.omit({ offset: true }))
   .merge(ComputedMetricsFlagSchema)
+  .merge(MetaComputedMetricsInputSchema)
   .describe("Parameters for downloading Meta report results");
 
 export const DownloadReportOutputSchema = z
@@ -72,15 +78,27 @@ export async function downloadReportLogic(
   const rawRows = result.data as Record<string, unknown>[];
   // Rows keep Meta's own values (array fields such as `actions` included);
   // computed columns are derived from them, never from stringified copies.
-  const rows = input.includeComputedMetrics ? appendMetaComputedMetricsToRows(rawRows) : rawRows;
+  const rows = input.includeComputedMetrics
+    ? appendMetaComputedMetricsToRows(rawRows, input.conversionActionType)
+    : rawRows;
   const warnings = result.fetchedAllRows
     ? []
     : ["More rows are available. Call again with cursor set to nextCursor to continue."];
+
+  if (input.includeComputedMetrics) {
+    warnings.push(...metaConversionWarnings(rawRows, input.conversionActionType));
+  }
 
   const view = createReportView({
     rows,
     totalRows: rows.length + (result.fetchedAllRows ? 0 : 1),
     input,
+    metricContext: buildMetaInsightsMetricContext({
+      rows: rawRows,
+      // Where the report is read in parts, its days are not known from one of them.
+      nextCursor: input.cursor ?? result.nextCursor,
+      conversionActionType: input.conversionActionType,
+    }),
     warnings,
   });
 
