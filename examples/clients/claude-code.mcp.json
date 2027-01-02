@@ -1,4 +1,3 @@
- WARN  Unsupported engine: wanted: {"node":">=26.0.0"} (current: {"node":"v22.24.0","pnpm":"10.34.5"})
 {
   "mcpServers": {
     "cesteral-dbm": {
