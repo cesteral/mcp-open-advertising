@@ -76,7 +76,12 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
       "ttd_graphql_bulk_job",
       "ttd_graphql_cancel_bulk_job",
     ],
-    bidListsAndSeeds: ["ttd_manage_bid_list", "ttd_bulk_manage_bid_lists", "ttd_manage_seed"],
+    bidListsAndSeeds: [
+      "ttd_manage_bid_list",
+      "ttd_bulk_manage_bid_lists",
+      "ttd_get_ad_group_locations",
+      "ttd_manage_seed",
+    ],
     preview: ["ttd_get_ad_preview"],
     analysis: ["ttd_get_pacing_status"],
     validation: ["ttd_validate_entity"],

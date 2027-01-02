@@ -17,20 +17,21 @@ Management and reporting server for The Trade Desk. Provides CRUD operations on 
 
 ## MCP Tools
 
-46 tools: 45 TTD tools plus the generated `ttd_search_tools` discovery tool.
+47 tools: 46 TTD tools plus the generated `ttd_search_tools` discovery tool.
 
 ### Core CRUD
 
-| Tool                    | Description                                                                 |
-| ----------------------- | --------------------------------------------------------------------------- |
-| `ttd_list_entities`     | List TTD entities with optional filtering and pagination                    |
-| `ttd_get_entity`        | Get a single TTD entity by ID                                               |
-| `ttd_create_entity`     | Create a new TTD entity                                                     |
-| `ttd_update_entity`     | Update an existing TTD entity (PUT)                                         |
-| `ttd_delete_entity`     | Retire a TTD entity by ID (sets `Availability=Archived`; no hard delete)    |
-| `ttd_validate_entity`   | Validate an entity payload client-side (no API call)                        |
-| `ttd_duplicate_entity`  | Copy a campaign's core settings into a new campaign (not live)              |
-| `ttd_get_pacing_status` | Compute campaign pacing from caller-supplied spend and flight (no API call) |
+| Tool                         | Description                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `ttd_list_entities`          | List TTD entities with optional filtering and pagination                    |
+| `ttd_get_entity`             | Get a single TTD entity by ID                                               |
+| `ttd_create_entity`          | Create a new TTD entity                                                     |
+| `ttd_update_entity`          | Update an existing TTD entity (PUT)                                         |
+| `ttd_delete_entity`          | Retire a TTD entity by ID (sets `Availability=Archived`; no hard delete)    |
+| `ttd_validate_entity`        | Validate an entity payload client-side (no API call)                        |
+| `ttd_duplicate_entity`       | Copy a campaign's core settings into a new campaign (not live)              |
+| `ttd_get_ad_group_locations` | Read the places an ad group delivers to, with their countries (GraphQL)     |
+| `ttd_get_pacing_status`      | Compute campaign pacing from caller-supplied spend and flight (no API call) |
 
 ### Reporting
 
