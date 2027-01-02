@@ -19,6 +19,8 @@ const TOOL_DESCRIPTION = `Read what an advertiser has spent per campaign, all ti
 - The currency code is not returned: it is the one on the campaign's \`Budget\` (\`ttd_get_entity\`).
 - \`spend\` is null where TTD states no single figure for a campaign. Null is not zero.
 - Pass \`nextPageToken\` back as \`pageToken\` until it is absent to read every campaign.
+- An empty list can mean that the token cannot see this advertiser, as well as that it has no campaigns.
+- \`spend\` is TTD's own spend metric, as TTD reports it. This tool does not say which fees it includes.
 - For spend by day or by another dimension, use a report.`;
 
 /** Small, because each campaign carries a reporting read and TTD limits query complexity. */
