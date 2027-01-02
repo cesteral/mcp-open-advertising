@@ -1524,6 +1524,10 @@
       "structuredPaths": ["$.reportTypeName", "$.fields", "$.metrics"],
       "contentBlocks": [0]
     },
+    "ttd_get_spend": {
+      "structuredPaths": ["$.campaigns"],
+      "contentBlocks": [0]
+    },
     "ttd_graphql_bulk_job": {
       "structuredPaths": [
         "$.runtimeErrors",

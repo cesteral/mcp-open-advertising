@@ -363,7 +363,8 @@
         "ttd_duplicate_entity",
         "ttd_get_pacing_status",
         "ttd_upload_video",
-        "ttd_get_ad_group_locations"
+        "ttd_get_ad_group_locations",
+        "ttd_get_spend"
       ],
       "resources": [
         "entity-hierarchy://ttd",

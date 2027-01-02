@@ -30,8 +30,8 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 11 | 5 | 5 | 8 | 0 | 0 | 5 |
-| [ttd-mcp](#ttd-mcp) | 47 | 14 | 21 | 3 | 9 | 0 | 0 | 18 |
+| [tiktok-mcp](#tiktok-mcp) | 29 | 9 | 7 | 5 | 8 | 0 | 0 | 5 |
+| [ttd-mcp](#ttd-mcp) | 48 | 14 | 21 | 3 | 10 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
 
@@ -411,6 +411,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `ttd_get_report_schedule` | ✅ Live-verified | 2026-12-07 | Active and disabled schedules. | Not run |  |  |
 | `ttd_get_report_template` | ⚠️ Changed since test | 2026-12-07 | One template. | Not run |  |  |
 | `ttd_get_report_type_schema` | ✅ Live-verified | 2026-12-07 | One call. | Not run |  |  |
+| `ttd_get_spend` | Not verified |  |  | Not run |  |  |
 | `ttd_graphql_bulk_job` | ✅ Live-verified | 2026-12-07 | One query job, and an unknown job ID. | Not run |  |  |
 | `ttd_graphql_cancel_bulk_job` | Not verified |  | Never run. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |
 | `ttd_graphql_mutation_bulk` | Not verified |  | Never run. Sandbox only unless the operator opts in. | Not offered by the gateway |  | Writes are not offered through Cesteral while this holds: moneyWriteNotLiveVerified (@cesteral/ttd-mcp 6.0.1). |

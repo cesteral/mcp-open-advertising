@@ -11,13 +11,14 @@
  * no TypeScript SDK and is gated behind a User-Agent check. We expose
  * Platform API operations directly via REST + GraphQL instead.
  *
- * 47 tools total:
+ * 48 tools total:
  *   1  context: get context (cold-start partner discovery)
  *   6  core CRUD: list, get, create, update, delete, duplicate
  *   4  reporting (REST async): get report (blocking), submit, check status, download
  *   5  bulk: bulk create, bulk update, bulk update status, archive, adjust bids
  *   2  bid lists: single + bulk
  *   1  locations: where an ad group delivers (GraphQL)
+ *   1  spend: all-time spend per campaign (GraphQL)
  *   1  seeds (GraphQL Kokai-only): manage seed
  *   3  advanced: graphql query, validate entity, upload video
  *   4  GraphQL bulk: query bulk, mutation bulk, bulk job status, cancel bulk job
@@ -76,6 +77,7 @@ export { getReportExecutionsTool } from "./get-report-executions.tool.js";
 export { manageBidListTool } from "./manage-bid-list.tool.js";
 export { bulkManageBidListsTool } from "./bulk-manage-bid-lists.tool.js";
 export { getAdGroupLocationsTool } from "./get-ad-group-locations.tool.js";
+export { getSpendTool } from "./get-spend.tool.js";
 export { manageSeedTool } from "./manage-seed.tool.js";
 
 import { getContextTool } from "./get-context.tool.js";
@@ -123,6 +125,7 @@ import { getReportExecutionsTool } from "./get-report-executions.tool.js";
 import { manageBidListTool } from "./manage-bid-list.tool.js";
 import { bulkManageBidListsTool } from "./bulk-manage-bid-lists.tool.js";
 import { getAdGroupLocationsTool } from "./get-ad-group-locations.tool.js";
+import { getSpendTool } from "./get-spend.tool.js";
 import { manageSeedTool } from "./manage-seed.tool.js";
 import {
   conformanceTools,
@@ -156,6 +159,7 @@ const productionTools: ToolDefinitionForFactory[] = [
   manageBidListTool,
   bulkManageBidListsTool,
   getAdGroupLocationsTool,
+  getSpendTool,
   // ── Audience / Seeds (GraphQL Kokai-only) ──
   manageSeedTool,
   // ── Advanced ──

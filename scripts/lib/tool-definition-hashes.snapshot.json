@@ -338,6 +338,7 @@
     "ttd_get_report_schedule": "3f5d8e3c4aa5308302c8b9cfbed67df5f39f23cfc75c2749e7e61e82007e799b",
     "ttd_get_report_template": "568466ba570f3ae55bbe7aed4c40db36efe049a9a7cbbe38e7809f066efc39c3",
     "ttd_get_report_type_schema": "3abc13ed52087e73ec310cfa6b9e94edd4da3755e9e7a9f4c98a1fddd2485e50",
+    "ttd_get_spend": "8d12a9bacbba07db1ef93f248c6a2dcb8dbb09d6b795370300f6ce962b4b8b90",
     "ttd_graphql_bulk_job": "09c110a0522a83f1d0c8382ebe3e2997a42e86d81abf2ccf4af8d2c6dd6710fc",
     "ttd_graphql_cancel_bulk_job": "ef09e527f6b2bf0af1c93ff30cce5ce8b2de1ddcfa3d6766d339019e6392230c",
     "ttd_graphql_mutation_bulk": "4fb1a5a08603ac1863223026ead7b67e3b719562d1dc7d32c57a0a8ce45c93a7",

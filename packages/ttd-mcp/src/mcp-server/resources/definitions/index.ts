@@ -83,7 +83,7 @@ const serverCapabilitiesResource = createServerCapabilitiesResource({
       "ttd_manage_seed",
     ],
     preview: ["ttd_get_ad_preview"],
-    analysis: ["ttd_get_pacing_status"],
+    analysis: ["ttd_get_pacing_status", "ttd_get_spend"],
     validation: ["ttd_validate_entity"],
     creatives: ["ttd_upload_video"],
     discovery: ["ttd_search_tools"],
