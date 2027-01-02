@@ -3,7 +3,11 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { computeMetaRowMetrics } from "../utils/computed-metrics.js";
+import {
+  computeMetaRowMetrics,
+  metaConversionWarnings,
+  MetaComputedMetricsInputSchema,
+} from "../utils/computed-metrics.js";
 import {
   buildMetaInsightsMetricContext,
   createMetaInsightsView,
@@ -11,8 +15,11 @@ import {
   formatInsightsCursorHint,
   formatMetaInsightsView,
   getMetaInsightsFetchLimit,
-  metaAccountCurrencyRequest,
+  metaBasisRequest,
+  metaInsightsAccount,
   metaMissingActionsWarnings,
+  metaMixedAttributionWarnings,
+  metaSingleWindow,
 } from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
@@ -69,6 +76,7 @@ export const GetInsightsBreakdownsInputSchema = z
         "Page through the whole report so totalRows is exact (up to 5,000 rows / 50 API calls, one call per page). Default false: read only the rows this view returns; totalRows is then a lower bound whenever nextCursor is set"
       ),
   })
+  .merge(MetaComputedMetricsInputSchema)
   .merge(ReportViewInputSchema)
   .describe("Parameters for getting Meta Ads insights with breakdowns");
 
@@ -94,7 +102,7 @@ export async function getInsightsBreakdownsLogic(
 
   // Meta's /insights edge gives no total count. Following the cursor to count
   // it costs a Graph call per page, so it happens only when asked.
-  const currencyRequest = metaAccountCurrencyRequest(input);
+  const basisRequest = metaBasisRequest(input);
   const result = await fetchInsightPages(
     (page) =>
       metaInsightsService.getInsightsBreakdowns(
@@ -102,7 +110,7 @@ export async function getInsightsBreakdownsLogic(
         {
           breakdowns: input.breakdowns,
           fields: input.fields,
-          extraFields: currencyRequest.extraFields,
+          extraFields: basisRequest.extraFields,
           datePreset: input.datePreset,
           timeRange: input.timeRange,
           timeIncrement: input.timeIncrement,
@@ -121,10 +129,20 @@ export async function getInsightsBreakdownsLogic(
   );
 
   const fetched = result.data as Record<string, unknown>[];
-  let rows = currencyRequest.strip(fetched);
+  let rows = basisRequest.strip(fetched);
   if (input.includeComputedMetrics) {
-    rows = rows.map((row) => ({ ...row, computedMetrics: computeMetaRowMetrics(row) }));
+    rows = rows.map((row, i) => ({
+      ...row,
+      computedMetrics: computeMetaRowMetrics(fetched[i]!, input.conversionActionType, {
+        attributionWindow: metaSingleWindow(input.actionAttributionWindows),
+      }),
+    }));
   }
+
+  const account = metaInsightsAccount(input.entityId, fetched);
+  const timezone = account
+    ? await metaInsightsService.getAccountTimezone?.(account, context)
+    : undefined;
 
   return {
     ...createMetaInsightsView({
@@ -140,14 +158,26 @@ export async function getInsightsBreakdownsLogic(
         datePreset: input.datePreset,
         timeRange: input.timeRange,
         timeIncrement: input.timeIncrement,
+        timezone,
+        conversionActionType: input.conversionActionType,
         actionAttributionWindows: input.actionAttributionWindows,
       }),
-      dataWarnings: metaMissingActionsWarnings({
-        rows,
-        fields: input.fields,
-        after: input.after,
-        nextCursor: result.nextCursor,
-      }),
+      dataWarnings: [
+        ...metaMissingActionsWarnings({
+          rows,
+          fields: input.fields,
+          after: input.after,
+          nextCursor: result.nextCursor,
+        }),
+        ...metaMixedAttributionWarnings(fetched, input.actionAttributionWindows),
+        ...(input.includeComputedMetrics
+          ? metaConversionWarnings(
+              fetched,
+              input.conversionActionType,
+              metaSingleWindow(input.actionAttributionWindows)
+            )
+          : []),
+      ],
     }),
     nextCursor: result.nextCursor,
     has_more: !!result.nextCursor,

@@ -116,8 +116,8 @@ describe("aggregateBy server-side aggregation", () => {
     expect(result.totalRows).toBe(2);
     expect(result.headers).toEqual(["campaign", "country", "impressions", "clicks"]);
     expect(result.rows).toEqual([
-      { campaign: "A", country: 0, impressions: 350, clicks: 35 },
-      { campaign: "B", country: 0, impressions: 300, clicks: 30 },
+      { campaign: "A", country: "", impressions: 350, clicks: 35 },
+      { campaign: "B", country: "", impressions: 300, clicks: 30 },
     ]);
   });
 
@@ -349,5 +349,90 @@ describe("schema introspection helpers", () => {
     expect(missing).toContain("mode");
     expect(missing).toContain("returnedRows");
     expect(missing).toContain("warnings");
+  });
+});
+
+describe("aggregation never makes up a figure", () => {
+  const view = (rows: Record<string, unknown>[], input: Record<string, unknown> = {}) =>
+    createReportView({
+      headers: Object.keys(rows[0]!),
+      rows,
+      input: { mode: "rows", aggregateBy: ["campaign"], maxRows: 10, ...input },
+    });
+
+  it("leaves rates and people out of a sum, and says so", () => {
+    const row = { campaign: "A", spend: 100, conversions: 2, cpa: 50, costPerClick: 1, reach: 900 };
+    const out = view([row, { ...row, conversions: 8, cpa: 12.5 }]);
+    expect(out.rows).toEqual([
+      { campaign: "A", spend: 200, conversions: 10, cpa: "", costPerClick: "", reach: "" },
+    ]);
+    expect(out.warnings.find((w) => w.startsWith("Not added up"))).toContain(
+      "cpa, costPerClick, reach"
+    );
+    expect(view([row, row], { aggregateMetrics: { cpa: "max" } }).rows![0]!.cpa).toBe(50);
+  });
+
+  it.each([
+    "ECPM_IN_DOLLAR",
+    "ECPC_IN_DOLLAR",
+    "ECTR",
+    "CPCV_IN_DOLLAR",
+    "eCPM",
+    "ReturnOnAdSpend",
+    "totalROAS14d",
+    "purchaseRate14d",
+    "cost_per_conversion",
+    "campaign_id",
+  ])("does not sum %s", (column) => {
+    const out = view([
+      { campaign: "A", [column]: 2 },
+      { campaign: "A", [column]: 2 },
+    ]);
+    expect(out.rows![0]![column]).toBe("");
+  });
+
+  it.each([
+    "SPEND_IN_DOLLAR",
+    "totalCost",
+    "sales14d",
+    "purchases14d",
+    "video_views",
+    "total_conversions",
+    "clickThroughs",
+  ])("sums %s", (column) => {
+    const out = view([
+      { campaign: "A", [column]: 2 },
+      { campaign: "A", [column]: 2 },
+    ]);
+    expect(out.rows![0]![column]).toBe(4);
+  });
+
+  it("keeps an amount of unknown currency apart from a known one", () => {
+    const out = view([
+      { campaign: "A", currency: "SEK", spend: 1 },
+      { campaign: "A", currency: "", spend: 5 },
+    ]);
+    expect(out.rows!.map((row) => row.spend)).toEqual([1, 5]);
+  });
+
+  it("never adds two currencies", () => {
+    const out = view([
+      { campaign: "A", account_currency: "SEK", spend: 1000 },
+      { campaign: "A", account_currency: "EUR", spend: 100 },
+      { campaign: "A", account_currency: "SEK", spend: 500 },
+    ]);
+    expect(out.rows).toEqual([
+      { campaign: "A", account_currency: "SEK", spend: 1500 },
+      { campaign: "A", account_currency: "EUR", spend: 100 },
+    ]);
+    expect(out.warnings.some((w) => w.includes("different or unknown currencies"))).toBe(true);
+  });
+
+  it("gives an empty sum for figures no row has, and 0 for zeros", () => {
+    const out = view([
+      { campaign: "A", conversions: null, clicks: 0 },
+      { campaign: "A", conversions: "", clicks: 0 },
+    ]);
+    expect(out.rows).toEqual([{ campaign: "A", conversions: "", clicks: 0 }]);
   });
 });

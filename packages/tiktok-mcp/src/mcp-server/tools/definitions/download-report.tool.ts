@@ -15,6 +15,7 @@ import {
   StoredReportBodyOutputSchema,
   spillBodyToGcs,
 } from "@cesteral/shared";
+import { TIKTOK_COMPUTED_METRIC_ALIASES } from "../utils/computed-metric-aliases.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
 
@@ -66,14 +67,6 @@ export const DownloadReportOutputSchema = z
 
 type DownloadInput = z.infer<typeof DownloadReportInputSchema>;
 type DownloadOutput = z.infer<typeof DownloadReportOutputSchema>;
-
-const TIKTOK_COMPUTED_METRIC_ALIASES = {
-  cost: ["spend", "cost"],
-  impressions: ["impressions"],
-  clicks: ["clicks"],
-  conversions: ["conversions"],
-  conversionValue: ["conversion_value", "total_purchase_value"],
-};
 
 export async function downloadReportLogic(
   input: DownloadInput,

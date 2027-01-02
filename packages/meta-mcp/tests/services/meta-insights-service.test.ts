@@ -603,3 +603,19 @@ describe("MetaInsightsService", () => {
     });
   });
 });
+
+describe("getAccountTimezone", () => {
+  it("lets a report go on without the zone when its read hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const http = createMockHttpClient();
+      http.get.mockReturnValue(new Promise(() => {}));
+      const service = new MetaInsightsService(createMockRateLimiter(), http, createMockLogger());
+      const zone = service.getAccountTimezone("act_123");
+      await vi.advanceTimersByTimeAsync(5_000);
+      await expect(zone).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

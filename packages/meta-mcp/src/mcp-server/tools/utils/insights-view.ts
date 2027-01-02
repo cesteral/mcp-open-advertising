@@ -8,6 +8,7 @@ import {
   formatReportViewResponse,
   getReportViewFetchLimit,
   snapshotCurrency,
+  type SettlingRule,
   type MetricContext,
   type ReportViewInput,
   type ReportViewOutput,
@@ -85,6 +86,30 @@ function agreed(rows: ReportViewRow[], key: string): string | undefined {
 const ATTRIBUTION_WINDOW = /^\d+d_[a-z0-9_]+$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+// basis: "Insights refresh every 15 minutes and do not change after 28 days of being reported"
+// (developers.facebook.com/docs/marketing-api/insights/best-practices, read 2026-12-21).
+const META_SETTLING: SettlingRule = {
+  days: 28,
+  note: "Meta can go on changing these figures, conversions above all, for 28 days.",
+};
+
+/** The window whose figures CPA and ROAS use, where the caller asked for just one. */
+export const metaSingleWindow = (windows: string[] | undefined): string | undefined => {
+  const named =
+    windows?.flatMap((window) => window.split(",")).map((window) => window.trim()) ?? [];
+  // `default` is no window of its own: it is what Meta's `value` counts.
+  return named.length === 1 && ATTRIBUTION_WINDOW.test(named[0]!) ? named[0] : undefined;
+};
+
+/** The last day the rows cover, where they are all there is. */
+function lastDayOf(rows: ReportViewRow[], nextCursor?: string): string | undefined {
+  if (nextCursor) return undefined;
+  const days = rows.map((row) => row.date_stop);
+  return days.every((day) => typeof day === "string" && DAY.test(day))
+    ? (days as string[]).sort().at(-1)
+    : undefined;
+}
+
 /**
  * What the rows themselves say about the basis of their numbers. What the
  * caller named (`timeRange`, attribution windows) wins. A preset's window is
@@ -98,6 +123,8 @@ export function buildMetaInsightsMetricContext(params: {
   timeRange?: { since: string; until: string };
   timeIncrement?: string;
   actionAttributionWindows?: string[];
+  timezone?: string;
+  conversionActionType?: string;
 }): MetricContext {
   const { rows, timeRange } = params;
   const currency = snapshotCurrency(agreed(rows, "account_currency"));
@@ -115,11 +142,14 @@ export function buildMetaInsightsMetricContext(params: {
           start: start && DAY.test(start) ? start : undefined,
           end: end && DAY.test(end) ? end : undefined,
         },
-    attributionWindow: params.actionAttributionWindows?.length
-      ? params.actionAttributionWindows.join(",")
-      : setting && ATTRIBUTION_WINDOW.test(setting)
-        ? setting
-        : undefined,
+    timezone: params.timezone,
+    lastDay: lastDayOf(rows, params.nextCursor),
+    settling: META_SETTLING,
+    conversionEvent: params.conversionActionType,
+    // CPA and ROAS are of the one window asked for, and otherwise of the rows' own setting.
+    attributionWindow:
+      metaSingleWindow(params.actionAttributionWindows) ??
+      (setting && ATTRIBUTION_WINDOW.test(setting) ? setting : undefined),
   });
 }
 
@@ -133,31 +163,83 @@ function namesField(fields: string[] | undefined, name: string): boolean {
   );
 }
 
+/** The row fields that say what the numbers mean. All are on every AdsInsights level. */
+const BASIS_FIELDS = ["account_currency", "attribution_setting"];
+
 /**
- * An amount without its currency cannot be read, so the insights tools request
- * `account_currency` whether or not the caller did. When the caller did not name
- * it (in `fields`, `columns` or `aggregateBy`), `strip` takes it out of the rows
- * again, after `metricContext` has read it.
+ * An amount without its currency, or a conversion without its attribution, cannot be read, so the
+ * insights tools request those fields, and the account that the time zone is read from, whether or
+ * not the caller did. `strip` takes out of the rows again what the caller did not name (in
+ * `fields`, `columns` or `aggregateBy`), after `metricContext` has read it.
  */
-export function metaAccountCurrencyRequest(input: {
+export function metaBasisRequest(input: {
+  entityId: string;
   fields?: string[];
   columns?: string[];
   aggregateBy?: string[];
+  includeComputedMetrics?: boolean;
+  conversionActionType?: string;
 }): {
   extraFields: string[];
   strip: (rows: ReportViewRow[]) => ReportViewRow[];
 } {
-  const key = "account_currency";
-  const inFields = namesField(input.fields, key);
-  const asked = inFields || namesField(input.columns, key) || namesField(input.aggregateBy, key);
+  // CPA and ROAS of a named conversion need these, whichever fields the caller listed.
+  const figures =
+    input.includeComputedMetrics && input.conversionActionType
+      ? ["spend", "impressions", "actions", "action_values"]
+      : [];
+  const keys = [
+    ...BASIS_FIELDS,
+    ...(accountIdOf(input.entityId) ? [] : ["account_id"]),
+    ...figures,
+  ];
+  const extraFields = keys.filter((key) => !namesField(input.fields, key));
+  const unasked = new Set(
+    extraFields.filter(
+      (key) =>
+        // Without `fields` Meta's figures are the tool's own defaults.
+        (input.fields?.length || !figures.includes(key)) &&
+        !namesField(input.columns, key) &&
+        !namesField(input.aggregateBy, key)
+    )
+  );
   return {
-    extraFields: inFields ? [] : [key],
-    strip: asked ? (rows) => rows : (rows) => rows.map(({ [key]: _unasked, ...row }) => row),
+    extraFields,
+    strip: (rows) =>
+      rows.map((row) =>
+        Object.fromEntries(Object.entries(row).filter(([key]) => !unasked.has(key)))
+      ),
   };
+}
+
+const accountIdOf = (entityId: string): string | undefined =>
+  entityId.startsWith("act_") ? entityId : undefined;
+
+/** The account the rows are of: the one asked about, or the one they all name. */
+export function metaInsightsAccount(entityId: string, rows: ReportViewRow[]): string | undefined {
+  return accountIdOf(entityId) ?? agreed(rows, "account_id");
+}
+
+export const META_MIXED_ATTRIBUTION_WARNING =
+  "These rows count conversions under different attribution settings, so their conversions, CPA and ROAS are not like for like.";
+
+/** The warning for rows whose conversions are attributed in different ways. */
+export function metaMixedAttributionWarnings(
+  rows: ReportViewRow[],
+  actionAttributionWindows?: string[]
+): string[] {
+  // One window asked for is the same for every row.
+  if (metaSingleWindow(actionAttributionWindows)) return [];
+  const settings = new Set(rows.map((row) => row.attribution_setting).filter(Boolean));
+  return settings.size > 1 || settings.has("mixed") ? [META_MIXED_ATTRIBUTION_WARNING] : [];
 }
 
 export const META_NO_ACTIONS_WARNING =
   "Meta reported no actions for this selection; that is not proof that conversion tracking is set up or working.";
+
+/** Whether a read with these `fields` asks Meta for `actions`, which the default fields name. */
+const metaRequestsActions = (fields: string[] | undefined): boolean =>
+  !fields?.length || namesField(fields, "actions");
 
 /**
  * The warning for a selection with impressions and no actions at all. Only when
@@ -172,8 +254,7 @@ export function metaMissingActionsWarnings(params: {
   nextCursor?: string;
 }): string[] {
   const { rows, fields } = params;
-  const asked = !fields?.length || namesField(fields, "actions");
-  if (!asked || params.after || params.nextCursor) return [];
+  if (!metaRequestsActions(fields) || params.after || params.nextCursor) return [];
   const has = (value: unknown) => Array.isArray(value) && value.length > 0;
   if (rows.some((row) => has(row.actions) || has(row.conversions))) return [];
   return rows.some((row) => Number(row.impressions) > 0) ? [META_NO_ACTIONS_WARNING] : [];

@@ -10,8 +10,8 @@ import {
   getInsightsNameField,
   type SA360InsightsEntityType,
 } from "../utils/entity-mapping.js";
-import { addComputedMetrics } from "../utils/computed-metrics.js";
 import {
+  computeGoogleRowMetrics,
   createReportView,
   formatReportViewResponse,
   getReportViewFetchLimit,
@@ -209,7 +209,10 @@ export async function getInsightsBreakdownsLogic(
   let results = result.results as unknown as Record<string, any>[];
 
   if (input.includeComputedMetrics) {
-    results = results.map(addComputedMetrics);
+    results = results.map((row) => ({
+      ...row,
+      computedMetrics: computeGoogleRowMetrics(row.metrics ?? {}),
+    }));
   }
 
   const dateRangeLabel = input.dateRange || `${input.startDate} to ${input.endDate}`;

@@ -7,10 +7,11 @@ import type { RateLimiter } from "@cesteral/shared";
 import type { RequestContext } from "@cesteral/shared";
 import { McpError, JsonRpcErrorCode } from "@cesteral/shared";
 import type { Logger } from "pino";
-import { consumeMetaUserQuota } from "./rate-limit-keys.js";
+import { consumeMetaUserQuota, normalizeMetaAdAccountId } from "./rate-limit-keys.js";
 
 function withExtraFields(fields: string, extra: string[] = []): string {
-  return [fields, ...extra].join(",");
+  const named = new Set(fields.split(",").map((field) => field.trim()));
+  return [fields, ...extra.filter((field) => !named.has(field))].join(",");
 }
 
 /**
@@ -25,6 +26,10 @@ function withLevelIds(fields: string[], level?: string): string {
   return [...ids, ...fields].join(",");
 }
 
+const TIMEZONE_RETRY_MS = 5 * 60 * 1000;
+/** A finished report waits no longer than this for the zone its days are in. */
+const TIMEZONE_WAIT_MS = 5_000;
+
 /**
  * Meta Insights Service — Queries the Insights API for performance data.
  *
@@ -32,11 +37,48 @@ function withLevelIds(fields: string[], level?: string): string {
  * breakdowns, and action attribution windows.
  */
 export class MetaInsightsService {
+  /** By account; a failed read is kept for a while, so that it is not repeated for every report. */
+  private readonly timezones = new Map<string, { at: number; zone: Promise<string | undefined> }>();
+
   constructor(
     private readonly rateLimiter: RateLimiter,
     private readonly httpClient: MetaGraphApiClient,
     private readonly logger: Logger
   ) {}
+
+  /**
+   * The IANA time zone an account's reporting days are drawn in, read once per session
+   * (`GET /act_{id}?fields=timezone_name`), or undefined where it cannot be read: a report is
+   * never lost for it.
+   */
+  async getAccountTimezone(
+    accountId: string,
+    context?: RequestContext
+  ): Promise<string | undefined> {
+    const actId = normalizeMetaAdAccountId(accountId);
+    const held = this.timezones.get(actId);
+    if (held && ((await held.zone) || Date.now() - held.at < TIMEZONE_RETRY_MS)) return held.zone;
+    const read = (async () => {
+      try {
+        await consumeMetaUserQuota(this.rateLimiter, this.httpClient);
+        const account = (await this.httpClient.get(
+          `/${actId}`,
+          { fields: "timezone_name" },
+          context
+        )) as { timezone_name?: unknown } | undefined;
+        return typeof account?.timezone_name === "string" ? account.timezone_name : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), TIMEZONE_WAIT_MS);
+    });
+    const zone = Promise.race([read, late]).finally(() => clearTimeout(timer));
+    this.timezones.set(actId, { at: Date.now(), zone });
+    return zone;
+  }
 
   private validateDateRangeInputs(
     entityId: string,

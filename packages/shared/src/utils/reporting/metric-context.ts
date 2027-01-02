@@ -58,6 +58,29 @@ export const MetricContextSchema = z.object({
     })
     .optional()
     .describe("Resolved reporting window. Absent when the request used an unresolved preset."),
+  conversionEvent: z
+    .string()
+    .optional()
+    .describe(
+      "What the conversions behind CPA and ROAS are. ABSENT means the server was not told or cannot tell. Compare or add conversions only where this names the same event."
+    ),
+  maturity: z
+    .object({
+      state: z
+        .enum(["incomplete", "provisional", "settled"])
+        .describe(
+          "incomplete: the window holds a day that is not certainly over. provisional: its days are over, but conversions can still be added. settled: the platform no longer changes it"
+        ),
+      finalAfter: z
+        .string()
+        .optional()
+        .describe("YYYY-MM-DD: the last date on which these figures can still change"),
+      note: z.string().describe("Say this with the figures"),
+    })
+    .optional()
+    .describe(
+      "How final the figures are. ABSENT means not established, never that they are final."
+    ),
   conversionBasis: z
     .object({
       attributionWindow: z
@@ -76,6 +99,65 @@ export const MetricContextSchema = z.object({
 });
 
 export type MetricContext = z.infer<typeof MetricContextSchema>;
+
+/** How long a platform goes on adding to a day's figures, in its own documentation's terms. */
+export interface SettlingRule {
+  days: number;
+  /** One sentence for a person. */
+  note: string;
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/** The last zone on Earth to finish a day: a day over there is over everywhere. */
+const LAST_ZONE = "Etc/GMT+12";
+
+function dayInZone(at: Date, timeZone: string): string | null {
+  try {
+    // The sv-SE locale writes a date as YYYY-MM-DD.
+    return new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short" }).format(at);
+  } catch {
+    return null;
+  }
+}
+
+/** How final figures up to and including `lastDay` are, or undefined where that is not known. */
+function maturityOf(
+  lastDay: string | undefined,
+  timezone: string | undefined,
+  settling: SettlingRule | undefined,
+  now: Date
+): MetricContext["maturity"] {
+  if (!lastDay || Number.isNaN(Date.parse(lastDay))) return undefined;
+  const known = timezone ? dayInZone(now, timezone) : null;
+  const today = known ?? dayInZone(now, LAST_ZONE)!;
+  const finalAfter = settling
+    ? new Date(Date.parse(lastDay) + settling.days * MS_PER_DAY).toISOString().slice(0, 10)
+    : undefined;
+  const last = finalAfter ? { finalAfter } : {};
+  const also = settling ? ` ${settling.note}` : "";
+  if (lastDay >= today) {
+    return {
+      state: "incomplete",
+      ...last,
+      note: known
+        ? `The window includes today in the account's time zone, which is not over.${also}`
+        : `The account's time zone is not known, and ${lastDay} is not over in every time zone, so the last day may be a part one.${also}`,
+    };
+  }
+  if (!settling || !finalAfter) return undefined;
+  return finalAfter >= today
+    ? {
+        state: "provisional",
+        finalAfter,
+        note: `${settling.note} A later window has had less time to collect conversions than an earlier one, so a rise in CPA between them can be delay.`,
+      }
+    : {
+        state: "settled",
+        finalAfter,
+        note: "By the platform's own documentation these figures no longer change.",
+      };
+}
 
 /**
  * Assemble a {@link MetricContext}, omitting every field the caller could not
@@ -97,19 +179,34 @@ export function buildMetricContext(params: {
   dateRange?: { start?: string; end?: string };
   /** Platform-native window, when the server actually knows it. */
   attributionWindow?: string;
+  /** The one event, or the platform's own conversion column, the conversions are. */
+  conversionEvent?: string;
+  /** The last day the rows cover, where it is known and `dateRange` is not. */
+  lastDay?: string;
+  settling?: SettlingRule;
+  now?: Date;
 }): MetricContext {
-  const { source, currency, timezone, dateRange, attributionWindow } = params;
+  const { source, currency, timezone, dateRange, attributionWindow, conversionEvent } = params;
 
   // A half-known range is not a range. Emitting one end would read as a resolved
   // window that happens to be open-ended, which is a different claim.
   const resolvedRange =
     dateRange?.start && dateRange.end ? { start: dateRange.start, end: dateRange.end } : undefined;
 
+  const maturity = maturityOf(
+    resolvedRange?.end ?? params.lastDay,
+    timezone,
+    params.settling,
+    params.now ?? new Date()
+  );
+
   return {
     source,
     ...(currency ? { currency } : {}),
     ...(timezone ? { timezone } : {}),
     ...(resolvedRange ? { dateRange: resolvedRange } : {}),
+    ...(conversionEvent ? { conversionEvent } : {}),
+    ...(maturity ? { maturity } : {}),
     ...(attributionWindow
       ? {
           conversionBasis: {

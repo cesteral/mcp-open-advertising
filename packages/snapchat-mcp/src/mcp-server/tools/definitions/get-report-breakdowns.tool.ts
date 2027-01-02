@@ -5,7 +5,7 @@ import { z } from "zod";
 import { REPORT_DIMENSIONS } from "../../../services/snapchat/report-dimensions.js";
 import { resolveSessionServices } from "../utils/resolve-session.js";
 import { assertAccountScope } from "@cesteral/shared";
-import { appendSnapchatComputedMetrics } from "../utils/computed-metrics.js";
+import { appendSnapchatComputedMetrics, snapchatMetricContext } from "../utils/computed-metrics.js";
 import {
   arrayRowsToRecords,
   createReportView,
@@ -138,9 +138,10 @@ export async function getReportBreakdownsLogic(
 
   let headers = result.headers;
   let rows = result.rows;
+  let conversionEvent: string | undefined;
 
   if (input.includeComputedMetrics) {
-    ({ headers, rows } = appendSnapchatComputedMetrics(headers, rows));
+    ({ headers, rows, conversionEvent } = appendSnapchatComputedMetrics(headers, rows));
   }
 
   return {
@@ -150,6 +151,7 @@ export async function getReportBreakdownsLogic(
       rows: arrayRowsToRecords(headers, rows),
       totalRows: result.totalRows,
       input,
+      metricContext: snapchatMetricContext(resolvedStartTime!, resolvedEndTime!, conversionEvent),
     }),
     appliedFields: input.fields,
     reportDimension: input.reportDimension,

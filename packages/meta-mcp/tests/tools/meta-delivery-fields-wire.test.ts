@@ -10,6 +10,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEntityLogic } from "../../src/mcp-server/tools/definitions/get-entity.tool.js";
 import { getInsightsLogic } from "../../src/mcp-server/tools/definitions/get-insights.tool.js";
+import {
+  getInsightsResponseFormatter,
+  GetInsightsInputSchema,
+} from "../../src/mcp-server/tools/definitions/get-insights.tool.js";
 import { getInsightsBreakdownsLogic } from "../../src/mcp-server/tools/definitions/get-insights-breakdowns.tool.js";
 import { listAdAccountsLogic } from "../../src/mcp-server/tools/definitions/list-ad-accounts.tool.js";
 import {
@@ -213,6 +217,13 @@ describe("meta_list_entities money unit", () => {
 // (developers.facebook.com/docs/marketing-api/reference/adgroup/insights):
 // account_currency, date_start, date_stop, attribution_setting, actions.
 describe("insights basis and warnings", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-08-10T12:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const row = {
     impressions: "100",
     account_currency: "SEK",
@@ -224,6 +235,7 @@ describe("insights basis and warnings", () => {
 
   /** date_start and date_stop come back whether or not they were named. */
   function routeInsights(rows: Record<string, unknown>[], next?: string) {
+    routeNode(/\/act_\d+$/, { timezone_name: "Europe/Stockholm" });
     stub.route({
       method: "GET",
       path: /\/insights$/,
@@ -268,6 +280,8 @@ describe("insights basis and warnings", () => {
       source: "meta_ads",
       currency: "SEK",
       dateRange: { start: "2026-08-01", end: "2026-08-07" },
+      timezone: "Europe/Stockholm",
+      maturity: { state: "provisional", finalAfter: "2026-09-04", note: expect.any(String) },
       conversionBasis: { attributionWindow: "7d_click", appliesTo: ["cpa", "roas"] },
     });
     const [request] = sent("/insights");
@@ -280,7 +294,11 @@ describe("insights basis and warnings", () => {
     ["meta_get_insights_breakdowns", breakdowns],
   ])("%s omits what rows disagree on or lack", async (_name, run) => {
     routeInsights([row, { impressions: "1", date_start: "2026-07-01", date_stop: "2026-08-07" }]);
-    expect((await run()).metricContext).toEqual({ source: "meta_ads" });
+    expect((await run()).metricContext).toEqual({
+      source: "meta_ads",
+      timezone: "Europe/Stockholm",
+      maturity: expect.objectContaining({ state: "provisional" }),
+    });
   });
 
   const DEFAULTS =
@@ -293,10 +311,12 @@ describe("insights basis and warnings", () => {
       breakdowns,
       "impressions,clicks,spend,cpc,cpm,ctr,reach,frequency,actions",
     ],
-  ])("%s requests account_currency with its defaults", async (_name, run, defaults) => {
+  ])("%s requests the basis fields with its defaults", async (_name, run, defaults) => {
     routeInsights([row]);
     const out = await run({ fields: undefined });
-    expect(sent("/insights")[0].query.fields).toBe(`${defaults},account_currency`);
+    expect(sent("/insights")[0].query.fields).toBe(
+      `${defaults},account_currency,attribution_setting`
+    );
     expect(out.metricContext?.currency).toBe("SEK");
     expect(out.headers).not.toContain("account_currency");
     expect(out.previewRows?.[0]).not.toHaveProperty("account_currency");
@@ -305,16 +325,19 @@ describe("insights basis and warnings", () => {
   it.each([
     ["meta_get_insights", insights],
     ["meta_get_insights_breakdowns", breakdowns],
-  ])("%s adds it to a caller's list and returns rows as asked", async (_name, run) => {
+  ])("%s adds them to a caller's list and returns rows as asked", async (_name, run) => {
     routeInsights([
       { ...row, spend: "5" },
       { ...row, spend: "7" },
     ]);
     const out = await run({ fields: ["impressions", "spend"] });
-    expect(sent("/insights")[0].query.fields).toBe("impressions,spend,account_currency");
+    expect(sent("/insights")[0].query.fields).toBe(
+      "impressions,spend,account_currency,attribution_setting"
+    );
     expect(out.metricContext?.currency).toBe("SEK");
     expect([...out.headers].sort()).toEqual(["date_start", "date_stop", "impressions", "spend"]);
     expect(out.previewRows?.[0]).not.toHaveProperty("account_currency");
+    expect(out.previewRows?.[0]).not.toHaveProperty("attribution_setting");
 
     const grouped = await run({ fields: ["impressions", "spend"], aggregateBy: ["date_start"] });
     expect(grouped.headers).not.toContain("account_currency");
@@ -336,7 +359,186 @@ describe("insights basis and warnings", () => {
 
   it("does not take a mixed attribution setting for a window", async () => {
     routeInsights([{ ...row, attribution_setting: "mixed" }]);
-    expect((await insights()).metricContext?.conversionBasis).toBeUndefined();
+    const out = await insights();
+    expect(out.metricContext?.conversionBasis).toBeUndefined();
+    expect(out.warnings.some((w) => /different attribution settings/.test(w))).toBe(true);
+  });
+
+  it("warns when rows are attributed differently, and not when they agree", async () => {
+    const mixed = /different attribution settings/;
+    routeInsights([row, { ...row, attribution_setting: "1d_click" }]);
+    expect((await insights()).warnings.some((w) => mixed.test(w))).toBe(true);
+    routeInsights([row, row]);
+    expect((await insights()).warnings.some((w) => mixed.test(w))).toBe(false);
+  });
+
+  it("marks a window that holds the account's today as incomplete", async () => {
+    vi.setSystemTime(new Date("2026-08-06T22:30:00Z")); // already 7 August in Stockholm
+    routeInsights([row]);
+    expect((await insights()).metricContext?.maturity).toMatchObject({
+      state: "incomplete",
+      finalAfter: "2026-09-04",
+    });
+  });
+
+  it("calls figures settled only after Meta's 28 days", async () => {
+    vi.setSystemTime(new Date("2026-09-05T12:00:00Z"));
+    routeInsights([row]);
+    expect((await insights()).metricContext?.maturity?.state).toBe("settled");
+  });
+
+  it("reads the zone from the rows' account for a campaign, and keeps the account out", async () => {
+    routeInsights([{ ...row, account_id: "123456789" }]);
+    const out = await insights({ entityId: "456", fields: ["impressions"] });
+    expect(sent("/insights")[0].query.fields).toBe(
+      "impressions,account_currency,attribution_setting,account_id"
+    );
+    expect(sent(/\/act_123456789$/)).toHaveLength(1);
+    expect(out.metricContext?.timezone).toBe("Europe/Stockholm");
+    expect(out.previewRows?.[0]).not.toHaveProperty("account_id");
+  });
+
+  it("reads the zone once per session, and a report survives a failed read", async () => {
+    routeInsights([row]);
+    await insights();
+    await insights();
+    expect(sent(/\/act_123456789$/)).toHaveLength(1);
+
+    stub.route({
+      method: "GET",
+      path: /\/act_987654321$/,
+      status: 403,
+      response: { error: { message: "no permission", code: 200 } },
+    });
+    const out = await insights({ entityId: "act_987654321" });
+    expect(out.totalRows).toBe(1);
+    expect(out.metricContext).not.toHaveProperty("timezone");
+    await insights({ entityId: "act_987654321" });
+    expect(sent(/\/act_987654321$/)).toHaveLength(1);
+  });
+
+  describe("conversions are of the one action type named", () => {
+    const actions = [
+      { action_type: "link_click", value: "25680" },
+      { action_type: "landing_page_view", value: "19004" },
+      { action_type: "purchase", value: "498" },
+      // The same sales again, as Meta reports them.
+      { action_type: "omni_purchase", value: "498" },
+      { action_type: "offsite_conversion.fb_pixel_purchase", value: "498" },
+    ];
+    const action_values = [
+      { action_type: "omni_purchase", value: "244800" },
+      { action_type: "purchase", value: "244800" },
+    ];
+    const delivered = { ...row, spend: "61200", impressions: "1200000", clicks: "26000" };
+    const computed = async (data: Record<string, unknown>, conversionActionType?: string) => {
+      routeInsights([data]);
+      const out = await insights({
+        fields: undefined,
+        includeComputedMetrics: true,
+        conversionActionType,
+      });
+      return { out, metrics: out.previewRows![0]!.computedMetrics as Record<string, unknown> };
+    };
+
+    it.each([
+      ["as sent", actions],
+      ["reversed", [...actions].reverse()],
+    ])("counts 498 purchases, not 25,680 link clicks, with actions %s", async (_order, list) => {
+      const { out, metrics } = await computed(
+        { ...delivered, actions: list, action_values },
+        "omni_purchase"
+      );
+      expect(metrics).toEqual({
+        cpa: 122.89,
+        roas: 4,
+        cpm: 51,
+        ctr: 2.1667,
+        cpc: 2.35,
+        conversionActionType: "omni_purchase",
+        conversions: 498,
+        conversionValue: 244800,
+      });
+      expect(out.metricContext?.conversionEvent).toBe("omni_purchase");
+      const text = getInsightsResponseFormatter(out as never)[0] as { text: string };
+      expect(text.text).toContain('"conversionEvent":"omni_purchase"');
+      // The default figures stay in the rows, for the CPA to be checked against.
+      expect(out.previewRows![0]).toMatchObject({ spend: "61200", actions: list });
+    });
+
+    it("gives no CPA or ROAS until a type is named, and lists the types", async () => {
+      const { out, metrics } = await computed({ ...delivered, actions, action_values });
+      expect(metrics).toMatchObject({ cpa: null, roas: null, conversions: null, cpm: 51 });
+      const warning = out.warnings.find((w) => /no conversion was named/.test(w));
+      expect(warning).toContain("omni_purchase");
+      expect(out.metricContext).not.toHaveProperty("conversionEvent");
+    });
+
+    it("says when the named type is in no row", async () => {
+      const clicksOnly = { ...delivered, actions: [actions[0]] };
+      const { out, metrics } = await computed(clicksOnly, "omni_purchase");
+      expect(metrics).toMatchObject({ conversions: 0, conversionValue: null, cpa: null });
+      expect(out.warnings.some((w) => /No row reports the action type omni_purchase/.test(w))).toBe(
+        true
+      );
+    });
+
+    it.each([
+      ["meta_get_insights", insights],
+      ["meta_get_insights_breakdowns", breakdowns],
+    ])("%s asks for the actions it needs, whatever fields were named", async (_name, run) => {
+      routeInsights([{ ...delivered, actions, action_values }]);
+      const out = await run({
+        fields: ["spend", "impressions"],
+        includeComputedMetrics: true,
+        conversionActionType: "omni_purchase",
+      });
+      expect(sent("/insights")[0].query.fields).toContain(",actions,action_values");
+      expect(out.previewRows![0]!.computedMetrics).toMatchObject({ cpa: 122.89, roas: 4 });
+      expect(out.previewRows![0]).not.toHaveProperty("actions");
+    });
+
+    it("counts the one attribution window asked for, not Meta's default one", async () => {
+      // basis: https://developers.facebook.com/docs/marketing-api/reference/ads-action-stats/
+      const windowed = [{ action_type: "purchase", value: "10", "1d_click": "4" }];
+      routeInsights([{ ...delivered, spend: "100", actions: windowed }]);
+      const read = async (actionAttributionWindows: string[]) => {
+        const out = await breakdowns({
+          includeComputedMetrics: true,
+          conversionActionType: "purchase",
+          actionAttributionWindows,
+        });
+        const { cpa } = out.previewRows![0]!.computedMetrics as { cpa: number };
+        return [cpa, out.metricContext?.conversionBasis?.attributionWindow];
+      };
+      expect(await read(["1d_click"])).toEqual([25, "1d_click"]);
+      expect(await read(["1d_click", "7d_click"])).toEqual([10, "7d_click"]);
+      expect(await read(["1d_click,7d_click"])).toEqual([10, "7d_click"]);
+      expect(await read(["default"])).toEqual([10, "7d_click"]);
+    });
+
+    it("says why a window Meta gave no figure for has no CPA, and compares it like for like", async () => {
+      const stat = { action_type: "purchase", value: "10" };
+      routeInsights([
+        { ...delivered, actions: [{ ...stat, "1d_click": "4" }] },
+        { ...delivered, attribution_setting: "1d_view", actions: [stat] },
+      ]);
+      const out = await breakdowns({
+        includeComputedMetrics: true,
+        conversionActionType: "purchase",
+        actionAttributionWindows: ["1d_click"],
+      });
+      expect(out.previewRows![1]!.computedMetrics).toMatchObject({ cpa: null, conversions: null });
+      expect(out.warnings).toEqual([expect.stringContaining("no 1d_click figure for purchase")]);
+    });
+
+    it("refuses more than one type", () => {
+      const parsed = GetInsightsInputSchema.safeParse({
+        entityId: "act_123456789",
+        conversionActionType: "purchase,omni_purchase",
+      });
+      expect(parsed.success).toBe(false);
+    });
   });
 
   it("omits a preset's dateRange with a timeIncrement or further pages", async () => {
@@ -376,7 +578,9 @@ describe("insights basis and warnings", () => {
   ])("counts account_currency in %s as asking for it", async (_name, view) => {
     routeInsights([row]);
     const out = await insights({ fields: ["impressions"], ...view });
-    expect(sent("/insights")[0].query.fields).toBe("impressions,account_currency");
+    expect(sent("/insights")[0].query.fields).toBe(
+      "impressions,account_currency,attribution_setting"
+    );
     expect(out.previewRows?.[0]).toHaveProperty("account_currency", "SEK");
     expect(out.warnings.some((w) => /Unknown/.test(w))).toBe(false);
   });

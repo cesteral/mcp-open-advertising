@@ -3,7 +3,11 @@
 
 import { z } from "zod";
 import { resolveSessionServices } from "../utils/resolve-session.js";
-import { computeMetaRowMetrics } from "../utils/computed-metrics.js";
+import {
+  computeMetaRowMetrics,
+  metaConversionWarnings,
+  MetaComputedMetricsInputSchema,
+} from "../utils/computed-metrics.js";
 import {
   buildMetaInsightsMetricContext,
   createMetaInsightsView,
@@ -11,8 +15,10 @@ import {
   formatInsightsCursorHint,
   formatMetaInsightsView,
   getMetaInsightsFetchLimit,
-  metaAccountCurrencyRequest,
+  metaBasisRequest,
+  metaInsightsAccount,
   metaMissingActionsWarnings,
+  metaMixedAttributionWarnings,
 } from "../utils/insights-view.js";
 import type { RequestContext, McpTextContent } from "@cesteral/shared";
 import type { SdkContext } from "@cesteral/shared";
@@ -77,6 +83,7 @@ export const GetInsightsInputSchema = z
       .default(false)
       .describe("Include computed CPA, ROAS, CPM, CTR, CPC derived from raw metrics"),
   })
+  .merge(MetaComputedMetricsInputSchema)
   .merge(ReportViewInputSchema)
   .describe("Parameters for getting Meta Ads insights");
 
@@ -104,14 +111,14 @@ export async function getInsightsLogic(
   // One page: this tool makes no Graph call the view does not need. Meta's
   // /insights edge gives no total count, so totalRows is a lower bound
   // whenever a cursor comes back.
-  const currencyRequest = metaAccountCurrencyRequest(input);
+  const basisRequest = metaBasisRequest(input);
   const result = await fetchInsightPages(
     (page) =>
       metaInsightsService.getInsights(
         input.entityId,
         {
           fields: input.fields,
-          extraFields: currencyRequest.extraFields,
+          extraFields: basisRequest.extraFields,
           datePreset: input.datePreset,
           timeRange: input.timeRange,
           timeIncrement: input.timeIncrement,
@@ -125,10 +132,18 @@ export async function getInsightsLogic(
   );
 
   const fetched = result.data as Record<string, unknown>[];
-  let rows = currencyRequest.strip(fetched);
+  let rows = basisRequest.strip(fetched);
   if (input.includeComputedMetrics) {
-    rows = rows.map((row) => ({ ...row, computedMetrics: computeMetaRowMetrics(row) }));
+    rows = rows.map((row, i) => ({
+      ...row,
+      computedMetrics: computeMetaRowMetrics(fetched[i]!, input.conversionActionType),
+    }));
   }
+
+  const account = metaInsightsAccount(input.entityId, fetched);
+  const timezone = account
+    ? await metaInsightsService.getAccountTimezone?.(account, context)
+    : undefined;
 
   return {
     ...createMetaInsightsView({
@@ -141,13 +156,21 @@ export async function getInsightsLogic(
         datePreset: input.datePreset,
         timeRange: input.timeRange,
         timeIncrement: input.timeIncrement,
+        timezone,
+        conversionActionType: input.conversionActionType,
       }),
-      dataWarnings: metaMissingActionsWarnings({
-        rows,
-        fields: input.fields,
-        after: input.after,
-        nextCursor: result.nextCursor,
-      }),
+      dataWarnings: [
+        ...metaMissingActionsWarnings({
+          rows,
+          fields: input.fields,
+          after: input.after,
+          nextCursor: result.nextCursor,
+        }),
+        ...metaMixedAttributionWarnings(fetched),
+        ...(input.includeComputedMetrics
+          ? metaConversionWarnings(fetched, input.conversionActionType)
+          : []),
+      ],
     }),
     nextCursor: result.nextCursor,
     has_more: !!result.nextCursor,

@@ -159,6 +159,7 @@ describe("meta_download_report computed metrics flag", () => {
         mode: "rows",
         maxRows: 10,
         includeComputedMetrics: true,
+        conversionActionType: "offsite_conversion.fb_pixel_purchase",
       },
       createMockContext(),
       createMockSdkContext()
@@ -169,7 +170,9 @@ describe("meta_download_report computed metrics flag", () => {
     expect(row.cpm).toBe("10");
     expect(row.ctr).toBe("2");
     expect(row.cpc).toBe("0.5");
-    expect(row._computedMetricsWarnings).toBeUndefined();
+    expect(row.conversionCount).toBe("4");
+    expect(row.conversionActionType).toBe("offsite_conversion.fb_pixel_purchase");
+    expect(result.warnings).toEqual([]);
   });
 
   it("keeps array-valued Meta fields intact when computing metrics", async () => {
@@ -201,12 +204,19 @@ describe("meta_download_report computed metrics flag", () => {
       },
     });
     const result = await downloadReportLogic(
-      { reportRunId: "rr-4", mode: "rows", maxRows: 10, includeComputedMetrics: true },
+      {
+        reportRunId: "rr-4",
+        mode: "rows",
+        maxRows: 10,
+        includeComputedMetrics: true,
+        conversionActionType: "purchase",
+      },
       createMockContext(),
       createMockSdkContext()
     );
     const row = (result.rows ?? [])[0] ?? {};
     expect(row.cpa).toBe("");
-    expect(row._computedMetricsWarnings).toBe("missing:conversions,missing:conversionValue");
+    expect(row.conversionCount).toBe("");
+    expect(result.warnings.some((w) => w.includes("These rows list no actions"))).toBe(true);
   });
 });

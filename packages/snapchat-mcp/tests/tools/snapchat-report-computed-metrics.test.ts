@@ -17,7 +17,10 @@ vi.mock("@cesteral/shared", async (importOriginal) => {
 import { resolveSessionServicesFromStore } from "@cesteral/shared";
 import { getReportLogic } from "../../src/mcp-server/tools/definitions/get-report.tool.js";
 import { getReportBreakdownsLogic } from "../../src/mcp-server/tools/definitions/get-report-breakdowns.tool.js";
-import { appendSnapchatComputedMetrics } from "../../src/mcp-server/tools/utils/computed-metrics.js";
+import {
+  appendSnapchatComputedMetrics,
+  snapchatMetricContext,
+} from "../../src/mcp-server/tools/utils/computed-metrics.js";
 
 const mockResolveSession = vi.mocked(resolveSessionServicesFromStore);
 const mockGetReport = vi.fn();
@@ -125,5 +128,33 @@ describe("Snapchat computed report metrics (spend is micro-currency)", () => {
 
     const row = (result as any).rows[0];
     expect(row.computed_cpc).toBe("0.5");
+  });
+});
+
+describe("snapchatMetricContext", () => {
+  it("gives no days for times that are not midnight in the account's own clock", () => {
+    expect(snapchatMetricContext("2026-02-28T23:00:00Z", "2026-03-07T23:00:00Z")).toEqual({
+      source: "snapchat",
+    });
+  });
+
+  it("gives the last whole day of a window that ends at midnight, and the columns counted", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-04-01T00:00:00Z") });
+    try {
+      const { conversionEvent } = appendSnapchatComputedMetrics(HEADERS, [ROW]);
+      expect(
+        snapchatMetricContext(
+          "2026-03-01T00:00:00-08:00",
+          "2026-03-08T00:00:00-08:00",
+          conversionEvent
+        )
+      ).toEqual({
+        source: "snapchat",
+        dateRange: { start: "2026-03-01", end: "2026-03-07" },
+        conversionEvent: expect.stringContaining("conversion_purchases column"),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

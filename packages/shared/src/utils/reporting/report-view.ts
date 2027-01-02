@@ -58,7 +58,7 @@ export const ReportViewInputSchema = z.object({
     .record(z.string(), ReportViewAggregationFnSchema)
     .optional()
     .describe(
-      "Aggregation function per non-grouping column (sum/avg/count/min/max). Columns not listed default to sum. Non-numeric values are treated as 0 with a warning."
+      "Aggregation function per non-grouping column (sum/avg/count/min/max). Columns not listed are summed, except rates, ids and people counted once (CPA, CTR, reach, ...), which cannot be added and stay empty. Missing values are left out with a warning, never counted as 0."
     ),
 });
 
@@ -244,6 +244,21 @@ function aggregateRows(
     return { rows, headers };
   }
 
+  // Amounts in different currencies are never added: such rows are grouped by currency too.
+  for (const col of headers) {
+    if (seenGroupBy.has(col) || !wordsOf(col).includes("currency")) continue;
+    const codes = new Set(rows.map((row) => row[col]).filter(isCurrencyCode));
+    // A row that names no currency is not added to those that name one.
+    if (codes.size === 0 || (codes.size === 1 && rows.every((row) => isCurrencyCode(row[col])))) {
+      continue;
+    }
+    seenGroupBy.add(col);
+    validGroupBy.push(col);
+    warnings.push(
+      `Grouped by "${col}" too: amounts in different or unknown currencies cannot be added.`
+    );
+  }
+
   const metricColumns = headers.filter((h) => !seenGroupBy.has(h));
   const explicit = aggregateMetrics ?? {};
 
@@ -253,9 +268,16 @@ function aggregateRows(
     }
   }
 
+  const notAdded = metricColumns.filter((col) => !explicit[col] && isNotAdditive(col));
+  if (notAdded.length > 0) {
+    warnings.push(
+      `Not added up, because rates, ids and people counted once cannot be: ${notAdded.join(", ")}. Divide the summed columns, or report at the level you need.`
+    );
+  }
+
   const fnByMetric: Record<string, ReportViewAggregationFn> = {};
   for (const col of metricColumns) {
-    fnByMetric[col] = explicit[col] ?? "sum";
+    if (!notAdded.includes(col)) fnByMetric[col] = explicit[col] ?? "sum";
   }
 
   const groups = new Map<string, { key: ReportViewRow; rows: ReportViewRow[] }>();
@@ -278,7 +300,10 @@ function aggregateRows(
     const out: ReportViewRow = { ...key };
     for (const col of metricColumns) {
       const fn = fnByMetric[col];
-      if (!fn) continue;
+      if (!fn) {
+        out[col] = null;
+        continue;
+      }
       if (fn === "count") {
         out[col] = groupRows.length;
         continue;
@@ -300,7 +325,7 @@ function aggregateRows(
       }
       if (nonNumericInGroup) nonNumericColumns.add(col);
       if (values.length === 0) {
-        out[col] = 0;
+        out[col] = null;
         continue;
       }
       switch (fn) {
@@ -330,6 +355,32 @@ function aggregateRows(
   return { rows: aggregated, headers: [...validGroupBy, ...metricColumns] };
 }
 
+/** `cost_per_click`, `costPerClick` and `COST PER CLICK` as `["cost", "per", "click"]`. */
+function wordsOf(column: string): string[] {
+  return column
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+const isCurrencyCode = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Z]{3}$/.test(value);
+
+/** Words that name a rate, an average, an id or a count of people, none of which can be summed. */
+const NOT_ADDITIVE_WORDS: ReadonlySet<string> = new Set(
+  (
+    "cpa roas cpm ctr cpc cpv cpcv cpp cpi cpl cpe cvr vtr rate ratio percent percentage pct per " +
+    "return average avg frequency reach unique id ids"
+  ).split(" ")
+);
+
+const isNotAdditive = (column: string): boolean =>
+  wordsOf(column)
+    // `roas14d`, and the "effective" or "viewable" `ecpm` and `vcpm`.
+    .map((word) => word.replace(/\d+d?$/, "").replace(/^[ev](?=c[a-z]{2,3}$)/, ""))
+    .some((word) => NOT_ADDITIVE_WORDS.has(word));
+
 function stringifyKeyPart(value: unknown): string {
   if (value === undefined || value === null) return "";
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -351,9 +402,13 @@ export function formatReportViewResponse(
     result.warnings.length > 0
       ? `\n\nWarnings:\n${result.warnings.map((warning) => `- ${warning}`).join("\n")}`
       : "";
+  // In the text too: a client that reads only text must not lose what the numbers mean.
+  const basis = result.metricContext
+    ? `\n\nBasis of these figures: ${JSON.stringify(result.metricContext)}`
+    : "";
   const timestamp = result.timestamp ? `\n\nTimestamp: ${result.timestamp}` : "";
 
-  return `${label}: ${result.totalRows} rows, ${result.headers.length} columns\nMode: ${result.mode}\nColumns: ${result.headers.join(", ")}\nReturned columns: ${result.selectedColumns.join(", ")}${truncNote}${warnings}\n\n${rowLabel}:\n${JSON.stringify(rowPayload, null, 2)}${timestamp}`;
+  return `${label}: ${result.totalRows} rows, ${result.headers.length} columns\nMode: ${result.mode}\nColumns: ${result.headers.join(", ")}\nReturned columns: ${result.selectedColumns.join(", ")}${truncNote}${warnings}${basis}\n\n${rowLabel}:\n${JSON.stringify(rowPayload, null, 2)}${timestamp}`;
 }
 
 function resolveSelectedColumns(
