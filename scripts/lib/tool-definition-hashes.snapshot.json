@@ -329,6 +329,7 @@
     "ttd_execute_entity_report": "d3fe26336631bff61da58a71efd488ad9edb8ee9c50e9b294cf57609fe29714e",
     "ttd_get_ad_group_locations": "793c262da657ba722d8c8b194da81f08a50483d80139c3affeebc5e6e4af6455",
     "ttd_get_ad_preview": "b6bf9ed53cb87a8298c9a67e4022df474795c451c75fab0295a1a82ce415578b",
+    "ttd_get_campaign_spend": "5dbd8794500bb684bca2af38d4818acfc2696500c287b395ed6440b65e568ee4",
     "ttd_get_context": "4acef7117d25b34042e335df2f8129e6542b674445f6b54b08ab034825b53050",
     "ttd_get_entity": "33e6960ebc0c9b85e829c682864f980e46b91a13d10bbea6d086c1cfc1cac94a",
     "ttd_get_entity_report_types": "759487c1875951d296ade6e78c4685336c5cb1efea629dbad304d0220a4dbf16",

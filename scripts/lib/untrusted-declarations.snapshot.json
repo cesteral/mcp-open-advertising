@@ -1488,6 +1488,10 @@
       "structuredPaths": ["$.creativeName", "$.clickUrl", "$.previewUrl", "$.adFormat"],
       "contentBlocks": [0]
     },
+    "ttd_get_campaign_spend": {
+      "structuredPaths": ["$.campaigns"],
+      "contentBlocks": [0]
+    },
     "ttd_get_context": {
       "structuredPaths": ["$.partners"],
       "contentBlocks": [0]

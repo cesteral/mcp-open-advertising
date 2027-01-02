@@ -89,7 +89,7 @@ Inspect the output, then iterate with more specific calls.
 
 ---
 
-## Available Tools Summary (47 tools)
+## Available Tools Summary (48 tools)
 
 This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foundations §1, §6. For single-record writes use \`ttd_create_entity\` / \`ttd_update_entity\` (REST). For batch writes use \`ttd_bulk_create_entities\` / \`ttd_bulk_update_entities\`. \`ttd_graphql_mutation_bulk\` (GraphQL bulk — TTD's documented bulk path) has never been run against TTD, so it is sandbox-only unless the operator opts in and takes at most 25 inputs per call (#231).
 
@@ -180,6 +180,7 @@ This server surfaces TTD's documented Platform API (REST + GraphQL) per TTD Foun
 |------|---------|-----------|
 | \`ttd_manage_bid_list\` | Create/get/update a single bid list | Read/Write |
 | \`ttd_get_ad_group_locations\` | List the places an ad group targets or excludes, from every bid list applied to it | Read |
+| \`ttd_get_campaign_spend\` | Read all-time spend per campaign of an advertiser, without creating a report | Read |
 | \`ttd_bulk_manage_bid_lists\` | Batch get/update bid lists (up to 50) | Read/Write |
 | \`ttd_manage_seed\` | Manage audience seeds via GraphQL | Read/Write |
 

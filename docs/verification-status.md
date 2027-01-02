@@ -30,8 +30,8 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | [pinterest-mcp](#pinterest-mcp) | 24 | 0 | 0 | 0 | 24 | 0 | 0 | 9 |
 | [sa360-mcp](#sa360-mcp) | 18 | 0 | 0 | 0 | 18 | 0 | 0 | 0 |
 | [snapchat-mcp](#snapchat-mcp) | 25 | 0 | 0 | 0 | 25 | 0 | 0 | 8 |
-| [tiktok-mcp](#tiktok-mcp) | 29 | 11 | 5 | 5 | 8 | 0 | 0 | 5 |
-| [ttd-mcp](#ttd-mcp) | 47 | 14 | 21 | 3 | 9 | 0 | 0 | 18 |
+| [tiktok-mcp](#tiktok-mcp) | 29 | 9 | 7 | 5 | 8 | 0 | 0 | 5 |
+| [ttd-mcp](#ttd-mcp) | 48 | 14 | 21 | 3 | 10 | 0 | 0 | 18 |
 
 ## amazon-dsp-mcp
 
@@ -402,6 +402,7 @@ A result covers the tool's definition, not its implementation, and only the inpu
 | `ttd_execute_entity_report` | ⚠️ Changed since test | 2026-12-07 | Ad group report. | Not run |  |  |
 | `ttd_get_ad_group_locations` | Not verified |  |  | Not run |  |  |
 | `ttd_get_ad_preview` | ✅ Live-verified | 2026-12-07 | One creative. | Not run |  |  |
+| `ttd_get_campaign_spend` | Not verified |  |  | Not run |  |  |
 | `ttd_get_context` | ✅ Live-verified | 2026-12-07 | Resolved the partner for the credential. | Not run |  |  |
 | `ttd_get_entity` | ⚠️ Changed since test | 2026-12-07 | All five entity types, and test objects after writes. | Not run |  |  |
 | `ttd_get_entity_report_types` | ✅ Live-verified | 2026-12-07 | Ad group and campaign. | Not run |  |  |

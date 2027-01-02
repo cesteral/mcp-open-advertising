@@ -89,7 +89,7 @@ Intelligence layers governance and orchestration on top:
 | [gads-mcp](packages/gads-mcp)             | Google Ads REST API v26           | 21    | OAuth2 refresh token            |
 | [meta-mcp](packages/meta-mcp)             | Meta Marketing API v27.0          | 31    | Bearer token                    |
 | [dv360-mcp](packages/dv360-mcp)           | DV360 API v4                      | 27    | Google OAuth2 / service account |
-| [ttd-mcp](packages/ttd-mcp)               | The Trade Desk REST + GraphQL API | 47    | User token (TTD-Auth header)    |
+| [ttd-mcp](packages/ttd-mcp)               | The Trade Desk REST + GraphQL API | 48    | User token (TTD-Auth header)    |
 | [linkedin-mcp](packages/linkedin-mcp)     | LinkedIn Marketing API (202610)   | 23    | Bearer token                    |
 | [tiktok-mcp](packages/tiktok-mcp)         | TikTok Marketing API v1.3         | 29    | Bearer token + advertiser ID    |
 | [cm360-mcp](packages/cm360-mcp)           | CM360 API v5                      | 22    | Google OAuth2                   |
